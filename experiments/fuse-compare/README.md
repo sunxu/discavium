@@ -133,3 +133,7 @@ python3 remount_smoke.py ./probe evidence/remount-shrink.json --shrink
 ```
 
 不重复调试动态发布，不把 gate 普通文件测试等同于所有 OS 句柄、目录/mmap 安全证明。故障注入验证状态恢复而非真实系统挂载故障，缓存仅为同进程引用复用；具体持久属性实现待确认。继续独立 SQLite 无 CGO 驱动有限实验，正式 Go+cgofuse ADR、MVP 暂停不变。
+
+### 第七轮 macOS Owner 实挂补证：三平台有限实验 PASS（2026-12-04）
+
+Owner 提供 macOS 26.6.2 arm64 两组本地运行 JSON 及日志，增长 353255→369640 B、缩短反向，均 53/53 PASS。增长 PID 80146、缩短 PID 80174，各自 A/B 会话保持同一 PID；均显示 PENDING_B、REFRESH_REFUSED resource busy、SESSION_UNMOUNTED、REFRESH_FAILED pending=B injected=true、SESSION_READY version=B reused_unchanged=true。完整字节、大小、随机范围、EOF、未变视图、PCM、原件、退出及挂载消失均通过。结合 Linux/Windows CI，共六组 318/318 项检查通过；macOS 为 Owner 提供的本机证据，不是托管 CI 实挂，未独立核验二进制或 build.txt。既往 FSKit 动态发布失败保留，不再构成会话重挂载的实验阻塞。普通文件 gate、注入失败及内存引用复用的范围不变；未验证目录/mmap/隐藏句柄、真实 OS 挂载失败、并发编辑发布、真实播放器和长期负载。统一重挂载设计已合入 main，实验代码不合入产品，ADR 0001 不变。
