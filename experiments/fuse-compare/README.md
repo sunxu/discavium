@@ -71,3 +71,11 @@ python3 desktop_smoke.py ./probe evidence/result.json
 [47180256489](https://github.com/sunxu/discavium/actions/runs/47180256489)（368c5cab393e）：Linux 回归 PASS（旧/新 353255/369640 B，约 50.74 ms）；Windows 完成真实挂载，旧初始读取、新路径大小（约 1016 ms）、新完整读取及全部交错读取通过，旧句柄 fstat 失败，后续检查未执行。[Windows 原始证据](https://github.com/sunxu/discavium/actions/runs/47180256489/artifacts/15761744318)。未记录实际错误大小，不能确认是返回新版、零值或其他值。固定上游 WinFsp 适配层源码中 FileInfoTimeout=1000 ms，FileContext 按句柄分配，getFileInfo 转发到对应节点；存在内核同路径属性共享的可能，尚未证实。
 
 本轮仅增加 LOOKUP/GETATTR/OPEN 日志、Python fstat 与 Windows GetFileSizeEx 对照，以及同一 Runner 两组独立运行（原基线、发布时 NotifyEntry）。失败后额外观察 1.2 秒缓存自然过期，不替代原始验收，不修改 3 秒可见窗口或版本读取要求。若通知组通过仍需独立回归；若失败，停止盲目调整缓存，评估平台机制和明确降级方案，等待 Owner 决策。macOS 挂载一致性仍未验证。正式产品不变。
+
+### 第四轮诊断收口：HOLD（2026-12-04）
+
+固定运行 [47181382202](https://github.com/sunxu/discavium/actions/runs/47181382202)（c7204f3fec22）：Linux 回归 PASS，macOS 核心/编译 PASS、挂载未执行；Windows 基线和 NotifyEntry 两组均 FAIL。旧/新版本正确大小 353255/369640 B，路径新版本可见时间分别 1016/46 ms（单次含轮询）。两组在首次双句柄属性查询时 fstat 与原生 GetFileSizeEx 均报告旧=新=369640 B；等待 1.2 s 后先查询旧句柄，二者均报告 353255 B。旧、新读取及交错字节校验通过；日志 LOOKUP/OPEN/GETATTR 中各版本对应大小正确，NotifyEntry 返回成功。证据：[Windows artifact](https://github.com/sunxu/discavium/actions/runs/47181382202/artifacts/15764020127)，[Linux artifact](https://github.com/sunxu/discavium/actions/runs/47181382202/artifacts/15763401177)。现象强烈支持 Windows/WinFsp 同路径属性缓存共享，未追踪驱动内部具体代码；不是 Python 单独错误，亦不能泛化为所有 WinFsp 版本/后端均失败。后续 EOF 等因原验收提前终止，不能判 PASS。
+
+正式需求 docs/requirements/VIRTUAL_LIBRARY.md D52、D176、§9.4 要求旧打开句柄精确大小、元数据及字节快照、新打开读取已发布版本。当前 Go-FUSE v3 + WinFsp 固定版本不满足该条件，不能通过取消 fstat 或只检查 PCM 关闭问题。主动失效或等待缓存过期均未解决。按约定停止无证据的缓存参数反复试验；不启动资源稳定性/SQLite 实验作为替代验收，不修改 main/ADR，不推进 MVP。
+
+待 Owner 决策：优先考虑按文件延迟发布（管理数据编辑即时保存，虚拟文件在相关打开句柄安全释放后才发布新版本；须验证平台实际 Cleanup/Close、并发打开/发布、缓存和可见时延，不能宣称已经实现）。该方案改变发布时机，需明确认可，不能默认为通过原即时切换测试。若必须在旧句柄存续期间同路径即时发布不同长度版本，则先做有限上游机制核查和 cgofuse 同口径对照，必要时评估支持的原生机制；不预设能修复，也不维护自建驱动 fork。版本化路径或固定容量元数据为备选，有路径稳定性/任意长度限制，不默认采用。macOS 实际版本行为仍待验证。最终选型 HOLD，Go-FUSE 仍是有基础证据的候选，既有 ADR 0001 不变。
