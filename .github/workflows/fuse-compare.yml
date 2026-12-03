@@ -1,0 +1,104 @@
+name: FUSE 后端有限对照
+on:
+  push:
+    branches: [experiment/fuse-backend-comparison]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+        backend: [cgobackend, gofusebackend]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/fuse-compare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Linux FUSE3 SDK
+        if: runner.os == 'Linux' && matrix.backend == 'cgobackend'
+        run: sudo apt-get update && sudo apt-get install -y libfuse3-dev fuse3
+      - name: macOS FUSE SDK
+        if: runner.os == 'macOS' && matrix.backend == 'cgobackend'
+        run: brew install --cask macfuse
+      - name: 编译
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          export CGO_ENABLED=0
+          tags="$BACKEND"
+          if [[ "$BACKEND" == cgobackend && "$RUNNER_OS" != Windows ]]; then
+            export CGO_ENABLED=1
+            if [[ "$RUNNER_OS" == Linux ]]; then tags="$tags,fuse3"; fi
+          fi
+          go env GOOS GOARCH CGO_ENABLED GOVERSION | tee evidence/environment.txt
+          go build -mod=mod -tags "$tags" -o evidence/fuse-probe .
+          go version -m evidence/fuse-probe | tee evidence/build-info.txt
+          cp go.mod go.sum evidence/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-${{ matrix.os }}-${{ matrix.backend }}
+          path: experiments/fuse-compare/evidence
+          if-no-files-found: warn
+  linux-mount:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/fuse-compare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: 安装 Linux FUSE3
+        run: sudo apt-get update && sudo apt-get install -y libfuse3-dev fuse3
+      - name: 构建两个后端
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          CGO_ENABLED=1 go build -mod=mod -tags cgobackend,fuse3 -o cgo-probe .
+          CGO_ENABLED=0 go build -mod=mod -tags gofusebackend -o go-probe .
+          go version -m cgo-probe > evidence/cgo-build.txt
+          go version -m go-probe > evidence/go-build.txt
+          cp go.mod go.sum evidence/
+      - name: 设备与权限检查
+        run: |
+          set -euxo pipefail
+          uname -a | tee evidence/kernel.txt
+          if [[ ! -c /dev/fuse ]]; then sudo modprobe fuse || true; fi
+          ls -l /dev/fuse | tee evidence/device.txt
+          test -r /dev/fuse && test -w /dev/fuse
+      - name: 真实挂载对照
+        run: |
+          set -uo pipefail
+          failed=0
+          for backend in cgo go; do
+            for shape in nested flat; do
+              args=()
+              if [[ "$shape" == flat ]]; then args+=(--flat); fi
+              timeout 240 python3 bench.py --binary "./$backend-probe" "${args[@]}" --output "evidence/$backend-$shape.json" > "evidence/$backend-$shape.console.log" 2>&1 || failed=1
+              cat "evidence/$backend-$shape.console.log"
+            done
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-mount-evidence
+          path: experiments/fuse-compare/evidence
+          if-no-files-found: warn
