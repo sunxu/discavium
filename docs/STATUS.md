@@ -21,27 +21,29 @@ F01–F09 文档一致性整理见 [统一业务基线](BUSINESS_BASELINE.md)；
 
 ## 3. 工程约束
 
-Go + cgofuse；Web UI 管理、FUSE 只读访问；原件不可变、元数据独立、双核心按证据关联。独立分支、PR 审核合并，中文解释及注释、英文标识符与 Conventional Commits，机器契约兼容。见 [开发规范](../AGENTS.md)、[技术架构](ARCHITECTURE.md) 及 [ADR 0001](decisions/0001-go-and-cgofuse.md)。
+Go + Go-FUSE v3；SQLite + modernc.org/sqlite；Web UI 管理、FUSE 只读访问；原件不可变、元数据独立、双核心按证据关联。独立分支、PR 审核合并，中文解释及注释、英文标识符与 Conventional Commits，机器契约兼容。见 [开发规范](../AGENTS.md)、[技术架构](ARCHITECTURE.md) 及 [ADR 0002](decisions/0002-go-fuse-v3.md)、[ADR 0003](decisions/0003-sqlite-and-derived-attributes.md)。
 
 ## 4. 尚未冻结或验证
 
 - 首版范围、优先级、实际格式及平台矩阵、验收样本、性能阈值及资源预算。
 - 详细字段、基数、枚举、查询统计、存储身份、校验及证据依赖失效、PCM 规范、识别规则及算法、母带分析、映射、缓存与快照、整轨分轨和选源实现。
-- SQLite、前端框架及 UI、部署安全、任务持久化、配置、备份恢复、外部提供商及授权核验。
+- SQLite 具体 Schema、迁移及资源参数，前端框架及 UI、部署安全、任务持久化、配置、备份恢复、外部提供商及授权核验。
 - 有限技术实验已取得下述基础证据，但三平台安全重挂载、真实播放器及 BT 并行兼容性等尚未验收；验收仍为候选测试基线。
-- 开源许可证待 Owner 确认；无业务代码、CI 或可发布构建。
+- 开源许可证待 Owner 确认；main 无业务代码或可发布构建；独立实验分支有 CI。
 
 ### 有限技术实验记录（不等于产品验收）
 
 - [后端对照](https://github.com/sunxu/discavium/actions/runs/47172050643)：Linux 10 万文件两后端真实挂载通过；三平台编译。[桌面冒烟](https://github.com/sunxu/discavium/actions/runs/47173187836)：Windows 两后端通过；macOS 托管 CI 因 FSKit 批准阻塞，Owner 本地 macOS 26.6.2 后续 Go-FUSE FSKit 基础挂载通过（Owner 提供输出，未独立核验二进制）。
 - [FLAC 核心](https://github.com/sunxu/discavium/actions/runs/47178366885)：三平台核心单元测试及编译，Linux 两个样本实际挂载、压缩帧/PCM 及原件一致性通过。
 - [版本诊断](https://github.com/sunxu/discavium/actions/runs/47181382202)：Linux 旧新快照通过，Windows 同路径属性缓存冲突；[旧句柄失效](https://github.com/sunxu/discavium/actions/runs/47183682937) Linux/Windows 四组通过，但 macOS Owner 本地增长/缩短均失败（FSKit NotifyEntry ENOSYS，旧句柄仍读取成功）。完整证据见 [实验归档](https://github.com/sunxu/discavium/blob/9c07ada458df27cd35336f12278e168722c669cc/experiments/fuse-compare/README.md)。动态发布从首版排除，不将候选通过视为原语义验收通过。
-- [资源稳定性](https://github.com/sunxu/discavium/actions/runs/47184424351) CI 已成功，具体趋势尚待分析；SQLite 无 CGO 方案待验证。
-- 下一项相关风险为三平台安全重挂载（含忙碌不破坏原会话、失败恢复）及缓存复用；待明确授权后仅开展有限实验。Go-FUSE v3 仍为候选，现有 ADR 0001 保持有效，未批准更换框架。统一重挂载是已批准的设计方向，非已验证实现。
+- [资源稳定性](https://github.com/sunxu/discavium/actions/runs/47184424351)：Linux 两形态各十轮，200 万 stat、2 万次打开读取；最终 RSS 116.6/108.4 MiB，FD 20，短时未见明显持续线性增长，非长期泄漏证明。
+- [安全重挂载 CI](https://github.com/sunxu/discavium/actions/runs/47190261142)：Linux/Windows 四组 212/212；Owner 本地 macOS 两组 106/106，共 318/318。普通文件忙碌拒绝、同进程同路径刷新、注入失败重试、内存视图复用、原件及 PCM 通过；[归档](https://github.com/sunxu/discavium/blob/11831f8f060402aace3674c62d25764283d25390/experiments/fuse-compare/README.md)。macOS 本地证据未独立核验二进制。尚非生产安全卸载证明。
+- [SQLite 无 CGO](https://github.com/sunxu/discavium/actions/runs/47191320527)：三平台真实数据库运行；100000 组记录，批量属性加载 90/94/115 ms，20 条更新、99980 条不变，WAL、并发、回滚、外键、重开及 quick_check 通过。[归档](https://github.com/sunxu/discavium/blob/3b660d74a1f68aa3823cc2b26a71dee9361bf488/experiments/sqlite-probe/README.md)。合成数据，不代表真实挂载性能或依赖失效已实现。
+- Owner 于 2026-12-04 指示继续推进选型收口，核心技术采用 ADR 0002/0003，八轮有限实验收口，不再扩大范围。生产级卸载与真实故障恢复、真实曲库性能、播放器、BT 并行、长时资源与数据库恢复留待后续授权开发阶段验收。
 
 ## 5. 后续授权边界
 
-本轮业务需求讨论收口。没有自动启动的下一项开发任务。首版裁剪、正式技术架构、开发任务书、M1 实验及代码开发均等待 Owner 明确指示。暂停不等于删除长期需求或终止项目；候选路线见 [开发路线](ROADMAP.md)。
+本轮核心技术选型及有限实验收口。没有自动启动的下一项开发任务。完整首版裁剪、详细架构、开发任务书及业务代码开发均等待 Owner 明确指示。暂停不等于删除长期需求或终止项目；候选路线见 [开发路线](ROADMAP.md)。
 
 ## 6. 交接
 
