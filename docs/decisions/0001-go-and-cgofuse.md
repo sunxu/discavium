@@ -1,6 +1,6 @@
 # ADR 0001：选择 Go 与 cgofuse
 
-- 状态：APPROVED
+- 状态：部分 SUPERSEDED（2026-12-04）；Go 语言选择继续有效，cgofuse 选择由 [ADR 0002](0002-go-fuse-v3.md) 替代。原决策内容保留。
 - 记录日期：2026-12-03
 - 决策来源：Owner 明确选择 Go + cgofuse
 

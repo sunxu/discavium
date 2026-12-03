@@ -11,7 +11,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 
 ## 技术选型与状态
 
-已确认使用 Go 和 cgofuse。其他技术及功能边界以项目文档中的确认状态为准。
+已确认 Go、Go-FUSE v3、SQLite（modernc.org/sqlite）及统一重挂载设计。核心选型和验证边界以 ADR 0002/0003 及项目文档为准。
 
 当前完整产品业务需求基线 v1.0 已收口（36 项需求、203 项业务决策），仍处于 M0；Owner 已决定暂不推进 MVP。尚未授权或开展业务代码开发，暂无可安装版本。
 
@@ -37,6 +37,6 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 | [开发路线](docs/ROADMAP.md) | 阶段、依赖与进入条件 |
 | [当前状态](docs/STATUS.md) | 已确认事项、待决问题及下一步 |
 | [验收标准](docs/ACCEPTANCE.md) | 验证原则与候选验收项 |
-| [决策记录](docs/decisions/0001-go-and-cgofuse.md) | Go 与 cgofuse 选型 |
+| [ADR 0002](docs/decisions/0002-go-fuse-v3.md)、[ADR 0003](docs/decisions/0003-sqlite-and-derived-attributes.md) | FUSE、数据库及派生属性；[ADR 0001](docs/decisions/0001-go-and-cgofuse.md) 保留历史 |
 
 项目采用独立分支开发，经 PR 审核及验证后合并至 main。开源许可证尚待 Owner 确认。

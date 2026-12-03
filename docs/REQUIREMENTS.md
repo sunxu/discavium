@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | R-001 | 管理操作不得修改原始音乐档案。 | APPROVED |
 | R-002 | 原始音轨与新增标签、图片独立保存，通过 FUSE 提供组合后的文件。 | APPROVED |
-| R-003 | 开发语言为 Go，文件系统框架为 cgofuse。 | APPROVED |
+| R-003 | 开发语言为 Go，文件系统框架为 Go-FUSE v3；见 [ADR 0002](decisions/0002-go-fuse-v3.md)。 | APPROVED |
 | R-004 | 发行版与原始音乐档案为并列核心，独立登记和管理，按需建立或修正关联，不修改原件。详细原则见 [领域模型](DOMAIN_MODEL.md)。 | APPROVED |
 | R-005 | 独立建模 ReleaseGroup、Release、Disc、ReleaseTrack、Recording 及 Archive、OriginalFile、AudioAsset；第一版不独立建立 Mastering 实体，但允许保存母带信息和证据。详细规则见 [领域模型](DOMAIN_MODEL.md)。 | APPROVED |
 | R-006 | 原始档案按逻辑来源管理，不等同目录；不同来源原抓独立、文件身份与物理位置分离、备份不重复计入收藏、允许校验后的在线副本供音、多维完整性允许未知，并保护所有原件。详细规则见 [领域模型](DOMAIN_MODEL.md)。 | APPROVED |
