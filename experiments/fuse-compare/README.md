@@ -116,3 +116,20 @@ python3 version_smoke.py ./probe evidence/stale-shrink.json --invalidate --notif
 第七轮仅验证同进程同路径 A→B（增长/缩短），两虚拟文件中 unchanged 始终复用同一预生成 flacView 引用，管理侧 prepare 不修改当前挂载。普通文件 Open/Release gate 阻止忙碌刷新并拒绝 draining 中的新 Open；Linux 正常 fusermount3 -u、macOS syscall.Unmount(path,0)，不调用会先关闭通道并尝试强制卸载的 FSKit Unmount；Windows gate 排空后才调用 WinFsp Unmount（该调用本身并非安全卸载保证）。打开旧文件时刷新必须拒绝，旧内容继续可读；关闭后正常卸载，注入一次确定性失败（不模拟真实 OS 挂载错误），保持未挂载状态及待发布 B，重试同路径挂载，检查新/未改文件完整字节、大小、随机读取、EOF、PCM、原件与卸载。无强制卸载成功判定。只验证普通文件 fixture，不证明目录/mmap/隐含 OS 句柄或并发发布竞态的安全性。复用的是已生成内存视图，不是持久化缓存或真实 10 万首属性索引；实际派生属性存储未冻结。macOS 托管 CI 核心/编译，实挂需 Owner 已批准 FSKit 本机。
 
 本地复用固定测试构建后执行 `python3 remount_smoke.py ./probe evidence/remount-grow.json` 和 `python3 remount_smoke.py ./probe evidence/remount-shrink.json --shrink`。不启用动态版本切换。失败保留证据，不降低验收，不启动 MVP。
+
+### 第七轮结果：Linux/Windows PASS，macOS 待实挂（2026-12-04）
+
+固定运行 [47190261142](https://github.com/sunxu/discavium/actions/runs/47190261142)，b47ab265d3c3，3/3 CI 成功；Linux/Windows 各增长及缩短一组，各 53/53 检查通过，共 212 项。日志均显示同一进程 A 挂载→打开文件时 REFRESH_REFUSED EBUSY→旧内容保持→正常卸载→注入失败 pending=B→同路径 B 挂载；新旧长度 353255↔369640 B，未改文件复用 a 内存视图、大小、字节、EOF、PCM、原件及最终卸载通过。[Linux](https://github.com/sunxu/discavium/actions/runs/47190261142/artifacts/15767167520)、[Windows](https://github.com/sunxu/discavium/actions/runs/47190261142/artifacts/15768620906)、[macOS 编译](https://github.com/sunxu/discavium/actions/runs/47190261142/artifacts/15766734599)。macOS 仅核心/编译，仍需本机真实挂载。
+
+```bash
+git fetch origin experiment/fuse-safe-remount
+git checkout --detach b47ab265d3c398b6bf57592efc4a85b23f13a6a9
+cd experiments/fuse-compare
+mkdir -p evidence
+CGO_ENABLED=0 go build -mod=mod -tags gofusebackend -o probe .
+go version -m probe | tee evidence/remount-build.txt
+python3 remount_smoke.py ./probe evidence/remount-grow.json
+python3 remount_smoke.py ./probe evidence/remount-shrink.json --shrink
+```
+
+不重复调试动态发布，不把 gate 普通文件测试等同于所有 OS 句柄、目录/mmap 安全证明。故障注入验证状态恢复而非真实系统挂载故障，缓存仅为同进程引用复用；具体持久属性实现待确认。继续独立 SQLite 无 CGO 驱动有限实验，正式 Go+cgofuse ADR、MVP 暂停不变。
