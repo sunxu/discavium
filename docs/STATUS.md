@@ -17,7 +17,7 @@ M0，完整产品业务需求基线 v1.0 已收口（36 项 APPROVED，D1–D203
 | 虚拟曲库 | R-401 至 R-408（8） | [虚拟曲库](requirements/VIRTUAL_LIBRARY.md) |
 | 系统管理 | R-501 至 R-503（3） | [管理与运维](requirements/MANAGEMENT.md)，D184–D203 |
 
-F01–F09 文档一致性整理见 [统一业务基线](BUSINESS_BASELINE.md)；验收场景与追踪见 [验收标准](ACCEPTANCE.md)。保留决策编号及 Git 历史，不将业务规则确认为实现方案。
+F01–F09 文档一致性整理见 [统一业务基线](BUSINESS_BASELINE.md)；验收场景与追踪见 [验收标准](ACCEPTANCE.md)。保留决策编号及 Git 历史，不将业务规则确认为实现方案。Owner 已确认仅对元数据、识别与证据、重复文档实施有限收敛；具体工程边界见 [技术架构 §6](ARCHITECTURE.md#6-有限收敛约束approved)，文档权威规则见 [统一业务基线 §1](BUSINESS_BASELINE.md#1-文档权威与不变量)。其他候选架构及路线不变。
 
 ## 3. 工程约束
 
