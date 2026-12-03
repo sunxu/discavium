@@ -30,7 +30,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 | [音乐元数据标准](docs/requirements/METADATA_STANDARD.md) | Work、字段、署名、多语言、分析及输出映射 |
 | [外部数据源需求](docs/requirements/EXTERNAL_SOURCES.md) | 来源能力、身份映射、协作、缓存同步及授权 |
 | [自动识别与音频关联需求](docs/requirements/IDENTIFICATION.md) | 分层识别、证据门槛、PCM 比较、复用及纠错 |
-| [虚拟曲库需求](docs/requirements/VIRTUAL_LIBRARY.md) | 只读视图、动态合成、随机读取与兼容性 |
+| [虚拟曲库需求](docs/requirements/VIRTUAL_LIBRARY.md) | 只读视图、格式能力、分轨、动态合成、导出及真实兼容性 |
 | [管理与运维需求](docs/requirements/MANAGEMENT.md) | Web UI、任务、配置、安全及备份恢复 |
 | [技术架构](docs/ARCHITECTURE.md) | 技术选型及实现方向 |
 | [开发路线](docs/ROADMAP.md) | 阶段、依赖与进入条件 |

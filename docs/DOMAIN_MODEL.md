@@ -235,7 +235,7 @@ Discogs、MusicBrainz、AcoustID、AccurateRip、数字商店及厂牌等可作�
 
 元数据管理业务原则及外部数据源可扩展性已确认（R-010），详见 [元数据管理需求](requirements/METADATA.md)。
 
-FUSE 虚拟曲库业务原则已确认（R-011），详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)。
+FUSE 虚拟曲库业务原则及详细规则已确认（R-011、R-401 至 R-408、D164–D183），详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；格式能力、视图及读取快照、分轨边界、导出与兼容性规则不冻结实现。
 
 Web 管理与运维业务原则已确认（R-012），详见 [管理与运维需求](requirements/MANAGEMENT.md)。
 
