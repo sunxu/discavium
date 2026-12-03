@@ -13,7 +13,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 
 已确认使用 Go 和 cgofuse。其他技术及功能边界以项目文档中的确认状态为准。
 
-当前处于需求细化阶段，尚未开展业务代码开发；暂无可安装版本。
+当前总体业务需求原则已完成本轮确认，仍处于 M0；Owner 已决定暂不推进 MVP。尚未授权或开展业务代码开发，暂无可安装版本。
 
 ## 项目文档
 
@@ -26,6 +26,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 | [扫描与导入需求](docs/requirements/ARCHIVE_SCAN.md) | 原地扫描、档案登记、增量更新及校验规则 |
 | [元数据管理需求](docs/requirements/METADATA.md) | 分层元数据、可扩展数据源、标签及图片管理 |
 | [虚拟曲库需求](docs/requirements/VIRTUAL_LIBRARY.md) | 只读视图、动态合成、随机读取与兼容性 |
+| [管理与运维需求](docs/requirements/MANAGEMENT.md) | Web UI、任务、配置、安全及备份恢复 |
 | [技术架构](docs/ARCHITECTURE.md) | 技术选型及实现方向 |
 | [开发路线](docs/ROADMAP.md) | 阶段、依赖与进入条件 |
 | [当前状态](docs/STATUS.md) | 已确认事项、待决问题及下一步 |
