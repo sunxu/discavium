@@ -104,3 +104,11 @@ python3 version_smoke.py ./probe evidence/stale-shrink.json --invalidate --notif
 ```
 
 提交两个 JSON 和对应 mount.log；NotifyEntry 错误按实际记录，不能忽略任何验收失败。候选未测试并发发布竞态、播放器行为或长期资源。D52/D176/§9.4 未修订，原快照语义仍 HOLD，候选通过不等于正式变更批准。下一步独立执行有限资源重复负载测量，不将其作为解决 macOS 或版本语义风险的替代证据。
+
+### 第五轮 macOS 实挂结果：FAIL，候选跨平台语义 HOLD（2026-12-04）
+
+Owner 提供 macOS 26.6.2 arm64 两组实挂结果（增长与缩短），均在 stale_immediate 失败。两组前四项检查通过，发布后的旧句柄 offset 0 读取成功返回 64 B，SHA256 均为 5804d0723a828eeff33afd033972129df137a92be8ba4bbf4ff224ff3c988638。该范围包含共有 FLAC 头部，不能仅凭相同摘要判定返回哪一版。日志均显示 VERSION_NOTIFY status=function not implemented、VERSION_PUBLISHED，无 STALE_REJECT READ；支持上层缓存绕过用户态回调的解释，但未做完整 FUSE 协议追踪。新路径大小、新句柄内容、EOF 等后续检查未执行。证据来自 Owner 本地输出，未独立核验构建哈希。
+
+固定上游 fskit/fskit_darwin.go MountRaw 文档明确通知不支持并返回 ENOSYS。macFUSE 官方 [FUSE Backends](https://github.com/macfuse/macfuse/wiki/FUSE-Backends) 亦列出通知及多项传统挂载选项未实现。[macFUSE issue #1222](https://github.com/macfuse/macfuse/issues/1222) 为 2026-10-20 公开报告（检索时 open）：同 macFUSE 5.5.0 FSKit，libfuse3 和 cgofuse 均有外部尺寸变化异常，报告者尝试 TTL、direct_io、keep_cache、路径失效、版本 inode 未解决，重新挂载恢复。不是本项目新句柄失败的直接证据，也不是上游已修复或所有实现都失败的结论。
+
+裁决：停止无证据反复调参；Linux/Windows 旧句柄失效候选 PASS 保留，macOS FAIL，三平台动态发布未闭环。建议 Owner 考虑 macOS 会话级不可变挂载快照、显式安全卸载重挂发布新版本，或等待上游支持；必须验证新挂载实际 FLAC/大小/EOF/PCM，不把关闭旧句柄自动等同缓存清除。不可变挂载会改变发布时机及用户体验，需另行批准。不得默认启用 kext、降低安全策略或强制卸载生产挂载；原 D52/D176/§9.4、ADR/main 不变。独立资源测试可继续留证，不替代一致性验收。
