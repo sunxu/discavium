@@ -32,6 +32,7 @@ func parseName(s, prefix, suffix string, count int) (int, bool) {
 var controlled bool
 var traceVersion bool
 var notifyVersion bool
+var invalidateOldVersion bool
 var publishNotify func()
 func stopOnInput(unmount func()) {
  if !controlled { return }
@@ -52,7 +53,7 @@ func stopOnInput(unmount func()) {
  }()
 }
 
-// 仅实验模式：固定源文件与元数据快照；不实现版本更新或缓存失效。
+// 仅实验模式：固定源文件与两个预生成版本；原子引用切换。
 var audioView *flacView
 var nextAudioView *flacView
 var currentAudioView atomic.Pointer[flacView]
@@ -63,6 +64,7 @@ func main() {
  flag.BoolVar(&controlled,"control",false,"通过标准输入请求卸载")
  flag.BoolVar(&traceVersion,"version-trace",false,"记录版本属性回调")
  flag.BoolVar(&notifyVersion,"version-notify",false,"发布时尝试目录项失效通知")
+ flag.BoolVar(&invalidateOldVersion,"version-invalidate-old",false,"发布后拒绝旧节点的属性、打开及读取操作")
  source:=flag.String("flac-source","","实验 FLAC 原件")
  cover:=flag.String("flac-cover","","替换封面 PNG")
  title:=flag.String("flac-title","Discavium 虚拟标题","替换标题")

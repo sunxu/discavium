@@ -15,6 +15,16 @@ import (
 type flacRoot struct{ fs.Inode; view *flacView }
 type flacNode struct{ fs.Inode; view *flacView }
 
+// 发布前已进入的回调可完成旧版读取；发布后进入的旧节点回调明确失败。
+// 不返回旧节点的大小，避免向 Windows 共享属性缓存写入旧值。
+func(n *flacNode) stale(op string)bool{
+ if invalidateOldVersion && currentAudioView.Load()!=n.view{
+  if traceVersion{log.Printf("STALE_REJECT op=%s size=%d",op,n.view.size)}
+  return true
+ }
+ return false
+}
+
 func(n *flacRoot) Getattr(ctx context.Context,h fs.FileHandle,out *fuse.AttrOut)syscall.Errno{
  out.Mode=fuse.S_IFDIR|0555;out.Nlink=2;return 0
 }
@@ -36,17 +46,20 @@ func(n *flacRoot) Lookup(ctx context.Context,name string,out *fuse.EntryOut)(*fs
  return n.NewInode(ctx,&flacNode{view:view},attr),0
 }
 func(n *flacNode) Getattr(ctx context.Context,h fs.FileHandle,out *fuse.AttrOut)syscall.Errno{
+ if n.stale("GETATTR"){return syscall.EIO}
  out.Mode=fuse.S_IFREG|0444;out.Nlink=1;out.Size=uint64(n.view.size)
  if traceVersion{log.Printf("GETATTR size=%d",n.view.size)}
  return 0
 }
 func(n *flacNode) Open(ctx context.Context,flags uint32)(fs.FileHandle,uint32,syscall.Errno){
+ if n.stale("OPEN"){return nil,0,syscall.EIO}
  if flags&3!=0{return nil,0,syscall.EROFS}
  if traceVersion{log.Printf("OPEN size=%d",n.view.size)}
  if nextAudioView!=nil{return nil,fuse.FOPEN_DIRECT_IO,0}
  return nil,0,0
 }
 func(n *flacNode) Read(ctx context.Context,h fs.FileHandle,dest []byte,off int64)(fuse.ReadResult,syscall.Errno){
+ if n.stale("READ"){return nil,syscall.EIO}
  if off<0{return nil,syscall.EINVAL}
  count,err:=n.view.ReadAt(dest,off)
  if err!=nil&&err!=io.EOF{return nil,syscall.EIO}

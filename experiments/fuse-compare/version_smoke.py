@@ -8,7 +8,9 @@ output=pathlib.Path(sys.argv[2]).resolve()
 output.parent.mkdir(parents=True,exist_ok=True)
 win=platform.system()=="Windows"
 notify="--notify" in sys.argv[3:]
-result={"platform":platform.platform(),"status":"FAIL","phase":"prepare","checks":[],"notify":notify}
+invalidate="--invalidate" in sys.argv[3:]
+shrink="--shrink" in sys.argv[3:]
+result={"platform":platform.platform(),"status":"FAIL","phase":"prepare","checks":[],"notify":notify,"invalidate":invalidate,"shrink":shrink}
 def run(*args):
     return subprocess.check_output(args,stderr=subprocess.PIPE)
 def png():
@@ -20,7 +22,9 @@ def check(name,ok):
     if not ok:raise AssertionError(name)
 def sha(b):return hashlib.sha256(b).hexdigest()
 def handle_info(fp):
-    info={"fstat":os.fstat(fp.fileno()).st_size}
+    info={}
+    try:info["fstat"]=os.fstat(fp.fileno()).st_size
+    except OSError as exc:info["fstat_error"]=repr(exc)
     if win:
         import ctypes, msvcrt
         from ctypes import wintypes
@@ -33,6 +37,22 @@ def handle_info(fp):
             info["native_size"]=size.value
         else:info["native_error"]=ctypes.get_last_error()
     return info
+def stale_read(fp,pos):
+    # 必须在旧、新文件共同的有效区间内明确报错，不接受空字节假 EOF。
+    fp.seek(pos)
+    try:
+        got=fp.read(64)
+    except OSError as exc:
+        result.setdefault("stale_errors",[]).append({"offset":pos,"error":repr(exc)})
+        return True
+    result.setdefault("stale_unexpected_reads",[]).append({"offset":pos,"length":len(got),"sha256":sha(got)})
+    return False
+def current_size(info,size):
+    return all(info.get(k)==size for k in (["fstat","native_size"] if win else ["fstat"]))
+def stale_attr_safe(info,size):
+    # 已失效句柄的 OS 缓存属性可能仍可读；仅允许明确错误或当前版本大小。
+    # 不允许成功返回过时大小，且每次探测后都必须重新检查新句柄。
+    return all((info.get(k)==size if k in info else err in info) for k,err in ([("fstat","fstat_error"),("native_size","native_error")] if win else [("fstat","fstat_error")]))
 def pcm(path):
     return run("flac","-d","-s","-c","--force-raw-format","--endian=little","--sign=signed",str(path))
 with tempfile.TemporaryDirectory(prefix="discavium-version-") as tmp:
@@ -48,6 +68,7 @@ with tempfile.TemporaryDirectory(prefix="discavium-version-") as tmp:
     title1="Version A"
     # 保持明显的头部长度差异，同时低于 Windows CreateProcess 命令行上限。
     title2="Version B "+"updated-"*2048
+    if shrink:title1,title2=title2,title1
     args=["-flac-source",str(source),"-flac-cover",str(cover),"-flac-title",title1]
     a=run(binary,*args,"-emit-flac")
     b=run(binary,"-flac-source",str(source),"-flac-cover",str(cover),"-flac-title",title2,"-emit-flac")
@@ -67,7 +88,7 @@ with tempfile.TemporaryDirectory(prefix="discavium-version-") as tmp:
     try:
         result["phase"]="mount"
         with log.open("w",encoding="utf-8") as out:
-            proc=subprocess.Popen([binary,"-mount",mount,"-control",*args,"-flac-next-title",title2,"-version-trace",*(["-version-notify"] if notify else [])],stdin=subprocess.PIPE,stdout=out,stderr=subprocess.STDOUT,text=True)
+            proc=subprocess.Popen([binary,"-mount",mount,"-control",*args,"-flac-next-title",title2,"-version-trace",*(["-version-notify"] if notify else []),*(["-version-invalidate-old"] if invalidate else [])],stdin=subprocess.PIPE,stdout=out,stderr=subprocess.STDOUT,text=True)
             for _ in range(150):
                 if proc.poll() is not None:raise RuntimeError("挂载进程提前退出")
                 if track.is_file():break
@@ -87,6 +108,9 @@ with tempfile.TemporaryDirectory(prefix="discavium-version-") as tmp:
                     if proc.poll() is not None:raise RuntimeError("发布期间进程退出")
                     time.sleep(.05)
                 else:raise RuntimeError("未确认版本发布")
+                if invalidate:
+                    result["phase"]="stale_immediate"
+                    check("stale read immediately after publication",stale_read(old,0))
                 # WinFsp 本身有 1000 ms 属性缓存；限定 3 s 可见窗口。
                 # 等待自然过期，不在测试中清空 OS 缓存。
                 result["phase"]="new_lookup"
@@ -98,24 +122,45 @@ with tempfile.TemporaryDirectory(prefix="discavium-version-") as tmp:
                 result["phase"]="both_open"
                 with track.open("rb",buffering=0) as new:
                     check("new full read",new.read()==b)
-                    # 两个句柄交错读取，不以重新打开代替原句柄。
-                    for pos,n in [(0,512),(len(a)//2,4096),(len(a)-7,50),(len(b)-15,50)]:
-                        old.seek(pos);check("old range "+str(pos),old.read(n)==a[pos:pos+n])
-                        new.seek(pos);check("new range "+str(pos),new.read(n)==b[pos:pos+n])
-                    # 记录两句柄的 fstat 和 Windows 原生句柄大小。失败时额外采样
-                    # 缓存自然过期后的值，但不允许后续采样覆盖初次失败。
-                    old_info=handle_info(old);new_info=handle_info(new)
-                    result["handle_sizes"]={"old":old_info,"new":new_info}
-                    old_ok=all(old_info.get(k)==len(a) for k in (["fstat","native_size"] if win else ["fstat"]))
-                    new_ok=all(new_info.get(k)==len(b) for k in (["fstat","native_size"] if win else ["fstat"]))
-                    if not (old_ok and new_ok):
-                        time.sleep(1.2)
-                        result["after_cache_expiry"]={"old":handle_info(old),"new":handle_info(new)}
-                    check("old fstat",old_ok)
-                    check("new fstat",new_ok)
-                    check("old seek end",old.seek(0,os.SEEK_END)==len(a) and old.read(1)==b"")
-                    check("new seek end",new.seek(0,os.SEEK_END)==len(b) and new.read(1)==b"")
-                    old.seek(0);check("old full after publish",old.read()==a)
+                    if invalidate:
+                        # 旧句柄保持打开，穿越两次 Windows 属性缓存自然过期。
+                        # 每次先访问旧属性/内容，再验证新句柄与路径。
+                        for iteration in range(3):
+                            if iteration:time.sleep(1.2)
+                            for pos in (0,min(len(a),len(b))//2):
+                                check(f"stale read {iteration}:{pos}",stale_read(old,pos))
+                            old_info=handle_info(old)
+                            new_info=handle_info(new)
+                            result.setdefault("attribute_samples",[]).append({"iteration":iteration,"old":old_info,"new":new_info})
+                            check(f"stale attributes safe {iteration}",stale_attr_safe(old_info,len(b)))
+                            check(f"new attributes {iteration}",current_size(new_info,len(b)))
+                            check(f"new path size {iteration}",track.stat().st_size==len(b))
+                            for pos,n in [(0,512),(len(b)//2,4096),(len(b)-7,50)]:
+                                new.seek(pos);check(f"new range {iteration}:{pos}",new.read(n)==b[pos:pos+n])
+                            check(f"new seek end {iteration}",new.seek(0,os.SEEK_END)==len(b) and new.read(1)==b"")
+                            with track.open("rb",buffering=0) as fresh:
+                                check(f"fresh attributes {iteration}",current_size(handle_info(fresh),len(b)))
+                                check(f"fresh full read {iteration}",fresh.read()==b)
+                        new.seek(0);check("new full after stale probes",new.read()==b)
+                    else:
+                        # 两个句柄交错读取，不以重新打开代替原句柄。
+                        for pos,n in [(0,512),(len(a)//2,4096),(len(a)-7,50),(len(b)-15,50)]:
+                            old.seek(pos);check("old range "+str(pos),old.read(n)==a[pos:pos+n])
+                            new.seek(pos);check("new range "+str(pos),new.read(n)==b[pos:pos+n])
+                        # 记录两句柄的 fstat 和 Windows 原生句柄大小。失败时额外采样
+                        # 缓存自然过期后的值，但不允许后续采样覆盖初次失败。
+                        old_info=handle_info(old);new_info=handle_info(new)
+                        result["handle_sizes"]={"old":old_info,"new":new_info}
+                        old_ok=all(old_info.get(k)==len(a) for k in (["fstat","native_size"] if win else ["fstat"]))
+                        new_ok=all(new_info.get(k)==len(b) for k in (["fstat","native_size"] if win else ["fstat"]))
+                        if not (old_ok and new_ok):
+                            time.sleep(1.2)
+                            result["after_cache_expiry"]={"old":handle_info(old),"new":handle_info(new)}
+                        check("old fstat",old_ok)
+                        check("new fstat",new_ok)
+                        check("old seek end",old.seek(0,os.SEEK_END)==len(a) and old.read(1)==b"")
+                        check("new seek end",new.seek(0,os.SEEK_END)==len(b) and new.read(1)==b"")
+                        old.seek(0);check("old full after publish",old.read()==a)
                 check("reopen new",track.read_bytes()==b)
                 check("new PCM",pcm(track)==raw)
             check("source unchanged",source.read_bytes()==before)
