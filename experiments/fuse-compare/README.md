@@ -11,3 +11,24 @@ Owner 授权的独立实验；关联 R-003、R-011、R-401、R-407 与 ADR 0001�
 第一轮固定运行 [47172050643](https://github.com/sunxu/discavium/actions/runs/47172050643)，六个构建及 Linux 挂载任务全部成功。Linux 10 万文件、8 并发：cgofuse 四轮 stat 22.919 s，Go-FUSE 19.591 s；分层枚举 481/864 ms，平铺 424/872 ms；记录的 VmHWM 最大 28328/105204 kB，采样线程最大 20/10。两套原型不同的 inode、目录枚举、缓存机制及固定执行顺序不支持隔离 CGO 开销或作普适性能结论；第二轮并非严格热缓存。原始证据 [Linux artifact](https://github.com/sunxu/discavium/actions/runs/47172050643/artifacts/15759387889)。
 
 第二轮在独立分支尝试 Windows 两后端 WinFsp 及 macOS Go-FUSE FSKit 真实挂载，复用合成目录和固定字节。仅安装官方签名运行依赖，不降低 macOS 启动安全策略、不绕过扩展批准、不打开 Windows 测试签名模式。若环境需人工批准或安装失败，结果保留失败/阻塞；不推定后端不支持真实设备。Windows Runner 测试不代表非管理员用户安装或普通用户挂载已经验证。macOS cgofuse 仍保留真实设备专项（不尝试默认 kext 路线）。不启动 Linux 更大规模压测、FLAC、GUI 或正式产品开发。
+
+## 第二轮结果及唯一待解阻塞
+
+固定运行 [47173187836](https://github.com/sunxu/discavium/actions/runs/47173187836)，提交 `5c2d014b8020`。Windows Server 2025 + WinFsp 2.2.26323，cgofuse 与 Go-FUSE 均无 CGO 构建并通过实际挂载、根目录及单子目录枚举、100 个固定文件的属性/随机读取/EOF、写入打开拒绝、不存在路径及卸载验证。就绪耗时分别约 219、203 ms，独立 Runner 单次记录，不作性能优劣依据。证据：[cgofuse](https://github.com/sunxu/discavium/actions/runs/47173187836/artifacts/15758308311)、[Go-FUSE](https://github.com/sunxu/discavium/actions/runs/47173187836/artifacts/15757683869)。
+
+macOS 15.8.2 arm64，macFUSE 5.5.0 安装、Go-FUSE 无 CGO 编译成功，实际挂载阶段退出 1：`fskit: macFUSE FSKit extension is not approved`。判定环境 BLOCKED（原 CI 任务仍为 failure），不是后端功能 PASS 或已证明不支持。证据：[macOS](https://github.com/sunxu/discavium/actions/runs/47173187836/artifacts/15759202739)。不重复相同托管 Runner，不降低系统启动安全策略、不绕过扩展授权。
+
+下一步只在可交互的真实 Mac 上验证 Go-FUSE FSKit；使用已批准 macFUSE 5.3.0+（本轮安装版本 5.5.0），普通用户运行。若尚未批准，由设备所有者在系统设置 → 通用 → 登录项与扩展 → 文件系统扩展中启用 macFUSE，必要时先打开其注册应用；不启用传统 kext 或降低安全策略。以下命令以已安装 Go 1.25.14 或兼容 Go 版本、Python 3 及已授权框架为前提：
+
+```bash
+git clone --branch experiment/fuse-desktop-smoke --single-branch https://github.com/sunxu/discavium.git discavium-fuse-test
+cd discavium-fuse-test
+git checkout --detach 5c2d014b8020b14a710f1a7c033243dac751de1e
+cd experiments/fuse-compare
+mkdir -p evidence
+CGO_ENABLED=0 go build -mod=mod -tags gofusebackend -o probe .
+go version -m probe | tee evidence/build.txt
+python3 desktop_smoke.py ./probe evidence/result.json
+```
+
+提交 evidence/result.json 与 evidence/result.mount.log（可脱敏绝对路径）供审阅。若挂载通过，再针对实际 FLAC 合成、版本更新及缓存一致性验证；若失败，先定位具体原因。当前两个候选均保留，Go-FUSE 为优先验证对象，ADR 0001、正式 main 与 MVP 授权均不变。实验尚未证明普通用户安装、完整只读写保护、GUI、长期资源稳定性或生产可用性。
