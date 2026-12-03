@@ -1,0 +1,68 @@
+name: FUSE 桌面挂载冒烟
+on:
+  push:
+    branches: [experiment/fuse-desktop-smoke]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            backend: cgobackend
+          - os: windows-2025
+            backend: gofusebackend
+          - os: macos-15
+            backend: gofusebackend
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/fuse-compare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.14'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 准备证据目录
+        run: mkdir -p evidence
+      - name: Windows 安装 WinFsp
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install winfsp --version=2.2.26323 -y --no-progress 2>&1 | Tee-Object -FilePath evidence/winfsp-install.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          whoami /all | Out-File evidence/windows-identity.txt
+      - name: macOS 安装 macFUSE
+        if: runner.os == 'macOS'
+        run: |
+          set -euxo pipefail
+          sw_vers | tee evidence/os.txt
+          brew install --cask macfuse 2>&1 | tee evidence/macfuse-install.txt
+          brew list --cask --versions macfuse | tee evidence/macfuse-version.txt
+          pluginkit -m -A -D -i io.macfuse.app.fsmodule.macfuse > evidence/fskit-registration.txt 2>&1 || true
+      - name: 构建及挂载测试
+        env:
+          BACKEND: ${{ matrix.backend }}
+          CGO_ENABLED: '0'
+        run: |
+          set -euxo pipefail
+          bin=probe
+          if [[ "$RUNNER_OS" == Windows ]]; then bin=probe.exe; fi
+          go build -mod=mod -tags "$BACKEND" -o "$bin" .
+          go version -m "$bin" | tee evidence/build.txt
+          python desktop_smoke.py "./$bin" evidence/result.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-${{ matrix.os }}-${{ matrix.backend }}
+          path: experiments/fuse-compare/evidence
+          if-no-files-found: warn

@@ -4,6 +4,8 @@ import (
  "flag"
  "fmt"
  "log"
+ "os"
+ "bufio"
  "strconv"
  "strings"
 )
@@ -24,9 +26,19 @@ func parseName(s, prefix, suffix string, count int) (int, bool) {
  return n,s==fileName(n)
 }
 
+// 仅实验控制：收到一行标准输入后主动卸载，供桌面系统冒烟测试使用。
+var controlled bool
+func stopOnInput(unmount func()) {
+ if !controlled { return }
+ go func(){
+  if _,err:=bufio.NewReader(os.Stdin).ReadString('\n');err==nil {unmount()}
+ }()
+}
+
 func main() {
  path:=flag.String("mount","","挂载目录")
  flat:=flag.Bool("flat",false,"单目录 100000 个文件")
+ flag.BoolVar(&controlled,"control",false,"通过标准输入请求卸载")
  flag.Parse()
  if *path=="" {log.Fatal("必须指定挂载目录")}
  if err:=mount(*path,*flat);err!=nil {log.Fatal(err)}

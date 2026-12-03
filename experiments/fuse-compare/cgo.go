@@ -67,6 +67,7 @@ func (s *synthetic) Read(path string, buf []byte, off int64,fh uint64)int{
 func (s *synthetic) Release(path string,fh uint64)int{return 0}
 func mount(path string,flat bool)error{
  h:=fuse.NewFileSystemHost(&synthetic{flat:flat})
+ stopOnInput(func(){h.Unmount()})
  if !h.Mount(path,[]string{"-o","ro"}){return fmt.Errorf("挂载或运行失败")}
  return nil
 }
