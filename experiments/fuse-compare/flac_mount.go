@@ -22,14 +22,24 @@ func(n *flacRoot) Readdir(ctx context.Context)(fs.DirStream,syscall.Errno){
 }
 func(n *flacRoot) Lookup(ctx context.Context,name string,out *fuse.EntryOut)(*fs.Inode,syscall.Errno){
  if name!="track.flac"{return nil,syscall.ENOENT}
- out.Mode=fuse.S_IFREG|0444;out.Nlink=1;out.Size=uint64(n.view.size)
- return n.NewInode(ctx,&flacNode{view:n.view},fs.StableAttr{Mode:fuse.S_IFREG}),0
+ view:=n.view
+ if nextAudioView!=nil{view=currentAudioView.Load()}
+ out.Mode=fuse.S_IFREG|0444;out.Nlink=1;out.Size=uint64(view.size)
+ attr:=fs.StableAttr{Mode:fuse.S_IFREG}
+ if nextAudioView!=nil{
+  // 同一路径发布新 inode，旧打开句柄仍指向不可变版本。
+  attr.Ino=2
+  if view==nextAudioView{attr.Ino=3}
+ }
+ return n.NewInode(ctx,&flacNode{view:view},attr),0
 }
 func(n *flacNode) Getattr(ctx context.Context,h fs.FileHandle,out *fuse.AttrOut)syscall.Errno{
  out.Mode=fuse.S_IFREG|0444;out.Nlink=1;out.Size=uint64(n.view.size);return 0
 }
 func(n *flacNode) Open(ctx context.Context,flags uint32)(fs.FileHandle,uint32,syscall.Errno){
- if flags&3!=0{return nil,0,syscall.EROFS};return nil,0,0
+ if flags&3!=0{return nil,0,syscall.EROFS}
+ if nextAudioView!=nil{return nil,fuse.FOPEN_DIRECT_IO,0}
+ return nil,0,0
 }
 func(n *flacNode) Read(ctx context.Context,h fs.FileHandle,dest []byte,off int64)(fuse.ReadResult,syscall.Errno){
  if off<0{return nil,syscall.EINVAL}

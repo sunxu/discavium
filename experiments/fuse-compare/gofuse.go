@@ -58,7 +58,11 @@ func(n *file) Read(ctx context.Context,h fs.FileHandle,dest []byte,off int64)(fu
 func mount(path string,flat bool)error{
  ttl:=time.Second
  var root fs.InodeEmbedder=&directory{root:true,flat:flat}
- if audioView!=nil{root=&flacRoot{view:audioView}}
+ if audioView!=nil{
+  root=&flacRoot{view:audioView}
+  // 版本实验先验证最保守的零属性/目录 TTL，不作为生产缓存策略。
+  if nextAudioView!=nil{ttl=0}
+ }
  return platformMount(path,root,&fs.Options{
   MountOptions:fuse.MountOptions{Options:[]string{"ro"}},
   EntryTimeout:&ttl,AttrTimeout:&ttl,

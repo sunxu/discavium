@@ -55,3 +55,9 @@ python3 desktop_smoke.py ./probe evidence/result.json
 仅对 Go-FUSE v3 继续实验；复用现有挂载适配器及卸载控制。实验核心为 Go `io.ReaderAt` 动态头部 + 源压缩帧，固定源与元数据快照，不在挂载中物化完整文件。独立输出仅供外部解码器校验。真实合成样本为 44.1 kHz/16 bit、96 kHz/24 bit 双声道；替换标题及 RGB8 PNG 封面，保留 STREAMINFO、SEEKTABLE 与原始帧，检查精确文件大小、跨头部/帧边界及 EOF，8 并发固定随机读取，原始 PCM 和源文件字节不变。未知/复杂元数据类型、整轨 CUE、源外部变化及生产标签策略不在本轮范围。
 
 三平台运行纯 Go 核心单元测试；Linux 真实 FLAC 独立解码（flac CLI）及挂载测试。Windows/macOS 仅核心测试及构建，不将其视为挂载 FLAC 已通过。暂不测试缓存更新、长期资源、SQLite；待本轮证据通过后再推进。原有桌面冒烟及正式架构不变。
+
+## 第三轮结论与第四轮边界
+
+固定运行 [47178366885](https://github.com/sunxu/discavium/actions/runs/47178366885)，提交 ad6b9a47bd09，四任务全通过。两种真实 FLAC（44100/16、96000/24 双声道）在 Linux 上独立解码、挂载、每组 305 偏移读取、PCM、压缩帧及原件不变均 PASS；原头 8458 B，虚拟头 263 B，压缩帧完全一致。[原始证据](https://github.com/sunxu/discavium/actions/runs/47178366885/artifacts/15759849500)。macOS/Windows 只验证纯 Go 核心测试及编译。
+
+第四轮仅验证固定原件、同路径发布不同元数据大小的两个不可变 FLAC 版本。候选机制：版本化 inode、原句柄保留旧 inode，零属性/目录 TTL、Open 请求 DIRECT_IO；不构建通用版本管理或缓存系统。控制指令 next 只切换预生成头部引用。Linux/Windows 实挂后保留旧句柄，发布后 3 秒内要求路径属性及新打开文件指向新版本，交错随机读取、完整字节、fstat、SEEK_END/EOF、独立解码及原件保护均须通过。3 秒是实验可见性上限，不是产品需求或承诺；Windows 平台固定缓存不保证遵守 Go TTL/DIRECT_IO。macOS 仅编译；后续经授权环境实测。若失败，定位具体平台缓存/文件语义，不扩大业务实现。不覆盖源文件外部修改、连续多版本、目录重命名、长期资源或 GUI；不启动 MVP。

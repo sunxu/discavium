@@ -1,0 +1,72 @@
+name: FLAC 版本与缓存一致性
+on:
+  push:
+    branches: [experiment/flac-version-consistency]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  version:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/fuse-compare
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.14'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 编译及核心回归
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          bin=probe
+          if [[ "$RUNNER_OS" == Windows ]]; then bin=probe.exe; fi
+          go test -mod=mod -tags gofusebackend -count=1 -v . | tee evidence/unit.txt
+          go build -mod=mod -tags gofusebackend -o "$bin" .
+          go version -m "$bin" | tee evidence/build.txt
+      - name: Linux 运行依赖
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y flac fuse3
+      - name: Windows 运行依赖
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install winfsp --version=2.2.26323 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          choco install flac -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:ChocolateyInstall\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Linux 版本一致性
+        if: runner.os == 'Linux'
+        run: |
+          set -euxo pipefail
+          flac --version
+          timeout 180 python version_smoke.py ./probe evidence/version.json | tee evidence/run.txt
+      - name: Windows 版本一致性
+        if: runner.os == 'Windows'
+        run: |
+          set -euxo pipefail
+          flac --version
+          python version_smoke.py ./probe.exe evidence/version.json | tee evidence/run.txt
+      - name: macOS 挂载未验证
+        if: runner.os == 'macOS'
+        run: echo "BLOCKED - hosted FSKit approval; compile/core only" | tee evidence/mount-status.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flac-version-${{ matrix.os }}
+          path: experiments/fuse-compare/evidence
+          if-no-files-found: warn

@@ -9,6 +9,7 @@ import (
  "bufio"
  "strconv"
  "strings"
+ "sync/atomic"
 )
 
 // 合成目录：100 个目录，每目录 1000 文件，所有文件共享固定字节。
@@ -32,12 +33,25 @@ var controlled bool
 func stopOnInput(unmount func()) {
  if !controlled { return }
  go func(){
-  if _,err:=bufio.NewReader(os.Stdin).ReadString('\n');err==nil {unmount()}
+  scanner:=bufio.NewScanner(os.Stdin)
+  for scanner.Scan(){
+   switch scanner.Text(){
+   case "next":
+    if nextAudioView==nil{log.Print("VERSION_UNAVAILABLE");continue}
+    currentAudioView.Store(nextAudioView)
+    log.Print("VERSION_PUBLISHED")
+   case "stop":
+    unmount();return
+   default:log.Print("UNKNOWN_CONTROL")
+   }
+  }
  }()
 }
 
 // 仅实验模式：固定源文件与元数据快照；不实现版本更新或缓存失效。
 var audioView *flacView
+var nextAudioView *flacView
+var currentAudioView atomic.Pointer[flacView]
 
 func main() {
  path:=flag.String("mount","","挂载目录")
@@ -46,6 +60,7 @@ func main() {
  source:=flag.String("flac-source","","实验 FLAC 原件")
  cover:=flag.String("flac-cover","","替换封面 PNG")
  title:=flag.String("flac-title","Discavium 虚拟标题","替换标题")
+ nextTitle:=flag.String("flac-next-title","","实验第二版标题，启用版本切换")
  emit:=flag.Bool("emit-flac",false,"将测试视图输出到标准输出，不挂载")
  flag.Parse()
  if *source!="" {
@@ -54,6 +69,10 @@ func main() {
   st,err:=f.Stat();if err!=nil{log.Fatal(err)}
   picture,err:=os.ReadFile(*cover);if err!=nil{log.Fatal(err)}
   audioView,err=newFLACView(f,st.Size(),*title,picture);if err!=nil{log.Fatal(err)}
+  currentAudioView.Store(audioView)
+  if *nextTitle!=""{
+   nextAudioView,err=newFLACView(f,st.Size(),*nextTitle,picture);if err!=nil{log.Fatal(err)}
+  }
   if *emit{
    if _,err=io.Copy(os.Stdout,io.NewSectionReader(audioView,0,audioView.size));err!=nil{log.Fatal(err)}
    return
