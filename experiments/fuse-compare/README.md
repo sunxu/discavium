@@ -32,3 +32,20 @@ python3 desktop_smoke.py ./probe evidence/result.json
 ```
 
 提交 evidence/result.json 与 evidence/result.mount.log（可脱敏绝对路径）供审阅。若挂载通过，再针对实际 FLAC 合成、版本更新及缓存一致性验证；若失败，先定位具体原因。当前两个候选均保留，Go-FUSE 为优先验证对象，ADR 0001、正式 main 与 MVP 授权均不变。实验尚未证明普通用户安装、完整只读写保护、GUI、长期资源稳定性或生产可用性。
+
+## macOS 本地验证结果（Owner 提供，2026-12-04）
+
+环境：macOS 26.6.2 (25G83) arm64，macFUSE 5.5.0；沿用上述实验。初次挂载 `mount(8) returned 69`，系统日志显示扩展启动失败（ExtensionKit Code=2 / NSCocoaErrorDomain Code=4099），pluginkit 最初仅列出 3 个 Apple 模块。重新注册 macfuse.app 后，两个 macFUSE 模块及正确 Parent Bundle 出现。随后 Owner 提供如下成功结果（去除本机绝对路径，重复 JSON 只计一次）：
+
+```json
+{
+  "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "status": "PASS",
+  "phase": "complete",
+  "mount_ms": 816.3161249976838
+}
+```
+
+按现有 desktop_smoke.py 通过标准，覆盖实际挂载、目录枚举、100 个文件属性/固定字节随机读取、EOF、写入打开拒绝、不存在路径及卸载。此为 Owner 提供的本地运行证据，不是 CI 结果；未独立核实本机二进制哈希、构建信息或完整日志，不将重复输出视为独立运行。注册修复后通过支持环境异常判断，但不单独证明 ExtensionKit 故障的唯一根因。原 macOS 托管 CI 仍为失败/授权阻塞。部署须明确 FSKit 注册、授权与挂载故障诊断，不将无 CGO 等同无运行依赖。
+
+阶段结论：Go-FUSE v3 三平台基础编译及挂载已有证据（Linux/Windows CI，macOS Owner 本地），优先进入有限正确性验证；cgofuse macOS 实挂未验证。后续重点为分轨 FLAC 动态标签合成、随机读取及 PCM 一致性，随后验证已打开句柄与新打开文件的版本及内核缓存边界（尤其 FSKit 通知限制）。不据此判定生产就绪或全面性能胜出；尚未验证长时稳定性、GUI、完整写保护及其他 macOS 版本。保留 ADR 0001、正式 main 及 MVP 暂停状态，等待进一步实验及 Owner 选型确认。
