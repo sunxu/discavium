@@ -85,3 +85,22 @@ python3 desktop_smoke.py ./probe evidence/result.json
 授权仅为候选实验，不改变 D52/D176/§9.4 或 ADR 0001。沿用原分轨 FLAC、两个版本、同路径、版本化 inode、零 TTL 与 DIRECT_IO。原子发布后，旧节点后续进入的 GETATTR/OPEN/READ 返回 EIO（已进入的读取允许完成旧字节；不能返回混合字节），不再向属性缓存提交旧大小。使用现有 NotifyEntry 加速发布，不以通知成功代替正确性；FSKit 实际支持待验证。旧 OS 句柄不会被强制关闭。
 
 Linux 与 Windows 对元数据增长、缩短分别真实挂载。发布 ACK 后立即要求旧句柄有效区间读取显式错误（不得成功返回旧/新字节或假 EOF）；旧句柄持续打开，跨两次 1.2 s 缓存过期，交错探测旧属性、旧读取、新属性、路径大小、新随机读取、新 SEEK_END/EOF 及新打开完整字节。旧属性允许 OS 明确报错或返回已发布版本大小（缓存可能绕过用户态回调，不承诺旧 fstat 必然报错），不得成功返回过时大小或污染新属性。独立 PCM、原件不变、卸载仍需通过。3 秒路径可见窗口保持不变，不代表发布瞬间所有 OS 缓存已刷新。macOS CI 仅编译与核心回归。尚未测试并发发布、已进入回调竞态、GUI/播放器及长期资源；不把候选语义 PASS 等同原快照要求 PASS。保留原失败证据和原实验分支。若失败，保留实际诊断，不调整验收条件。
+
+### 第五轮结果：候选语义 Linux/Windows PASS（2026-12-04）
+
+固定运行 [47183682937](https://github.com/sunxu/discavium/actions/runs/47183682937)，提交 0e91d63cb541，3/3 CI 任务通过。Linux/Windows 各增长与缩短一组（353255↔369640 B），每组 46/46 检查通过，共 184 项。各组七次旧有效区间读取均明确报错；Linux 旧属性均 EIO，Windows 首次旧属性与新属性均为已发布大小，1.2/2.4 秒后旧属性 fstat/GetFileSizeEx 失败（原生 1117），新属性始终正确。新字节、EOF、PCM、原件及卸载 PASS。新版本可见单次约 Linux 50.6–50.8 ms、Windows 47 ms（含轮询）。[Linux 证据](https://github.com/sunxu/discavium/actions/runs/47183682937/artifacts/15764786420)、[Windows 证据](https://github.com/sunxu/discavium/actions/runs/47183682937/artifacts/15764386857)、[macOS 核心/编译](https://github.com/sunxu/discavium/actions/runs/47183682937/artifacts/15763063517)。
+
+macOS 实挂仍未验证，FSKit 不支持目录项通知的限制需保留，不能将 Linux/Windows PASS 推广到 macOS。Owner 可在已授权 macFUSE 5.5.0 环境，使用固定提交构建运行（需 Go、Python 3、flac CLI；不重复安装/注册已正常的 macFUSE）：
+
+```bash
+git fetch origin experiment/flac-stale-handle
+git checkout --detach 0e91d63cb541a1c11688b23e0a8da61a0bbe8ee2
+cd experiments/fuse-compare
+mkdir -p evidence
+CGO_ENABLED=0 go build -mod=mod -tags gofusebackend -o probe .
+go version -m probe | tee evidence/stale-build.txt
+python3 version_smoke.py ./probe evidence/stale-grow.json --invalidate --notify
+python3 version_smoke.py ./probe evidence/stale-shrink.json --invalidate --notify --shrink
+```
+
+提交两个 JSON 和对应 mount.log；NotifyEntry 错误按实际记录，不能忽略任何验收失败。候选未测试并发发布竞态、播放器行为或长期资源。D52/D176/§9.4 未修订，原快照语义仍 HOLD，候选通过不等于正式变更批准。下一步独立执行有限资源重复负载测量，不将其作为解决 macOS 或版本语义风险的替代证据。
