@@ -1,0 +1,43 @@
+name: SQLite 无 CGO 有限实验
+on:
+  push:
+    branches: [experiment/sqlite-nocgo]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sqlite:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/sqlite-probe
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.14'
+          cache: false
+      - name: 构建及执行
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          go env GOOS GOARCH CGO_ENABLED GOVERSION | tee evidence/environment.txt
+          go test -mod=mod -c -o sqlite-probe.exe .
+          go version -m sqlite-probe.exe | tee evidence/build.txt
+          cp go.mod go.sum evidence/
+          ./sqlite-probe.exe -test.v -test.timeout=120s | tee evidence/run.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sqlite-${{ matrix.os }}
+          path: experiments/sqlite-probe/evidence
+          if-no-files-found: warn
