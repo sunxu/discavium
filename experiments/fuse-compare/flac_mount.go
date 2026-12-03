@@ -5,6 +5,7 @@ package main
 import (
  "context"
  "io"
+ "log"
  "syscall"
 
  "github.com/hanwen/go-fuse/v3/fs"
@@ -31,13 +32,17 @@ func(n *flacRoot) Lookup(ctx context.Context,name string,out *fuse.EntryOut)(*fs
   attr.Ino=2
   if view==nextAudioView{attr.Ino=3}
  }
+ if traceVersion{log.Printf("LOOKUP ino=%d size=%d",attr.Ino,view.size)}
  return n.NewInode(ctx,&flacNode{view:view},attr),0
 }
 func(n *flacNode) Getattr(ctx context.Context,h fs.FileHandle,out *fuse.AttrOut)syscall.Errno{
- out.Mode=fuse.S_IFREG|0444;out.Nlink=1;out.Size=uint64(n.view.size);return 0
+ out.Mode=fuse.S_IFREG|0444;out.Nlink=1;out.Size=uint64(n.view.size)
+ if traceVersion{log.Printf("GETATTR size=%d",n.view.size)}
+ return 0
 }
 func(n *flacNode) Open(ctx context.Context,flags uint32)(fs.FileHandle,uint32,syscall.Errno){
  if flags&3!=0{return nil,0,syscall.EROFS}
+ if traceVersion{log.Printf("OPEN size=%d",n.view.size)}
  if nextAudioView!=nil{return nil,fuse.FOPEN_DIRECT_IO,0}
  return nil,0,0
 }

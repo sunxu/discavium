@@ -65,3 +65,9 @@ python3 desktop_smoke.py ./probe evidence/result.json
 ### 第四轮首次运行及测试修正
 
 [47179709481](https://github.com/sunxu/discavium/actions/runs/47179709481)（ade7719b24a6）：Linux 23 项检查全部 PASS，旧/新大小 353255/386024 B，可见时间约 50.47 ms（含轮询）；macOS 编译及核心回归 PASS，挂载未执行。Windows 编译、WinFsp 与 flac 安装均通过，但测试准备阶段 CreateProcess 返回 WinError 206，原因是 32778 字符标题加其他参数超过命令行长度限制，未进入挂载阶段，分类 TEST_BLOCKED 而非版本语义失败。保留原运行记录；仅将合成标题重复次数 4096 调整至 2048（仍有 16385 B 长度差），两个平台重新执行同一套检查，不变更实现、依赖或 3 秒可见窗口。不宣称 Windows 已通过。
+
+### 第四轮真实 Windows 属性问题及有限诊断
+
+[47180256489](https://github.com/sunxu/discavium/actions/runs/47180256489)（368c5cab393e）：Linux 回归 PASS（旧/新 353255/369640 B，约 50.74 ms）；Windows 完成真实挂载，旧初始读取、新路径大小（约 1016 ms）、新完整读取及全部交错读取通过，旧句柄 fstat 失败，后续检查未执行。[Windows 原始证据](https://github.com/sunxu/discavium/actions/runs/47180256489/artifacts/15761744318)。未记录实际错误大小，不能确认是返回新版、零值或其他值。固定上游 WinFsp 适配层源码中 FileInfoTimeout=1000 ms，FileContext 按句柄分配，getFileInfo 转发到对应节点；存在内核同路径属性共享的可能，尚未证实。
+
+本轮仅增加 LOOKUP/GETATTR/OPEN 日志、Python fstat 与 Windows GetFileSizeEx 对照，以及同一 Runner 两组独立运行（原基线、发布时 NotifyEntry）。失败后额外观察 1.2 秒缓存自然过期，不替代原始验收，不修改 3 秒可见窗口或版本读取要求。若通知组通过仍需独立回归；若失败，停止盲目调整缓存，评估平台机制和明确降级方案，等待 Owner 决策。macOS 挂载一致性仍未验证。正式产品不变。

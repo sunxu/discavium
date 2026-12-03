@@ -30,6 +30,9 @@ func parseName(s, prefix, suffix string, count int) (int, bool) {
 
 // 仅实验控制：收到一行标准输入后主动卸载，供桌面系统冒烟测试使用。
 var controlled bool
+var traceVersion bool
+var notifyVersion bool
+var publishNotify func()
 func stopOnInput(unmount func()) {
  if !controlled { return }
  go func(){
@@ -39,6 +42,7 @@ func stopOnInput(unmount func()) {
    case "next":
     if nextAudioView==nil{log.Print("VERSION_UNAVAILABLE");continue}
     currentAudioView.Store(nextAudioView)
+    if notifyVersion && publishNotify!=nil{publishNotify()}
     log.Print("VERSION_PUBLISHED")
    case "stop":
     unmount();return
@@ -57,6 +61,8 @@ func main() {
  path:=flag.String("mount","","挂载目录")
  flat:=flag.Bool("flat",false,"单目录 100000 个文件")
  flag.BoolVar(&controlled,"control",false,"通过标准输入请求卸载")
+ flag.BoolVar(&traceVersion,"version-trace",false,"记录版本属性回调")
+ flag.BoolVar(&notifyVersion,"version-notify",false,"发布时尝试目录项失效通知")
  source:=flag.String("flac-source","","实验 FLAC 原件")
  cover:=flag.String("flac-cover","","替换封面 PNG")
  title:=flag.String("flac-title","Discavium 虚拟标题","替换标题")

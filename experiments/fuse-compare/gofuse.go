@@ -4,6 +4,7 @@ package main
 
 import (
  "context"
+ "log"
  "syscall"
  "time"
 
@@ -59,7 +60,9 @@ func mount(path string,flat bool)error{
  ttl:=time.Second
  var root fs.InodeEmbedder=&directory{root:true,flat:flat}
  if audioView!=nil{
-  root=&flacRoot{view:audioView}
+  r:=&flacRoot{view:audioView}
+  root=r
+  publishNotify=func(){log.Printf("VERSION_NOTIFY status=%v",r.NotifyEntry("track.flac"))}
   // 版本实验先验证最保守的零属性/目录 TTL，不作为生产缓存策略。
   if nextAudioView!=nil{ttl=0}
  }

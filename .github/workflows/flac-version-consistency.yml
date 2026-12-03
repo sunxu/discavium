@@ -60,7 +60,16 @@ jobs:
         run: |
           set -euxo pipefail
           flac --version
+          # 同一 Runner 对照：保留原基线，独立测试显式失效。
+          set +e
           python version_smoke.py ./probe.exe evidence/version.json | tee evidence/run.txt
+          baseline=$?
+          python version_smoke.py ./probe.exe evidence/notify.json --notify | tee evidence/notify-run.txt
+          notified=$?
+          set -e
+          echo "baseline_exit=$baseline notify_exit=$notified" | tee evidence/comparison.txt
+          # 任何失败仍保留原任务 failure；分别审阅两组结果。
+          test "$baseline" -eq 0 && test "$notified" -eq 0
       - name: macOS 挂载未验证
         if: runner.os == 'macOS'
         run: echo "BLOCKED - hosted FSKit approval; compile/core only" | tee evidence/mount-status.txt

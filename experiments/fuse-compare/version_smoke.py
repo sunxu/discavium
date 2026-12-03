@@ -7,7 +7,8 @@ binary=os.path.abspath(sys.argv[1])
 output=pathlib.Path(sys.argv[2]).resolve()
 output.parent.mkdir(parents=True,exist_ok=True)
 win=platform.system()=="Windows"
-result={"platform":platform.platform(),"status":"FAIL","phase":"prepare","checks":[]}
+notify="--notify" in sys.argv[3:]
+result={"platform":platform.platform(),"status":"FAIL","phase":"prepare","checks":[],"notify":notify}
 def run(*args):
     return subprocess.check_output(args,stderr=subprocess.PIPE)
 def png():
@@ -18,6 +19,20 @@ def check(name,ok):
     result["checks"].append({"name":name,"pass":bool(ok)})
     if not ok:raise AssertionError(name)
 def sha(b):return hashlib.sha256(b).hexdigest()
+def handle_info(fp):
+    info={"fstat":os.fstat(fp.fileno()).st_size}
+    if win:
+        import ctypes, msvcrt
+        from ctypes import wintypes
+        kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+        getsize=kernel.GetFileSizeEx
+        getsize.argtypes=[wintypes.HANDLE,ctypes.POINTER(ctypes.c_longlong)]
+        getsize.restype=wintypes.BOOL
+        size=ctypes.c_longlong()
+        if getsize(msvcrt.get_osfhandle(fp.fileno()),ctypes.byref(size)):
+            info["native_size"]=size.value
+        else:info["native_error"]=ctypes.get_last_error()
+    return info
 def pcm(path):
     return run("flac","-d","-s","-c","--force-raw-format","--endian=little","--sign=signed",str(path))
 with tempfile.TemporaryDirectory(prefix="discavium-version-") as tmp:
@@ -52,7 +67,7 @@ with tempfile.TemporaryDirectory(prefix="discavium-version-") as tmp:
     try:
         result["phase"]="mount"
         with log.open("w",encoding="utf-8") as out:
-            proc=subprocess.Popen([binary,"-mount",mount,"-control",*args,"-flac-next-title",title2],stdin=subprocess.PIPE,stdout=out,stderr=subprocess.STDOUT,text=True)
+            proc=subprocess.Popen([binary,"-mount",mount,"-control",*args,"-flac-next-title",title2,"-version-trace",*(["-version-notify"] if notify else [])],stdin=subprocess.PIPE,stdout=out,stderr=subprocess.STDOUT,text=True)
             for _ in range(150):
                 if proc.poll() is not None:raise RuntimeError("挂载进程提前退出")
                 if track.is_file():break
@@ -87,8 +102,17 @@ with tempfile.TemporaryDirectory(prefix="discavium-version-") as tmp:
                     for pos,n in [(0,512),(len(a)//2,4096),(len(a)-7,50),(len(b)-15,50)]:
                         old.seek(pos);check("old range "+str(pos),old.read(n)==a[pos:pos+n])
                         new.seek(pos);check("new range "+str(pos),new.read(n)==b[pos:pos+n])
-                    check("old fstat",os.fstat(old.fileno()).st_size==len(a))
-                    check("new fstat",os.fstat(new.fileno()).st_size==len(b))
+                    # 记录两句柄的 fstat 和 Windows 原生句柄大小。失败时额外采样
+                    # 缓存自然过期后的值，但不允许后续采样覆盖初次失败。
+                    old_info=handle_info(old);new_info=handle_info(new)
+                    result["handle_sizes"]={"old":old_info,"new":new_info}
+                    old_ok=all(old_info.get(k)==len(a) for k in (["fstat","native_size"] if win else ["fstat"]))
+                    new_ok=all(new_info.get(k)==len(b) for k in (["fstat","native_size"] if win else ["fstat"]))
+                    if not (old_ok and new_ok):
+                        time.sleep(1.2)
+                        result["after_cache_expiry"]={"old":handle_info(old),"new":handle_info(new)}
+                    check("old fstat",old_ok)
+                    check("new fstat",new_ok)
                     check("old seek end",old.seek(0,os.SEEK_END)==len(a) and old.read(1)==b"")
                     check("new seek end",new.seek(0,os.SEEK_END)==len(b) and new.read(1)==b"")
                     old.seek(0);check("old full after publish",old.read()==a)
