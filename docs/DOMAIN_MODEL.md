@@ -29,7 +29,7 @@ Owner 于 2026-12-03 确认以下三个决策，对应 R-005：发行版侧独�
 | ReleaseTrack | 发行版中某个介质单元内的曲目身份与位置，不等同于文件 |
 | Recording | 录音身份，允许未知；相同录音不意味着母带、采样数据或发行版相同 |
 | Archive | 原始音乐档案，可包含原始音频、CUE、LOG、扫描图等文件与来源证据 |
-| OriginalFile | 原始文件身份及内容，可包含音频及非音频资料；与逻辑音频资产和实际存储位置区分 |
+| OriginalFile | 原始文件登记身份，可含音频及非音频资料；与观察到的内容版本、逻辑音频资产及实际存储位置区分 |
 | FileLocation | 原始文件的实际存储位置或副本，关联存储根目录及可用状态 |
 | StorageLocation | 磁盘或存储根目录及其可用状态；与具体文件位置区分 |
 | AudioAsset | 可供引用的逻辑音频内容，可对应完整音频文件或其中的采样范围 |
@@ -69,25 +69,54 @@ Owner 确认 D96–D110，详见 [音乐元数据标准](requirements/METADATA_S
 | CollectionEntry | 收藏事实的候选通用表达，区别于已确认的独立 CollectionGoal；是否需要独立实体及关系待设计 |
 | VirtualFile | 由原件与元数据组合生成的展示对象，可重新构建 |
 
-## 2. 候选关系
+## 2. 概念关系（业务语义已确认，具体基数与实现 DRAFT）
+
+箭头及连线表达业务关联，不是存在前提，不冻结 Schema 或独立表数量。
 
 ```mermaid
-erDiagram
-    RELEASE_GROUP ||--o{ RELEASE : includes
-    RELEASE ||--o{ DISC : contains
-    DISC ||--o{ RELEASE_TRACK : contains
-    RECORDING o|--o{ RELEASE_TRACK : identifies
-    RELEASE_TRACK }o--o{ AUDIO_ASSET : references
-    ARCHIVE }o--o{ ORIGINAL_FILE : includes
-    ORIGINAL_FILE }o--o{ AUDIO_ASSET : provides
-    ORIGINAL_FILE ||--o{ FILE_LOCATION : has
-    STORAGE_LOCATION ||--o{ FILE_LOCATION : locates
-    RELEASE ||--o{ COLLECTION_ENTRY : relates
-    RELEASE }o--o{ ARTWORK : uses
-    AUDIO_ASSET ||--o{ VIRTUAL_FILE : projects
+flowchart LR
+  subgraph Catalog["发行资料核心"]
+    Artist --> Credit["署名与角色"]
+    Credit --> Work
+    Credit --> Recording
+    Credit --> Release
+    Credit --> ReleaseTrack
+    Work --> Parts["作品组成部分"]
+    Work --- Recording
+    ReleaseGroup --- Release
+    Release --- Disc
+    Disc --- ReleaseTrack
+    Release --- Included["收录发行物"]
+    Recording --- ReleaseTrack
+    Release --- PhysicalCopy
+  end
+  subgraph ArchiveSide["原始档案核心"]
+    Archive --- OriginalFile
+    OriginalFile --- Version["观察到的内容版本"]
+    Version --- FileLocation
+    FileLocation --- StorageLocation
+    Version --- AudioAsset
+  end
+  Archive ---|"来源归属"| Release
+  Recording --- AudioAsset
+  ReleaseTrack ---|"归属／精确复用／授权替代"| AudioAsset
+  PhysicalCopy -.-> Archive
+  CollectionGoal -.-> Release
+  CollectionGoal -.-> Archive
+  CollectionGoal -.-> PhysicalCopy
+  Metadata --- Release
+  Artwork --- Metadata
+  Evidence["来源、校验、外部映射及确认依据"] -.-> Archive
+  Evidence -.-> Release
+  Evidence -.-> AudioAsset
+  AudioAsset --> VirtualFile
+  Metadata --> VirtualFile
+  ReleaseTrack --> VirtualFile
 ```
 
-图中仅展示候选关系，所有基数均为 DRAFT，不构成 Schema 约束。OriginalFile 与 AudioAsset 的多对多仅为待评估表达，不预设组合音源实现。文件身份与物理位置的分离已确认；副本识别、选择与切换细节及整轨虚拟分轨仍需进一步讨论。合集及盒装的收录关系、物理介质与逻辑介质分离原则已确认（R-301），具体关系与基数仍待设计。
+PhysicalCopy 与 Archive 是可选来源关系。CollectionGoal 可针对艺术家、专辑、发行版、音轨等多层级及动态查询，不限图中示例。Artwork、Metadata、署名及证据可关联适用对象；CollectionEntry 仅为候选收藏事实表达，不替代 PhysicalCopy、Archive 或 CollectionGoal。VirtualFile 为派生对象，不构成独立收藏。
+
+文件登记身份、实际内容版本及位置按 D147–D148 独立；旧版本记录不代表保存旧字节。校验及音频资产关联实际版本和范围；多文件组合、具体基数及物理实现待设计。归属、精确复用、替代证据分别保存；关联图不证明关联成立，允许未知及独立登记。
 
 ## 3. 关键区别
 
@@ -231,13 +260,13 @@ Discogs、MusicBrainz、AcoustID、AccurateRip、数字商店及厂牌等可作�
 
 ## 4. 待确认的问题
 
-原始音乐库扫描与导入业务原则已确认（R-009），详见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)。
+原始音乐库扫描与导入业务原则及详细规则已确认（R-009、R-101 至 R-105、D144–D163），详见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)。
 
 元数据管理业务原则及外部数据源可扩展性已确认（R-010），详见 [元数据管理需求](requirements/METADATA.md)。
 
 FUSE 虚拟曲库业务原则及详细规则已确认（R-011、R-401 至 R-408、D164–D183），详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；格式能力、视图及读取快照、分轨边界、导出与兼容性规则不冻结实现。
 
-Web 管理与运维业务原则已确认（R-012），详见 [管理与运维需求](requirements/MANAGEMENT.md)。
+Web 管理与运维业务原则及详细规则已确认（R-012、R-501 至 R-503、D184–D203），详见 [管理与运维需求](requirements/MANAGEMENT.md)。
 
 发行版管理详细业务规则已确认（R-301、D70–D82），详见 [发行版管理需求](requirements/RELEASE.md)。明确发行身份、制造差异、数字商品与档案、套装收录、复杂介质、母带证据、署名、多语言及发行关系；具体对象和基数仍待设计。
 
@@ -251,4 +280,4 @@ Web 管理与运维业务原则已确认（R-012），详见 [管理与运维需
 
 仍待后续确认的细节包括收藏状态及统计实现、文件物理副本认定、校验失效及可用数据源选择机制、匹配证据门槛、母带证据规范、Work 的详细字段与关系基数、元数据映射及整轨分轨实现。当前暂不推进 MVP，后续细化等待 Owner 指示。
 
-具体实现及首版范围待后续确认。不在本阶段生成 SQL Schema。
+全部业务需求已确认，跨模块语义及复用边界见 [统一业务基线](BUSINESS_BASELINE.md)。具体实现及首版范围待后续确认。不在本阶段生成 SQL Schema。
