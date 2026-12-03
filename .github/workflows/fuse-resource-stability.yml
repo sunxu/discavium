@@ -1,0 +1,51 @@
+name: FUSE 有限资源稳定性
+on:
+  push:
+    branches: [experiment/fuse-resource-stability]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-resource:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/fuse-compare
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.14'
+          cache: false
+      - name: 运行依赖
+        run: sudo apt-get update && sudo apt-get install -y fuse3
+      - name: 编译与设备检查
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          go test -mod=mod -tags gofusebackend -count=1 -v . | tee evidence/unit.txt
+          go build -mod=mod -tags gofusebackend -o probe .
+          go version -m probe | tee evidence/build.txt
+          uname -a | tee evidence/kernel.txt
+          ls -l /dev/fuse | tee evidence/device.txt
+          test -r /dev/fuse && test -w /dev/fuse
+      - name: 重复负载
+        run: |
+          set -uo pipefail
+          failed=0
+          for shape in nested flat; do
+            args=()
+            if [[ "$shape" == flat ]]; then args+=(--flat); fi
+            timeout 480 python3 bench.py --binary ./probe "${args[@]}" --passes 10 --reads-per-pass 1000 --idle-seconds 5 --output "evidence/$shape.json" 2>&1 | tee "evidence/$shape.console.log" || failed=1
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fuse-resource-evidence
+          path: experiments/fuse-compare/evidence
+          if-no-files-found: warn

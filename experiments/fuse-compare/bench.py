@@ -4,7 +4,11 @@ p=argparse.ArgumentParser()
 p.add_argument("--binary", required=True)
 p.add_argument("--flat",action="store_true")
 p.add_argument("--output",required=True)
+p.add_argument("--passes",type=int,default=2)
+p.add_argument("--idle-seconds",type=float,default=0)
+p.add_argument("--reads-per-pass",type=int,default=0)
 a=p.parse_args()
+if not 1<=a.passes<=20 or not 0<=a.idle_seconds<=30 or not 0<=a.reads_per_pass<=10000:p.error("有限实验参数超出范围")
 expected=b"Discavium synthetic read-only fixture: 0123456789abcdefghijklmnopqrstuvwxyz\n"
 result={"backend":a.binary,"flat":a.flat,"status":"FAIL","passes":[]}
 def resources(pid):
@@ -39,11 +43,29 @@ with tempfile.TemporaryDirectory(prefix="discavium-fuse-") as tmp:
             for d in dirs: files.extend(d.iterdir())
             assert len(files)==100000 and len(set(files))==100000
             result["enumerate_ms"]=(time.perf_counter()-start)*1000
-            for passno in range(2):
+            for passno in range(a.passes):
                 start=time.perf_counter()
                 with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
                     lat=sorted(ex.map(timed_stat,files))
                 result["passes"].append({"wall_ms":(time.perf_counter()-start)*1000,"p50_us":lat[len(lat)//2],"p95_us":lat[int(len(lat)*.95)],"p99_us":lat[int(len(lat)*.99)],"resources":resources(proc.pid)})
+                if a.reads_per_pass:
+                    def read_file(f):
+                        with f.open("rb",buffering=0) as fp:
+                            fp.seek(7);assert fp.read(13)==expected[7:20]
+                            fp.seek(0);assert fp.read()==expected
+                            assert fp.read()==b""
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+                        list(ex.map(read_file,random.Random(42+passno).sample(files,a.reads_per_pass)))
+                    result["passes"][-1]["read_count"]=a.reads_per_pass
+                    result["passes"][-1]["after_reads"]=resources(proc.pid)
+                if a.idle_seconds:
+                    time.sleep(a.idle_seconds)
+                    result["passes"][-1]["idle_resources"]=resources(proc.pid)
+                if a.passes>2:
+                    print(json.dumps({"pass":passno+1,"flat":a.flat,**result["passes"][-1]}),flush=True)
+            if a.idle_seconds:
+                time.sleep(20)
+                result["final_idle"]=resources(proc.pid)
             for f in random.Random(42).sample(files,100):
                 with f.open("rb") as fp:
                     fp.seek(7);assert fp.read(13)==expected[7:20]
