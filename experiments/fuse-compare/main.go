@@ -4,6 +4,7 @@ import (
  "flag"
  "fmt"
  "log"
+ "io"
  "os"
  "bufio"
  "strconv"
@@ -35,11 +36,29 @@ func stopOnInput(unmount func()) {
  }()
 }
 
+// 仅实验模式：固定源文件与元数据快照；不实现版本更新或缓存失效。
+var audioView *flacView
+
 func main() {
  path:=flag.String("mount","","挂载目录")
  flat:=flag.Bool("flat",false,"单目录 100000 个文件")
  flag.BoolVar(&controlled,"control",false,"通过标准输入请求卸载")
+ source:=flag.String("flac-source","","实验 FLAC 原件")
+ cover:=flag.String("flac-cover","","替换封面 PNG")
+ title:=flag.String("flac-title","Discavium 虚拟标题","替换标题")
+ emit:=flag.Bool("emit-flac",false,"将测试视图输出到标准输出，不挂载")
  flag.Parse()
+ if *source!="" {
+  f,err:=os.Open(*source);if err!=nil{log.Fatal(err)}
+  defer f.Close()
+  st,err:=f.Stat();if err!=nil{log.Fatal(err)}
+  picture,err:=os.ReadFile(*cover);if err!=nil{log.Fatal(err)}
+  audioView,err=newFLACView(f,st.Size(),*title,picture);if err!=nil{log.Fatal(err)}
+  if *emit{
+   if _,err=io.Copy(os.Stdout,io.NewSectionReader(audioView,0,audioView.size));err!=nil{log.Fatal(err)}
+   return
+  }
+ } else if *emit {log.Fatal("缺少 FLAC 原件")}
  if *path=="" {log.Fatal("必须指定挂载目录")}
  if err:=mount(*path,*flat);err!=nil {log.Fatal(err)}
 }

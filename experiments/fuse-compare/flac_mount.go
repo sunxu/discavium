@@ -1,0 +1,39 @@
+//go:build gofusebackend
+
+package main
+
+import (
+ "context"
+ "io"
+ "syscall"
+
+ "github.com/hanwen/go-fuse/v3/fs"
+ "github.com/hanwen/go-fuse/v3/fuse"
+)
+
+type flacRoot struct{ fs.Inode; view *flacView }
+type flacNode struct{ fs.Inode; view *flacView }
+
+func(n *flacRoot) Getattr(ctx context.Context,h fs.FileHandle,out *fuse.AttrOut)syscall.Errno{
+ out.Mode=fuse.S_IFDIR|0555;out.Nlink=2;return 0
+}
+func(n *flacRoot) Readdir(ctx context.Context)(fs.DirStream,syscall.Errno){
+ return fs.NewListDirStream([]fuse.DirEntry{{Name:"track.flac",Mode:fuse.S_IFREG}}),0
+}
+func(n *flacRoot) Lookup(ctx context.Context,name string,out *fuse.EntryOut)(*fs.Inode,syscall.Errno){
+ if name!="track.flac"{return nil,syscall.ENOENT}
+ out.Mode=fuse.S_IFREG|0444;out.Nlink=1;out.Size=uint64(n.view.size)
+ return n.NewInode(ctx,&flacNode{view:n.view},fs.StableAttr{Mode:fuse.S_IFREG}),0
+}
+func(n *flacNode) Getattr(ctx context.Context,h fs.FileHandle,out *fuse.AttrOut)syscall.Errno{
+ out.Mode=fuse.S_IFREG|0444;out.Nlink=1;out.Size=uint64(n.view.size);return 0
+}
+func(n *flacNode) Open(ctx context.Context,flags uint32)(fs.FileHandle,uint32,syscall.Errno){
+ if flags&3!=0{return nil,0,syscall.EROFS};return nil,0,0
+}
+func(n *flacNode) Read(ctx context.Context,h fs.FileHandle,dest []byte,off int64)(fuse.ReadResult,syscall.Errno){
+ if off<0{return nil,syscall.EINVAL}
+ count,err:=n.view.ReadAt(dest,off)
+ if err!=nil&&err!=io.EOF{return nil,syscall.EIO}
+ return fuse.ReadResultData(dest[:count]),0
+}

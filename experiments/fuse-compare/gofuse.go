@@ -57,7 +57,9 @@ func(n *file) Read(ctx context.Context,h fs.FileHandle,dest []byte,off int64)(fu
 }
 func mount(path string,flat bool)error{
  ttl:=time.Second
- return platformMount(path,&directory{root:true,flat:flat},&fs.Options{
+ var root fs.InodeEmbedder=&directory{root:true,flat:flat}
+ if audioView!=nil{root=&flacRoot{view:audioView}}
+ return platformMount(path,root,&fs.Options{
   MountOptions:fuse.MountOptions{Options:[]string{"ro"}},
   EntryTimeout:&ttl,AttrTimeout:&ttl,
  })

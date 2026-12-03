@@ -1,0 +1,74 @@
+name: FLAC 虚拟读取有限验证
+on:
+  push:
+    branches: [experiment/flac-virtual-read]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/fuse-compare
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.14'
+          cache: false
+      - name: 核心读取单元测试和编译
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          go test -mod=mod -tags gofusebackend -count=1 -v . | tee evidence/unit.txt
+          go build -mod=mod -tags gofusebackend -o evidence/probe .
+          go version -m evidence/probe | tee evidence/build.txt
+          cp go.mod go.sum evidence/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flac-core-${{ matrix.os }}
+          path: experiments/fuse-compare/evidence
+          if-no-files-found: warn
+  linux-flac:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/fuse-compare
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.14'
+          cache: false
+      - name: 安装验证依赖
+        run: sudo apt-get update && sudo apt-get install -y flac fuse3
+      - name: 真实音频验证
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          go build -mod=mod -tags gofusebackend -o probe .
+          go version -m probe | tee evidence/build.txt
+          flac --version | tee evidence/flac-version.txt
+          ls -l /dev/fuse | tee evidence/device.txt
+          test -r /dev/fuse && test -w /dev/fuse
+          timeout 240 python3 flac_smoke.py ./probe evidence | tee evidence/run.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flac-linux-evidence
+          path: experiments/fuse-compare/evidence
+          if-no-files-found: warn
