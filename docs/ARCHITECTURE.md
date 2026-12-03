@@ -10,12 +10,19 @@
 | 虚拟曲库发布 | 三平台统一挂载会话快照、安全重挂载；动态发布不纳入首版 | APPROVED（[§9.4](requirements/VIRTUAL_LIBRARY.md#94-快照缓存与附属资料)） |
 | 数据库 | SQLite，`modernc.org/sqlite`，`database/sql` + 原生 SQL | APPROVED，见 ADR 0003 |
 | 主要管理入口 | Web UI；FUSE 为文件访问入口 | APPROVED |
-| 前端技术 | 候选 React + TypeScript + Vite | DRAFT |
-| UI 组件 | 候选 shadcn/ui、Tailwind CSS | DRAFT |
-| 部署 | 单 Go 服务，候选 embed 静态前端资源 | DRAFT |
-| 仓库结构 | 单仓库、按职责组织 | DRAFT |
+| 前端技术 | React + TypeScript + Vite | APPROVED |
+| UI 组件 | shadcn/ui、Tailwind CSS | APPROVED |
+| API | HTTP REST + JSON | APPROVED |
+| 部署 | 单 Go 服务，embed 前端静态资源 | APPROVED |
+| 仓库结构 | 单仓库、模块化单体 | APPROVED |
+| 数据库迁移 | 版本化 SQL | APPROVED |
+| 后台任务 | Go 进程内调度 | APPROVED |
+| 日志 | Go 标准库 `log/slog` | APPROVED |
+| 开源许可证 | 待 Owner 明确选择 | DRAFT |
 
 Go 保持原决策；FUSE 框架由 [ADR 0002](decisions/0002-go-fuse-v3.md) 替代 [ADR 0001](decisions/0001-go-and-cgofuse.md) 的 cgofuse 选择。数据库及派生属性设计见 [ADR 0003](decisions/0003-sqlite-and-derived-attributes.md)。
+
+Owner 于 2026-12-04 指示按剩余工程选型建议推进；上表为确认的工程方向，不冻结生产依赖版本、API 契约、任务 Schema、部署安全实现或完整首版范围。许可证未选择，不创建 LICENSE 或对外发布承诺。
 
 ## 2. 候选逻辑架构（DRAFT）
 
@@ -32,7 +39,7 @@ flowchart TD
     MOUNT --> CLIENT["现有播放器与文件管理器"]
 ```
 
-优先采用单进程模块化结构，避免在需求未确认前引入微服务、额外消息队列或复杂缓存。
+采用模块化单体和单 Go 管理服务：生产前端由 Vite 构建并通过 embed 提供，开发期可独立运行前端开发服务；HTTP REST/JSON 作为管理边界，FUSE 不经 HTTP 转发音频。模块按业务职责组织，不为每个领域对象引入服务或独立仓库。后台任务在 Go 进程内执行，需恢复的状态及进度在 SQLite 持久化，遵循 R-501–R-503；不引入独立队列或调度服务。日志使用 slog、遵循脱敏及轮转规则，具体输出及配置待设计。SQL 迁移按版本顺序执行，升级失败保护已有数据，具体迁移策略及恢复验证待设计。
 
 外部元数据来源须可扩展，不与核心领域模型绑定（R-010，见 [元数据管理需求](requirements/METADATA.md)）。统一可扩展接入边界、能力声明、资料库与访问实例分离、外部映射、多来源协作、缓存与持久资料分离、在线离线混合访问、同步、调度隔离及隐私授权已确认为 R-202 业务约束，详见 [外部数据源需求](requirements/EXTERNAL_SOURCES.md)。具体接口、注册、缓存、同步及扩展实现仍为 DRAFT，不预设复杂动态插件机制或固定提供商列表。
 
@@ -66,7 +73,7 @@ R-012 已确认本机及服务器部署、默认本机访问、非本机访问�
 
 原始档案仅以只读方式访问。元数据、图片及业务关联应作为可备份的持久资产；虚拟文件为派生视图，不默认持久化完整音频副本；必要的派生缓存须有界。
 
-跨模块职责、统一格式能力矩阵及证据有效性边界见 [统一业务基线](BUSINESS_BASELINE.md)。R-101 至 R-105 的详细业务规则 D144–D163 已确认，存储身份、校验、扫描及选源实现仍待设计。数据库 Schema、API、目录命名和缓存策略待技术方案及验证确认后再设计。不提前冻结实现细节。Owner 已决定暂不推进 MVP；本轮仅确认核心技术选型，不启动正式 M1 或业务开发。
+跨模块职责、统一格式能力矩阵及证据有效性边界见 [统一业务基线](BUSINESS_BASELINE.md)。R-101 至 R-105 的详细业务规则 D144–D163 已确认，存储身份、校验、扫描及选源实现仍待设计。数据库设计起点见 [核心数据设计草案](DATA_DESIGN.md)；具体 Schema、API、目录命名和缓存策略仍待确认。不提前冻结实现细节。Owner 已决定暂不推进 MVP；本轮仅确认核心技术选型，不启动正式 M1 或业务开发。
 
 ## 6. 有限收敛约束（APPROVED）
 

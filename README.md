@@ -34,6 +34,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 | [虚拟曲库需求](docs/requirements/VIRTUAL_LIBRARY.md) | 只读视图、格式能力、分轨、动态合成、导出及真实兼容性 |
 | [管理与运维需求](docs/requirements/MANAGEMENT.md) | Web UI、任务、配置、安全及备份恢复 |
 | [技术架构](docs/ARCHITECTURE.md) | 技术选型及实现方向 |
+| [核心数据设计草案](docs/DATA_DESIGN.md) | 核心关系、数据约束及生命周期（DRAFT） |
 | [开发路线](docs/ROADMAP.md) | 阶段、依赖与进入条件 |
 | [当前状态](docs/STATUS.md) | 已确认事项、待决问题及下一步 |
 | [验收标准](docs/ACCEPTANCE.md) | 验证原则与候选验收项 |
