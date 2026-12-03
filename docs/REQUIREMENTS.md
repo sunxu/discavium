@@ -37,7 +37,7 @@
 | R-104 | 完整性校验 | 分级校验并保存有效证据，按来源采用适用的校验规则，遵循 R-006、R-009；校验实现待细化。 | DRAFT |
 | R-105 | 重复分析 | 分别识别文件重复、音频重复、物理备份及不同来源档案，遵循 R-006、R-008、R-009；具体算法待细化。 | DRAFT |
 | R-201 | 专辑识别 | 结合原始标签、曲目、时长及可选音频指纹，提出分层匹配候选，遵循 R-008；具体识别规则待细化。 | DRAFT |
-| R-202 | 元数据来源 | 支持可灵活扩充的外部来源，不局限于 Discogs、MusicBrainz；独立内部 ID、来源证据及人工修正保护遵循 R-008、R-010，接入范围和机制待细化。 | DRAFT |
+| R-202 | 元数据来源 | 可扩展接入及能力声明、资料库与访问实例、外部映射、多来源协作、字段证据、缓存与持久数据分离、在线离线及混合访问、更新与收藏单向同步、调度隔离、隐私及授权。详见 [外部数据源需求](requirements/EXTERNAL_SOURCES.md)；具体实现与首版范围待定。 | APPROVED |
 | R-203 | 标签管理 | 独立内部标准、Work、署名与角色、多语言、类型及多值字段、分类扩展、继承与来源选择、分析、歌词及格式输出映射。详见 [音乐元数据标准](requirements/METADATA_STANDARD.md)；具体实现与首版范围待定。 | APPROVED |
 | R-204 | 图片管理 | 图片内容、用途、关联、来源和输出分离，保留原图及派生关系、页序、可靠去重及选择嵌入。详见 [音乐元数据标准](requirements/METADATA_STANDARD.md)；具体实现与首版范围待定。 | APPROVED |
 | R-301 | 发行版 | 独立发行身份、制造变体、数字发行及商品、套装及收录、复杂介质、母带证据、多角色署名、多语言及发行关系纠错。详细规则见 [发行版管理需求](requirements/RELEASE.md)；具体实现与首版范围待定。 | APPROVED |
@@ -60,4 +60,4 @@
 
 逐模块讨论目标、使用场景、正常流程、异常处理、自动化边界和验收标准。每项需求经 Owner 确认后更新状态；必要时拆分详细需求文档并保留本表 ID 作为索引。
 
-核心业务与管理对象见 [领域模型](DOMAIN_MODEL.md)，发行版详细规则见 [发行版管理需求](requirements/RELEASE.md)，收藏详细规则见 [收藏管理需求](requirements/COLLECTION.md)，扫描与导入规则见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)。元数据规则见 [元数据管理需求](requirements/METADATA.md) 及 [音乐元数据标准](requirements/METADATA_STANDARD.md)。虚拟曲库规则见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)。管理与运维规则见 [管理与运维需求](requirements/MANAGEMENT.md)。第一版范围尚未冻结；Owner 已决定暂不推进 MVP，候选需求状态保留，不据此授权开发。候选实施顺序见 [开发路线](ROADMAP.md)。
+核心业务与管理对象见 [领域模型](DOMAIN_MODEL.md)，发行版详细规则见 [发行版管理需求](requirements/RELEASE.md)，收藏详细规则见 [收藏管理需求](requirements/COLLECTION.md)，扫描与导入规则见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)。元数据规则见 [元数据管理需求](requirements/METADATA.md) 及 [音乐元数据标准](requirements/METADATA_STANDARD.md)、[外部数据源需求](requirements/EXTERNAL_SOURCES.md)。虚拟曲库规则见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)。管理与运维规则见 [管理与运维需求](requirements/MANAGEMENT.md)。第一版范围尚未冻结；Owner 已决定暂不推进 MVP，候选需求状态保留，不据此授权开发。候选实施顺序见 [开发路线](ROADMAP.md)。
