@@ -42,8 +42,8 @@
 | R-204 | 图片管理 | 独立管理多用途、多来源图片、内容去重及选择嵌入，遵循 R-010；图片存储与输出细节待细化。 | DRAFT |
 | R-301 | 发行版 | 独立发行身份、制造变体、数字发行及商品、套装及收录、复杂介质、母带证据、多角色署名、多语言及发行关系纠错。详细规则见 [发行版管理需求](requirements/RELEASE.md)；具体实现与首版范围待定。 | APPROVED |
 | R-302 | 资产关联 | 同一音频资产可被多个发行版音轨引用，区分精确复用、替代播放及发行版归属，遵循 R-007、R-008；具体功能待细化。 | DRAFT |
-| R-303 | 收藏管理 | 分别管理实体唱片、抓轨档案及原生数字专辑的收藏事实，遵循 R-007；具体功能范围待细化。 | DRAFT |
-| R-304 | 缺失与愿望 | 按艺术家、专辑、发行版及收藏目标分析缺失，遵循 R-007；具体功能范围待细化。 | DRAFT |
+| R-303 | 收藏管理 | 独立实体副本、品相及交易、三类收藏与历史、独立覆盖及完整性判断、统计和可扩展收藏清单导入导出。详见 [收藏管理需求](requirements/COLLECTION.md)；具体实现与首版范围待定。 | APPROVED |
+| R-304 | 缺失与愿望 | 独立 CollectionGoal，多层级多条件、固定与动态目标、基于明确范围及证据的缺失分析和历史快照。详见 [收藏管理需求](requirements/COLLECTION.md)；具体实现与首版范围待定。 | APPROVED |
 | R-401 | 虚拟文件 | 提供只读标准音频文件，独立读取引擎支持精确大小、随机及并发读取、版本一致性，遵循 R-011；接口待细化。 | DRAFT |
 | R-402 | 格式合成 | 优先验证分轨 FLAC 无重编码合成，原始压缩音频帧与 PCM 一致，遵循 R-002、R-010、R-011；实现待细化。 | DRAFT |
 | R-403 | 虚拟目录 | 多虚拟视图、独立配置及自定义命名模板，稳定处理冲突与路径约束，遵循 R-011；语法待细化。 | DRAFT |
@@ -60,4 +60,4 @@
 
 逐模块讨论目标、使用场景、正常流程、异常处理、自动化边界和验收标准。每项需求经 Owner 确认后更新状态；必要时拆分详细需求文档并保留本表 ID 作为索引。
 
-核心业务与管理对象见 [领域模型](DOMAIN_MODEL.md)，发行版详细规则见 [发行版管理需求](requirements/RELEASE.md)，扫描与导入规则见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)。元数据规则见 [元数据管理需求](requirements/METADATA.md)。虚拟曲库规则见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)。管理与运维规则见 [管理与运维需求](requirements/MANAGEMENT.md)。第一版范围尚未冻结；Owner 已决定暂不推进 MVP，候选需求状态保留，不据此授权开发。候选实施顺序见 [开发路线](ROADMAP.md)。
+核心业务与管理对象见 [领域模型](DOMAIN_MODEL.md)，发行版详细规则见 [发行版管理需求](requirements/RELEASE.md)，收藏详细规则见 [收藏管理需求](requirements/COLLECTION.md)，扫描与导入规则见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)。元数据规则见 [元数据管理需求](requirements/METADATA.md)。虚拟曲库规则见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)。管理与运维规则见 [管理与运维需求](requirements/MANAGEMENT.md)。第一版范围尚未冻结；Owner 已决定暂不推进 MVP，候选需求状态保留，不据此授权开发。候选实施顺序见 [开发路线](ROADMAP.md)。

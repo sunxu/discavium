@@ -24,6 +24,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 | [总体需求](docs/REQUIREMENTS.md) | 功能清单及确认状态 |
 | [领域模型](docs/DOMAIN_MODEL.md) | 管理对象、已确认业务规则及候选关系 |
 | [发行版管理需求](docs/requirements/RELEASE.md) | 发行身份、制造变体、数字发行、复杂介质及发行关系 |
+| [收藏管理需求](docs/requirements/COLLECTION.md) | 实体副本、收藏历史、覆盖、目标与缺失分析 |
 | [扫描与导入需求](docs/requirements/ARCHIVE_SCAN.md) | 原地扫描、档案登记、增量更新及校验规则 |
 | [元数据管理需求](docs/requirements/METADATA.md) | 分层元数据、可扩展数据源、标签及图片管理 |
 | [虚拟曲库需求](docs/requirements/VIRTUAL_LIBRARY.md) | 只读视图、动态合成、随机读取与兼容性 |
