@@ -1,6 +1,6 @@
 # 领域模型
 
-状态：双核心管理原则（第 0 节）为 APPROVED，其余业务概念及关系为 DRAFT。本文不代表已确定的数据库表、字段或 API。
+状态：双核心管理原则（第 0 节）及核心对象划分（第 1 节）为 APPROVED；详细属性、关系基数、匹配证据及收藏规则仍为 DRAFT。本文不代表已确定的数据库表、字段或 API。
 
 ## 0. 双核心管理原则（APPROVED）
 
@@ -16,16 +16,30 @@ Owner 于 2026-12-03 确认：**双核心、独立管理、按需关联。** 对
 
 ## 1. 管理对象
 
-| 对象 | 含义 |
+### 1.1 核心对象划分（APPROVED）
+
+Owner 于 2026-12-03 确认以下三个决策，对应 R-005：发行版侧独立建模；档案侧独立建模；第一版不独立建立 Mastering 实体。
+
+| 对象 | 业务含义 |
 | --- | --- |
 | Artist | 艺术家、乐团及其他参与人员 |
-| ReleaseGroup | 对同一专辑或作品发行集合的抽象归类，不直接代表某个发行版 |
-| Release | 具体发行版本，包含国家、日期、厂牌、目录号、介质等可用证据 |
-| Disc | 某个发行版中的碟片或其他介质单元 |
-| ReleaseTrack | 某个发行版中的曲目位置与标题 |
-| Recording | 抽象录音实体；录音关系不等于母带或数字文件完全相同 |
-| AudioAsset | 实际音频资产；可表示完整文件或待确认的采样范围 |
-| Archive | 原始音乐档案及相关 CUE、LOG、扫描图、校验记录等 |
+| ReleaseGroup | 专辑或发行集合的抽象归类，不直接代表具体发行版，不限定各版曲目数量相同 |
+| Release | 具体发行版本，可记录国家、日期、厂牌、目录号、介质等发行证据 |
+| Disc | 发行版中的碟片或其他介质单元，支持表达多碟与盒装 |
+| ReleaseTrack | 发行版中某个介质单元内的曲目身份与位置，不等同于文件 |
+| Recording | 录音身份，允许未知；相同录音不意味着母带、采样数据或发行版相同 |
+| Archive | 原始音乐档案，可包含原始音频、CUE、LOG、扫描图等文件与来源证据 |
+| OriginalFile | 档案中的实际原始文件，与逻辑音频资产区分，可包含音频及非音频资料 |
+| AudioAsset | 可供引用的逻辑音频内容，可对应完整音频文件或其中的采样范围 |
+
+发行版侧的 ReleaseGroup、Release、Disc、ReleaseTrack、Recording 分别独立建模。档案侧的 Archive、OriginalFile、AudioAsset 分别独立建模。逻辑资产与实际文件分离，以表达整轨、分轨和资产复用；同一逻辑音频资产可关联多个发行版音轨，不能据此认定拥有各版原抓。
+
+第一版不要求独立 Mastering 实体，但须允许保存母带相关信息和证据，不将相同 Recording 或相同采样规格直接认定为相同母带。后续如需引入独立实体，应另行确认。具体字段、母带证据格式、物理副本模型、匹配方式和关系基数尚未冻结。
+
+### 1.2 其他对象（DRAFT）
+
+| 对象 | 含义 |
+| --- | --- |
 | StorageLocation | 原始文件所在的存储位置及可用状态 |
 | Artwork | 图片及其用途、来源和关联 |
 | Metadata | 描述性信息及其来源、人工修正和投影规则 |
@@ -41,14 +55,15 @@ erDiagram
     DISC ||--o{ RELEASE_TRACK : contains
     RECORDING o|--o{ RELEASE_TRACK : identifies
     RELEASE_TRACK }o--o{ AUDIO_ASSET : references
-    ARCHIVE }o--o{ AUDIO_ASSET : includes
-    STORAGE_LOCATION ||--o{ AUDIO_ASSET : locates
+    ARCHIVE }o--o{ ORIGINAL_FILE : includes
+    ORIGINAL_FILE }o--o{ AUDIO_ASSET : provides
+    STORAGE_LOCATION ||--o{ ORIGINAL_FILE : locates
     RELEASE ||--o{ COLLECTION_ENTRY : relates
     RELEASE }o--o{ ARTWORK : uses
     AUDIO_ASSET ||--o{ VIRTUAL_FILE : projects
 ```
 
-图中仅展示主要关系，基数尚待确认；例如同一资产的多份物理副本、合集的多重归类、整轨虚拟分轨等仍需进一步讨论。
+图中仅展示候选关系，所有基数均为 DRAFT，不构成 Schema 约束。OriginalFile 与 AudioAsset 的多对多仅为待评估表达，不预设物理副本或组合音源实现。同一资产的多份物理副本、合集的多重归类、整轨虚拟分轨等仍需进一步讨论。
 
 ## 3. 关键区别
 
@@ -60,10 +75,10 @@ erDiagram
 
 ## 4. 首轮需要确认的问题
 
-1. 如何认定发行版、专辑归类和不同母带之间的关系？
+1. 原始档案的业务边界、组成和完整性如何定义？
 2. 如何定义完整原抓、数字收藏、实体收藏及待收藏状态？
 3. 原件来源不明或无法匹配发行版时，如何登记并逐步补全？
-4. 相同音频的多个副本及多个发行版关联如何管理？
-5. 整轨、多碟和盒装如何表达？
+4. 相同音频的多个物理副本及多个发行版关联的证据如何管理？
+5. 发行版归类、母带证据、整轨、多碟和盒装的详细关系如何表达？
 
 本模块确认后再进入扫描、元数据和收藏流程细化。不在本阶段生成 SQL Schema。
