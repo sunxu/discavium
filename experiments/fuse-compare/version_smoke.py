@@ -31,7 +31,8 @@ with tempfile.TemporaryDirectory(prefix="discavium-version-") as tmp:
     run("flac","-s","-f","-o",str(source),str(wav))
     before=source.read_bytes()
     title1="Version A"
-    title2="Version B "+"updated-"*4096
+    # 保持明显的头部长度差异，同时低于 Windows CreateProcess 命令行上限。
+    title2="Version B "+"updated-"*2048
     args=["-flac-source",str(source),"-flac-cover",str(cover),"-flac-title",title1]
     a=run(binary,*args,"-emit-flac")
     b=run(binary,"-flac-source",str(source),"-flac-cover",str(cover),"-flac-title",title2,"-emit-flac")
