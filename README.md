@@ -104,3 +104,12 @@ curl -X POST http://127.0.0.1:18590/api/releases \\
 ```
 
 `PUT /api/releases/{id}/group` 显式提交 `expected_group_id`、`group_id`（允许 null），保留历史；`GET /api/releases/{id}/group-changes` 查询历史。发行版与曲目的 `/credits` 支持 GET 与 PUT 有序数组，成员字段为 artist_id、credited_name、role（可空）、join_phrase；空数组明确解除，历史保留。不自动推断发行、收藏或音频关联；不修改原件。当前无正式 Web UI。
+
+### 第二阶段人工关联（B02）
+
+- `GET/POST /api/releases/{id}/archive-links`：POST 明确提交 archive_id 与 coverage（unknown、partial 或 whole，仅人工声明）。
+- `GET/POST /api/release-tracks/{id}/recording-links`：POST 提交 recording_id 与正整数 position；不推断录音范围。
+- `GET/POST /api/release-tracks/{id}/asset-links`：POST 提交 archive_release_link_id、archive_member_id、content_version_id；仅接受当前已观察且采样数已知的完整分轨 FLAC，固定 [0,total_samples)。
+- `DELETE /api/archive-release-links/{id}`、`/api/track-recording-links/{id}`、`/api/track-asset-links/{id}`：仅结束指定关系，保留历史。修正范围或来源时显式解除后重新确认。POST 使用 JSON；DELETE 无请求体；写入均要求既有本机安全头。
+
+查询包括已解除历史，after/limit 分页。音频关系的 observation_state 仅反映登记库观察及依赖状态，不检查现场文件，不保证可播放、PCM 一致或收藏；需要现场观察时沿用位置 availability API。离线不取消人工归属，旧版本及校验冲突不自动沿用。
