@@ -16,11 +16,12 @@ type MetadataFields struct {
 }
 
 type MetadataChange struct {
-	ID        int64           `json:"id"`
-	Field     string          `json:"field"`
-	Previous  json.RawMessage `json:"previous"`
-	Value     json.RawMessage `json:"value"`
-	ChangedAt string          `json:"changed_at"`
+	ID        int64                   `json:"id"`
+	Field     string                  `json:"field"`
+	Previous  json.RawMessage         `json:"previous"`
+	Value     json.RawMessage         `json:"value"`
+	ChangedAt string                  `json:"changed_at"`
+	Source    *MetadataAdoptionSource `json:"source"`
 }
 
 type metadataScope struct {
@@ -104,15 +105,22 @@ func (s *Store) MetadataFields(ctx context.Context, kind string, id int64) (Meta
 
 // 所有 SQL 标识符来自固定业务白名单；不允许客户端指定表名或列名。
 func (s *Store) SetMetadataFields(ctx context.Context, kind string, id int64, v MetadataFields) error {
-	scope, err := metadataTarget(kind)
-	if err != nil || id <= 0 || !validMetadataFields(kind, v) {
-		return ErrInvalidReleaseData
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err = setMetadataFieldsTx(ctx, tx, kind, id, v); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func setMetadataFieldsTx(ctx context.Context, tx *sql.Tx, kind string, id int64, v MetadataFields) error {
+	scope, err := metadataTarget(kind)
+	if err != nil || id <= 0 || !validMetadataFields(kind, v) {
+		return ErrInvalidReleaseData
+	}
 	old, err := readMetadataFields(ctx, tx, scope, id)
 	if err != nil {
 		return err
@@ -128,7 +136,7 @@ func (s *Store) SetMetadataFields(ctx context.Context, kind string, id int64, v 
 		return err
 	}
 	if !changed {
-		return tx.Commit()
+		return nil
 	}
 	genres, err := json.Marshal(v.Genres)
 	if err != nil {
@@ -154,7 +162,7 @@ func (s *Store) SetMetadataFields(ctx context.Context, kind string, id int64, v 
 	if err = releaseUpdateResult(res); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) MetadataChanges(ctx context.Context, kind string, id, after int64, limit int) ([]MetadataChange, error) {
@@ -162,19 +170,53 @@ func (s *Store) MetadataChanges(ctx context.Context, kind string, id, after int6
 	if err != nil || id <= 0 || after < 0 || limit < 1 || limit > 500 {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,field,previous_json,value_json,changed_at FROM metadata_change WHERE "+scope.key+"=? AND id>? ORDER BY id LIMIT ?", id, after, limit)
+	return s.queryMetadataChanges(ctx, "SELECT "+metadataChangeColumns+" FROM metadata_change WHERE "+scope.key+"=? AND id>? ORDER BY id LIMIT ?", id, after, limit)
+}
+
+// 每个实际修改过的字段最多返回一条最近事件；没有历史的已有管理值不伪造来源。
+func (s *Store) MetadataCurrentChanges(ctx context.Context, kind string, id int64) ([]MetadataChange, error) {
+	scope, err := metadataTarget(kind)
+	if err != nil || id <= 0 {
+		return nil, ErrInvalidReleaseData
+	}
+	if _, err = readMetadataFields(ctx, s.db, scope, id); err != nil {
+		return nil, err
+	}
+	return s.queryMetadataChanges(ctx, "SELECT "+metadataChangeColumns+" FROM metadata_change WHERE id IN (SELECT max(id) FROM metadata_change WHERE "+scope.key+"=? GROUP BY field) ORDER BY field", id)
+}
+
+const metadataChangeColumns = "id,field,previous_json,value_json,changed_at,source_track_id,source_member_id,source_version_id,source_selections_json"
+
+func scanMetadataChange(row interface{ Scan(...any) error }) (MetadataChange, error) {
+	var v MetadataChange
+	var before, value string
+	var track, member, version *int64
+	var selections *string
+	if err := row.Scan(&v.ID, &v.Field, &before, &value, &v.ChangedAt, &track, &member, &version, &selections); err != nil {
+		return v, err
+	}
+	v.Previous, v.Value = json.RawMessage(before), json.RawMessage(value)
+	if track != nil && member != nil && version != nil && selections != nil {
+		v.Source = &MetadataAdoptionSource{MetadataRawSource: MetadataRawSource{TrackID: *track, TagSource: TagSource{MemberID: *member, VersionID: *version}}}
+		if err := json.Unmarshal([]byte(*selections), &v.Source.Selections); err != nil {
+			return MetadataChange{}, err
+		}
+	}
+	return v, nil
+}
+
+func (s *Store) queryMetadataChanges(ctx context.Context, query string, args ...any) ([]MetadataChange, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := make([]MetadataChange, 0)
 	for rows.Next() {
-		var v MetadataChange
-		var before, value string
-		if err = rows.Scan(&v.ID, &v.Field, &before, &value, &v.ChangedAt); err != nil {
+		v, err := scanMetadataChange(rows)
+		if err != nil {
 			return nil, err
 		}
-		v.Previous, v.Value = json.RawMessage(before), json.RawMessage(value)
 		out = append(out, v)
 	}
 	return out, rows.Err()
