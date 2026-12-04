@@ -85,6 +85,10 @@ Owner 于 2026-12-04 指示按剩余工程选型及领域模型细化建议推�
 
 ### 第二阶段有限验收
 
-- 基础实现基线：main `8f77aa48abd3db6fd2518e931b502d20ffe8448f`。新增有限 Linux Chromium 浏览器回归，使用独立 flac 工具编码的合成样本、真实 Go 服务及临时 SQLite；覆盖原始标签冲突、人工多碟录入、响应丢失同键重试、归属及音频关系解除、重启恢复和原件 SHA-256。不新增生产依赖或迁移。CI 47303068304 Linux 实际输出 B04_BROWSER_ACCEPTANCE_PASS files=2 flac=2 releases=1 discs=2 tracks=2 lost_ack_replay=true restart=true history=true source_sha256_unchanged=true；三平台构建与后端回归通过，PR #44 已合并（main f312b8c8ab23）。真实用户曲库和完整 V01/V02 仍 HOLD。
+- 基础实现基线：main `8f77aa48abd3db6fd2518e931b502d20ffe8448f`。新增有限 Linux Chromium 浏览器回归，使用独立 flac 工具编码的合成样本、真实 Go 服务及临时 SQLite；覆盖原始标签冲突、人工多碟录入、响应丢失同键重试、归属及音频关系解除、重启恢复和原件 SHA-256。不新增生产依赖或迁移。CI 47303068304 Linux 实际输出 B04_BROWSER_ACCEPTANCE_PASS files=2 flac=2 releases=1 discs=2 tracks=2 lost_ack_replay=true restart=true history=true source_sha256_unchanged=true；三平台构建与后端回归通过，PR #44 已合并（main f312b8c8ab23）。当时真实用户曲库尚待验收；完整 V01/V02 仍 HOLD。
 
-- Owner 本机有限第二阶段验收入口 TestLocalReleaseAcceptance：复用第一阶段样本快照、登记与重启检查；最多 200 文件/4 GiB，最多 50 个具备完整采样范围的 FLAC；临时独立数据库中执行原始标签预览、测试审核录入、来源凭据、手工确认及解除，验证原件路径与 SHA-256 不变。实际用户资料不认定真实发行身份，不操作生产数据库，不上传私人标签或路径。CI 使用既有合成 FLAC 校验此入口，Owner 真实样本输出待提供；不等同 macOS 浏览器交互。
+- Owner 本机有限第二阶段验收入口 TestLocalReleaseAcceptance：复用第一阶段样本快照、登记与重启检查；最多 200 文件/4 GiB，最多 50 个具备完整采样范围的 FLAC；临时独立数据库中执行原始标签预览、测试审核录入、来源凭据、手工确认及解除，验证原件路径与 SHA-256 不变。实际用户资料不认定真实发行身份，不操作生产数据库，不上传私人标签或路径。CI 47303914568 三平台构建及 Go 回归通过，Linux 既有合成 FLAC 实际执行此入口（2 文件、19575 字节、2 FLAC、2 碟），并再次取得 B04_BROWSER_ACCEPTANCE_PASS。PR #45 已合并（main `3935949d56037f77a6c905c138959e6fc03a9b5d`）。
+
+- 2026-12-04 Owner 提供本机真实样本实际测试输出（按上述验收基线执行，未独立核验本机 HEAD 或二进制）：`LOCAL_RELEASE_ACCEPTANCE_PASS files=16 bytes=271061102 flac=10 selected_tracks=10 discs=1 idempotent=true restart=true history=true source_sha256_unchanged=true`，TestLocalReleaseAcceptance PASS 0.26s，包测试 0.900s。真实样本后端有限验收 PASS；不代表真实多碟、大规模性能、现场可播放或本机浏览器交互已通过。与第一阶段样本计数和容量一致，不凭计数推定跨次哈希完全一致。
+
+- 第二阶段当前裁决：B01–B04 基础实现已合并，三平台构建/后端回归、Linux Chromium 合成双碟业务闭环及 Owner 真实单碟后端验收通过。保留本机浏览器有限操作核验（独立临时库，真实档案明确成员/版本、标签审核、发行资料编辑、人工关联与解除，重启查询历史）及 Owner 收口审批；不新增业务代码，完整 V01/V02/V08 不标记全量 PASS，不启动第三阶段。
