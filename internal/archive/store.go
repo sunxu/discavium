@@ -41,6 +41,9 @@ var migration7 string
 //go:embed 008.sql
 var migration8 string
 
+//go:embed 009.sql
+var migration9 string
+
 type Store struct {
 	db      *sql.DB
 	dataDir string
@@ -92,7 +95,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		tx.Rollback()
 		return fail(err)
 	}
-	migrations := []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8}
+	migrations := []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8, migration9}
 	var maxVersion, count int
 	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(version),0),count(*) FROM schema_migrations").Scan(&maxVersion, &count); err != nil || maxVersion < 0 || maxVersion > len(migrations) || count != maxVersion {
 		tx.Rollback()

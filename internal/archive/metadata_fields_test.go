@@ -1,0 +1,88 @@
+package archive
+
+import (
+	"context"
+	"reflect"
+	"testing"
+)
+
+func TestMetadataFields(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s, err := Open(ctx, dir)
+	check(t, err)
+	defer func() { s.Close() }()
+	r, err := s.CreateRelease(ctx, Release{Title: "album"})
+	check(t, err)
+	other, err := s.CreateRelease(ctx, Release{Title: "album"})
+	check(t, err)
+	one, two, three := int64(1), int64(2), int64(3)
+	d, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID, Number: &two})
+	check(t, err)
+	track, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &two})
+	check(t, err)
+	unknown, err := s.MetadataFields(ctx, "release", r.ID)
+	check(t, err)
+	if !reflect.DeepEqual(unknown, MetadataFields{}) {
+		t.Fatal("旧资料默认值不应补造", unknown)
+	}
+	comment := "保留原始编号"
+	v := MetadataFields{DeclaredTotal: &two, Genres: []string{"Folk", "Rock", "Folk"}, Composers: []string{"A", "B"}, Comment: &comment}
+	check(t, s.SetMetadataFields(ctx, "release", r.ID, v))
+	check(t, s.SetMetadataFields(ctx, "release", r.ID, v))
+	history, err := s.MetadataChanges(ctx, "release", r.ID, 0, 100)
+	check(t, err)
+	if len(history) != 4 || history[0].Field != "declared_total" || string(history[0].Previous) != "null" || string(history[0].Value) != "2" {
+		t.Fatal("字段历史或幂等错误", history)
+	}
+	bad := v
+	bad.DeclaredTotal = &one
+	bad.Genres = []string{"不应提交"}
+	if err = s.SetMetadataFields(ctx, "release", r.ID, bad); err == nil {
+		t.Fatal("接受小于已知碟号的总数")
+	}
+	if _, err = s.CreateDisc(ctx, Disc{ReleaseID: r.ID, Number: &three}); err == nil {
+		t.Fatal("原创建路径绕过总数约束")
+	}
+	d.Number = &three
+	if err = s.UpdateDisc(ctx, d); err == nil {
+		t.Fatal("原编辑路径绕过总数约束")
+	}
+	check(t, s.SetMetadataFields(ctx, "disc", d.ID, MetadataFields{DeclaredTotal: &two}))
+	track.Number = &three
+	if err = s.UpdateReleaseTrack(ctx, track); err == nil {
+		t.Fatal("接受超出声明总数的轨号")
+	}
+	if err = s.SetMetadataFields(ctx, "disc", d.ID, MetadataFields{Genres: []string{}}); err == nil {
+		t.Fatal("错误的字段归属")
+	}
+	if err = s.SetMetadataFields(ctx, "track", track.ID, MetadataFields{Genres: []string{" "}}); err == nil {
+		t.Fatal("接受空白值")
+	}
+	check(t, s.SetMetadataFields(ctx, "track", track.ID, MetadataFields{Genres: []string{}}))
+	r.Title = "corrected"
+	check(t, s.UpdateRelease(ctx, r))
+	check(t, s.Close())
+	s, err = Open(ctx, dir)
+	check(t, err)
+	got, err := s.MetadataFields(ctx, "release", r.ID)
+	check(t, err)
+	if !reflect.DeepEqual(got, v) {
+		t.Fatal("回滚、既有接口或重启破坏元数据", got)
+	}
+	got, err = s.MetadataFields(ctx, "release", other.ID)
+	check(t, err)
+	if !reflect.DeepEqual(got, MetadataFields{}) {
+		t.Fatal("跨发行版修改", got)
+	}
+	got, err = s.MetadataFields(ctx, "track", track.ID)
+	check(t, err)
+	if got.Genres == nil || len(got.Genres) != 0 {
+		t.Fatal("明确空列表与未知混淆", got)
+	}
+	history, err = s.MetadataChanges(ctx, "release", r.ID, 0, 100)
+	check(t, err)
+	if len(history) != 4 {
+		t.Fatal("失败事务留下历史", history)
+	}
+}
