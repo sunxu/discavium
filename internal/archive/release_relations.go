@@ -180,6 +180,9 @@ func setCreditsTx(ctx context.Context, tx *sql.Tx, id int64, credits []ArtistCre
 	if equalCredits(current, credits) {
 		return nil
 	}
+	if err = setMetadataModeTx(ctx, tx, key, id, "credits", "default"); err != nil {
+		return err
+	}
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
 	// 未改变的位置保留原历史行及来源；调整位置或内容视为新的人工确认。
 	for i := range current {

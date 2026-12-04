@@ -69,6 +69,9 @@ func (s *Store) AdoptCredit(ctx context.Context, kind string, id int64, input Cr
 		return ErrInvalidReleaseData
 	}
 	same := i < len(current) && equalCredits(current[i:i+1], []ArtistCredit{input.Credit})
+	if err = setMetadataModeTx(ctx, tx, key, id, "credits", "default"); err != nil {
+		return err
+	}
 	if same {
 		var track, member, version *int64
 		var selections *string
