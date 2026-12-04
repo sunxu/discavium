@@ -165,4 +165,6 @@ Owner 于 2026-12-04 指示按剩余工程选型及领域模型细化建议推�
 
 - D01 真实源合成验收：TestLocalVirtualTrackAcceptance 复用既有有界登记、标签审核、元数据/封面恢复及重启验收，在隔离管理库重新明确确认固定音频关系，逐轨从 OpenVirtualTrack 流式读取；核对实际压缩帧摘要、STREAMINFO、大小、有效标签及原图字节。可用独立 flac 时管道解码并比对 PCM 摘要（Linux CI 强制），不落盘完整虚拟文件；原件全文件前后 SHA-256 仍由既有 sampleSnapshot 验证。现有 CI 双碟 fixture 执行同一入口及既有 V03 标记。Owner 实际样本留待 D04 一并验收，不提前请求重复操作。PR #75 已合并（main 6936cae85855），CI 47370816735 三平台通过，Linux 实际 LOCAL_VIRTUAL_TRACK_ACCEPTANCE_PASS tracks=2 source_bytes=19790 virtual_bytes=3187 independent_decode=true frames_equal=true streaminfo_equal=true cover_bytes=true effective_tags=true source_sha256_unchanged=true，既有 V03 回归通过。D01 有限工程收口；真实用户样本及播放器仍留 D04。
 
-- D02 首个增量：FLAC PlanView 精确派生大小与实际 NewViewPrepared 共享块长度/标签编码规则，独立 ValidateViewSource 复用源块检查；图片正文封装为不可变 PreparedCover，由多个 View 共享，头部仅保存小前缀/图片描述，读取跨前缀/图片/原压缩帧。未读取实际图片正文即可计算布局，源结构/现场有效性仍需实际核查。测试 PlanView 与输出长度一致、图片共享及跨区间；后续持久化派生属性、目录快照与有界缓存仍待实现。CI 待验证。
+- D02 首个增量：FLAC PlanView 精确派生大小与实际 NewViewPrepared 共享块长度/标签编码规则，独立 ValidateViewSource 复用源块检查；图片正文封装为不可变 PreparedCover，由多个 View 共享，头部仅保存小前缀/图片描述，读取跨前缀/图片/原压缩帧。未读取实际图片正文即可计算布局，源结构/现场有效性仍需实际核查。测试 PlanView 与输出长度一致、图片共享及跨区间；PR #76 已合并（main bd8b39ec3647），CI 47371457210 三平台 TestViewLayoutAndSharedCover、Linux 独立 FLAC 及真实目录/C04 回归通过。目录快照与有界缓存待后续。
+
+- D02 第二增量：023 只保存每轨当前可重建精确属性（固定版本、实际依赖 SHA-256、头/文件/源帧区间），不存头部/图片/音频；依赖绑定实际源关系/位置/身份、登记结构、输出规则、有效 comments 与有效图片内容，排除重复扫描号/无关管理编辑。未变化现场检查但不重读 FLAC 头、不读图片正文；变化项复用 ValidateViewSource 和 PlanView，事务外计算、短事务复核精确依赖并保存。测试实际合成尺寸、重复扫描复用、父级流派只使继承轨失效、独立封面变化、重启/丢失重建及源现场异常。目录快照、有界缓存待后续。CI 待验证。
