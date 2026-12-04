@@ -129,3 +129,11 @@ B04 发行版操作：通过发行版页管理艺术家、发行组、录音独�
 标签审核：原始档案页选择档案成员，再选择同一登记文件的 FLAC 内容版本，最多 50 项，预览后审核发行字段、碟片分组、曲目及既有 Artist ID 署名。明确勾选确认才提交；来源凭据成功后可打开发行版并另行确认归属。请求先保存在当前标签页 sessionStorage，网络结果不明时重试同一请求，不另建发行。明确拒绝时重新审核；关闭标签页可能丢失待重试记录。原始标签多值不自动择一，未知编号不补造。
 
 第二阶段有限浏览器回归：CI Linux 在已构建 Go 二进制上运行 `web/tests/business.cjs`，使用独立 FLAC 工具和临时目录，Playwright 仅安装于 runner 临时目录（固定版本），不进入产品依赖。仅在真实测试完成时输出 `B04_BROWSER_ACCEPTANCE_PASS`。此为合成样本功能验收，不替代真实曲库验收或其他浏览器/平台交互验证。
+
+第二阶段真实样本（仅 Owner 本机显式授权）：复用原第一阶段样本根和独立临时数据库；只在临时库模拟明确审核、确认及解除，核查原件路径及 SHA-256。默认不运行，不上传样本或私人元数据。最多 200 个普通文件、4 GiB，选取最多 50 个可确认完整采样范围的 FLAC。此入口验证实际曲库后端业务，不代替本机浏览器交互。
+
+```bash
+DISCAVIUM_ACCEPT_ROOT="/Volumes/Music/某张专辑" CGO_ENABLED=0 go test -mod=readonly -count=1 -v ./internal/archive -run '^TestLocalReleaseAcceptance$'
+```
+
+仅成功执行后输出 LOCAL_RELEASE_ACCEPTANCE_PASS 及计数。请提供成功标记或错误信息，不需要上传真实曲库。
