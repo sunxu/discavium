@@ -25,6 +25,7 @@ func run(ctx context.Context, args []string) error {
 	root := flags.String("scan", "", "明确授权扫描的目录；指定后仅执行一次扫描")
 	storageID := flags.Int64("storage-id", 0, "扫描已登记存储 ID，记录不可访问状态")
 	full := flags.Bool("full", false, "重新读取所有支持格式的元数据（不是完整内容校验）")
+	verify := flags.Int64("verify-file", 0, "按需 SHA-256 校验登记位置 ID")
 	abandon := flags.Int64("abandon-scan", 0, "显式终止指定未完成扫描 ID")
 	create := flags.String("create-archive", "", "人工创建逻辑档案")
 	group := flags.Int64("archive-id", 0, "待编辑的逻辑档案 ID")
@@ -42,12 +43,12 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("scan 与 storage-id 互斥，ID 必须为正")
 	}
 	actions := 0
-	for _, enabled := range []bool{*root != "", *storageID != 0, *abandon != 0, *create != "", *add != 0, *addFiles != "", *remove != 0} {
+	for _, enabled := range []bool{*root != "", *storageID != 0, *abandon != 0, *create != "", *add != 0, *addFiles != "", *remove != 0, *verify != 0} {
 		if enabled {
 			actions++
 		}
 	}
-	if actions > 1 || *abandon < 0 || *group < 0 || *add < 0 || *remove < 0 || ((*add != 0 || *addFiles != "" || *remove != 0) != (*group != 0)) {
+	if actions > 1 || *verify < 0 || *abandon < 0 || *group < 0 || *add < 0 || *remove < 0 || ((*add != 0 || *addFiles != "" || *remove != 0) != (*group != 0)) {
 		return errors.New("管理操作互斥，成员操作必须指定正整数 archive-id")
 	}
 	dir, e := archive.CanonicalDir(*data)
@@ -70,6 +71,12 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer s.Close()
 	switch {
+	case *verify != 0:
+		v, err := s.VerifyFile(ctx, *verify)
+		if v.ID != 0 {
+			err = errors.Join(err, json.NewEncoder(os.Stdout).Encode(v))
+		}
+		return err
 	case *abandon != 0:
 		return s.AbandonScan(ctx, *abandon)
 	case *create != "":
@@ -129,6 +136,16 @@ func run(ctx context.Context, args []string) error {
 		}
 		servePage(w, r, func(ctx context.Context, after int64, limit int) ([]archive.Member, error) {
 			return s.Members(ctx, id, after, limit)
+		})
+	})
+	mux.HandleFunc("GET /api/files/{id}/verifications", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			http.Error(w, "位置 ID 无效", 400)
+			return
+		}
+		servePage(w, r, func(ctx context.Context, after int64, limit int) ([]archive.Verification, error) {
+			return s.Verifications(ctx, id, after, limit)
 		})
 	})
 	mux.HandleFunc("GET /api/files", func(w http.ResponseWriter, r *http.Request) {

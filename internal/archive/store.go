@@ -20,6 +20,9 @@ import (
 //go:embed 001.sql
 var migration string
 
+//go:embed 002.sql
+var migration2 string
+
 type Store struct {
 	db      *sql.DB
 	dataDir string
@@ -71,26 +74,31 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		tx.Rollback()
 		return fail(err)
 	}
-	sum := sha256.Sum256([]byte(migration))
-	checksum := hex.EncodeToString(sum[:])
-	var existing string
-	err = tx.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE version=1").Scan(&existing)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		if _, err = tx.ExecContext(ctx, migration); err == nil {
-			_, err = tx.ExecContext(ctx, "INSERT INTO schema_migrations VALUES(1,?)", checksum)
+	migrations := []string{migration, migration2}
+	var maxVersion, count int
+	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(version),0),count(*) FROM schema_migrations").Scan(&maxVersion, &count); err != nil || maxVersion < 0 || maxVersion > len(migrations) || count != maxVersion {
+		tx.Rollback()
+		return fail(fmt.Errorf("不支持的数据库迁移历史 %d/%d: %v", maxVersion, count, err))
+	}
+	for index, script := range migrations {
+		version := index + 1
+		sum := sha256.Sum256([]byte(script))
+		checksum := hex.EncodeToString(sum[:])
+		if version <= maxVersion {
+			var existing string
+			err = tx.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE version=?", version).Scan(&existing)
+			if err == nil && existing != checksum {
+				err = errors.New("迁移校验值不一致")
+			}
+		} else {
+			if _, err = tx.ExecContext(ctx, script); err == nil {
+				_, err = tx.ExecContext(ctx, "INSERT INTO schema_migrations VALUES(?,?)", version, checksum)
+			}
 		}
-	case err == nil && existing != checksum:
-		err = errors.New("迁移校验值不一致")
-	}
-	if err != nil {
-		tx.Rollback()
-		return fail(err)
-	}
-	var maxVersion int
-	if err = tx.QueryRowContext(ctx, "SELECT max(version) FROM schema_migrations").Scan(&maxVersion); err != nil || maxVersion != 1 {
-		tx.Rollback()
-		return fail(fmt.Errorf("不支持的数据库版本 %d: %v", maxVersion, err))
+		if err != nil {
+			tx.Rollback()
+			return fail(err)
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return fail(err)
