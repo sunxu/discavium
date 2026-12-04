@@ -20,7 +20,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function cli(...args) {
   return execFileSync(binary, ["-data-dir", data, ...args], { encoding: "utf8" });
 }
-function fixture(name, tags, phase) {
+function fixture(name, tags, phase, picture) {
   // 使用标准 WAV 输入和独立 flac 命令，不使用伪造压缩帧。
   const frames = 4410;
   const wave = Buffer.alloc(44 + frames * 4);
@@ -37,7 +37,7 @@ function fixture(name, tags, phase) {
   }
   const wav = path.join(tmp, name + ".wav");
   fs.writeFileSync(wav, wave);
-  execFileSync("flac", ["--silent", ...tags.flatMap(tag => ["-T", tag]), "-o", path.join(root, name + ".flac"), wav]);
+  execFileSync("flac", ["--silent", ...(picture ? ["--picture=" + picture] : []), ...tags.flatMap(tag => ["-T", tag]), "-o", path.join(root, name + ".flac"), wav]);
 }
 function snapshot() {
   return fs.readdirSync(root).sort().map(name => {
@@ -92,7 +92,11 @@ function button(scope, name) {
 }
 
 async function run() {
-  fixture("01", ["ALBUM=Fixture A", "ALBUMARTIST=Fixture Artist", "ARTIST=Fixture Artist", "TITLE=Track One", "DISCNUMBER=1/2", "TRACKNUMBER=01/1", "DATE=2021-03", "LABEL=Fixture Label", "CATALOGNUMBER=F001", "GENRE=Folk", "GENRE=Rock", "COMPOSER=Composer One", "COMMENT=Original Note", "CUSTOM=001"], 0);
+  const originalPNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFUlEQVR4nGM8IWfDwMDAwMDAxAADABUsASY0+3CFAAAAAElFTkSuQmCC", "base64");
+  const localPNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFUlEQVR4nGPksjnBwMDAwMDAxAADABJ6ARJzpwwxAAAAAElFTkSuQmCC", "base64");
+  const picture = path.join(root, "cover.png");
+  fs.writeFileSync(picture, originalPNG);
+  fixture("01", ["ALBUM=Fixture A", "ALBUMARTIST=Fixture Artist", "ARTIST=Fixture Artist", "TITLE=Track One", "DISCNUMBER=1/2", "TRACKNUMBER=01/1", "DATE=2021-03", "LABEL=Fixture Label", "CATALOGNUMBER=F001", "GENRE=Folk", "GENRE=Rock", "COMPOSER=Composer One", "COMMENT=Original Note", "CUSTOM=001"], 0, picture);
   fixture("02", ["ALBUM=Fixture B", "ALBUMARTIST=Fixture Artist", "ARTIST=Fixture Artist", "TITLE=Track Two", "DISCNUMBER=2/2", "TRACKNUMBER=A1"], 17);
   const before = snapshot();
   // 用同一独立编码 fixture 验证 Owner 本机验收入口，不读取用户文件。
@@ -100,13 +104,17 @@ async function run() {
   cli("-scan", root);
   const group = JSON.parse(cli("-create-archive", "Browser Fixture"));
   await start();
-  const files = await api("/files?limit=50");
+  const allFiles = await api("/files?limit=50");
+  const files = allFiles.filter(v => v.format === "flac");
+  const coverFile = allFiles.find(v => v.relative_path === "cover.png");
+  assert.equal(allFiles.length, 3);
   assert.equal(files.length, 2);
+  assert.ok(coverFile);
   await stop();
-  cli("-archive-id", String(group.id), "-add-files", files.map(f => f.original_file_id).join(","));
+  cli("-archive-id", String(group.id), "-add-files", allFiles.map(f => f.original_file_id).join(","));
   await start();
   const members = await api("/archives/" + group.id + "/members");
-  assert.equal(members.length, 2);
+  assert.equal(members.length, 3);
   assert.equal((await api("/releases")).length, 0);
 
   browser = await chromium.launch({ headless: true });
@@ -240,6 +248,35 @@ async function run() {
   await button(releaseMetadata, "展开发行版元数据").click();
   await releaseMetadata.getByText("恢复署名历史 #" + activeCredit.id, { exact: true }).waitFor();
   await button(releaseMetadata, "收起发行版元数据").click();
+  const releaseCoverPath = "/releases/" + firstID + "/cover";
+  const releaseCover = card(page, "发行版封面");
+  await button(releaseCover, "展开发行版封面").click();
+  await button(releaseCover, "采用凭据曲目 #" + track.id).click();
+  const audioFile = files.find(v => v.version_id === source.content_version_id);
+  assert.ok(audioFile);
+  await releaseCover.getByLabel("封面文件位置 ID").fill(String(audioFile.location_id));
+  await button(releaseCover, "读取内嵌图片描述").click();
+  page.once("dialog", dialog => dialog.accept());
+  await button(releaseCover, "采用内嵌封面 #0").click();
+  const embeddedCover = await eventually(async () => { const v = await api(releaseCoverPath); return v.current.source_kind === "embedded" && v.current; }, "内嵌封面采用");
+  assert.equal(embeddedCover.source.content_version_id, source.content_version_id);
+  await releaseCover.getByRole("img", { name: "生效正面封面" }).waitFor();
+  await eventually(async () => releaseCover.getByRole("img", { name: "生效正面封面" }).evaluate(img => img.complete && img.naturalWidth === 3), "原图实际显示");
+  await releaseCover.getByLabel("封面来源类型").selectOption("directory");
+  await releaseCover.getByLabel("封面档案成员 ID").fill(String(members.find(v => v.original_file_id === coverFile.original_file_id).id));
+  await releaseCover.getByLabel("封面文件位置 ID").fill(String(coverFile.location_id));
+  await releaseCover.getByLabel("封面内容版本 ID").fill(String(coverFile.version_id));
+  page.once("dialog", dialog => dialog.accept());
+  await button(releaseCover, "采用登记目录图片").click();
+  const directoryCover = await eventually(async () => { const v = await api(releaseCoverPath); return v.current.source_kind === "directory" && v.current; }, "目录图片采用");
+  assert.equal(directoryCover.image.id, embeddedCover.image.id, "相同图片内容共享");
+  await button(releaseCover, "恢复封面 #" + embeddedCover.id).waitFor();
+  page.once("dialog", dialog => dialog.accept());
+  await button(releaseCover, "恢复封面 #" + embeddedCover.id).click();
+  const restoredCover = await eventually(async () => { const v = await api(releaseCoverPath); return v.current.restored_from_id === embeddedCover.id && v.current; }, "发行版封面历史恢复");
+  assert.deepEqual(restoredCover.source, embeddedCover.source);
+  await releaseCover.getByText("恢复封面历史 #" + embeddedCover.id, { exact: true }).first().waitFor();
+  await button(releaseCover, "收起发行版封面").click();
   const archiveLinks = card(page, "档案归属（人工确认）");
   await archiveLinks.getByLabel("目标档案 ID（原始档案页可查）").fill(String(group.id));
   await archiveLinks.getByLabel("人工声明覆盖范围").selectOption("partial");
@@ -252,6 +289,33 @@ async function run() {
     await button(page, "Track One").click();
   }
   await openTrack();
+  const trackCoverPath = "/release-tracks/" + track.id + "/cover";
+  const trackCover = card(page, "曲目封面");
+  await button(trackCover, "展开曲目封面").click();
+  await trackCover.getByRole("img", { name: "生效正面封面" }).waitFor();
+  assert.equal((await api(trackCoverPath)).effective.image.id, embeddedCover.image.id);
+  assert.equal((await api(trackCoverPath)).inherited, true);
+  page.once("dialog", dialog => dialog.accept());
+  await button(trackCover, "明确清除封面").click();
+  await trackCover.getByText("无生效封面", { exact: true }).waitFor();
+  assert.equal((await api(trackCoverPath)).current.mode, "cleared");
+  await trackCover.getByLabel("本地封面文件").setInputFiles({ name: "local.png", mimeType: "image/png", buffer: localPNG });
+  page.once("dialog", dialog => dialog.accept());
+  await button(trackCover, "上传并选择封面").click();
+  const uploadedCover = await eventually(async () => { const v = await api(trackCoverPath); return v.current.source_kind === "upload" && v.current; }, "曲目上传独立封面");
+  assert.notEqual(uploadedCover.image.id, embeddedCover.image.id);
+  await trackCover.getByRole("img", { name: "生效正面封面" }).waitFor();
+  page.once("dialog", dialog => dialog.accept());
+  await button(trackCover, "恢复默认封面").click();
+  await eventually(async () => (await api(trackCoverPath)).inherited, "曲目恢复继承");
+  await trackCover.getByText(/继承发行版 #/).waitFor();
+  page.once("dialog", dialog => dialog.accept());
+  await button(trackCover, "恢复封面 #" + uploadedCover.id).click();
+  const restoredTrackCover = await eventually(async () => { const v = await api(trackCoverPath); return v.current.restored_from_id === uploadedCover.id && v.current; }, "曲目历史恢复");
+  assert.equal(restoredTrackCover.image.id, uploadedCover.image.id);
+  await trackCover.getByText("恢复封面历史 #" + uploadedCover.id, { exact: true }).first().waitFor();
+  assert.equal((await api(releaseCoverPath)).current.id, restoredCover.id);
+  await button(trackCover, "收起曲目封面").click();
   const discMetadata = card(page, "碟片元数据");
   await button(discMetadata, "展开碟片元数据").click();
   await button(discMetadata, "查看来源 #" + track.id).click();
@@ -361,10 +425,15 @@ async function run() {
   assert.equal((await api(discMetaPath)).declared_total, 1);
   assert.equal((await api(trackMetaPath)).comment, "Original Note");
   assert.equal((await api(trackMetaPath + "/sources")).find(v => v.field === "comment").source.content_version_id, source.content_version_id);
+  assert.equal((await api(releaseCoverPath)).current.id, restoredCover.id);
+  assert.equal((await api(trackCoverPath)).current.id, restoredTrackCover.id);
+  assert.deepEqual(Buffer.from(await (await fetch(origin + "/api/cover-images/" + embeddedCover.image.id)).arrayBuffer()), originalPNG);
+  assert.deepEqual(Buffer.from(await (await fetch(origin + "/api/cover-images/" + uploadedCover.image.id)).arrayBuffer()), localPNG);
   assert.deepEqual(snapshot(), before);
+  console.log("C03_BROWSER_ACCEPTANCE_PASS embedded=true directory=true upload=true dedup=true inheritance=true suppression=true restore=true provenance=true restart=true image_bytes_unchanged=true source_sha256_unchanged=true");
   console.log("C02_BROWSER_ACCEPTANCE_PASS effective=true suppression=true inheritance=true draft_preserved=true field_restore=true credit_restore=true provenance=true restart=true source_sha256_unchanged=true");
   console.log("C01_BROWSER_ACCEPTANCE_PASS release_fields=true disc_total=true track_fields=true raw_unknown=true ordered_values=true provenance=true credit_provenance=true history=true restart=true source_sha256_unchanged=true");
-  console.log("B04_BROWSER_ACCEPTANCE_PASS files=2 flac=2 releases=1 discs=2 tracks=2 lost_ack_replay=true restart=true history=true source_sha256_unchanged=true");
+  console.log("B04_BROWSER_ACCEPTANCE_PASS files=3 flac=2 releases=1 discs=2 tracks=2 lost_ack_replay=true restart=true history=true source_sha256_unchanged=true");
 }
 run().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   if (browser) await browser.close();
