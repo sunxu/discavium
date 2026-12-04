@@ -1,0 +1,182 @@
+package archive
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+)
+
+type MetadataBatchConfirm struct {
+	RequestKey string               `json:"request_key"`
+	Token      string               `json:"token"`
+	Request    MetadataBatchRequest `json:"request"`
+}
+
+type MetadataBatchResultItem struct {
+	TrackID       int64  `json:"track_id"`
+	BeforeValueID *int64 `json:"before_value_id"`
+	AfterValueID  *int64 `json:"after_value_id"`
+	BeforeModeID  *int64 `json:"before_mode_id"`
+	AfterModeID   *int64 `json:"after_mode_id"`
+	Changed       bool   `json:"changed"`
+}
+
+type MetadataBatchReceipt struct {
+	ID          int64                     `json:"id"`
+	ReleaseID   int64                     `json:"release_id"`
+	RequestKey  string                    `json:"request_key"`
+	Token       string                    `json:"token"`
+	Request     MetadataBatchRequest      `json:"request"`
+	ConfirmedAt string                    `json:"confirmed_at"`
+	Items       []MetadataBatchResultItem `json:"items"`
+}
+
+func validBatchKey(key string) bool {
+	return len(key) >= 16 && len(key) <= 128 && strings.TrimSpace(key) == key
+}
+
+func latestBatchHistory(ctx context.Context, tx *sql.Tx, trackID int64, field string) (*int64, *int64, error) {
+	var value, mode *int64
+	err := tx.QueryRowContext(ctx, "SELECT (SELECT max(id) FROM metadata_change WHERE track_id=? AND field=?),(SELECT max(id) FROM metadata_mode_change WHERE track_id=? AND field=?)", trackID, field, trackID, field).Scan(&value, &mode)
+	return value, mode, err
+}
+
+func batchHistoryID(id *int64) int64 {
+	if id == nil {
+		return 0
+	}
+	return *id
+}
+
+func readMetadataBatchReceipt(ctx context.Context, tx *sql.Tx, releaseID, batchID int64) (MetadataBatchReceipt, error) {
+	var out MetadataBatchReceipt
+	var raw string
+	err := tx.QueryRowContext(ctx, "SELECT id,release_id,request_key,preview_token,request_json,confirmed_at FROM metadata_batch WHERE id=? AND release_id=?", batchID, releaseID).Scan(&out.ID, &out.ReleaseID, &out.RequestKey, &out.Token, &raw, &out.ConfirmedAt)
+	if err != nil {
+		return out, err
+	}
+	if err = json.Unmarshal([]byte(raw), &out.Request); err != nil {
+		return out, err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT track_id,before_value_id,after_value_id,before_mode_id,after_mode_id FROM metadata_batch_item WHERE batch_id=? ORDER BY track_id", batchID)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	out.Items = make([]MetadataBatchResultItem, 0)
+	for rows.Next() {
+		var item MetadataBatchResultItem
+		if err = rows.Scan(&item.TrackID, &item.BeforeValueID, &item.AfterValueID, &item.BeforeModeID, &item.AfterModeID); err != nil {
+			return out, err
+		}
+		item.Changed = batchHistoryID(item.BeforeValueID) != batchHistoryID(item.AfterValueID) || batchHistoryID(item.BeforeModeID) != batchHistoryID(item.AfterModeID)
+		out.Items = append(out.Items, item)
+	}
+	return out, rows.Err()
+}
+
+// 确认与凭据在同一事务；重复同一请求返回原凭据，不重新应用旧修改。
+func (s *Store) ConfirmMetadataBatch(ctx context.Context, releaseID int64, input MetadataBatchConfirm) (MetadataBatchReceipt, error) {
+	var out MetadataBatchReceipt
+	if releaseID <= 0 || !validBatchKey(input.RequestKey) || len(input.Token) != 64 {
+		return out, ErrInvalidReleaseData
+	}
+	if _, err := hex.DecodeString(input.Token); err != nil {
+		return out, ErrInvalidReleaseData
+	}
+	request, err := normalizeMetadataBatch(input.Request)
+	if err != nil {
+		return out, err
+	}
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return out, err
+	}
+	sum := sha256.Sum256(raw)
+	hash := hex.EncodeToString(sum[:])
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	var batchID, oldRelease int64
+	var oldHash, oldToken string
+	err = tx.QueryRowContext(ctx, "SELECT id,release_id,request_hash,preview_token FROM metadata_batch WHERE request_key=?", input.RequestKey).Scan(&batchID, &oldRelease, &oldHash, &oldToken)
+	switch {
+	case err == nil:
+		if oldRelease != releaseID || oldHash != hash || oldToken != input.Token {
+			return out, ErrReleaseConflict
+		}
+		out, err = readMetadataBatchReceipt(ctx, tx, releaseID, batchID)
+		if err != nil {
+			return out, err
+		}
+		return out, tx.Commit()
+	case !errors.Is(err, sql.ErrNoRows):
+		return out, err
+	}
+	preview, err := readMetadataBatchPreview(ctx, tx, releaseID, request)
+	if err != nil {
+		return out, err
+	}
+	if preview.Token != input.Token {
+		return out, ErrReleaseConflict
+	}
+	res, err := tx.ExecContext(ctx, "INSERT INTO metadata_batch(release_id,request_key,request_hash,preview_token,request_json,confirmed_at) VALUES(?,?,?,?,?,?)", releaseID, input.RequestKey, hash, input.Token, string(raw), associationStamp())
+	if err != nil {
+		return out, err
+	}
+	batchID, err = res.LastInsertId()
+	if err != nil {
+		return out, err
+	}
+	for _, item := range preview.Items {
+		beforeValue, beforeMode, err := latestBatchHistory(ctx, tx, item.TrackID, request.Field)
+		if err != nil {
+			return out, err
+		}
+		if batchHistoryID(beforeValue) != item.LocalHistory || batchHistoryID(beforeMode) != item.ModeRevision {
+			return out, ErrReleaseConflict
+		}
+		if request.Operation == "set" {
+			err = applyMetadataValue(ctx, tx, "track", item.TrackID, request.Field, request.Value)
+		} else {
+			err = setMetadataModeTx(ctx, tx, "track_id", item.TrackID, request.Field, request.Operation)
+		}
+		if err != nil {
+			return out, err
+		}
+		afterValue, afterMode, err := latestBatchHistory(ctx, tx, item.TrackID, request.Field)
+		if err != nil {
+			return out, err
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO metadata_batch_item(batch_id,track_id,before_value_id,after_value_id,before_mode_id,after_mode_id) VALUES(?,?,?,?,?,?)", batchID, item.TrackID, beforeValue, afterValue, beforeMode, afterMode); err != nil {
+			return out, err
+		}
+	}
+	out, err = readMetadataBatchReceipt(ctx, tx, releaseID, batchID)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func (s *Store) MetadataBatchReceipt(ctx context.Context, releaseID, batchID int64) (MetadataBatchReceipt, error) {
+	if releaseID <= 0 || batchID <= 0 {
+		return MetadataBatchReceipt{}, ErrInvalidReleaseData
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return MetadataBatchReceipt{}, err
+	}
+	defer tx.Rollback()
+	out, err := readMetadataBatchReceipt(ctx, tx, releaseID, batchID)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
