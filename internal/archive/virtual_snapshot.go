@@ -1,0 +1,403 @@
+package archive
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/sunxu/discavium/internal/flac"
+)
+
+// 首轮有界一致性准备；不是已验收的产品曲库容量或性能 SLA。
+const (
+	MaxVirtualSnapshotReleases = 100
+	MaxVirtualSnapshotTracks   = 1000
+)
+
+type VirtualFile struct {
+	Path       string             `json:"path"`
+	TrackID    int64              `json:"track_id"`
+	Size       int64              `json:"size"`
+	HeaderSize int64              `json:"header_size"`
+	Source     VirtualTrackSource `json:"source"`
+	Dependency string             `json:"dependency"`
+}
+
+type VirtualIssue struct {
+	TrackID int64  `json:"track_id"`
+	Reason  string `json:"reason"`
+}
+
+type VirtualSnapshotStats struct {
+	Tracks      int `json:"tracks"`
+	Ready       int `json:"ready"`
+	Unavailable int `json:"unavailable"`
+	Reused      int `json:"reused"`
+	Recomputed  int `json:"recomputed"`
+}
+
+type virtualSnapshotState struct {
+	TrackID    int64
+	Reason     string
+	Dependency string
+	Path       string
+}
+
+// 不保存全量原始标签或历史证据；只冻结输出所需依赖及登记结构摘要。
+type frozenVirtualTrack struct {
+	file         VirtualFile
+	observation  verifySource
+	metadataHash [32]byte
+	comments     []string
+	cover        *CoverImage
+}
+
+type VirtualSnapshot struct {
+	id         string
+	store      *Store
+	releaseIDs []int64
+	states     []virtualSnapshotState
+	files      []VirtualFile
+	issues     []VirtualIssue
+	entries    map[string]frozenVirtualTrack
+	stats      VirtualSnapshotStats
+	resources  *virtualResources
+}
+
+func (v *VirtualSnapshot) ID() string { return v.id }
+
+func (v *VirtualSnapshot) Files() []VirtualFile { return slices.Clone(v.files) }
+
+func (v *VirtualSnapshot) Issues() []VirtualIssue { return slices.Clone(v.issues) }
+
+func (v *VirtualSnapshot) ReleaseIDs() []int64 { return slices.Clone(v.releaseIDs) }
+
+func (v *VirtualSnapshot) Stats() VirtualSnapshotStats { return v.stats }
+
+func (v *VirtualSnapshot) Lookup(path string) (VirtualFile, bool) {
+	entry, ok := v.entries[path]
+	return entry.file, ok
+}
+
+func virtualReason(err error) string {
+	switch {
+	case errors.Is(err, ErrVirtualSourceUnavailable):
+		return "source_unavailable"
+	case errors.Is(err, ErrVirtualSourceAmbiguous):
+		return "source_ambiguous"
+	case errors.Is(err, ErrContentConflict), errors.Is(err, ErrReleaseConflict):
+		return "source_conflict"
+	case errors.Is(err, ErrVirtualLayout):
+		return "unsupported_flac_layout"
+	default:
+		return ""
+	}
+}
+
+func normalizeVirtualReleases(ids []int64) ([]int64, error) {
+	if len(ids) == 0 || len(ids) > MaxVirtualSnapshotReleases {
+		return nil, ErrInvalidReleaseData
+	}
+	out := slices.Clone(ids)
+	slices.Sort(out)
+	for i, id := range out {
+		if id <= 0 || i > 0 && id == out[i-1] {
+			return nil, ErrInvalidReleaseData
+		}
+	}
+	return out, nil
+}
+
+func readVirtualSnapshotIDs(ctx context.Context, tx *sql.Tx, releases []int64) ([]int64, error) {
+	ids := make([]int64, 0)
+	for _, releaseID := range releases {
+		var found int64
+		if err := tx.QueryRowContext(ctx, "SELECT id FROM release WHERE id=?", releaseID).Scan(&found); err != nil {
+			return nil, err
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT t.id FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE d.release_id=? ORDER BY t.id LIMIT ?", releaseID, MaxVirtualSnapshotTracks-len(ids)+1)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			if err = rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			ids = append(ids, id)
+			if len(ids) > MaxVirtualSnapshotTracks {
+				rows.Close()
+				return nil, ErrInvalidReleaseData
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
+}
+
+// 固定、有限的跨平台路径模板。永远保留稳定对象 ID 后缀，以避免同名、
+// 大小写、Unicode 归一化冲突；控制字符及 Windows 非法字符不能进入路径。
+func virtualName(s, fallback string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || strings.ContainsRune("<>:\"/\\|?*", r) {
+			return '_'
+		}
+		return r
+	}, s)
+	s = strings.Trim(s, " .")
+	var b strings.Builder
+	for _, r := range s {
+		if b.Len()+utf8.RuneLen(r) > 120 {
+			break
+		}
+		b.WriteRune(r)
+	}
+	s = strings.Trim(b.String(), " .")
+	if s == "" {
+		return fallback
+	}
+	return s
+}
+
+func virtualPath(p virtualTrackPlan) (string, error) {
+	var album, title string
+	var releaseID, discID, disc, track int64
+	for _, f := range p.metadata.Fields {
+		var err error
+		switch f.Field {
+		case "album_title":
+			releaseID = f.OwnerID
+			err = json.Unmarshal(f.Value, &album)
+		case "disc_number":
+			discID = f.OwnerID
+			err = json.Unmarshal(f.Value, &disc)
+		case "track_title":
+			err = json.Unmarshal(f.Value, &title)
+		case "track_number":
+			err = json.Unmarshal(f.Value, &track)
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	if releaseID <= 0 || discID <= 0 {
+		return "", ErrInvalidReleaseData
+	}
+	album = fmt.Sprintf("%s [r%d]", virtualName(album, "Release"), releaseID)
+	title = virtualName(title, "Track")
+	if track > 0 {
+		title = fmt.Sprintf("%02d - %s", track, title)
+	}
+	discName := "Disc"
+	if disc > 0 {
+		discName = fmt.Sprintf("Disc %02d", disc)
+	}
+	return fmt.Sprintf("%s/%s [d%d]/%s [t%d].flac", album, discName, discID, title, p.ref.TrackID), nil
+}
+
+func snapshotStateFor(id int64, p virtualTrackPlan, err error) (virtualSnapshotState, []string, error) {
+	state := virtualSnapshotState{TrackID: id}
+	if err != nil {
+		state.Reason = virtualReason(err)
+		if state.Reason == "" {
+			return state, nil, err
+		}
+		return state, nil, nil
+	}
+	comments, err := virtualComments(p.metadata)
+	if err != nil {
+		return state, nil, err
+	}
+	state.Dependency, err = virtualAttributeDependency(p, comments)
+	if err != nil {
+		return state, nil, err
+	}
+	state.Path, err = virtualPath(p)
+	return state, comments, err
+}
+
+func metadataHash(m flac.Metadata) ([32]byte, error) {
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	return sha256.Sum256(raw), nil
+}
+
+// PrepareVirtualSnapshot 冻结一个明确的发行版集合；不可用轨目有明确清单，
+// 不生成空文件或错误音频。逐轨短读/准备，最后一次有界一致性核对，
+// 不持有跨挂载生命周期的数据库事务。
+func (s *Store) PrepareVirtualSnapshot(ctx context.Context, releaseIDs []int64) (*VirtualSnapshot, error) {
+	releases, err := normalizeVirtualReleases(releaseIDs)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	ids, err := readVirtualSnapshotIDs(ctx, tx, releases)
+	tx.Rollback()
+	if err != nil {
+		return nil, err
+	}
+	v := &VirtualSnapshot{
+		store: s, releaseIDs: releases, states: make([]virtualSnapshotState, 0, len(ids)),
+		files: make([]VirtualFile, 0), issues: make([]VirtualIssue, 0),
+		entries: make(map[string]frozenVirtualTrack), resources: newVirtualResources(),
+	}
+	v.stats.Tracks = len(ids)
+	for _, id := range ids {
+		if err = ctx.Err(); err != nil {
+			return nil, err
+		}
+		p, planErr := s.virtualPlan(ctx, id)
+		state, comments, err := snapshotStateFor(id, p, planErr)
+		if err != nil {
+			return nil, err
+		}
+		v.states = append(v.states, state)
+		reason := state.Reason
+		if reason == "" {
+			attr, err := s.prepareVirtualAttribute(ctx, p)
+			if err != nil {
+				reason = virtualReason(err)
+				if reason == "" {
+					return nil, err
+				}
+			} else {
+				if attr.Dependency != state.Dependency {
+					return nil, ErrReleaseConflict
+				}
+				hash, err := metadataHash(*p.detail.Metadata)
+				if err != nil {
+					return nil, err
+				}
+				file := VirtualFile{Path: state.Path, TrackID: id, Size: attr.Layout.Size, HeaderSize: attr.Layout.HeaderSize, Source: p.ref, Dependency: state.Dependency}
+				if _, exists := v.entries[file.Path]; exists {
+					return nil, ErrReleaseConflict
+				}
+				v.entries[file.Path] = frozenVirtualTrack{file: file, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image}
+				v.files = append(v.files, file)
+				if attr.Reused {
+					v.stats.Reused++
+				} else {
+					v.stats.Recomputed++
+				}
+			}
+		}
+		if reason != "" {
+			v.issues = append(v.issues, VirtualIssue{TrackID: id, Reason: reason})
+		}
+	}
+	v.stats.Ready, v.stats.Unavailable = len(v.files), len(v.issues)
+	slices.SortFunc(v.files, func(a, b VirtualFile) int { return strings.Compare(a.Path, b.Path) })
+	raw, err := json.Marshal(struct {
+		Releases []int64
+		Files    []VirtualFile
+		Issues   []VirtualIssue
+	}{releases, v.files, v.issues})
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(raw)
+	v.id = hex.EncodeToString(sum[:])
+	if err = v.Validate(ctx); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate 核对准备时的完整集合及实际输出依赖；供正式发布前复用。
+// 后续管理编辑不修改旧快照。实际源现场由每次 Open/ReadAt 独立核查。
+func (v *VirtualSnapshot) Validate(ctx context.Context) error {
+	tx, err := v.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	ids, err := readVirtualSnapshotIDs(ctx, tx, v.releaseIDs)
+	if err != nil {
+		return err
+	}
+	if len(ids) != len(v.states) {
+		return ErrReleaseConflict
+	}
+	for i, id := range ids {
+		if id != v.states[i].TrackID {
+			return ErrReleaseConflict
+		}
+		p, planErr := readVirtualTrackPlan(ctx, tx, id)
+		state, _, err := snapshotStateFor(id, p, planErr)
+		if err != nil {
+			return err
+		}
+		if state != v.states[i] {
+			return ErrReleaseConflict
+		}
+	}
+	return tx.Commit()
+}
+
+// Open 只接收快照中的准确虚拟路径，不查询当前可变元数据或选源。
+// 图片内容按不可变 ID 与摘要读取（缓存命中不查询）；ReadAt 不查询数据库。
+func (v *VirtualSnapshot) Open(ctx context.Context, path string) (*VirtualTrack, error) {
+	entry, ok := v.entries[path]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	select {
+	case v.resources.builders <- struct{}{}:
+		defer func() { <-v.resources.builders }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	cover, release, err := v.resources.reserve(ctx, v.store, entry)
+	if err != nil {
+		return nil, err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			release()
+		}
+	}()
+	source, err := v.store.openFixedObservation(entry.observation)
+	if err != nil {
+		return nil, ErrVirtualSourceUnavailable
+	}
+	defer func() {
+		if !keep {
+			source.close()
+		}
+	}()
+	view, m, err := flac.NewViewPrepared(source.file, entry.observation.size, entry.comments, cover)
+	if err != nil {
+		return nil, err
+	}
+	hash, err := metadataHash(m)
+	if err != nil {
+		return nil, err
+	}
+	if hash != entry.metadataHash || view.Size() != entry.file.Size || view.HeaderSize() != entry.file.HeaderSize || !virtualObservationStable(source) {
+		return nil, ErrReleaseConflict
+	}
+	keep = true
+	return &VirtualTrack{ref: entry.file.Source, observation: source, view: view, size: view.Size(), headerSize: view.HeaderSize(), release: release}, nil
+}
+
+func (v *VirtualSnapshot) ResourceStats() VirtualResourceStats { return v.resources.stats() }

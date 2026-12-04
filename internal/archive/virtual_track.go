@@ -150,7 +150,10 @@ func (s *Store) virtualPlan(ctx context.Context, trackID int64) (virtualTrackPla
 }
 
 func (s *Store) virtualCover(ctx context.Context, p virtualTrackPlan) (*flac.FrontCover, error) {
-	img := p.cover.Effective.Image
+	return s.loadVirtualCover(ctx, p.cover.Effective.Image)
+}
+
+func (s *Store) loadVirtualCover(ctx context.Context, img *CoverImage) (*flac.FrontCover, error) {
 	if img == nil {
 		return nil, nil
 	}
@@ -171,16 +174,19 @@ type VirtualTrack struct {
 	ref         VirtualTrackSource
 	observation *verifiedObservation
 	view        *flac.View
+	size        int64
+	headerSize  int64
 	mu          sync.RWMutex
 	closed      bool
 	failed      atomic.Bool
+	release     func()
 }
 
 func (v *VirtualTrack) Source() VirtualTrackSource { return v.ref }
 
-func (v *VirtualTrack) Size() int64 { return v.view.Size() }
+func (v *VirtualTrack) Size() int64 { return v.size }
 
-func (v *VirtualTrack) HeaderSize() int64 { return v.view.HeaderSize() }
+func (v *VirtualTrack) HeaderSize() int64 { return v.headerSize }
 
 // root 句柄在原目录被改名后可能仍可读；同时比较当前登记根，避免离线时
 // 因旧句柄而继续将旧位置视为在线。原有 stable 负责文件及路径身份。
@@ -227,6 +233,11 @@ func (v *VirtualTrack) Close() error {
 	if !v.closed {
 		v.closed = true
 		v.observation.close()
+		v.observation, v.view = nil, nil
+		if v.release != nil {
+			v.release()
+			v.release = nil
+		}
 	}
 	return nil
 }
@@ -283,5 +294,5 @@ func (s *Store) OpenVirtualTrack(ctx context.Context, trackID int64) (*VirtualTr
 		return nil, err
 	}
 	keep = true
-	return &VirtualTrack{ref: p.ref, observation: observed, view: view}, nil
+	return &VirtualTrack{ref: p.ref, observation: observed, view: view, size: view.Size(), headerSize: view.HeaderSize()}, nil
 }
