@@ -28,6 +28,17 @@ jobs:
       - name: 独立 FLAC 工具
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y flac
+      - name: 生成待提交的格式及依赖锁定（本轮开发）
+        if: runner.os == 'Linux'
+        run: |
+          set -eu
+          go mod tidy
+          gofmt -w cmd internal
+          for f in go.mod go.sum $(find cmd internal -name '*.go' | sort); do
+            printf 'DISCAVIUM_NORMALIZED %s ' "$f"
+            base64 -w0 "$f"
+            printf '\n'
+          done
       - name: 编译与测试
         run: |
           set -euxo pipefail

@@ -51,3 +51,39 @@ func TestRealFLAC(t *testing.T){
  if state!="metadata_parsed"||!bytes.Contains([]byte(meta),[]byte("TITLE=fixture")){t.Fatal(state,meta)}
  after,e:=os.ReadFile(target);check(t,e);if !bytes.Equal(before,after){t.Fatal("原件变化")}
 }
+
+func TestUnavailableAndReappeared(t *testing.T){
+ ctx:=context.Background()
+ data,parent:=t.TempDir(),t.TempDir()
+ root:=filepath.Join(parent,"music");check(t,os.Mkdir(root,0700))
+ file:=filepath.Join(root,"track.log")
+ check(t,os.WriteFile(file,[]byte("one"),0600))
+ info,e:=os.Stat(file);check(t,e)
+ s,e:=Open(ctx,data);check(t,e);defer s.Close()
+ a,e:=s.Scan(ctx,root,false);check(t,e)
+ first,e:=s.List(ctx,0,100);check(t,e)
+ check(t,os.Remove(file))
+ _,e=s.ScanRegistered(ctx,a.StorageID,false);check(t,e)
+ check(t,os.WriteFile(file,[]byte("two"),0600));check(t,os.Chtimes(file,info.ModTime(),info.ModTime()))
+ b,e:=s.ScanRegistered(ctx,a.StorageID,false);check(t,e);if b.NewObservations!=1{t.Fatal("重新出现未新建观察",b)}
+ second,e:=s.List(ctx,0,100);check(t,e);if second[0].VersionID==first[0].VersionID{t.Fatal("错误沿用旧版本")}
+ moved:=filepath.Join(parent,"moved");check(t,os.Rename(root,moved))
+ offline,e:=s.ScanRegistered(ctx,a.StorageID,false);if e==nil||offline.State!="unavailable"{t.Fatal(offline,e)}
+ storages,e:=s.Storages(ctx);check(t,e);if len(storages)!=1||storages[0].ScanState!="unavailable"{t.Fatal(storages)}
+ after,e:=s.List(ctx,0,100);check(t,e);if len(after)!=1||after[0]!=second[0]{t.Fatal("不可访问误改变档案",after)}
+ check(t,os.Mkdir(root,0700))
+ conflict,e:=s.ScanRegistered(ctx,a.StorageID,false);if e==nil||conflict.State!="identity_conflict"{t.Fatal(conflict,e)}
+ after,e=s.List(ctx,0,100);check(t,e);if len(after)!=1||after[0]!=second[0]{t.Fatal("冲突误改变档案")}
+ check(t,os.Remove(root));check(t,os.Rename(moved,root))
+ _,e=s.ScanRegistered(ctx,a.StorageID,false);check(t,e)
+}
+func TestCancelledScanDoesNotMarkMissing(t *testing.T){
+ ctx:=context.Background();root,data:=t.TempDir(),t.TempDir()
+ check(t,os.WriteFile(filepath.Join(root,"a"),[]byte("a"),0600))
+ s,e:=Open(ctx,data);check(t,e);defer s.Close()
+ a,e:=s.Scan(ctx,root,false);check(t,e)
+ check(t,os.Remove(filepath.Join(root,"a")))
+ cancelled,cancel:=context.WithCancel(ctx);cancel()
+ if _,e=s.ScanRegistered(cancelled,a.StorageID,false);e==nil{t.Fatal("已取消扫描成功")}
+ x,e:=s.List(ctx,0,100);check(t,e);if len(x)!=1||x[0].ObservationState!="observed_unverified"{t.Fatal(x)}
+}

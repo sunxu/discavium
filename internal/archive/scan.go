@@ -27,18 +27,25 @@ type ScanResult struct{
 }
 
 // 登记已明确授权的根，拒绝重叠根。第一切片不推断设备身份或跨根副本。
-// 不可访问根由调用方报告错误；保留旧记录，不作缺失判定。
+// 根身份观察变化须人工核查；保留旧记录，不作缺失判定。
 func(s *Store)Scan(ctx context.Context,path string,full bool)(out ScanResult,err error){
  path,e:=CanonicalDir(path);if e!=nil{return out,e}
  if Overlap(path,s.dataDir){return out,errors.New("扫描根与管理目录重叠")}
  root,e:=os.OpenRoot(path);if e!=nil{return out,e};defer root.Close()
- rootInfo,e:=root.Stat(".");if e!=nil{return out,e}
+ rootFile,e:=root.Open(".");if e!=nil{return out,e};defer rootFile.Close()
+ rootInfo,e:=rootFile.Stat();if e!=nil{return out,e}
+ rootKey,e:=observedKey(rootFile,rootInfo);if e!=nil{return out,e}
  tx,e:=s.db.BeginTx(ctx,nil);if e!=nil{return out,e}
  defer tx.Rollback()
- rows,e:=tx.QueryContext(ctx,"SELECT root_path FROM storage_location");if e!=nil{return out,e}
- for rows.Next(){var p string;if e=rows.Scan(&p);e!=nil{rows.Close();return out,e};if p!=path&&Overlap(p,path){rows.Close();return out,errors.New("扫描根与既有授权根重叠")}}
+ rows,e:=tx.QueryContext(ctx,"SELECT root_path,root_key FROM storage_location");if e!=nil{return out,e}
+ var conflict bool
+ for rows.Next(){var p,k string;if e=rows.Scan(&p,&k);e!=nil{rows.Close();return out,e};if p!=path&&(Overlap(p,path)||k==rootKey){rows.Close();return out,errors.New("扫描根与既有授权根重叠或身份观察值相同")};if p==path&&k!=rootKey{conflict=true}}
  e=rows.Err();rows.Close();if e!=nil{return out,e}
- if _,e=tx.ExecContext(ctx,"INSERT INTO storage_location(root_path) VALUES(?) ON CONFLICT(root_path) DO NOTHING",path);e!=nil{return out,e}
+ if conflict{
+  if _,e=tx.ExecContext(ctx,"UPDATE storage_location SET scan_state='identity_conflict' WHERE root_path=?",path);e!=nil{return out,e}
+  if e=tx.Commit();e!=nil{return out,e};out.State="identity_conflict";return out,errors.New("根身份观察值变化，拒绝沿用旧登记")
+ }
+ if _,e=tx.ExecContext(ctx,"INSERT INTO storage_location(root_path,root_key) VALUES(?,?) ON CONFLICT(root_path) DO NOTHING",path,rootKey);e!=nil{return out,e}
  if e=tx.QueryRowContext(ctx,"SELECT id FROM storage_location WHERE root_path=?",path).Scan(&out.StorageID);e!=nil{return out,e}
  // 无跨进程扫描锁：同一库的扫描入口通过短事务检查活动任务；
  // 意外中止的 running 不自动冒充完成，需人工核查后再恢复。
@@ -48,6 +55,7 @@ func(s *Store)Scan(ctx context.Context,path string,full bool)(out ScanResult,err
  stamp:=time.Now().UTC().Format(time.RFC3339Nano)
  res,e:=tx.ExecContext(ctx,"INSERT INTO scan_run(storage_id,started_at,state) VALUES(?,?,'running')",out.StorageID,stamp);if e!=nil{return out,e}
  out.ScanID,e=res.LastInsertId();if e!=nil{return out,e}
+ if _,e=tx.ExecContext(ctx,"UPDATE storage_location SET scan_state='running' WHERE id=?",out.StorageID);e!=nil{return out,e}
  if e=tx.Commit();e!=nil{return out,e}
  out.State="complete"
  defer func(){
@@ -79,26 +87,31 @@ func(s *Store)Scan(ctx context.Context,path string,full bool)(out ScanResult,err
   if parseError{out.ParseErrors++}
   return nil
  })
+ if err==nil{err=ctx.Err()}
  if err==nil{now,e:=os.Stat(path);if e!=nil||!os.SameFile(rootInfo,now){err=errors.New("扫描期间根目录身份发生变化或不可访问")}}
  return out,err
 }
 
-type previous struct{location,file,version,size,mtime int64;format,state string;metadata,parseError sql.NullString}
+type previous struct{location,file,version,size,mtime int64;format,state,key,observation string;metadata,parseError sql.NullString}
 
 func(s *Store)observe(ctx context.Context,root *os.Root,rel string,info fs.FileInfo,storage,scan int64,full bool)(bool,bool,error){
  var p previous
  // 保持原始路径大小写；不以全平台 lower() 假定文件身份。
- e:=s.db.QueryRowContext(ctx,`SELECT l.id,b.original_file_id,b.version_id,v.byte_length,v.mtime_ns,v.format,v.parse_state,v.metadata_json,v.parse_error FROM file_location l JOIN location_binding b ON b.location_id=l.id AND b.ended_at IS NULL JOIN content_version v ON v.id=b.version_id WHERE l.storage_id=? AND l.path_key=? AND l.retired_at IS NULL`,storage,rel).Scan(&p.location,&p.file,&p.version,&p.size,&p.mtime,&p.format,&p.state,&p.metadata,&p.parseError)
+ e:=s.db.QueryRowContext(ctx,`SELECT l.id,b.original_file_id,b.version_id,v.byte_length,v.mtime_ns,v.format,v.parse_state,v.metadata_json,v.parse_error,v.observed_key,b.observation_state FROM file_location l JOIN location_binding b ON b.location_id=l.id AND b.ended_at IS NULL JOIN content_version v ON v.id=b.version_id WHERE l.storage_id=? AND l.path_key=? AND l.retired_at IS NULL`,storage,rel).Scan(&p.location,&p.file,&p.version,&p.size,&p.mtime,&p.format,&p.state,&p.metadata,&p.parseError,&p.key,&p.observation)
  if e!=nil&&!errors.Is(e,sql.ErrNoRows){return false,false,e}
  exists:=e==nil
- sameL0:=exists&&p.size==info.Size()&&p.mtime==info.ModTime().UnixNano()
- if sameL0&&!full&&p.state!="parse_error"{
-  _,e=s.db.ExecContext(ctx,"UPDATE location_binding SET last_seen_scan=?,observation_state='observed_unverified' WHERE location_id=? AND ended_at IS NULL AND version_id=?",scan,p.location,p.version)
-  return false,false,e
- }
  f,e:=root.Open(rel);if e!=nil{return false,false,e};defer f.Close()
  before,e:=f.Stat();if e!=nil{return false,false,e}
  if !before.Mode().IsRegular()||!os.SameFile(info,before)||before.Size()!=info.Size()||!before.ModTime().Equal(info.ModTime()){return false,false,errors.New("文件在观察期间改变，等待重试")}
+ key,e:=observedKey(f,before);if e!=nil{return false,false,e}
+ // 未观察后重新出现，即使 L0 一致也不静默沿用原身份。
+ sameL0:=exists&&p.observation=="observed_unverified"&&p.key==key&&p.size==before.Size()&&p.mtime==before.ModTime().UnixNano()
+ if sameL0&&!full&&p.state!="parse_error"{
+  current,e:=root.Stat(rel);if e!=nil{return false,false,e}
+  if !os.SameFile(before,current)||before.Size()!=current.Size()||!before.ModTime().Equal(current.ModTime()){return false,false,errors.New("快速观察期间文件变化")}
+  _,e=s.db.ExecContext(ctx,"UPDATE location_binding SET last_seen_scan=?,observation_state='observed_unverified' WHERE location_id=? AND ended_at IS NULL AND version_id=?",scan,p.location,p.version)
+  return false,false,e
+ }
  format:=strings.TrimPrefix(strings.ToLower(filepath.Ext(rel)),".")
  state:="registered_only";var metadata,parseError sql.NullString
  if format=="flac"{
@@ -126,7 +139,7 @@ func(s *Store)observe(ctx context.Context,root *os.Root,rel string,info fs.FileI
   p.location,e=res.LastInsertId();if e!=nil{return false,false,e}
  }
  res,e:=tx.ExecContext(ctx,"INSERT INTO original_file DEFAULT VALUES");if e!=nil{return false,false,e};id,e:=res.LastInsertId();if e!=nil{return false,false,e}
- res,e=tx.ExecContext(ctx,"INSERT INTO content_version(original_file_id,byte_length,mtime_ns,format,parse_state,metadata_json,parse_error) VALUES(?,?,?,?,?,?,?)",id,before.Size(),before.ModTime().UnixNano(),format,state,metadata,parseError);if e!=nil{return false,false,e}
+ res,e=tx.ExecContext(ctx,"INSERT INTO content_version(original_file_id,byte_length,mtime_ns,observed_key,format,parse_state,metadata_json,parse_error) VALUES(?,?,?,?,?,?,?,?)",id,before.Size(),before.ModTime().UnixNano(),key,format,state,metadata,parseError);if e!=nil{return false,false,e}
  version,e:=res.LastInsertId();if e!=nil{return false,false,e}
  _,e=tx.ExecContext(ctx,"INSERT INTO location_binding(location_id,original_file_id,version_id,last_seen_scan,observation_state) VALUES(?,?,?,?,'observed_unverified')",p.location,id,version,scan)
  if e==nil{e=tx.Commit()};return true,state=="parse_error",e

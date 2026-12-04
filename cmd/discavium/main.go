@@ -21,22 +21,29 @@ func run(ctx context.Context,args []string)error{
  flags:=flag.NewFlagSet("discavium",flag.ContinueOnError)
  data:=flags.String("data-dir","","已存在的独立管理目录")
  root:=flags.String("scan","","明确授权扫描的目录；指定后仅执行一次扫描")
+ storageID:=flags.Int64("storage-id",0,"扫描已登记存储 ID，记录不可访问状态")
  full:=flags.Bool("full",false,"重新读取所有支持格式的元数据（不是完整内容校验）")
  port:=flags.Int("port",18590,"本机 HTTP 端口")
  if e:=flags.Parse(args);e!=nil{return e}
  if flags.NArg()!=0{return errors.New("未知参数")}
+ if *storageID<0||(*storageID!=0&&*root!=""){return errors.New("scan 与 storage-id 互斥，ID 必须为正")}
  dir,e:=archive.CanonicalDir(*data);if e!=nil{return e}
  // 在打开或创建管理数据库之前核查原件边界。
  if *root!=""{p,e:=archive.CanonicalDir(*root);if e!=nil{return e};if archive.Overlap(dir,p){return errors.New("管理目录与扫描根重叠")}}
  s,e:=archive.Open(ctx,dir);if e!=nil{return e};defer s.Close()
- if *root!=""{
-  result,e:=s.Scan(ctx,*root,*full)
+ if *root!=""||*storageID!=0{
+  var result archive.ScanResult
+  if *storageID!=0{result,e=s.ScanRegistered(ctx,*storageID,*full)}else{result,e=s.Scan(ctx,*root,*full)}
   if je:=json.NewEncoder(os.Stdout).Encode(result);je!=nil{return errors.Join(e,je)}
   return e
  }
  if *port<1||*port>65535{return errors.New("端口无效")}
  mux:=http.NewServeMux()
  mux.HandleFunc("GET /api/health",func(w http.ResponseWriter,r *http.Request){writeJSON(w,map[string]string{"status":"ok"})})
+ mux.HandleFunc("GET /api/storages",func(w http.ResponseWriter,r *http.Request){
+  items,e:=s.Storages(r.Context());if e!=nil{slog.Error("存储查询失败","error",e);http.Error(w,"查询失败",500);return}
+  writeJSON(w,items)
+ })
  mux.HandleFunc("GET /api/files",func(w http.ResponseWriter,r *http.Request){
   after,limit:=int64(0),100
   var e error

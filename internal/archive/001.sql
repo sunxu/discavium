@@ -1,6 +1,7 @@
 CREATE TABLE storage_location (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     root_path TEXT NOT NULL UNIQUE,
+    root_key TEXT NOT NULL UNIQUE,
     scan_state TEXT NOT NULL DEFAULT 'never',
     last_scan_at TEXT
 );
@@ -12,6 +13,7 @@ CREATE TABLE content_version (
     original_file_id INTEGER NOT NULL REFERENCES original_file(id),
     byte_length INTEGER NOT NULL CHECK(byte_length >= 0),
     mtime_ns INTEGER NOT NULL,
+    observed_key TEXT NOT NULL,
     format TEXT NOT NULL,
     parse_state TEXT NOT NULL,
     metadata_json TEXT,

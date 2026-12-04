@@ -91,3 +91,34 @@ func(s *Store)List(ctx context.Context,after int64,limit int)([]Entry,error){
  for rows.Next(){var x Entry;if e=rows.Scan(&x.ID,&x.StorageID,&x.Path,&x.OriginalFileID,&x.VersionID,&x.Size,&x.Format,&x.ParseState,&x.ObservationState);e!=nil{return nil,e};out=append(out,x)}
  return out,rows.Err()
 }
+
+type Storage struct{
+ ID int64 `json:"id"`
+ RootPath string `json:"root_path"`
+ ScanState string `json:"scan_state"`
+ LastScanAt *string `json:"last_scan_at"`
+}
+
+func(s *Store)Storages(ctx context.Context)([]Storage,error){
+ rows,e:=s.db.QueryContext(ctx,"SELECT id,root_path,scan_state,last_scan_at FROM storage_location ORDER BY id");if e!=nil{return nil,e};defer rows.Close()
+ out:=make([]Storage,0)
+ for rows.Next(){var x Storage;if e=rows.Scan(&x.ID,&x.RootPath,&x.ScanState,&x.LastScanAt);e!=nil{return nil,e};out=append(out,x)}
+ return out,rows.Err()
+}
+
+// 按已登记 ID 扫描，不将不可访问根解释为档案缺失。
+// 拒绝重定向到其他规范路径；不创建新的存储登记。
+func(s *Store)ScanRegistered(ctx context.Context,id int64,full bool)(ScanResult,error){
+ out:=ScanResult{StorageID:id}
+ var path string
+ if e:=s.db.QueryRowContext(ctx,"SELECT root_path FROM storage_location WHERE id=?",id).Scan(&path);e!=nil{return out,e}
+ canonical,e:=CanonicalDir(path)
+ if e==nil&&canonical==path{return s.Scan(ctx,path,full)}
+ state:="unavailable"
+ if errors.Is(e,os.ErrPermission){state="access_error"}
+ if e==nil{state="identity_conflict";e=errors.New("规范路径已变化，拒绝重新绑定")}
+ out.State=state
+ // 不覆盖正在执行的任务状态。
+ _,updateErr:=s.db.ExecContext(ctx,"UPDATE storage_location SET scan_state=? WHERE id=? AND NOT EXISTS (SELECT 1 FROM scan_run WHERE storage_id=? AND state='running')",state,id,id)
+ return out,errors.Join(e,updateErr)
+}
