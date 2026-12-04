@@ -14,8 +14,8 @@ type CreditAdoption struct {
 }
 
 type CreditHistory struct {
-	ID          int64 `json:"id"`
-	Position    int   `json:"position"`
+	ID       int64 `json:"id"`
+	Position int   `json:"position"`
 	ArtistCredit
 	ConfirmedAt string                  `json:"confirmed_at"`
 	EndedAt     *string                 `json:"ended_at"`
