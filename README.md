@@ -74,3 +74,13 @@ go run -mod=readonly ./cmd/discavium -data-dir "$HOME/.discavium" -archive-id 1 
 存储根显式换路径：`discavium -data-dir "$HOME/.discavium" -rebind-storage ID -rebind-path /new/music`。仅接受相同目录身份观察值且旧根现场不可见、新根不重叠、无活动扫描的情况；保留存储 ID、相对路径、档案及校验历史，记录旧/新根于 `GET /api/storage-rebinds`，状态为 rebind_pending，随后用 `-storage-id ID` 重扫。重扫前不允许文件校验或移动确认；重扫仍仅是观察，不证明整盘字节一致。拒绝身份不同、权限错误、仍存在的旧根及跨设备/跨平台身份变化；这类重绑尚未实现，不用抽样哈希冒充全盘身份。禁止旧路径的已登记扫描在重绑后创建新登记。新增 004，不修改既有迁移。
 
 版本详情 `GET /api/versions/VERSION_ID` 返回已经保存的原始标签、音频规格（时长由 total_samples/sample_rate 得出；total_samples=0 表示未知）、压缩帧偏移及解析异常，不要求原件在线。现场图片描述 `GET /api/files/LOCATION_ID/pictures` 按需只读解析 PICTURE 的用途、MIME、描述、尺寸及数据偏移/长度；不复制或解码图片、不请求外部 URL，不更新历史版本。当前观察不等于完整字节校验；未完成扫描、离线或观察变化时拒绝。此增量不改 Schema，不因解析器扩展重新分配已登记文件身份。
+
+### 第一阶段真实样本验收（待 Owner 本机执行）
+
+选择一个静止的、明确授权的真实分轨 FLAC 专辑目录（最多 200 个普通文件、4 GiB，至少 1 个 FLAC；先不要选择整个音乐库）。默认 CI 跳过此测试。执行：
+
+```bash
+DISCAVIUM_ACCEPT_ROOT="/Volumes/Music/某张专辑" CGO_ENABLED=0 go test -mod=readonly -count=1 -v ./internal/archive -run '^TestLocalArchiveAcceptance$'
+```
+
+测试用独立临时管理数据库，不写入原始目录，不移动或删除音乐；比较两次原件路径及全文件 SHA-256，核查首次登记、FLAC 规格/帧区间及现场图片描述、临时档案重复确认、增量/全量重扫及数据库重开。输出汇总 `LOCAL_ARCHIVE_ACCEPTANCE_PASS`；若原件被其他程序修改、解析失败或样本超限则失败，不将其自动认定为数据损坏。不要求上传原件、路径或标签；分享结果前检查错误信息可能含路径。该测试不能代替大规模性能、BT 并行、跨设备、真实 FUSE、独立 PCM 或生产备份恢复验收。

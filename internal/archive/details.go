@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 
 	"github.com/sunxu/discavium/internal/flac"
 )
@@ -91,6 +92,9 @@ func (s *Store) Pictures(ctx context.Context, id int64) (PictureObservation, err
 	m, err := flac.Parse(f, x.size)
 	if err != nil {
 		return out, err
+	}
+	if v.Metadata == nil || !reflect.DeepEqual(*v.Metadata, m) {
+		return out, errors.New("现场元数据与已登记观察不同，需重新扫描")
 	}
 	out.VersionID = x.version
 	out.Pictures = make([]flac.Picture, 0)
