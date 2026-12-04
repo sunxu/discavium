@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -169,11 +170,31 @@ type Entry struct {
 	ObservationState string `json:"observation_state"`
 }
 
-func (s *Store) List(ctx context.Context, after int64, limit int) ([]Entry, error) {
-	if limit < 1 || limit > 500 {
-		return nil, errors.New("limit 必须为 1–500")
+// ListDirectory 只预览指定存储下的目录及其子目录的当前登记记录。
+// 目录结构不证明档案或来源身份，也不创建任何关联。
+func (s *Store) ListDirectory(ctx context.Context, storageID int64, dir string, after int64, limit int) ([]Entry, error) {
+	if storageID <= 0 || !fs.ValidPath(dir) {
+		return nil, errors.New("存储 ID 或相对目录无效")
 	}
-	rows, e := s.db.QueryContext(ctx, `SELECT l.id,l.storage_id,l.relative_path,b.original_file_id,b.version_id,v.byte_length,v.format,v.parse_state,b.observation_state FROM file_location l JOIN location_binding b ON b.location_id=l.id AND b.ended_at IS NULL JOIN content_version v ON v.id=b.version_id WHERE l.retired_at IS NULL AND l.id>? ORDER BY l.id LIMIT ?`, after, limit)
+	prefix := ""
+	if dir != "." {
+		prefix = dir + "/"
+	}
+	return s.listEntries(ctx, after, limit, " AND l.storage_id=? AND substr(l.relative_path,1,length(?))=?", storageID, prefix, prefix)
+}
+
+func (s *Store) List(ctx context.Context, after int64, limit int) ([]Entry, error) {
+	return s.listEntries(ctx, after, limit, "")
+}
+
+func (s *Store) listEntries(ctx context.Context, after int64, limit int, filter string, args ...any) ([]Entry, error) {
+	if after < 0 || limit < 1 || limit > 500 {
+		return nil, errors.New("分页参数无效")
+	}
+	// filter 仅由上述固定 SQL 片段提供，用户值始终绑定为参数。
+	params := append([]any{after}, args...)
+	params = append(params, limit)
+	rows, e := s.db.QueryContext(ctx, `SELECT l.id,l.storage_id,l.relative_path,b.original_file_id,b.version_id,v.byte_length,v.format,v.parse_state,b.observation_state FROM file_location l JOIN location_binding b ON b.location_id=l.id AND b.ended_at IS NULL JOIN content_version v ON v.id=b.version_id WHERE l.retired_at IS NULL AND l.id>?`+filter+" ORDER BY l.id LIMIT ?", params...)
 	if e != nil {
 		return nil, e
 	}
