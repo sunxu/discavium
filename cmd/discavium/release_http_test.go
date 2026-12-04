@@ -92,6 +92,12 @@ func TestReleaseManagementHTTP(t *testing.T) {
 	request("POST", "/api/discs", `{"release_id":1,"number":2}`, host, "", "1", media, 409)
 	request("PUT", "/api/discs/1/metadata", `{"genres":["Folk"]}`, host, "", "1", media, 400)
 	request("GET", path+"/999/metadata", "", host, "", "", "", 404)
+	request("GET", path+"/999/metadata/effective", "", host, "", "", "", 404)
+	w = request("GET", metadataPath+"/effective", "", host, "", "", "", 200)
+	var effective archive.EffectiveMetadata
+	if err = json.Unmarshal(w.Body.Bytes(), &effective); err != nil || effective.ID != 1 || len(effective.Fields) == 0 {
+		t.Fatal("生效预览接口错误", w.Body.String(), err)
+	}
 	request("POST", metadataPath+"/adopt-credit", "null", host, "", "", media, 403)
 	request("POST", metadataPath+"/adopt-credit", "null", host, "http://evil.test", "1", media, 403)
 	request("POST", metadataPath+"/adopt-credit", "null", host, "", "1", media, 400)

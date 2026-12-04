@@ -152,6 +152,16 @@ func TestMetadataRawScope(t *testing.T) {
 	if len(creditHistory) != 4 || creditHistory[1].EndedAt == nil || creditHistory[1].Source == nil || creditHistory[2].EndedAt != nil || creditHistory[3].Source != nil {
 		t.Fatal("人工修改或失败事务污染历史", creditHistory)
 	}
+	preview, err := s.EffectiveMetadata(ctx, "track", trackID)
+	check(t, err)
+	projected := effectiveByField(t, preview, "album_title")
+	if !projected.Inherited || projected.OwnerID != id || projected.Origin != "raw_tag" || !reflect.DeepEqual(projected.Source, &adopt.Source) {
+		t.Fatal("原始采用来源未投影", projected)
+	}
+	projectedCredit := effectiveByField(t, preview, "track_credits")
+	if projectedCredit.Inherited || len(projectedCredit.CreditEvidence) != 1 || !reflect.DeepEqual(projectedCredit.CreditEvidence[0].Source, &trackCredit.Source) {
+		t.Fatal("曲目署名来源未投影", projectedCredit)
+	}
 	other, err := s.CreateRelease(ctx, Release{Title: "reviewed"})
 	check(t, err)
 	if _, err = s.MetadataRawTags(ctx, "release", other.ID, rawSource); !errors.Is(err, ErrReleaseConflict) {
