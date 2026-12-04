@@ -13,7 +13,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 
 已确认 Go、Go-FUSE v3、SQLite（modernc.org/sqlite）及统一重挂载设计。核心选型和验证边界以 ADR 0002/0003 及项目文档为准。
 
-当前完整产品业务需求基线 v1.0 已收口（36 项需求、203 项业务决策），仍处于 M0；Owner 已决定暂不推进 MVP。尚未授权或开展业务代码开发，暂无可安装版本。
+当前完整产品业务需求基线 v1.0 已收口（36 项需求、203 项业务决策），仍处于 M0；[首版建设范围 V01–V09](docs/ROADMAP.md#首版建设范围-v01v09approved) 已批准，Owner 明确暂不启动代码开发。尚未授权或开展业务代码开发，暂无可安装版本。
 
 ## 项目文档
 
@@ -36,7 +36,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 | [技术架构](docs/ARCHITECTURE.md) | 技术选型及实现方向 |
 | [核心数据设计](docs/DATA_DESIGN.md) | S01–S07 已批准 |
 | [SQLite 物理设计参考](docs/SQLITE_SCHEMA.md) | 候选表及约束（DRAFT，暂停细化，按需使用） |
-| [开发路线](docs/ROADMAP.md) | 阶段、依赖与进入条件 |
+| [开发路线](docs/ROADMAP.md) | 已批准首版范围 V01–V09、阶段及进入条件 |
 | [当前状态](docs/STATUS.md) | 已确认事项、待决问题及下一步 |
 | [验收标准](docs/ACCEPTANCE.md) | 验证原则与候选验收项 |
 | [ADR 0002](docs/decisions/0002-go-fuse-v3.md)、[ADR 0003](docs/decisions/0003-sqlite-and-derived-attributes.md) | FUSE、数据库及派生属性；[ADR 0001](docs/decisions/0001-go-and-cgofuse.md) 保留历史 |
