@@ -20,13 +20,21 @@ type MetadataBatchRequest struct {
 	Value     json.RawMessage `json:"value,omitempty"`
 }
 
+type BatchNumberCheck struct {
+	DeclaredTotal *int64   `json:"declared_total"`
+	TotalRevision int64    `json:"total_revision"`
+	OccupantID    *int64   `json:"occupant_id"`
+	Conflicts     []string `json:"conflicts"`
+}
+
 type MetadataBatchItem struct {
-	TrackID      int64          `json:"track_id"`
-	DiscID       int64          `json:"disc_id"`
-	Before       EffectiveField `json:"before"`
-	After        EffectiveField `json:"after"`
-	LocalHistory int64          `json:"local_history_id"`
-	ModeRevision int64          `json:"mode_revision"`
+	TrackID      int64             `json:"track_id"`
+	DiscID       int64             `json:"disc_id"`
+	Before       EffectiveField    `json:"before"`
+	After        EffectiveField    `json:"after"`
+	LocalHistory int64             `json:"local_history_id"`
+	ModeRevision int64             `json:"mode_revision"`
+	NumberCheck  *BatchNumberCheck `json:"number_check,omitempty"`
 }
 
 type MetadataBatchPreview struct {
@@ -36,13 +44,13 @@ type MetadataBatchPreview struct {
 	Token     string               `json:"token"`
 }
 
-// 首增量限定曲目文本、多值与对应投影模式；编号、总数及其他业务字段不在此入口猜测。
+// 固定曲目标量、多值与对应投影模式；编号不推断、不自动重排。
 func normalizeMetadataBatch(input MetadataBatchRequest) (MetadataBatchRequest, error) {
 	if len(input.TrackIDs) == 0 || len(input.TrackIDs) > MaxMetadataBatchTracks {
 		return input, ErrInvalidReleaseData
 	}
 	switch input.Field {
-	case "title", "raw_number", "genres", "composers", "comment":
+	case "title", "number", "raw_number", "genres", "composers", "comment":
 	default:
 		return input, ErrInvalidReleaseData
 	}
@@ -66,6 +74,12 @@ func normalizeMetadataBatch(input MetadataBatchRequest) (MetadataBatchRequest, e
 			}
 			// JSON null 成员不能被当成文本；字符串类型由现有校验限制。
 			value = list
+		} else if input.Field == "number" {
+			var number *int64
+			if json.Unmarshal(input.Value, &number) != nil || !validReleaseNumber(number) {
+				return input, ErrInvalidReleaseData
+			}
+			value = number
 		} else {
 			var text *string
 			if json.Unmarshal(input.Value, &text) != nil || !validOptionalReleaseText(text) {
@@ -98,6 +112,8 @@ func trackBatchValue(track ReleaseTrack, fields MetadataFields, field string) an
 	switch field {
 	case "title":
 		return track.Title
+	case "number":
+		return track.Number
 	case "raw_number":
 		return track.RawNumber
 	case "comment":
@@ -118,6 +134,8 @@ func projectBatchTrack(track, parent effectiveOwner, field string, value any, pa
 		return projectTrackList(track, parent, field, value.([]string), parentFields.Composers)
 	case "title":
 		return track.field("track_title", field, value, false)
+	case "number":
+		return track.field("track_number", field, value, false)
 	case "raw_number":
 		return track.field("track_raw_number", field, value, false)
 	default:
@@ -197,6 +215,12 @@ func readMetadataBatchPreview(ctx context.Context, tx *sql.Tx, releaseID int64, 
 						return out, err
 					}
 					value = list
+				} else if input.Field == "number" {
+					var number *int64
+					if err = json.Unmarshal(input.Value, &number); err != nil {
+						return out, err
+					}
+					value = number
 				} else {
 					var text *string
 					if err = json.Unmarshal(input.Value, &text); err != nil {
@@ -213,6 +237,11 @@ func readMetadataBatchPreview(ctx context.Context, tx *sql.Tx, releaseID int64, 
 			return out, err
 		}
 		out.Items = append(out.Items, item)
+	}
+	if input.Field == "number" && input.Operation == "set" {
+		if err = checkBatchNumbers(ctx, tx, &out); err != nil {
+			return out, err
+		}
 	}
 	// 请求已规范化；哈希绑定所有选中对象、前后值和实际父级依赖，不是授权凭据。
 	raw, err := json.Marshal(struct {
@@ -243,4 +272,39 @@ func (s *Store) PreviewMetadataBatch(ctx context.Context, releaseID int64, input
 		return out, err
 	}
 	return out, tx.Commit()
+}
+
+// 仅检查固定目标编号；NULL 不占用位置。不同碟片编号相同合法。
+// 同碟多个目标同号、未选中占位及声明总数均显式列出，不试写或自动换号。
+func checkBatchNumbers(ctx context.Context, tx *sql.Tx, out *MetadataBatchPreview) error {
+	var number *int64
+	if err := json.Unmarshal(out.Request.Value, &number); err != nil {
+		return err
+	}
+	if number == nil {
+		return nil
+	}
+	counts := make(map[int64]int)
+	for _, item := range out.Items {
+		counts[item.DiscID]++
+	}
+	for i := range out.Items {
+		item := &out.Items[i]
+		check := &BatchNumberCheck{Conflicts: make([]string, 0)}
+		err := tx.QueryRowContext(ctx, "SELECT track_total,(SELECT coalesce(max(id),0) FROM metadata_change WHERE disc_id=d.id AND field='declared_total'),(SELECT id FROM release_track WHERE disc_id=d.id AND number=?) FROM disc d WHERE d.id=?", *number, item.DiscID).Scan(&check.DeclaredTotal, &check.TotalRevision, &check.OccupantID)
+		if err != nil {
+			return err
+		}
+		if counts[item.DiscID] > 1 {
+			check.Conflicts = append(check.Conflicts, "duplicate_batch_number")
+		}
+		if check.OccupantID != nil && *check.OccupantID != item.TrackID {
+			check.Conflicts = append(check.Conflicts, "number_occupied")
+		}
+		if check.DeclaredTotal != nil && *number > *check.DeclaredTotal {
+			check.Conflicts = append(check.Conflicts, "exceeds_declared_total")
+		}
+		item.NumberCheck = check
+	}
+	return nil
 }
