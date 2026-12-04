@@ -17,12 +17,14 @@ type MetadataBatchConfirm struct {
 }
 
 type MetadataBatchResultItem struct {
-	TrackID       int64  `json:"track_id"`
-	BeforeValueID *int64 `json:"before_value_id"`
-	AfterValueID  *int64 `json:"after_value_id"`
-	BeforeModeID  *int64 `json:"before_mode_id"`
-	AfterModeID   *int64 `json:"after_mode_id"`
-	Changed       bool   `json:"changed"`
+	TrackID        int64  `json:"track_id"`
+	BeforeValueID  *int64 `json:"before_value_id"`
+	AfterValueID   *int64 `json:"after_value_id"`
+	BeforeModeID   *int64 `json:"before_mode_id"`
+	AfterModeID    *int64 `json:"after_mode_id"`
+	Changed        bool   `json:"changed"`
+	RestoreValueID *int64 `json:"restore_value_id"`
+	RestoreModeID  *int64 `json:"restore_mode_id"`
 }
 
 type MetadataBatchReceipt struct {
@@ -32,6 +34,7 @@ type MetadataBatchReceipt struct {
 	Token       string                    `json:"token"`
 	Request     MetadataBatchRequest      `json:"request"`
 	ConfirmedAt string                    `json:"confirmed_at"`
+	RestoredAt  *string                   `json:"restored_at"`
 	Items       []MetadataBatchResultItem `json:"items"`
 }
 
@@ -55,14 +58,14 @@ func batchHistoryID(id *int64) int64 {
 func readMetadataBatchReceipt(ctx context.Context, tx *sql.Tx, releaseID, batchID int64) (MetadataBatchReceipt, error) {
 	var out MetadataBatchReceipt
 	var raw string
-	err := tx.QueryRowContext(ctx, "SELECT id,release_id,request_key,preview_token,request_json,confirmed_at FROM metadata_batch WHERE id=? AND release_id=?", batchID, releaseID).Scan(&out.ID, &out.ReleaseID, &out.RequestKey, &out.Token, &raw, &out.ConfirmedAt)
+	err := tx.QueryRowContext(ctx, "SELECT id,release_id,request_key,preview_token,request_json,confirmed_at,restored_at FROM metadata_batch WHERE id=? AND release_id=?", batchID, releaseID).Scan(&out.ID, &out.ReleaseID, &out.RequestKey, &out.Token, &raw, &out.ConfirmedAt, &out.RestoredAt)
 	if err != nil {
 		return out, err
 	}
 	if err = json.Unmarshal([]byte(raw), &out.Request); err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT track_id,before_value_id,after_value_id,before_mode_id,after_mode_id FROM metadata_batch_item WHERE batch_id=? ORDER BY track_id", batchID)
+	rows, err := tx.QueryContext(ctx, "SELECT track_id,before_value_id,after_value_id,before_mode_id,after_mode_id,restore_value_id,restore_mode_id FROM metadata_batch_item WHERE batch_id=? ORDER BY track_id", batchID)
 	if err != nil {
 		return out, err
 	}
@@ -70,7 +73,7 @@ func readMetadataBatchReceipt(ctx context.Context, tx *sql.Tx, releaseID, batchI
 	out.Items = make([]MetadataBatchResultItem, 0)
 	for rows.Next() {
 		var item MetadataBatchResultItem
-		if err = rows.Scan(&item.TrackID, &item.BeforeValueID, &item.AfterValueID, &item.BeforeModeID, &item.AfterModeID); err != nil {
+		if err = rows.Scan(&item.TrackID, &item.BeforeValueID, &item.AfterValueID, &item.BeforeModeID, &item.AfterModeID, &item.RestoreValueID, &item.RestoreModeID); err != nil {
 			return out, err
 		}
 		item.Changed = batchHistoryID(item.BeforeValueID) != batchHistoryID(item.AfterValueID) || batchHistoryID(item.BeforeModeID) != batchHistoryID(item.AfterModeID)

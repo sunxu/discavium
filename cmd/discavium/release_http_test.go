@@ -77,6 +77,9 @@ func TestReleaseManagementHTTP(t *testing.T) {
 	request("POST", path+"/1/metadata/batch-confirm", "null", host, "", "", media, 403)
 	request("POST", path+"/1/metadata/batch-confirm", "null", host, "", "1", media, 400)
 	request("GET", path+"/1/metadata/batches/999", "", host, "", "", "", 404)
+	request("POST", path+"/1/metadata/batches/999/restore", "{}", host, "", "", media, 403)
+	request("POST", path+"/1/metadata/batches/999/restore", "null", host, "", "1", media, 400)
+	request("POST", path+"/1/metadata/batches/999/restore", "{}", host, "", "1", media, 404)
 	metadataPath := path + "/1/metadata"
 	metadataBody := `{"declared_total":1,"genres":["Folk","Rock"]}`
 	request("PUT", metadataPath, metadataBody, host, "", "", media, 403)
