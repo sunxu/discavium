@@ -72,14 +72,18 @@ func sampleSnapshot(root string) (map[string][32]byte, int64, error) {
 }
 
 func TestLocalArchiveAcceptance(t *testing.T) {
-	localArchiveAcceptance(t, false)
+	localArchiveAcceptance(t, false, false)
 }
 
 func TestLocalReleaseAcceptance(t *testing.T) {
-	localArchiveAcceptance(t, true)
+	localArchiveAcceptance(t, true, false)
 }
 
-func localArchiveAcceptance(t *testing.T, withRelease bool) {
+func TestLocalMetadataAcceptance(t *testing.T) {
+	localArchiveAcceptance(t, true, true)
+}
+
+func localArchiveAcceptance(t *testing.T, withRelease, withMetadata bool) {
 	t.Helper()
 	path := os.Getenv("DISCAVIUM_ACCEPT_ROOT")
 	if path == "" {
@@ -161,6 +165,10 @@ func localArchiveAcceptance(t *testing.T, withRelease bool) {
 	if withRelease {
 		releaseCheck = acceptSampleRelease(t, ctx, s, group.ID, files, members)
 	}
+	var metadataCheck *sampleMetadataCheck
+	if withMetadata {
+		metadataCheck = acceptSampleMetadata(t, ctx, s, root, releaseCheck.receipt, files, members)
+	}
 	check(t, s.Close())
 	s, err = Open(ctx, data)
 	check(t, err)
@@ -173,12 +181,17 @@ func localArchiveAcceptance(t *testing.T, withRelease bool) {
 	if releaseCheck != nil {
 		releaseCheck.verify(t, ctx, s)
 	}
+	if metadataCheck != nil {
+		metadataCheck.verify(t, ctx, s)
+	}
 	after, afterSize, err := sampleSnapshot(root)
 	check(t, err)
 	if size != afterSize || !reflect.DeepEqual(before, after) {
 		t.Fatal("样本路径或字节变化")
 	}
-	if releaseCheck != nil {
+	if metadataCheck != nil {
+		t.Logf("LOCAL_METADATA_ACCEPTANCE_PASS files=%d bytes=%d flac=%d selected_tracks=%d discs=%d embedded=%t directory=%t raw_provenance=true inheritance=true suppression=true cover_bytes=true batch_restore=true parent_restore=true stale_rejected=true idempotent=true restart=true source_sha256_unchanged=true", len(files), size, flacs, len(releaseCheck.receipt.Sources), releaseCheck.discs, metadataCheck.embedded, metadataCheck.directory)
+	} else if releaseCheck != nil {
 		t.Logf("LOCAL_RELEASE_ACCEPTANCE_PASS files=%d bytes=%d flac=%d selected_tracks=%d discs=%d idempotent=true restart=true history=true source_sha256_unchanged=true", len(files), size, flacs, len(releaseCheck.receipt.Sources), releaseCheck.discs)
 	} else {
 		t.Logf("LOCAL_ARCHIVE_ACCEPTANCE_PASS files=%d bytes=%d flac=%d pictures=%d repeat_scans=2 source_sha256_unchanged=true", len(files), size, flacs, pictures)
