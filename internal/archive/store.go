@@ -26,6 +26,9 @@ var migration2 string
 //go:embed 003.sql
 var migration3 string
 
+//go:embed 004.sql
+var migration4 string
+
 type Store struct {
 	db      *sql.DB
 	dataDir string
@@ -77,7 +80,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		tx.Rollback()
 		return fail(err)
 	}
-	migrations := []string{migration, migration2, migration3}
+	migrations := []string{migration, migration2, migration3, migration4}
 	var maxVersion, count int
 	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(version),0),count(*) FROM schema_migrations").Scan(&maxVersion, &count); err != nil || maxVersion < 0 || maxVersion > len(migrations) || count != maxVersion {
 		tx.Rollback()
@@ -255,7 +258,7 @@ func (s *Store) ScanRegistered(ctx context.Context, id int64, full bool) (ScanRe
 	}
 	canonical, e := CanonicalDir(path)
 	if e == nil && canonical == path {
-		return s.Scan(ctx, path, full)
+		return s.scan(ctx, path, full, id)
 	}
 	state := "unavailable"
 	if errors.Is(e, os.ErrPermission) {
@@ -267,6 +270,6 @@ func (s *Store) ScanRegistered(ctx context.Context, id int64, full bool) (ScanRe
 	}
 	out.State = state
 	// 不覆盖正在执行的任务状态。
-	_, updateErr := s.db.ExecContext(ctx, "UPDATE storage_location SET scan_state=? WHERE id=? AND NOT EXISTS (SELECT 1 FROM scan_run WHERE storage_id=? AND state='running')", state, id, id)
+	_, updateErr := s.db.ExecContext(ctx, "UPDATE storage_location SET scan_state=? WHERE id=? AND root_path=? AND NOT EXISTS (SELECT 1 FROM scan_run WHERE storage_id=? AND state='running')", state, id, path, id)
 	return out, errors.Join(e, updateErr)
 }
