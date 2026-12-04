@@ -63,6 +63,16 @@ func (s *Store) RestoreMetadataBatch(ctx context.Context, releaseID, batchID int
 		if err != nil {
 			return out, err
 		}
+		if field == "cover" {
+			current, err := currentCover(ctx, tx, "track_id", item.TrackID)
+			if err != nil {
+				return out, err
+			}
+			if current.ID != batchHistoryID(item.AfterCoverID) {
+				return out, ErrReleaseConflict
+			}
+			continue
+		}
 		if field == "credits" {
 			state, _, err := readBatchCreditState(ctx, tx, "track", item.TrackID)
 			if err != nil {
@@ -86,6 +96,12 @@ func (s *Store) RestoreMetadataBatch(ctx context.Context, releaseID, batchID int
 	}
 	for _, item := range out.Items {
 		if !item.Changed {
+			continue
+		}
+		if field == "cover" {
+			if err = restoreBatchCover(ctx, tx, batchID, item); err != nil {
+				return out, err
+			}
 			continue
 		}
 		if field == "credits" && !reflect.DeepEqual(item.BeforeCredits, item.AfterCredits) {

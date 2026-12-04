@@ -36,6 +36,8 @@ type MetadataBatchItem struct {
 	ModeRevision int64             `json:"mode_revision"`
 	NumberCheck  *BatchNumberCheck `json:"number_check,omitempty"`
 	CreditState  *BatchCreditState `json:"credit_state,omitempty"`
+	CoverBefore  *CoverView        `json:"cover_before,omitempty"`
+	CoverAfter   *CoverView        `json:"cover_after,omitempty"`
 }
 
 type MetadataBatchPreview struct {
@@ -51,7 +53,7 @@ func normalizeMetadataBatch(input MetadataBatchRequest) (MetadataBatchRequest, e
 		return input, ErrInvalidReleaseData
 	}
 	switch input.Field {
-	case "title", "number", "raw_number", "genres", "composers", "comment", "credits":
+	case "title", "number", "raw_number", "genres", "composers", "comment", "credits", "cover":
 	default:
 		return input, ErrInvalidReleaseData
 	}
@@ -81,6 +83,12 @@ func normalizeMetadataBatch(input MetadataBatchRequest) (MetadataBatchRequest, e
 				return input, err
 			}
 			value = credits
+		} else if input.Field == "cover" {
+			var historyID int64
+			if json.Unmarshal(input.Value, &historyID) != nil || historyID <= 0 {
+				return input, ErrInvalidReleaseData
+			}
+			value = historyID
 		} else if input.Field == "number" {
 			var number *int64
 			if json.Unmarshal(input.Value, &number) != nil || !validReleaseNumber(number) {
@@ -100,7 +108,7 @@ func normalizeMetadataBatch(input MetadataBatchRequest) (MetadataBatchRequest, e
 			return input, err
 		}
 	case "default", "cleared", "inherit":
-		if len(input.Value) != 0 || !validMetadataMode("track", input.Field, input.Operation) {
+		if len(input.Value) != 0 || (input.Field == "cover" && input.Operation == "inherit") || (input.Field != "cover" && !validMetadataMode("track", input.Field, input.Operation)) {
 			return input, ErrInvalidReleaseData
 		}
 	default:
@@ -166,6 +174,19 @@ func readMetadataBatchPreview(ctx context.Context, tx *sql.Tx, releaseID int64, 
 	var parentCreditState *BatchCreditState
 	var parentCredits []CreditHistory
 	var requestedCredits []ArtistCredit
+	var parentCover *CoverChange
+	var proposedCover CoverChange
+	if input.Field == "cover" {
+		v, err := currentCover(ctx, tx, "release_id", releaseID)
+		if err != nil {
+			return out, err
+		}
+		parentCover = &v
+		proposedCover, err = batchCoverSelection(ctx, tx, releaseID, input)
+		if err != nil {
+			return out, err
+		}
+	}
 	if input.Field == "credits" {
 		parentCreditState, parentCredits, err = readBatchCreditState(ctx, tx, "release", releaseID)
 		if err != nil {
@@ -219,6 +240,14 @@ func readMetadataBatchPreview(ctx context.Context, tx *sql.Tx, releaseID int64, 
 		}
 		if disc.ReleaseID != releaseID {
 			return out, ErrReleaseConflict
+		}
+		if input.Field == "cover" {
+			item, err := previewBatchCover(ctx, tx, track, releaseID, *parentCover, proposedCover)
+			if err != nil {
+				return out, err
+			}
+			out.Items = append(out.Items, item)
+			continue
 		}
 		owner, fields, err := readEffectiveOwner(ctx, tx, "track", id)
 		if err != nil {
@@ -291,7 +320,8 @@ func readMetadataBatchPreview(ctx context.Context, tx *sql.Tx, releaseID int64, 
 		Parent         *EffectiveField
 		ParentRevision int64
 		ParentCredits  *BatchCreditState
-	}{out, parentField, parentRevision, parentCreditState})
+		ParentCover    *CoverChange
+	}{out, parentField, parentRevision, parentCreditState, parentCover})
 	if err != nil {
 		return out, err
 	}
