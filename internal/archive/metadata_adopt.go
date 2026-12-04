@@ -200,16 +200,9 @@ func (s *Store) AdoptMetadata(ctx context.Context, kind string, id int64, input 
 	}
 	defer tx.Rollback()
 	source := input.Source
-	raw, err := readMetadataRawTags(ctx, tx, kind, id, source.MetadataRawSource)
+	raw, err := readAdoptableRawTags(ctx, tx, kind, id, source.MetadataRawSource)
 	if err != nil {
 		return err
-	}
-	var active bool
-	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM archive_member WHERE id=? AND ended_at IS NULL)", source.MemberID).Scan(&active); err != nil {
-		return err
-	}
-	if !active || raw.Observation != "observed_unverified" {
-		return ErrReleaseConflict
 	}
 	value, err := adoptedValue(kind, input.Field, raw.Comments, source.Selections)
 	if err != nil {
@@ -257,4 +250,19 @@ func (s *Store) AdoptMetadata(ctx context.Context, kind string, id int64, input 
 		return err
 	}
 	return tx.Commit()
+}
+
+func readAdoptableRawTags(ctx context.Context, tx *sql.Tx, kind string, id int64, source MetadataRawSource) (MetadataRawTags, error) {
+	raw, err := readMetadataRawTags(ctx, tx, kind, id, source)
+	if err != nil {
+		return raw, err
+	}
+	var active bool
+	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM archive_member WHERE id=? AND ended_at IS NULL)", source.MemberID).Scan(&active); err != nil {
+		return raw, err
+	}
+	if !active || raw.Observation != "observed_unverified" {
+		return raw, ErrReleaseConflict
+	}
+	return raw, nil
 }

@@ -96,6 +96,30 @@ func registerMetadataRoutes(mux *http.ServeMux, s *archive.Store) {
 			}
 			writeJSON(w, v)
 		})
+		if target.kind != "disc" {
+			mux.HandleFunc("POST "+target.path+"/adopt-credit", func(w http.ResponseWriter, r *http.Request) {
+				id, ok := managementID(w, r)
+				if !ok {
+					return
+				}
+				var v *archive.CreditAdoption
+				if !decodeManagementJSON(w, r, &v) {
+					return
+				}
+				if v == nil {
+					managementError(w, archive.ErrInvalidReleaseData)
+					return
+				}
+				if err := s.AdoptCredit(r.Context(), target.kind, id, *v); err != nil {
+					managementError(w, err)
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+			registerChildList(mux, target.path+"/credit-history", func(ctx context.Context, id, after int64, limit int) ([]archive.CreditHistory, error) {
+				return s.CreditHistory(ctx, target.kind, id, after, limit)
+			})
+		}
 		registerChildList(mux, target.path+"/history", func(ctx context.Context, id, after int64, limit int) ([]archive.MetadataChange, error) {
 			return s.MetadataChanges(ctx, target.kind, id, after, limit)
 		})

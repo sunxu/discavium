@@ -92,6 +92,10 @@ func TestReleaseManagementHTTP(t *testing.T) {
 	request("POST", "/api/discs", `{"release_id":1,"number":2}`, host, "", "1", media, 409)
 	request("PUT", "/api/discs/1/metadata", `{"genres":["Folk"]}`, host, "", "1", media, 400)
 	request("GET", path+"/999/metadata", "", host, "", "", "", 404)
+	request("POST", metadataPath+"/adopt-credit", "null", host, "", "", media, 403)
+	request("POST", metadataPath+"/adopt-credit", "null", host, "http://evil.test", "1", media, 403)
+	request("POST", metadataPath+"/adopt-credit", "null", host, "", "1", media, 400)
+	request("GET", metadataPath+"/credit-history", "", host, "", "", "", 200)
 }
 
 func TestAssociationHTTP(t *testing.T) {
