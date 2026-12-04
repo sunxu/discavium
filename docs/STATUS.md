@@ -146,4 +146,6 @@ Owner 于 2026-12-04 指示按剩余工程选型及领域模型细化建议推�
 
 - C04 第八增量：022 复用既有批次头、全局请求键、凭据读取/恢复入口，增加一个父级历史引用项及确认影响对象清单（不复制子级值）。同一事务重算完整父级预览、校验 token/冲突、单次修改父实体；子级投影随继承变化，不逐曲目覆写。恢复复用字段/模式/署名/封面原历史与来源，拒绝父字段后续独立修改，按当前子级继承及约束生效；恢复范围仍受限。跨类型同键拒绝，故障回滚及重试不重复历史。CI 47350900787 三平台 TestParentImpactConfirmRestore 及既有批次、浏览器回归通过，PR #68 已合并（main 5585240cd914）。批次列表/UI 和真实样本待后续。
 
-- C04 第九增量：统一批次摘要游标分页及既有详情/恢复接口接入发行版详情；复用 Disc/Track 分页明确选择（跨碟、最多100）、有序列表/署名编辑器及本发行封面历史，显示前后管理/生效值、继承、冲突、来源和历史引用；确认前冻结请求于 sessionStorage，结果不明同键重试，明确首次拒绝重新预览。确认/恢复后刷新详情，操作前提示保存其他草稿。无迁移、新依赖或扩展后端业务范围。C04 专项浏览器及真实样本待验收；CI 待验证。
+- C04 第九增量：统一批次摘要游标分页及既有详情/恢复接口接入发行版详情；复用 Disc/Track 分页明确选择（跨碟、最多100）、有序列表/署名编辑器及本发行封面历史，显示前后管理/生效值、继承、冲突、来源和历史引用；确认前冻结请求于 sessionStorage，结果不明同键重试，明确首次拒绝重新预览。确认/恢复后刷新详情，操作前提示保存其他草稿。无迁移、新依赖或扩展后端业务范围。CI 47353098435 三平台 TestMetadataBatchList 及 Linux C04_BROWSER_ACCEPTANCE_PASS（multi_disc/conflict_preview/lost_ack_replay/track_restore/parent_impact/parent_restore/history/restart/source_sha256_unchanged=true），C01–C03/B04 回归通过；PR #69 已合并（main df94fb0fbcd4）。真实曲库仍待验收。
+
+- V03 收口验收入口：TestLocalMetadataAcceptance 复用 DISCAVIUM_ACCEPT_ROOT、有界原件 SHA-256 前后快照、独立临时管理库、既有登记/发行审核与重启检查。真实 ALBUM 标签采用、来源、父级清除/恢复、过期批次拒绝、曲目批次与封面批次恢复、实际图片字节及继承、凭据重启重试；内嵌/目录候选各最多成功采用一张，至少一类满足限制才通过，缺失另一类明确记录布尔值。CI 用原双碟独立编码样本调用同一入口，不能代替 Owner 真实样本或实际本机浏览器核验。Owner 运行 go test -mod=readonly -count=1 -v ./internal/archive -run '^TestLocalMetadataAcceptance$'（保留已授权 DISCAVIUM_ACCEPT_ROOT）；仅回传汇总 PASS 行。完整 V03 与 V01/V02/V08 未完成项保持 HOLD，不启动第四阶段。CI 待验证。
