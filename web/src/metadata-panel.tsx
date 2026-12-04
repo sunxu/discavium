@@ -1,0 +1,127 @@
+import { useState } from "react";
+import { api } from "./api";
+import type { MetadataKind, MetadataFields, MetadataRawSource, MetadataRaw, MetadataAdoptionSource, MetadataChange, CreditHistory, TagReceipt } from "./api";
+import { Field, Paged, Status, Table, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
+import { Button, Card, Input } from "./ui";
+
+const title: Record<MetadataKind, string> = { release: "发行版元数据", disc: "碟片元数据", track: "曲目元数据" };
+const paths: Record<MetadataKind, string> = { release: "/releases/", disc: "/discs/", track: "/release-tracks/" };
+const labels: Record<string, string> = { title: "标题", edition: "版本说明", release_date: "发行日期", label: "厂牌", catalog_number: "目录号", declared_total: "声明总数", number: "规范编号", raw_number: "原始编号", genres: "流派", composers: "作曲家", comment: "备注", credit: "署名文字" };
+type Choice = { field: string; keys: string[] };
+const textChoices: Choice[] = [{ field: "genres", keys: ["GENRE"] }, { field: "composers", keys: ["COMPOSER"] }, { field: "comment", keys: ["COMMENT"] }];
+const choices: Record<MetadataKind, Choice[]> = {
+  release: [{ field: "title", keys: ["ALBUM"] }, { field: "release_date", keys: ["DATE"] }, { field: "label", keys: ["LABEL", "ORGANIZATION"] }, { field: "catalog_number", keys: ["CATALOGNUMBER"] }, { field: "declared_total", keys: ["DISCTOTAL", "TOTALDISCS", "DISCNUMBER"] }, ...textChoices, { field: "credit", keys: ["ALBUMARTIST"] }],
+  disc: [{ field: "number", keys: ["DISCNUMBER"] }, { field: "raw_number", keys: ["DISCNUMBER"] }, { field: "declared_total", keys: ["TRACKTOTAL", "TOTALTRACKS", "TRACKNUMBER"] }],
+  track: [{ field: "title", keys: ["TITLE"] }, { field: "number", keys: ["TRACKNUMBER"] }, { field: "raw_number", keys: ["TRACKNUMBER"] }, ...textChoices, { field: "credit", keys: ["ARTIST"] }],
+};
+const textareaClass = "w-full rounded-md border border-border bg-card px-3 py-2 text-sm";
+function sourceText(source: MetadataAdoptionSource | null) {
+  if (!source) return "人工编辑 / 既有登记（无原始来源凭据）";
+  return <div className="space-y-1"><p>曲目 #{source.track_id} · 成员 #{source.archive_member_id} · 版本 #{source.content_version_id}</p>{source.selections.map(v => <p key={v.position} className="whitespace-pre-wrap break-all">[{v.position}] {v.comment}</p>)}</div>;
+}
+function valueText(value: unknown) { return value === null ? "未知" : JSON.stringify(value); }
+
+function ListEditor({ label, value, setValue, busy }: { label: string; value: string[] | null; setValue: (v: string[] | null) => void; busy: boolean }) {
+  return <div className="space-y-2 rounded-md border border-border p-2">
+    <p className="text-sm font-medium">{label}：{value === null ? "未知" : value.length === 0 ? "空列表" : value.length + " 项"}</p>
+    {value?.map((v, i) => <div key={i} className="flex items-end gap-2"><div className="flex-1"><Field label={label + " " + (i + 1)}><textarea rows={1} required className={textareaClass} value={v} onChange={e => setValue(value.map((x, j) => j === i ? e.target.value : x))} disabled={busy} /></Field></div><Button type="button" variant="outline" disabled={busy || i === 0} onClick={() => { const next = [...value]; [next[i - 1], next[i]] = [next[i], next[i - 1]]; setValue(next); }}>上移</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue(value.filter((_, j) => j !== i))}>移除</Button></div>)}
+    <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy || (value?.length ?? 0) >= 32} onClick={() => setValue([...(value ?? []), ""])}>添加{label}</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue([])}>设为空列表</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue(null)}>设为未知</Button></div>
+  </div>;
+}
+function FieldsForm({ kind, path, initial, done }: { kind: MetadataKind; path: string; initial: MetadataFields; done: () => void }) {
+  const [total, setTotal] = useState(initial.declared_total?.toString() ?? "");
+  const [genres, setGenres] = useState(initial.genres);
+  const [composers, setComposers] = useState(initial.composers);
+  const [comment, setComment] = useState(initial.comment ?? "");
+  const mutation = useMutation(done);
+  return <form className="space-y-3" onSubmit={e => { e.preventDefault(); void mutation.run(() => api(path, "PUT", { declared_total: kind === "track" ? null : optionalNumber(total), genres: kind === "disc" ? null : genres, composers: kind === "disc" ? null : composers, comment: kind === "disc" ? null : optionalText(comment) })); }}>
+    {kind !== "track" && <Field label={kind === "release" ? "声明碟片总数" : "声明曲目总数"}><Input value={total} onChange={e => setTotal(e.target.value)} disabled={mutation.busy} placeholder="未知" /></Field>}
+    {kind !== "disc" && <><ListEditor label="流派" value={genres} setValue={setGenres} busy={mutation.busy} /><ListEditor label="作曲家" value={composers} setValue={setComposers} busy={mutation.busy} /><Field label="备注"><textarea rows={2} className={textareaClass} value={comment} onChange={e => setComment(e.target.value)} disabled={mutation.busy} /></Field></>}
+    <p className="text-sm text-muted-foreground">仅保存当前管理资料。空值为未知，空多值列表独立保留；本阶段尚无继承或明确清除。</p>
+    <Status error={mutation.error} loading={false} /><Button type="submit" disabled={mutation.busy}>保存基础元数据</Button>
+  </form>;
+}
+function RawReview({ kind, path, query, done }: { kind: MetadataKind; path: string; query: string; done: (refreshCore: boolean) => void }) {
+  const result = useLoad<MetadataRaw>(path + "/raw?" + query);
+  return <><Status error={result.error} loading={!result.data} />{result.data && <RawChoices kind={kind} path={path} raw={result.data} done={done} />}</>;
+}
+function RawChoices({ kind, path, raw, done }: { kind: MetadataKind; path: string; raw: MetadataRaw; done: (refreshCore: boolean) => void }) {
+  const [field, setField] = useState(choices[kind][0].field);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [page, setPage] = useState(0);
+  const [artist, setArtist] = useState("");
+  const [position, setPosition] = useState("1");
+  const [role, setRole] = useState("");
+  const [join, setJoin] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const multi = field === "genres" || field === "composers";
+  const allowed = choices[kind].find(v => v.field === field)?.keys ?? [];
+  const mutation = useMutation(() => done(!["genres", "composers", "comment", "declared_total"].includes(field)));
+  const selection = selected.map(i => ({ position: i, comment: raw.comments[i] }));
+  function toggle(i: number) {
+    setSelected(v => v.includes(i) ? v.filter(x => x !== i) : multi ? [...v, i] : [i]);
+    setConfirmed(false);
+  }
+  return <div className="space-y-3 rounded-md border border-border p-3">
+    <p className="text-sm">登记观察：{raw.observation_state}；原始标签 {raw.comments.length} 条，未知键与重复值均保留。</p>
+    <Field label="采用目标字段"><select className={textareaClass} value={field} disabled={mutation.busy} onChange={e => { setField(e.target.value); setSelected([]); setConfirmed(false); }}>{choices[kind].map(v => <option key={v.field} value={v.field}>{labels[v.field]}（{v.keys.join(" / ")}）</option>)}</select></Field>
+    <Table headers={["位置", "原始标签", "选择"]} rows={raw.comments.slice(page * 50, page * 50 + 50).map((comment, offset) => { const i = page * 50 + offset; const equals = comment.indexOf("="); const eligible = equals > 0 && allowed.includes(comment.slice(0, equals).toUpperCase()) && comment.slice(equals + 1).trim() !== ""; return [i, <span className="whitespace-pre-wrap">{comment}</span>, <input type="checkbox" aria-label={"选择原始标签 " + i + " " + comment} checked={selected.includes(i)} disabled={!eligible || mutation.busy || (!selected.includes(i) && selected.length >= 32 && multi)} onChange={() => toggle(i)} />]; })} />
+    <div className="flex gap-2"><Button variant="outline" disabled={page === 0} onClick={() => setPage(v => v - 1)}>上一页标签</Button><Button variant="outline" disabled={(page + 1) * 50 >= raw.comments.length} onClick={() => setPage(v => v + 1)}>下一页标签</Button></div>
+    <p className="text-sm font-medium">已选（采用顺序）：{selected.length ? selected.join(" → ") : "无"}</p>
+    {selection.map(v => <div key={v.position} className="flex flex-wrap items-center gap-2"><span className="break-all">[{v.position}] {v.comment}</span><Button variant="outline" disabled={mutation.busy} onClick={() => toggle(v.position)}>取消此项</Button></div>)}
+    {field === "credit" && <div className="grid gap-2 sm:grid-cols-2">
+      <Field label="署名采用艺术家 ID"><Input value={artist} disabled={mutation.busy} onChange={e => { setArtist(e.target.value); setConfirmed(false); }} /></Field><Field label="署名采用位置（从 1 开始）"><Input value={position} disabled={mutation.busy} onChange={e => { setPosition(e.target.value); setConfirmed(false); }} /></Field>
+      <Field label="署名采用角色"><Input value={role} disabled={mutation.busy} onChange={e => { setRole(e.target.value); setConfirmed(false); }} /></Field><Field label="署名采用连接语"><Input value={join} disabled={mutation.busy} onChange={e => { setJoin(e.target.value); setConfirmed(false); }} /></Field>
+      <p className="text-sm text-muted-foreground sm:col-span-2">只采用实际署名文字；身份必须为已存在的 Artist，位置将替换对应署名或追加至末尾。</p>
+    </div>}
+    <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={mutation.busy} onChange={e => setConfirmed(e.target.checked)} />我确认将所选原始标签用于当前业务字段</label>
+    <Status error={mutation.error} loading={false} />
+    <Button disabled={!confirmed || selected.length === 0 || raw.observation_state !== "observed_unverified" || mutation.busy} onClick={() => void mutation.run(() => {
+      const source = { ...raw.source, selections: selection };
+      if (field === "credit") return api(path + "/adopt-credit", "POST", { position: positiveID(position), credit: { artist_id: positiveID(artist), credited_name: selection[0].comment.slice(selection[0].comment.indexOf("=") + 1), role: optionalText(role), join_phrase: join }, source });
+      return api(path + "/adopt", "POST", { field, source });
+    })}>确认采用原始标签</Button>
+  </div>;
+}
+function RawSourceForm({ kind, id, releaseID, path, done }: { kind: MetadataKind; id: number; releaseID: number; path: string; done: (refreshCore: boolean) => void }) {
+  const receipt = useLoad<TagReceipt>("/releases/" + releaseID + "/tag-import");
+  const [track, setTrack] = useState(kind === "track" ? String(id) : "");
+  const [member, setMember] = useState("");
+  const [version, setVersion] = useState("");
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState("");
+  function load(source: MetadataRawSource) {
+    setTrack(String(source.track_id)); setMember(String(source.archive_member_id)); setVersion(String(source.content_version_id));
+    setQuery(new URLSearchParams({ track_id: String(source.track_id), archive_member_id: String(source.archive_member_id), content_version_id: String(source.content_version_id) }).toString()); setError("");
+  }
+  const candidates = receipt.data?.sources.filter(v => kind !== "track" || v.track_id === id) ?? [];
+  return <div className="space-y-2">
+    <h3 className="font-medium">原始标签与人工采用</h3>
+    {candidates.length > 0 && <><p className="text-sm text-muted-foreground">录入凭据中的明确来源（碟片范围由服务端验证）：</p><Table headers={["曲目", "成员", "版本", "操作"]} rows={candidates.map(v => [v.track_id, v.archive_member_id, v.content_version_id, <Button variant="outline" onClick={() => load(v)}>查看来源 #{v.track_id}</Button>])} /></>}
+    {receipt.error && !receipt.error.startsWith("Error: 404") && <Status error={receipt.error} loading={false} />}
+    <form className="space-y-2" onSubmit={e => { e.preventDefault(); setQuery(""); try { load({ track_id: positiveID(track), archive_member_id: positiveID(member), content_version_id: positiveID(version) }); } catch (error) { setError(String(error)); } }}>
+      <p className="text-sm text-muted-foreground">也可指定已确认音频关系中的曲目、成员及固定版本。仅在目标业务范围内读取。</p>
+      <div className="grid gap-2 sm:grid-cols-3"><Field label="来源曲目 ID"><Input value={track} readOnly={kind === "track"} onChange={e => { setTrack(e.target.value); setQuery(""); }} /></Field><Field label="来源成员 ID"><Input value={member} onChange={e => { setMember(e.target.value); setQuery(""); }} /></Field><Field label="来源版本 ID"><Input value={version} onChange={e => { setVersion(e.target.value); setQuery(""); }} /></Field></div>
+      <Status error={error} loading={false} /><Button type="submit" variant="outline">读取原始标签</Button>
+    </form>
+    {query && <RawReview key={query} kind={kind} path={path} query={query} done={done} />}
+  </div>;
+}
+function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id: number; releaseID: number; done: (refreshCore: boolean) => void }) {
+  const path = paths[kind] + id + "/metadata";
+  const fields = useLoad<MetadataFields>(path);
+  const current = useLoad<MetadataChange[]>(path + "/sources");
+  return <div className="mt-3 space-y-4">
+    <Status error={fields.error} loading={!fields.data} />
+    {fields.data && <FieldsForm kind={kind} path={path} initial={fields.data} done={() => done(false)} />}
+    <RawSourceForm kind={kind} id={id} releaseID={releaseID} path={path} done={done} />
+    <div><h3 className="mb-2 font-medium">当前字段来源</h3><p className="text-sm text-muted-foreground">未列出的字段是已有登记资料或未知值，不补造历史来源。</p><Status error={current.error} loading={!current.data} />{current.data && <Table headers={["字段", "当前登记值", "来源"]} rows={current.data.map(v => [labels[v.field] ?? v.field, valueText(v.value), sourceText(v.source)])} />}</div>
+    <div><h3 className="mb-2 font-medium">字段修改历史</h3><Paged<MetadataChange> path={path + "/history"} id={v => v.id} headers={["ID", "字段", "原值", "新值", "来源", "时间"]} cells={v => [v.id, labels[v.field] ?? v.field, valueText(v.previous), valueText(v.value), sourceText(v.source), v.changed_at]} /></div>
+    {kind !== "disc" && <div><h3 className="mb-2 font-medium">署名来源及历史</h3><Paged<CreditHistory> path={path + "/credit-history"} id={v => v.id} headers={["ID", "顺序", "Artist ID", "实际署名", "角色 / 连接语", "来源", "确认 / 解除"]} cells={v => [v.id, v.position, v.artist_id, v.credited_name, [v.role, v.join_phrase].filter(Boolean).join(" / ") || "—", sourceText(v.source), v.confirmed_at + (v.ended_at ? " / " + v.ended_at : " / 当前")]} /></div>}
+  </div>;
+}
+export function MetadataPanel({ kind, id, releaseID, onChange }: { kind: MetadataKind; id: number; releaseID: number; onChange: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [revision, setRevision] = useState(0);
+  return <Card title={title[kind]}><Button variant="outline" onClick={() => setOpen(v => !v)}>{open ? "收起" : "展开"}{title[kind]}</Button>{open && <MetadataContent key={revision} kind={kind} id={id} releaseID={releaseID} done={refreshCore => { setRevision(v => v + 1); if (refreshCore) onChange(); }} />}</Card>;
+}
