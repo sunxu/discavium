@@ -66,3 +66,5 @@ go run -mod=readonly ./cmd/discavium -data-dir "$HOME/.discavium" -archive-id 1 
 成员 ID 使用 `/api/files` 返回的 original_file_id，而非 location_id。明确人工确认才建立成员；重复添加不重复登记，解除保留历史。通过 `/api/archives`、`/api/archives/{id}/members` 查询，包括历史成员。无自动来源判定、无自动归属迁移；同路径替换不继承旧成员关系。此为 V01 基础人工归组，不代表完整 V01 或 V05 已完成。
 
 目录候选预览：`GET /api/files?storage_id=1&dir=Album&after=0&limit=100`（相对目录，含子目录，`.` 表示整个登记根；URL 参数按标准编码）。返回现有登记记录及观察状态，不自动建立档案或证明来源。选择明确的 original_file_id 后可使用 `-archive-id 1 -add-files 12,13,14` 一次确认最多 500 个成员，任一 ID 不存在则整批回滚。重复确认幂等；不依据路径动态扩大成员范围。此切片不新增数据库表，不包含复杂自动档案划分、移动识别或跨设备重绑。
+
+按需字节校验：`discavium -data-dir "$HOME/.discavium" -verify-file 1`（使用实际 location_id），历史查询 `GET /api/files/1/verifications`。读取完整文件 SHA-256，首次为 baseline，再次比较为 match 或 conflict；冲突保留证据并拒绝继续复用该观察，重新扫描建立待核查记录。只针对最近完成扫描且身份、长度、时间观察一致的文件，读取期间与提交前复核；不保证检测恶意同时间戳并发修改，不把首次哈希视为历史无损坏、实时健康或来源证明。默认扫描不计算全文件哈希；本切片不自动移动、重绑、合并、推断副本或验证 PCM。正式迁移 002 保留 001 及原数据。
