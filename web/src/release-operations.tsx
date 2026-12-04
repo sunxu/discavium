@@ -1,0 +1,199 @@
+import { useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { api } from "./api";
+import type { ArchiveLink, ArtistCredit, AssetLink, Disc, RecordingLink, Release, Track } from "./api";
+import { Field, Paged, Status, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
+import { Button, Card, Input } from "./ui";
+
+function Submit({ busy, error, children }: { busy: boolean; error: string; children: ReactNode }) {
+  return <><Status error={error} loading={false} /><Button type="submit" disabled={busy}>{busy ? "提交中…" : children}</Button></>;
+}
+
+type NamedIdentity = { id: number; name?: string; title?: string };
+function IdentityEditor({ path, label, field }: { path: string; label: string; field: "name" | "title" }) {
+  const [selected, setSelected] = useState<NamedIdentity | null>(null);
+  const [text, setText] = useState("");
+  const [revision, setRevision] = useState(0);
+  const mutation = useMutation(() => { setSelected(null); setText(""); setRevision(v => v + 1); });
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    void mutation.run(() => api(path + (selected ? "/" + selected.id : ""), selected ? "PUT" : "POST", { [field]: text }));
+  }
+  return <Card title={label}>
+    <Paged<NamedIdentity> key={revision} path={path} id={v => v.id} headers={["ID", "名称", "操作"]} cells={v => [v.id, v[field], <Button type="button" variant="outline" disabled={mutation.busy} onClick={() => { setSelected(v); setText(v[field] ?? ""); }}>编辑</Button>]} />
+    <form onSubmit={submit} className="mt-3 space-y-2">
+      <Field label={selected ? "编辑 #" + selected.id : "新建名称"}><Input required value={text} onChange={e => setText(e.target.value)} /></Field>
+      <div className="flex flex-wrap gap-2"><Submit busy={mutation.busy} error={mutation.error}>{selected ? "保存" : "新建独立身份"}</Submit>{selected && <Button type="button" variant="outline" disabled={mutation.busy} onClick={() => { setSelected(null); setText(""); }}>取消编辑</Button>}</div>
+    </form>
+  </Card>;
+}
+export function IdentityManagement() {
+  const [open, setOpen] = useState(false);
+  return <section><Button variant="outline" onClick={() => setOpen(v => !v)}>{open ? "收起独立身份管理" : "艺术家、发行组、录音管理"}</Button>{open && <div className="mt-3 grid gap-3 lg:grid-cols-3">
+    <IdentityEditor path="/artists" field="name" label="艺术家" />
+    <IdentityEditor path="/release-groups" field="title" label="发行组" />
+    <IdentityEditor path="/recordings" field="title" label="录音" />
+  </div>}</section>;
+}
+
+function GroupEditor({ release, done }: { release: Release; done: () => void }) {
+  const [value, setValue] = useState(release.group_id?.toString() ?? "");
+  const mutation = useMutation(done);
+  return <Card title="发行组归属">
+    <p className="mb-2 text-sm text-muted-foreground">当前发行组：{release.group_id ?? "未知"}。留空解除，须明确确认。</p>
+    <form className="space-y-2" onSubmit={e => { e.preventDefault(); void mutation.run(() => api("/releases/" + release.id + "/group", "PUT", { expected_group_id: release.group_id, group_id: optionalNumber(value) })); }}>
+      <Field label="目标发行组 ID"><Input value={value} onChange={e => setValue(e.target.value)} /></Field>
+      <Submit busy={mutation.busy} error={mutation.error}>确认归组修正</Submit>
+    </form>
+    <Paged<{ id: number; previous_group_id: number | null; new_group_id: number | null; confirmed_at: string }> path={"/releases/" + release.id + "/group-changes"} id={v => v.id} headers={["历史", "原归组", "新归组", "确认时间"]} cells={v => [v.id, v.previous_group_id ?? "未知", v.new_group_id ?? "未知", v.confirmed_at]} />
+  </Card>;
+}
+
+type CreditDraft = { key: number; artist: string; name: string; role: string; join: string };
+function CreditsForm({ path, initial, done }: { path: string; initial: ArtistCredit[]; done: () => void }) {
+  const [rows, setRows] = useState<CreditDraft[]>(() => initial.map((v, i) => ({ key: i, artist: String(v.artist_id), name: v.credited_name, role: v.role ?? "", join: v.join_phrase })));
+  const [nextKey, setNextKey] = useState(initial.length);
+  const mutation = useMutation(done);
+  function change(key: number, field: "artist" | "name" | "role" | "join", value: string) {
+    setRows(old => old.map(row => row.key === key ? { ...row, [field]: value } : row));
+  }
+  function move(i: number, step: number) {
+    setRows(old => { const next = [...old]; [next[i], next[i + step]] = [next[i + step], next[i]]; return next; });
+  }
+  return <form className="space-y-3" onSubmit={e => { e.preventDefault(); void mutation.run(() => api(path, "PUT", rows.map(row => ({ artist_id: positiveID(row.artist), credited_name: row.name, role: optionalText(row.role), join_phrase: row.join })))); }}>
+    <p className="text-sm text-muted-foreground">明确选择既有 Artist ID，按实际顺序维护署名。保存空列表将解除现有署名。</p>
+    {rows.map((row, i) => <div key={row.key} className="space-y-2 rounded-lg border border-border p-3">
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Field label="艺术家 ID"><Input required value={row.artist} onChange={e => change(row.key, "artist", e.target.value)} /></Field>
+        <Field label="实际署名"><Input required value={row.name} onChange={e => change(row.key, "name", e.target.value)} /></Field>
+        <Field label="角色（可未知）"><Input value={row.role} onChange={e => change(row.key, "role", e.target.value)} /></Field>
+        <Field label="连接语"><Input value={row.join} onChange={e => change(row.key, "join", e.target.value)} /></Field>
+      </div>
+      <div className="flex gap-2"><Button type="button" variant="outline" disabled={i === 0 || mutation.busy} onClick={() => move(i, -1)}>上移</Button><Button type="button" variant="outline" disabled={i === rows.length - 1 || mutation.busy} onClick={() => move(i, 1)}>下移</Button><Button type="button" variant="outline" disabled={mutation.busy} onClick={() => setRows(old => old.filter(v => v.key !== row.key))}>移除</Button></div>
+    </div>)}
+    <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={mutation.busy} onClick={() => { setRows(old => [...old, { key: nextKey, artist: "", name: "", role: "", join: "" }]); setNextKey(k => k + 1); }}>添加署名</Button><Submit busy={mutation.busy} error={mutation.error}>确认保存署名</Submit></div>
+  </form>;
+}
+function Credits({ path, title }: { path: string; title: string }) {
+  const result = useLoad<ArtistCredit[]>(path);
+  return <Card title={title}><Status error={result.error} loading={!result.data} />{result.data && <CreditsForm path={path} initial={result.data} done={result.reload} />}</Card>;
+}
+
+function DiscEditor({ releaseID, disc, done }: { releaseID: number; disc?: Disc; done: () => void }) {
+  const [number, setNumber] = useState(disc?.number?.toString() ?? "");
+  const [raw, setRaw] = useState(disc?.raw_number ?? "");
+  const mutation = useMutation(done);
+  return <form className="space-y-2" onSubmit={e => { e.preventDefault(); void mutation.run(() => api("/discs" + (disc ? "/" + disc.id : ""), disc ? "PUT" : "POST", { release_id: releaseID, number: optionalNumber(number), raw_number: optionalText(raw) })); }}>
+    <div className="grid gap-2 sm:grid-cols-2"><Field label="规范碟号（留空为未知）"><Input value={number} onChange={e => setNumber(e.target.value)} /></Field><Field label="原始碟号"><Input value={raw} onChange={e => setRaw(e.target.value)} /></Field></div>
+    <Submit busy={mutation.busy} error={mutation.error}>{disc ? "保存碟片" : "创建碟片"}</Submit>
+  </form>;
+}
+function TrackEditor({ discID, track, done }: { discID: number; track?: Track; done: () => void }) {
+  const [number, setNumber] = useState(track?.number?.toString() ?? "");
+  const [raw, setRaw] = useState(track?.raw_number ?? "");
+  const [title, setTitle] = useState(track?.title ?? "");
+  const mutation = useMutation(done);
+  return <form className="space-y-2" onSubmit={e => { e.preventDefault(); void mutation.run(() => api("/release-tracks" + (track ? "/" + track.id : ""), track ? "PUT" : "POST", { disc_id: discID, number: optionalNumber(number), raw_number: optionalText(raw), title: optionalText(title) })); }}>
+    <div className="grid gap-2 sm:grid-cols-2"><Field label="规范轨号（留空为未知）"><Input value={number} onChange={e => setNumber(e.target.value)} /></Field><Field label="原始轨号"><Input value={raw} onChange={e => setRaw(e.target.value)} /></Field></div>
+    <Field label="曲目标题（可未知）"><Input value={title} onChange={e => setTitle(e.target.value)} /></Field>
+    <Submit busy={mutation.busy} error={mutation.error}>{track ? "保存曲目" : "创建曲目"}</Submit>
+  </form>;
+}
+
+function EndLink({ path, done }: { path: string; done: () => void }) {
+  const mutation = useMutation(done);
+  return <div><Button type="button" variant="outline" disabled={mutation.busy} onClick={() => { if (window.confirm("确认解除此关系？保留历史，不删除原件或实体。")) void mutation.run(() => api(path, "DELETE")); }}>解除</Button><Status error={mutation.error} loading={false} /></div>;
+}
+function ArchiveLinks({ releaseID, done }: { releaseID: number; done: () => void }) {
+  const [archive, setArchive] = useState("");
+  const [coverage, setCoverage] = useState("unknown");
+  const [revision, setRevision] = useState(0);
+  const refresh = () => { setRevision(v => v + 1); done(); };
+  const mutation = useMutation(refresh);
+  return <Card title="档案归属（人工确认）">
+    <Paged<ArchiveLink> key={revision} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["关联 ID", "档案 ID", "声明范围", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.archive_id, v.coverage, v.confirmed_at, v.ended_at ?? "—", v.ended_at ? "历史" : <EndLink path={"/archive-release-links/" + v.id} done={refresh} />]} />
+    <form className="mt-3 space-y-2" onSubmit={e => { e.preventDefault(); void mutation.run(() => api("/releases/" + releaseID + "/archive-links", "POST", { archive_id: positiveID(archive), coverage })); }}>
+      <Field label="目标档案 ID（原始档案页可查）"><Input required value={archive} onChange={e => setArchive(e.target.value)} /></Field>
+      <Field label="人工声明覆盖范围"><select className="w-full rounded-md border border-border p-2" value={coverage} onChange={e => setCoverage(e.target.value)}><option value="unknown">未知</option><option value="partial">部分</option><option value="whole">全部</option></select></Field>
+      <p className="text-sm text-muted-foreground">归属不代表完整收藏或音频验证。修正时解除旧关系并重新确认。</p>
+      <Submit busy={mutation.busy} error={mutation.error}>确认档案归属</Submit>
+    </form>
+  </Card>;
+}
+function TrackLinks({ trackID, releaseID }: { trackID: number; releaseID: number }) {
+  const [archiveLink, setArchiveLink] = useState("");
+  const [member, setMember] = useState("");
+  const [version, setVersion] = useState("");
+  const [recording, setRecording] = useState("");
+  const [position, setPosition] = useState("1");
+  const [assetRev, setAssetRev] = useState(0);
+  const [recRev, setRecRev] = useState(0);
+  const refreshAsset = () => setAssetRev(v => v + 1);
+  const refreshRec = () => setRecRev(v => v + 1);
+  const assetMutation = useMutation(refreshAsset);
+  const recMutation = useMutation(refreshRec);
+  return <div className="space-y-3">
+    <Card title="音频资产关联（固定内容版本）">
+      <Paged<AssetLink> key={assetRev} path={"/release-tracks/" + trackID + "/asset-links"} id={v => v.id} headers={["关系", "档案关系", "成员", "版本", "采样范围", "登记观察", "解除时间", "操作"]} cells={v => [v.id, v.archive_release_link_id, v.archive_member_id, v.content_version_id, v.start_frame + "–" + v.end_frame, v.observation_state, v.ended_at ?? "—", v.ended_at ? "历史" : <EndLink path={"/track-asset-links/" + v.id} done={refreshAsset} />]} />
+      <p className="mt-3 text-sm text-muted-foreground">仅完整分轨 FLAC，须匹配当前发行版的已确认档案关系。下列编号为明确人工选择；登记观察不证明 PCM 或现场可播放。</p>
+      <Paged<ArchiveLink> path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["档案关联 ID", "档案 ID", "状态"]} cells={v => [v.ended_at ? v.id : <Button variant="outline" onClick={() => setArchiveLink(String(v.id))}>{v.id}</Button>, v.archive_id, v.ended_at ? "历史" : v.coverage]} />
+      <form className="mt-3 space-y-2" onSubmit={e => { e.preventDefault(); void assetMutation.run(() => api("/release-tracks/" + trackID + "/asset-links", "POST", { archive_release_link_id: positiveID(archiveLink), archive_member_id: positiveID(member), content_version_id: positiveID(version) })); }}>
+        <Field label="档案关联 ID"><Input required value={archiveLink} onChange={e => setArchiveLink(e.target.value)} /></Field>
+        <Field label="档案成员 ID"><Input required value={member} onChange={e => setMember(e.target.value)} /></Field>
+        <Field label="内容版本 ID"><Input required value={version} onChange={e => setVersion(e.target.value)} /></Field>
+        <Submit busy={assetMutation.busy} error={assetMutation.error}>确认音频来源</Submit>
+      </form>
+    </Card>
+    <Card title="录音关系">
+      <Paged<RecordingLink> key={recRev} path={"/release-tracks/" + trackID + "/recording-links"} id={v => v.id} headers={["关系", "录音 ID", "顺序", "解除时间", "操作"]} cells={v => [v.id, v.recording_id, v.position, v.ended_at ?? "—", v.ended_at ? "历史" : <EndLink path={"/track-recording-links/" + v.id} done={refreshRec} />]} />
+      <form className="mt-3 space-y-2" onSubmit={e => { e.preventDefault(); void recMutation.run(() => api("/release-tracks/" + trackID + "/recording-links", "POST", { recording_id: positiveID(recording), position: positiveID(position) })); }}>
+        <Field label="明确录音 ID"><Input required value={recording} onChange={e => setRecording(e.target.value)} /></Field>
+        <Field label="录音顺序"><Input required value={position} onChange={e => setPosition(e.target.value)} /></Field>
+        <Submit busy={recMutation.busy} error={recMutation.error}>确认录音关系</Submit>
+      </form>
+    </Card>
+  </div>;
+}
+
+function TrackDetail({ discID, releaseID, trackID, done }: { discID: number; releaseID: number; trackID: number; done: () => void }) {
+  const result = useLoad<Track>("/release-tracks/" + trackID);
+  return <div className="space-y-3">
+    <Card title={"曲目 #" + trackID}><Status error={result.error} loading={!result.data} />{result.data && <TrackEditor discID={discID} track={result.data} done={() => { result.reload(); done(); }} />}</Card>
+    <Credits path={"/release-tracks/" + trackID + "/credits"} title="曲目署名" />
+    <TrackLinks trackID={trackID} releaseID={releaseID} />
+  </div>;
+}
+function DiscDetail({ discID, releaseID, done }: { discID: number; releaseID: number; done: () => void }) {
+  const result = useLoad<Disc>("/discs/" + discID);
+  const [track, setTrack] = useState<number | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const refresh = () => setRevision(v => v + 1);
+  return <div className="space-y-3">
+    <Card title={"碟片 #" + discID}><Status error={result.error} loading={!result.data} />{result.data && <DiscEditor releaseID={releaseID} disc={result.data} done={() => { result.reload(); done(); }} />}</Card>
+    <Card title="曲目">
+      <Paged<Track> key={revision} path={"/discs/" + discID + "/tracks"} id={v => v.id} headers={["ID", "轨号", "原始编号", "标题"]} cells={v => [v.id, v.number ?? "未知", v.raw_number ?? "—", <Button variant="outline" onClick={() => { setTrack(v.id); setCreating(false); }}>{v.title ?? "未知"}</Button>]} />
+      <Button className="mt-3" variant="outline" onClick={() => { setCreating(v => !v); setTrack(null); }}>{creating ? "取消" : "创建曲目"}</Button>
+      {creating && <div className="mt-3"><TrackEditor discID={discID} done={() => { refresh(); setCreating(false); }} /></div>}
+    </Card>
+    {track !== null && !creating && <TrackDetail key={track} trackID={track} discID={discID} releaseID={releaseID} done={refresh} />}
+  </div>;
+}
+export function ReleaseOperations({ release, onChange }: { release: Release; onChange: () => void }) {
+  const [disc, setDisc] = useState<number | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [linkRev, setLinkRev] = useState(0);
+  const refresh = () => setRevision(v => v + 1);
+  return <div className="space-y-4">
+    <GroupEditor release={release} done={onChange} />
+    <Credits path={"/releases/" + release.id + "/credits"} title="发行版署名" />
+    <ArchiveLinks releaseID={release.id} done={() => setLinkRev(v => v + 1)} />
+    <Card title="碟片">
+      <Paged<Disc> key={revision} path={"/releases/" + release.id + "/discs"} id={v => v.id} headers={["ID", "编号", "原始编号", "操作"]} cells={v => [v.id, v.number ?? "未知", v.raw_number ?? "—", <Button variant="outline" onClick={() => { setDisc(v.id); setCreating(false); }}>碟片详情</Button>]} />
+      <Button className="mt-3" variant="outline" onClick={() => { setCreating(v => !v); setDisc(null); }}>{creating ? "取消" : "新建碟片"}</Button>
+      {creating && <div className="mt-3"><DiscEditor releaseID={release.id} done={() => { refresh(); setCreating(false); }} /></div>}
+    </Card>
+    {disc !== null && !creating && <DiscDetail key={disc + ":" + linkRev} discID={disc} releaseID={release.id} done={refresh} />}
+  </div>;
+}

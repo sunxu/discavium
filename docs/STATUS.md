@@ -77,4 +77,6 @@ Owner 于 2026-12-04 指示按剩余工程选型及领域模型细化建议推�
 
 ### 第二阶段 B04
 
-- 首个 Web UI 增量：React/TypeScript/Vite、Tailwind、本地 shadcn/ui 风格源码组件，Go embed 交付；概览、档案成员及登记文件、存储状态/扫描错误、发行版创建编辑及详情。复用本机 API 安全和分页，不新建服务。首轮 CI 47299029520 三平台 npm 安装、TypeScript 和 Vite 构建成功，Go 格式检查失败（web_ui.go）。从 Linux CI 原始 npm lock 回写 package-lock.json，恢复严格 npm ci，修正格式并要求 CI 实际读取内嵌 JS/CSS；复测待完成。署名/碟轨编辑、人工关联及标签审核交互待接续。没有虚拟曲库/系统设置空壳。
+- 首个 Web UI 增量：React/TypeScript/Vite、Tailwind、本地 shadcn/ui 风格源码组件，Go embed 交付；概览、档案成员及登记文件、存储状态/扫描错误、发行版创建编辑及详情。复用本机 API 安全和分页，不新建服务。首轮 CI 47299029520 三平台 npm 安装、TypeScript 和 Vite 构建成功，Go 格式检查失败（web_ui.go）。从 Linux CI 原始 npm lock 回写 package-lock.json，恢复严格 npm ci，修正格式并要求 CI 实际读取内嵌 JS/CSS；复测 CI 47299909798 三平台全部通过，PR #41 已合并（main `5aeac6da57b5`）。没有虚拟曲库/系统设置空壳。
+
+- B04 第二增量：独立艺术家/发行组/录音管理，发行组纠错历史、有序署名、碟轨创建编辑及三类人工关系确认/解除/历史/登记观察；复用已合并 REST 与分页，不新增后端依赖或迁移。采用明确 ID 选择，不自动匹配。标签审核录入交互、真实浏览器验收仍待接续，CI 待验证。
