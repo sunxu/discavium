@@ -78,15 +78,7 @@ func previewBatchCredits(ctx context.Context, tx *sql.Tx, track ReleaseTrack, ow
 	if operation == "set" {
 		if !equalCredits(creditValues(rows), values) {
 			owner.modes["credits"] = "default"
-			proposed := make([]CreditHistory, 0, len(values))
-			for i, v := range values {
-				if i < len(rows) && equalCredits([]ArtistCredit{rows[i].ArtistCredit}, []ArtistCredit{v}) {
-					proposed = append(proposed, rows[i])
-				} else {
-					proposed = append(proposed, CreditHistory{ArtistCredit: v, Position: i + 1})
-				}
-			}
-			rows = proposed
+			rows = proposedCreditRows(rows, values)
 		}
 	} else {
 		owner.modes["credits"] = operation
@@ -115,4 +107,16 @@ func decodeBatchCreditState(raw *string) (*BatchCreditState, error) {
 		return nil, ErrInvalidReleaseData
 	}
 	return &v, nil
+}
+
+func proposedCreditRows(rows []CreditHistory, values []ArtistCredit) []CreditHistory {
+	proposed := make([]CreditHistory, 0, len(values))
+	for i, v := range values {
+		if i < len(rows) && equalCredits([]ArtistCredit{rows[i].ArtistCredit}, []ArtistCredit{v}) {
+			proposed = append(proposed, rows[i])
+		} else {
+			proposed = append(proposed, CreditHistory{ArtistCredit: v, Position: i + 1})
+		}
+	}
+	return proposed
 }

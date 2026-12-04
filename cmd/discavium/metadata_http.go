@@ -9,6 +9,26 @@ import (
 )
 
 func registerMetadataRoutes(mux *http.ServeMux, s *archive.Store) {
+	mux.HandleFunc("POST /api/releases/{id}/metadata/parent-preview", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var v *archive.ParentImpactRequest
+		if !decodeManagementJSON(w, r, &v) {
+			return
+		}
+		if v == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		out, err := s.PreviewParentImpact(r.Context(), id, *v)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
 	mux.HandleFunc("POST /api/releases/{id}/metadata/batch-preview", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {
