@@ -139,5 +139,6 @@ function BatchContent({ releaseID, onChange }: { releaseID: number; onChange: ()
 
 export function BatchPanel({ releaseID, onChange }: { releaseID: number; onChange: () => void }) {
   const [open, setOpen] = useState(() => { try { return sessionStorage.getItem("discavium:batch-confirm:" + releaseID) !== null; } catch { return false; } });
-  return <Card title="批量编辑及影响预览"><Button variant="outline" onClick={() => setOpen(v => !v)}>{open ? "收起批量编辑" : "展开批量编辑"}</Button>{open && <BatchContent releaseID={releaseID} onChange={onChange} />}</Card>;
+  const [loaded, setLoaded] = useState(open);
+  return <Card title="批量编辑及影响预览"><Button variant="outline" onClick={() => { setLoaded(true); setOpen(v => !v); }}>{open ? "收起批量编辑" : "展开批量编辑"}</Button>{loaded && <div hidden={!open}><BatchContent releaseID={releaseID} onChange={onChange} /></div>}</Card>;
 }
