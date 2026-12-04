@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #f8fafc;
+  --color-foreground: #172033;
+  --color-card: #ffffff;
+  --color-muted: #eef2f6;
+  --color-muted-foreground: #526178;
+  --color-border: #dce3ed;
+  --color-primary: #24465e;
+  --color-primary-foreground: #ffffff;
+}
+body { margin: 0; background: var(--color-background); color: var(--color-foreground); font-family: system-ui, sans-serif; }
+button, input, select { font: inherit; }
+button:disabled { cursor: not-allowed; }
+a { color: inherit; }

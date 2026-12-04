@@ -247,6 +247,7 @@ func run(ctx context.Context, args []string) error {
 		servePage(w, r, s.List)
 	})
 	registerReleaseRoutes(mux, s)
+	registerWebRoutes(mux)
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
 	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: localAPIHandler(mux, addr, net.JoinHostPort("localhost", strconv.Itoa(*port)))}
 	l, e := net.Listen("tcp", addr)
