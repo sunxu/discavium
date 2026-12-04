@@ -1,0 +1,95 @@
+# SQLite 物理设计参考（DRAFT，暂停细化）
+
+2026-12-04。依据 [DATA_DESIGN §5](DATA_DESIGN.md) 已批准的 S01–S07、[ADR 0003](decisions/0003-sqlite-and-derived-attributes.md)。Owner 同意有限收敛：本文仅保留有复用价值的物理设计候选，不是完整 Schema、首版范围、迁移脚本或开发授权。首版范围明确前暂停细化；历史完整草案保留于 PR #25 的 Git 历史。业务约束以原需求及已批准决策为准。
+
+## 1. 候选表组（不冻结表数）
+
+概念独立不等于必须独立建表。以下候选按实际业务闭环选择和设计；表名与拆分不是必须交付的清单。
+
+| 领域 | 候选物理表达 | 权威约束 |
+| --- | --- | --- |
+| 发行资料 | artist、release_group、release、disc、release_track、recording、work；有序录音/作品/署名及发行关系 | S02；R-301/R-203 |
+| 档案与音频 | archive、original_file、archive_member、content_version、audio_asset、audio_structure；扫描观察按需保存 | S03；R-101–R-105 |
+| 存储 | storage_location、file_location；根绑定及位置绑定历史可独立建表或采用更简单的等效表达 | S03；D144–D163 |
+| 关联及证据 | archive_release_link、track_asset_link；具体录音/作品关联、文件/PCM 验证及来源证据引用 | S04；R-201/R-302 |
+| 外部资料 | source_namespace、source_instance、external_object、具体对象映射（外部身份组合键） | S01/S04；R-202 |
+| 元数据 | 类型化核心字段、适用对象覆盖/来源选择、原始观测、共享图片及其关联；具体物理拆分按需要 | S05；R-203/R-204 |
+| 收藏 | physical_copy、archive 的获取/持有事实及历史、collection_goal；交易/范围快照按需要细化 | S06；R-303/R-304 |
+| 虚拟曲库 | virtual_view、输出配置、virtual_file_attr、mount_config；配置拆分按实际场景 | S07；R-401–R-408 |
+
+物理候选关键点：release.group_id 可空；disc/release_track 各自明确父键，可靠规范位置按所属范围去重；content_version 与 original_file 关联；audio_asset 绑定实际版本与采样帧范围；外部对象使用 (namespace_id,object_kind,external_id) 唯一键。virtual_file_attr 候选键为 (view_id,output_key)，值包含目标与源身份、依赖标识、适用范围、精确 header_bytes/payload_bytes/virtual_size；原样透传、附属资料及其他格式按实际映射处理，不能套用 FLAC 帧公式。具体规则引用 S01–S07，不复制业务定义。
+
+## 2. 关键 SQL 约束示例（仅参考，未执行）
+
+以下保留原草案中有价值的组合外键、部分唯一索引、空值及采样范围约束。省略父表及其他字段；file_location/location_binding 的拆分只是可选表达，不作为确定表结构。应用层仍须核验路径语义、实际内容身份、证据有效性和跨行范围。长期 ID 分配遵循 S01；AUTOINCREMENT 本身不阻止显式插入已删除的 ID。SQL 示例不作为迁移脚本。
+
+```sql
+CREATE TABLE content_version (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    original_file_id INTEGER NOT NULL REFERENCES original_file(id),
+    byte_length INTEGER CHECK (byte_length >= 0),
+    UNIQUE (original_file_id, id)
+);
+
+CREATE TABLE file_location (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    storage_id INTEGER NOT NULL REFERENCES storage_location(id),
+    relative_path TEXT NOT NULL,
+    path_key TEXT NOT NULL,
+    retired_at TEXT
+);
+CREATE UNIQUE INDEX uq_location_active_path
+    ON file_location(storage_id, path_key)
+    WHERE retired_at IS NULL;
+
+CREATE TABLE location_binding (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    location_id INTEGER NOT NULL REFERENCES file_location(id),
+    original_file_id INTEGER NOT NULL REFERENCES original_file(id),
+    version_id INTEGER,
+    ended_at TEXT,
+    FOREIGN KEY (original_file_id, version_id)
+        REFERENCES content_version(original_file_id, id)
+);
+CREATE UNIQUE INDEX uq_location_current_binding
+    ON location_binding(location_id) WHERE ended_at IS NULL;
+
+CREATE TABLE audio_asset (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    content_version_id INTEGER NOT NULL REFERENCES content_version(id),
+    start_frame INTEGER,
+    end_frame INTEGER,
+    CHECK (
+        (start_frame IS NULL AND end_frame IS NULL)
+        OR (start_frame IS NOT NULL AND end_frame IS NOT NULL
+            AND start_frame >= 0 AND end_frame > start_frame)
+    )
+);
+```
+
+规范路径不能用全平台统一 lower() 处理；活动路径唯一不解决跨根别名、硬链接或来源归属。若采用其他物理结构，必须保持等效约束。历史与删除规则见 S01/S03/S04/S06。
+
+## 3. 查询、事务与迁移参考
+
+| 实际查询场景 | 候选索引方向 |
+| --- | --- |
+| 发行导航 | 父键、有效规范位置 |
+| 档案、位置、资产反查 | 成员双向关联、内容版本、当前路径和绑定 |
+| 归属及选源 | 目标/资产外键、关联语义和状态 |
+| 外部资料及证据 | 外部组合身份键、实际关联外键及依赖版本 |
+| 虚拟属性 | 视图/输出身份、实际源与目标/配置依赖反查 |
+
+除正确性所需约束外，索引以真实查询及查询计划为依据，不重复主键覆盖的索引。事务及运行约束统一引用 [ADR 0003](decisions/0003-sqlite-and-derived-attributes.md)、[S07](DATA_DESIGN.md) 和 [虚拟曲库 §9.4](requirements/VIRTUAL_LIBRARY.md#94-快照缓存与附属资料)。物理设计时落实昂贵计算在事务外、结果提交前重核依赖、不跨系统挂载持有数据库事务；不重复规定发布语义。迁移采用已批准的版本化 SQL，候选 schema_migrations 记录版本与校验值；一致备份与恢复遵循 [管理与运维 §9.4](requirements/MANAGEMENT.md#94-备份恢复迁移及生命周期)。WAL 下不得只复制主数据库文件冒充一致性备份。具体迁移与恢复方案按授权、实际需要设计和验证。
+
+## 4. 后续按需设计（非连续评审门槛）
+
+T01–T04 保留为检查事项，不再作为首版范围确定前依次开展的全量设计任务。
+
+| 编号 | 随实际业务闭环核查 |
+| --- | --- |
+| T01 | 该闭环必需的表、字段、外键与数据约束 |
+| T02 | 所需的关联证据、元数据覆盖及来源表示 |
+| T03 | 实际派生属性、必要索引及发布协议 |
+| T04 | 与本次变更有关的迁移、保护历史及恢复 |
+
+等待 Owner 明确首版建设范围及授权；再以实际业务闭环同步设计必要 Schema、模块、接口和验收（例如分轨 FLAC 登记→独立编辑→派生属性→只读挂载，仅为参考，不是批准范围）。沿用既有 A 编号，不建立新验收体系，不预设全量字段、全部表、通用框架或额外实验。已批准的长期需求及数据不变量不变。本文收敛完成后停止进一步细化，MVP 继续暂停。
