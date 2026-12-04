@@ -158,3 +158,5 @@ Owner 于 2026-12-04 指示按剩余工程选型及领域模型细化建议推�
 
 - Owner 在已确认重启核验通过后指示按建议推进，批准第三阶段基础切片正式收口（CLOSED）。代码基线 8527513425f67300a730fe0c45099a33258ac26d；PR #71 文档证据合并于 6a6aae702386f1050ce9033f7ee8a4554bece9a9，CI 47365254908 三平台及 Linux 实际专项/浏览器回归通过。完整 V01/V02/V03/V08 继续 HOLD；不将当前界面冻结为最终版。
 - 已核查历史实验分支固定 SHA 与文件清单、正式 main 的 FLAC 解析、固定源关联、元数据/封面投影及 ADR；第四阶段 D01–D04 最小范围见 ROADMAP。Owner 于 2026-12-04 明确批准按顺序开发。本 PR 仅记录授权；合并后启动 D01。已核查历史 flacview.go 的 ReaderAt 映射及正式 internal/flac.Parse：前者仅实验 TITLE/固定 RGB8 PNG，正式核心须复用 Parse 的块位置，不重复解析器；保留 STREAMINFO、验证 SEEKTABLE 与有界头部，采用固定输出规则及 int64 映射，补足实际标签/封面和源检查。不重做实验、不合并实验分支、不预建 Schema，不提前启动 D02–D04。
+
+- D01 首个增量：从冻结 flacview.go 提取双区间 ReaderAt 映射，复用正式 internal/flac.Parse 块位置，不重写解析器。精确 int64 大小、保留 STREAMINFO 与结构/范围通过的 SEEKTABLE、固定完整输出 comments、可选已校验 JPEG/PNG 原图，未知色深/调色板不推断；原标签/封面/padding 不回退，暂拒绝其他 FLAC 块。测试并发任意偏移/跨区间/EOF、6 GiB 模拟范围、溢出/短源读、独立 flac 编码和实际解码 PCM/压缩帧一致。源身份/固定关联与生效字段映射留给 D01 下一增量，读取核心本身不承担文件现场身份验证。无新迁移、依赖或挂载。CI 待验证。
