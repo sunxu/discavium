@@ -2,19 +2,23 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
-import type { Archive, FileEntry, Member, Release } from "./api";
+import type { Archive, FileEntry, Release } from "./api";
 import { Button, Card, Input } from "./ui";
 import { Field, Paged, Status, Table, useLoad } from "./common";
 import { ReleaseOperations, IdentityManagement } from "./release-operations";
+import { TagReviewWorkflow } from "./tag-review";
 import "./index.css";
 
 function Overview() {
   const health = useLoad<{ status: string }>("/health");
   return <Card title="管理服务"><Status error={health.error} loading={!health.data} />{health.data && <p>服务状态：{health.data.status}</p>}<p className="mt-3 text-sm text-muted-foreground">原始档案与发行资料独立管理。关联和标签录入必须由用户确认；登记观察不保证现场可播放。</p></Card>;
 }
-function ArchivePage() {
+function ArchivePage({ openRelease }: { openRelease: (id: number) => void }) {
   const [selected, setSelected] = useState<number | null>(null);
-  return <div className="space-y-4"><Card title="原始档案"><Paged<Archive> path="/archives" id={v => v.id} headers={["ID", "名称", "来源"]} cells={v => [v.id, <Button variant="outline" onClick={() => setSelected(v.id)}>{v.name}</Button>, v.source_kind]} /></Card>{selected !== null && <Card title={"档案成员 #" + selected}><Paged<Member> key={selected} path={"/archives/" + selected + "/members"} id={v => v.id} headers={["成员 ID", "文件 ID", "状态"]} cells={v => [v.id, v.original_file_id, v.ended_at ? "已解除" : "已确认"]} /></Card>}<Card title="登记文件"><Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state]} /></Card></div>;
+  return <div className="space-y-4">
+    <Card title="原始档案"><Paged<Archive> path="/archives" id={v => v.id} headers={["ID", "名称", "来源"]} cells={v => [v.id, <Button variant="outline" onClick={() => setSelected(v.id)}>{v.name}</Button>, v.source_kind]} /></Card>
+    {selected !== null ? <TagReviewWorkflow key={selected} archiveID={selected} openRelease={openRelease} /> : <Card title="登记文件"><Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state]} /></Card>}
+  </div>;
 }
 type Storage = { id?: number; storage_id?: number; root_path: string; scan_state: string };
 type Scan = { id?: number; scan_id?: number; storage_id: number; state: string; error?: string; started_at: string };
@@ -47,8 +51,8 @@ function ReleaseDetail({ id, onChange }: { id: number; onChange: () => void }) {
     {detail.data && <ReleaseOperations release={detail.data} onChange={() => { detail.reload(); onChange(); }} />}
   </div>;
 }
-function ReleasesPage() {
-  const [selected, setSelected] = useState<number | null>(null);
+function ReleasesPage({ initialID }: { initialID: number | null }) {
+  const [selected, setSelected] = useState<number | null>(initialID);
   const [create, setCreate] = useState(false);
   const [revision, setRevision] = useState(0);
   function updated(id: number) { setSelected(id); setCreate(false); setRevision(v => v + 1); }
@@ -57,6 +61,8 @@ function ReleasesPage() {
 const tabs = ["概览", "原始档案", "发行版", "存储管理"] as const;
 function App() {
   const [tab, setTab] = useState<typeof tabs[number]>("概览");
-  return <div className="mx-auto min-h-screen max-w-7xl px-4 py-6"><header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Discavium</h1><p className="text-sm text-muted-foreground">本地无损音乐档案管理</p></div><nav aria-label="管理入口" className="flex flex-wrap gap-2">{tabs.map(t => <Button key={t} variant={tab === t ? "default" : "outline"} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}>{t}</Button>)}</nav></header><main>{tab === "概览" ? <Overview /> : tab === "原始档案" ? <ArchivePage /> : tab === "发行版" ? <ReleasesPage /> : <StoragePage />}</main></div>;
+  const [releaseID, setReleaseID] = useState<number | null>(null);
+  function openRelease(id: number) { setReleaseID(id); setTab("发行版"); }
+  return <div className="mx-auto min-h-screen max-w-7xl px-4 py-6"><header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Discavium</h1><p className="text-sm text-muted-foreground">本地无损音乐档案管理</p></div><nav aria-label="管理入口" className="flex flex-wrap gap-2">{tabs.map(t => <Button key={t} variant={tab === t ? "default" : "outline"} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}>{t}</Button>)}</nav></header><main>{tab === "概览" ? <Overview /> : tab === "原始档案" ? <ArchivePage openRelease={openRelease} /> : tab === "发行版" ? <ReleasesPage initialID={releaseID} /> : <StoragePage />}</main></div>;
 }
 createRoot(document.getElementById("root")!).render(<App />);
