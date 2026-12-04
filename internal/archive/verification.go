@@ -30,11 +30,23 @@ type verifySource struct {
 	path, key, root, rootKey                     string
 }
 
-const verifyQuery = `SELECT l.storage_id,b.id,b.version_id,b.last_seen_scan,v.byte_length,v.mtime_ns,l.relative_path,v.observed_key,s.root_path,s.root_key
+const observationQuery = `SELECT l.storage_id,b.id,b.version_id,b.last_seen_scan,v.byte_length,v.mtime_ns,l.relative_path,v.observed_key,s.root_path,s.root_key
  FROM file_location l JOIN location_binding b ON b.location_id=l.id AND b.ended_at IS NULL
  JOIN content_version v ON v.id=b.version_id JOIN storage_location s ON s.id=l.storage_id
- WHERE l.id=? AND l.retired_at IS NULL AND b.observation_state='observed_unverified' AND s.scan_state='complete'
+ WHERE l.id=? AND l.retired_at IS NULL AND s.scan_state='complete'
  AND NOT EXISTS (SELECT 1 FROM scan_run WHERE storage_id=s.id AND state='running')`
+
+const verifyQuery = observationQuery + ` AND b.observation_state='observed_unverified'`
+
+// 移动后的基准引用实际读取证据，不制造新的校验记录。
+func baselineEvidence(ctx context.Context, tx *sql.Tx, bindingID int64) (int64, string, error) {
+	var id int64
+	var digest string
+	err := tx.QueryRowContext(ctx, `SELECT id,digest FROM file_verification WHERE binding_id=? AND outcome='baseline'
+ UNION ALL SELECT v.id,v.digest FROM file_move m JOIN file_verification v ON v.id=m.target_verification_id WHERE m.new_binding_id=?
+ ORDER BY id LIMIT 1`, bindingID, bindingID).Scan(&id, &digest)
+	return id, digest, err
+}
 
 func readVerifySource(row *sql.Row) (verifySource, error) {
 	var x verifySource
@@ -151,7 +163,7 @@ func (s *Store) VerifyFile(ctx context.Context, locationID int64) (Verification,
 		return Verification{}, errors.New("校验输入已变化，拒绝保存")
 	}
 	var baseline string
-	err = tx.QueryRowContext(ctx, "SELECT digest FROM file_verification WHERE binding_id=? AND outcome='baseline' ORDER BY id LIMIT 1", x.binding).Scan(&baseline)
+	_, baseline, err = baselineEvidence(ctx, tx, x.binding)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
