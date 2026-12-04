@@ -23,7 +23,7 @@ F01–F09 文档一致性整理见 [统一业务基线](BUSINESS_BASELINE.md)；
 
 Go + Go-FUSE v3；SQLite + modernc.org/sqlite；Web UI 管理、FUSE 只读访问；原件不可变、元数据独立、双核心按证据关联。独立分支、PR 审核合并，中文解释及注释、英文标识符与 Conventional Commits，机器契约兼容。见 [开发规范](../AGENTS.md)、[技术架构](ARCHITECTURE.md) 及 [ADR 0002](decisions/0002-go-fuse-v3.md)、[ADR 0003](decisions/0003-sqlite-and-derived-attributes.md)。
 
-Owner 于 2026-12-04 指示按剩余工程选型及领域模型细化建议推进，React + TypeScript + Vite、shadcn/ui + Tailwind CSS、REST/JSON、单 Go 服务 + embed、模块化单体、版本化 SQL、进程内任务、slog 已登记于 [技术架构 §1–2](ARCHITECTURE.md)。核心数据设计已起草，具体基数及约束待 Owner 审阅，见 [DATA_DESIGN](DATA_DESIGN.md)。
+Owner 于 2026-12-04 指示按剩余工程选型及领域模型细化建议推进，React + TypeScript + Vite、shadcn/ui + Tailwind CSS、REST/JSON、单 Go 服务 + embed、模块化单体、版本化 SQL、进程内任务、slog 已登记于 [技术架构 §1–2](ARCHITECTURE.md)。Owner 于 2026-12-04 整体批准 S01–S07，见 [核心数据设计 §5](DATA_DESIGN.md)。已确认其中核心基数及约束；具体 SQL Schema 等仍待设计。
 
 ## 4. 尚未冻结或验证
 
@@ -45,7 +45,7 @@ Owner 于 2026-12-04 指示按剩余工程选型及领域模型细化建议推�
 
 ## 5. 后续授权边界
 
-核心技术选型及有限实验已收口，剩余工程方向已确认；当前工作为核心领域关系与数据约束草案审阅。下一步仅在 Owner 确认后细化具体 Schema、索引及迁移、模块与接口，完整首版裁剪、开发任务书及业务代码开发仍需明确指示。暂停不等于删除长期需求或终止项目；候选路线见 [开发路线](ROADMAP.md)。
+核心技术选型及有限实验已收口，剩余工程方向已确认；S01–S07 已整体批准；当前工作为具体 Schema、索引及迁移设计草案，后续模块与接口仍按确认顺序推进，完整首版裁剪、开发任务书及业务代码开发仍需明确指示。暂停不等于删除长期需求或终止项目；候选路线见 [开发路线](ROADMAP.md)。
 
 ## 6. 交接
 
