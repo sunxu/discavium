@@ -119,7 +119,11 @@ func (s *Store) CreditHistory(ctx context.Context, kind string, id, after int64,
 	if err != nil || id <= 0 || !validReleasePage(after, limit) {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,position,artist_id,credited_name,role,join_phrase,confirmed_at,ended_at,source_track_id,source_member_id,source_version_id,source_selections_json FROM "+table+" WHERE "+key+"=? AND id>? ORDER BY id LIMIT ?", id, after, limit)
+	return queryCreditHistory(ctx, s.db, table, key, " AND id>? ORDER BY id LIMIT ?", id, after, limit)
+}
+
+func queryCreditHistory(ctx context.Context, db metadataQuerier, table, key, suffix string, args ...any) ([]CreditHistory, error) {
+	rows, err := db.QueryContext(ctx, "SELECT id,position,artist_id,credited_name,role,join_phrase,confirmed_at,ended_at,source_track_id,source_member_id,source_version_id,source_selections_json FROM "+table+" WHERE "+key+"=?"+suffix, args...)
 	if err != nil {
 		return nil, err
 	}

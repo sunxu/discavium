@@ -1,0 +1,233 @@
+package archive
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+)
+
+// 固定业务字段的生效预览，不是 FLAC 标签合成。Owner 表示当前值的实际业务归属。
+type EffectiveField struct {
+	Field          string                  `json:"field"`
+	OwnerKind      string                  `json:"owner_kind"`
+	OwnerID        int64                   `json:"owner_id"`
+	OwnerField     string                  `json:"owner_field"`
+	State          string                  `json:"state"`
+	Managed        json.RawMessage         `json:"managed"`
+	Value          json.RawMessage         `json:"value"`
+	Inherited      bool                    `json:"inherited"`
+	Origin         string                  `json:"origin"`
+	ChangeID       int64                   `json:"change_id,omitempty"`
+	Source         *MetadataAdoptionSource `json:"source,omitempty"`
+	CreditEvidence []CreditHistory         `json:"credit_evidence,omitempty"`
+}
+
+type EffectiveMetadata struct {
+	Kind   string           `json:"kind"`
+	ID     int64            `json:"id"`
+	Fields []EffectiveField `json:"fields"`
+}
+
+type effectiveOwner struct {
+	kind    string
+	id      int64
+	changes map[string]MetadataChange
+}
+
+func readEffectiveOwner(ctx context.Context, tx *sql.Tx, kind string, id int64) (effectiveOwner, MetadataFields, error) {
+	owner := effectiveOwner{kind: kind, id: id, changes: make(map[string]MetadataChange)}
+	scope, err := metadataTarget(kind)
+	if err != nil {
+		return owner, MetadataFields{}, err
+	}
+	fields, err := readMetadataFields(ctx, tx, scope, id)
+	if err != nil {
+		return owner, fields, err
+	}
+	changes, err := readCurrentMetadataChanges(ctx, tx, scope, id)
+	if err != nil {
+		return owner, fields, err
+	}
+	for _, change := range changes {
+		owner.changes[change.Field] = change
+	}
+	return owner, fields, nil
+}
+
+func (owner effectiveOwner) field(name, local string, value any, inherited bool) (EffectiveField, error) {
+	body, err := json.Marshal(value)
+	if err != nil {
+		return EffectiveField{}, err
+	}
+	v := EffectiveField{Field: name, OwnerKind: owner.kind, OwnerID: owner.id, OwnerField: local, State: "value", Managed: body, Value: body, Inherited: inherited, Origin: "registered"}
+	if change, ok := owner.changes[local]; ok {
+		v.ChangeID, v.Source = change.ID, change.Source
+		v.Origin = "manual"
+		if v.Source != nil {
+			v.Origin = "raw_tag"
+		}
+	}
+	if string(body) == "null" {
+		v.State, v.Origin = "unset", "unknown"
+	}
+	if inherited {
+		v.State, v.Managed = "unset", json.RawMessage("null")
+	}
+	return v, nil
+}
+
+type projectedValue struct {
+	name  string
+	local string
+	value any
+}
+
+func appendEffective(out *EffectiveMetadata, owner effectiveOwner, inherited bool, values ...projectedValue) error {
+	for _, v := range values {
+		field, err := owner.field(v.name, v.local, v.value, inherited)
+		if err != nil {
+			return err
+		}
+		out.Fields = append(out.Fields, field)
+	}
+	return nil
+}
+
+func appendEffectiveCredits(ctx context.Context, tx *sql.Tx, out *EffectiveMetadata, owner effectiveOwner, name string, inherited bool) error {
+	_, table, key, err := creditTarget(owner.kind)
+	if err != nil {
+		return err
+	}
+	rows, err := queryCreditHistory(ctx, tx, table, key, " AND ended_at IS NULL ORDER BY position", owner.id)
+	if err != nil {
+		return err
+	}
+	var credits []ArtistCredit
+	for _, row := range rows {
+		credits = append(credits, row.ArtistCredit)
+	}
+	field, err := owner.field(name, "credits", credits, inherited)
+	if err != nil {
+		return err
+	}
+	if len(credits) > 0 {
+		field.Origin = "credit_history"
+		field.CreditEvidence = rows
+	}
+	out.Fields = append(out.Fields, field)
+	return nil
+}
+
+// 一次短只读事务按明确的 Release→Disc→Track 关系读取管理值及当前来源。
+// 不读取音频、不推断发行身份、不根据关联或 Recording 自动回退。
+func (s *Store) EffectiveMetadata(ctx context.Context, kind string, id int64) (EffectiveMetadata, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return EffectiveMetadata{}, err
+	}
+	defer tx.Rollback()
+	out, err := readEffectiveMetadata(ctx, tx, kind, id)
+	if err != nil {
+		return EffectiveMetadata{}, err
+	}
+	return out, tx.Commit()
+}
+
+func readEffectiveMetadata(ctx context.Context, tx *sql.Tx, kind string, id int64) (EffectiveMetadata, error) {
+	out := EffectiveMetadata{Kind: kind, ID: id, Fields: make([]EffectiveField, 0)}
+	if id <= 0 {
+		return out, ErrInvalidReleaseData
+	}
+	var track ReleaseTrack
+	var disc Disc
+	var err error
+	releaseID := id
+	switch kind {
+	case "track":
+		track, err = readReleaseTrack(ctx, tx, id)
+		if err != nil {
+			return out, err
+		}
+		disc, err = readDisc(ctx, tx, track.DiscID)
+		if err != nil {
+			return out, err
+		}
+		releaseID = disc.ReleaseID
+	case "disc":
+		disc, err = readDisc(ctx, tx, id)
+		if err != nil {
+			return out, err
+		}
+		releaseID = disc.ReleaseID
+	case "release":
+	default:
+		return out, ErrInvalidReleaseData
+	}
+	release, err := readRelease(ctx, tx, releaseID)
+	if err != nil {
+		return out, err
+	}
+	ro, rf, err := readEffectiveOwner(ctx, tx, "release", releaseID)
+	if err != nil {
+		return out, err
+	}
+	if err = appendEffective(&out, ro, kind != "release",
+		projectedValue{"album_title", "title", release.Title},
+		projectedValue{"edition", "edition", release.Edition},
+		projectedValue{"release_date", "release_date", release.Date},
+		projectedValue{"label", "label", release.Label},
+		projectedValue{"catalog_number", "catalog_number", release.CatalogNumber},
+		projectedValue{"disc_total", "declared_total", rf.DeclaredTotal},
+	); err != nil {
+		return out, err
+	}
+	if err = appendEffectiveCredits(ctx, tx, &out, ro, "album_credits", kind != "release"); err != nil {
+		return out, err
+	}
+	if kind == "release" {
+		err = appendEffective(&out, ro, false,
+			projectedValue{"genres", "genres", rf.Genres},
+			projectedValue{"composers", "composers", rf.Composers},
+			projectedValue{"comment", "comment", rf.Comment},
+		)
+		return out, err
+	}
+	do, df, err := readEffectiveOwner(ctx, tx, "disc", disc.ID)
+	if err != nil {
+		return out, err
+	}
+	if err = appendEffective(&out, do, kind == "track",
+		projectedValue{"disc_number", "number", disc.Number},
+		projectedValue{"disc_raw_number", "raw_number", disc.RawNumber},
+		projectedValue{"track_total", "declared_total", df.DeclaredTotal},
+	); err != nil {
+		return out, err
+	}
+	if kind == "disc" {
+		return out, nil
+	}
+	to, tf, err := readEffectiveOwner(ctx, tx, "track", track.ID)
+	if err != nil {
+		return out, err
+	}
+	if err = appendEffective(&out, to, false,
+		projectedValue{"track_title", "title", track.Title},
+		projectedValue{"track_number", "number", track.Number},
+		projectedValue{"track_raw_number", "raw_number", track.RawNumber},
+		projectedValue{"composers", "composers", tf.Composers},
+		projectedValue{"comment", "comment", tf.Comment},
+	); err != nil {
+		return out, err
+	}
+	// 仅流派的未知值默认继承发行版；明确的空列表仍是本对象的已登记值。
+	if tf.Genres == nil {
+		err = appendEffective(&out, ro, true, projectedValue{"genres", "genres", rf.Genres})
+	} else {
+		err = appendEffective(&out, to, false, projectedValue{"genres", "genres", tf.Genres})
+	}
+	if err != nil {
+		return out, err
+	}
+	err = appendEffectiveCredits(ctx, tx, &out, to, "track_credits", false)
+	return out, err
+}

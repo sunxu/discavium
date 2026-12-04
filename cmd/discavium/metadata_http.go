@@ -84,6 +84,18 @@ func registerMetadataRoutes(mux *http.ServeMux, s *archive.Store) {
 			}
 			w.WriteHeader(http.StatusNoContent)
 		})
+		mux.HandleFunc("GET "+target.path+"/effective", func(w http.ResponseWriter, r *http.Request) {
+			id, ok := managementID(w, r)
+			if !ok {
+				return
+			}
+			v, err := s.EffectiveMetadata(r.Context(), target.kind, id)
+			if err != nil {
+				managementError(w, err)
+				return
+			}
+			writeJSON(w, v)
+		})
 		mux.HandleFunc("GET "+target.path+"/sources", func(w http.ResponseWriter, r *http.Request) {
 			id, ok := managementID(w, r)
 			if !ok {

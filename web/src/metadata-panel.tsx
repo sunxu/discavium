@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "./api";
-import type { MetadataKind, MetadataFields, MetadataRawSource, MetadataRaw, MetadataAdoptionSource, MetadataChange, CreditHistory, TagReceipt } from "./api";
+import type { MetadataKind, MetadataFields, MetadataRawSource, MetadataRaw, MetadataAdoptionSource, MetadataChange, CreditHistory, TagReceipt, EffectiveMetadata } from "./api";
 import { Field, Paged, Status, Table, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
 import { Button, Card, Input } from "./ui";
 
@@ -108,6 +108,13 @@ function RawSourceForm({ kind, id, releaseID, path, done }: { kind: MetadataKind
     {query && <RawReview key={query} kind={kind} path={path} query={query} done={done} />}
   </div>;
 }
+const effectiveLabels: Record<string, string> = { ...labels, album_title: "专辑标题", album_credits: "专辑署名", disc_total: "声明碟片总数", disc_number: "规范碟号", disc_raw_number: "原始碟号", track_total: "声明曲目总数", track_title: "曲目标题", track_number: "规范轨号", track_raw_number: "原始轨号", track_credits: "曲目署名" };
+function EffectivePreview({ path }: { path: string }) {
+  const result = useLoad<EffectiveMetadata>(path + "/effective");
+  const origins: Record<string, string> = { registered: "既有登记", manual: "人工编辑", raw_tag: "明确采用原始标签", unknown: "未知", credit_history: "有序署名" };
+  return <div className="space-y-2"><h3 className="font-medium">生效元数据预览</h3><p className="text-sm text-muted-foreground">按所属发行版和碟片计算；尚未生成虚拟 FLAC。来源是已登记证据，不证明原件现场可用。</p><Status error={result.error} loading={!result.data} />{result.data && <Table headers={["字段", "本对象管理值", "生效值", "归属与来源"]} rows={result.data.fields.map(v => [effectiveLabels[v.field] ?? v.field, v.inherited ? "—（上级投影）" : valueText(v.managed), valueText(v.value), <div className="space-y-1"><p>{title[v.owner_kind]} #{v.owner_id} · {v.inherited ? "上级 · " : ""}{origins[v.origin] ?? v.origin}</p>{v.source && sourceText(v.source)}{v.credit_evidence?.map(c => <div key={c.id}><p>{c.credited_name}</p>{sourceText(c.source)}</div>)}</div>])} />}<Button variant="outline" onClick={result.reload}>刷新生效预览</Button></div>;
+}
+
 function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id: number; releaseID: number; done: (refreshCore: boolean) => void }) {
   const path = paths[kind] + id + "/metadata";
   const fields = useLoad<MetadataFields>(path);
@@ -115,6 +122,7 @@ function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id
   return <div className="mt-3 space-y-4">
     <Status error={fields.error} loading={!fields.data} />
     {fields.data && <FieldsForm kind={kind} path={path} initial={fields.data} done={() => done(false)} />}
+    <EffectivePreview path={path} />
     <RawSourceForm kind={kind} id={id} releaseID={releaseID} path={path} done={done} />
     <div><h3 className="mb-2 font-medium">当前字段来源</h3><p className="text-sm text-muted-foreground">未列出的字段是已有登记资料或未知值，不补造历史来源。</p><Status error={current.error} loading={!current.data} />{current.data && <Table headers={["字段", "当前登记值", "来源"]} rows={current.data.map(v => [labels[v.field] ?? v.field, valueText(v.value), sourceText(v.source)])} />}</div>
     <div><h3 className="mb-2 font-medium">字段修改历史</h3><Paged<MetadataChange> path={path + "/history"} id={v => v.id} headers={["ID", "字段", "原值", "新值", "来源", "时间"]} cells={v => [v.id, labels[v.field] ?? v.field, valueText(v.previous), valueText(v.value), sourceText(v.source), v.changed_at]} /></div>
