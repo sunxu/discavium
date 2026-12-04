@@ -8,23 +8,23 @@ import (
 	"reflect"
 )
 
-func batchValueHistory(ctx context.Context, tx *sql.Tx, trackID int64, field string, id *int64) (MetadataChange, error) {
+func batchValueHistory(ctx context.Context, tx *sql.Tx, key string, targetID int64, field string, id *int64) (MetadataChange, error) {
 	if id == nil {
 		return MetadataChange{}, ErrReleaseConflict
 	}
-	v, err := scanMetadataChange(tx.QueryRowContext(ctx, "SELECT "+metadataChangeColumns+" FROM metadata_change WHERE track_id=? AND field=? AND id=?", trackID, field, *id))
+	v, err := scanMetadataChange(tx.QueryRowContext(ctx, "SELECT "+metadataChangeColumns+" FROM metadata_change WHERE "+key+"=? AND field=? AND id=?", targetID, field, *id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, ErrReleaseConflict
 	}
 	return v, err
 }
 
-func batchPreviousMode(ctx context.Context, tx *sql.Tx, trackID int64, field string, id *int64) (string, error) {
+func batchPreviousMode(ctx context.Context, tx *sql.Tx, key string, targetID int64, field string, id *int64) (string, error) {
 	if id == nil {
 		return "default", nil
 	}
 	var mode string
-	err := tx.QueryRowContext(ctx, "SELECT mode FROM metadata_mode_change WHERE track_id=? AND field=? AND id=?", trackID, field, *id).Scan(&mode)
+	err := tx.QueryRowContext(ctx, "SELECT mode FROM metadata_mode_change WHERE "+key+"=? AND field=? AND id=?", targetID, field, *id).Scan(&mode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrReleaseConflict
 	}
@@ -50,116 +50,12 @@ func (s *Store) RestoreMetadataBatch(ctx context.Context, releaseID, batchID int
 	if out.RestoredAt != nil {
 		return out, tx.Commit()
 	}
-	field := out.Request.Field
-	for _, item := range out.Items {
-		if !item.Changed {
-			continue
-		}
-		var owner int64
-		err = tx.QueryRowContext(ctx, "SELECT d.release_id FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE t.id=?", item.TrackID).Scan(&owner)
-		if errors.Is(err, sql.ErrNoRows) || err == nil && owner != releaseID {
-			return out, ErrReleaseConflict
-		}
-		if err != nil {
+	if out.Parent != nil {
+		if err = restoreParentBatchTx(ctx, tx, out); err != nil {
 			return out, err
 		}
-		if field == "cover" {
-			current, err := currentCover(ctx, tx, "track_id", item.TrackID)
-			if err != nil {
-				return out, err
-			}
-			if current.ID != batchHistoryID(item.AfterCoverID) {
-				return out, ErrReleaseConflict
-			}
-			continue
-		}
-		if field == "credits" {
-			state, _, err := readBatchCreditState(ctx, tx, "track", item.TrackID)
-			if err != nil {
-				return out, err
-			}
-			if !reflect.DeepEqual(state, item.AfterCredits) || item.BeforeCredits == nil {
-				return out, ErrReleaseConflict
-			}
-		}
-		valueID, modeID, err := latestBatchHistory(ctx, tx, item.TrackID, field)
-		if err != nil {
-			return out, err
-		}
-		if batchHistoryID(valueID) != batchHistoryID(item.AfterValueID) || batchHistoryID(modeID) != batchHistoryID(item.AfterModeID) {
-			return out, ErrReleaseConflict
-		}
-	}
-	scope, err := metadataTarget("track")
-	if err != nil {
+	} else if err = restoreTrackBatchTx(ctx, tx, out); err != nil {
 		return out, err
-	}
-	for _, item := range out.Items {
-		if !item.Changed {
-			continue
-		}
-		if field == "cover" {
-			if err = restoreBatchCover(ctx, tx, batchID, item); err != nil {
-				return out, err
-			}
-			continue
-		}
-		if field == "credits" && !reflect.DeepEqual(item.BeforeCredits, item.AfterCredits) {
-			if err = restoreCreditsTx(ctx, tx, "track", item.TrackID, CreditRestoreRequest{HistoryIDs: item.BeforeCredits.ActiveIDs}); err != nil {
-				return out, err
-			}
-		}
-		if batchHistoryID(item.BeforeValueID) != batchHistoryID(item.AfterValueID) {
-			after, err := batchValueHistory(ctx, tx, item.TrackID, field, item.AfterValueID)
-			if err != nil {
-				return out, err
-			}
-			value, source, restoredFrom, side := after.Previous, (*MetadataAdoptionSource)(nil), item.AfterValueID, "baseline"
-			if item.BeforeValueID != nil {
-				before, err := batchValueHistory(ctx, tx, item.TrackID, field, item.BeforeValueID)
-				if err != nil {
-					return out, err
-				}
-				if !bytes.Equal(before.Value, after.Previous) {
-					return out, ErrReleaseConflict
-				}
-				value, source, restoredFrom, side = before.Value, before.Source, item.BeforeValueID, "value"
-			}
-			if err = applyMetadataEvidenceTx(ctx, tx, "track", scope, item.TrackID, field, value, source, restoredFrom, &side); err != nil {
-				return out, err
-			}
-		}
-		mode, err := batchPreviousMode(ctx, tx, item.TrackID, field, item.BeforeModeID)
-		if err != nil {
-			return out, err
-		}
-		if err = setMetadataModeTx(ctx, tx, "track_id", item.TrackID, field, mode); err != nil {
-			return out, err
-		}
-		valueID, modeID, err := latestBatchHistory(ctx, tx, item.TrackID, field)
-		if err != nil {
-			return out, err
-		}
-		if batchHistoryID(valueID) == batchHistoryID(item.AfterValueID) {
-			valueID = nil
-		}
-		if batchHistoryID(modeID) == batchHistoryID(item.AfterModeID) {
-			modeID = nil
-		}
-		var restoredCredits any
-		if field == "credits" {
-			state, _, err := readBatchCreditState(ctx, tx, "track", item.TrackID)
-			if err != nil {
-				return out, err
-			}
-			restoredCredits, err = encodeBatchCreditState(state)
-			if err != nil {
-				return out, err
-			}
-		}
-		if _, err = tx.ExecContext(ctx, "UPDATE metadata_batch_item SET restore_value_id=?,restore_mode_id=?,restore_credits_json=? WHERE batch_id=? AND track_id=?", valueID, modeID, restoredCredits, batchID, item.TrackID); err != nil {
-			return out, err
-		}
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE metadata_batch SET restored_at=? WHERE id=? AND release_id=? AND restored_at IS NULL", associationStamp(), batchID, releaseID); err != nil {
 		return out, err
@@ -169,4 +65,141 @@ func (s *Store) RestoreMetadataBatch(ctx context.Context, releaseID, batchID int
 		return out, err
 	}
 	return out, tx.Commit()
+}
+
+func restoreTrackBatchTx(ctx context.Context, tx *sql.Tx, out MetadataBatchReceipt) error {
+	field, releaseID, batchID := out.Request.Field, out.ReleaseID, out.ID
+	var err error
+	for _, item := range out.Items {
+		if !item.Changed {
+			continue
+		}
+		var owner int64
+		err = tx.QueryRowContext(ctx, "SELECT d.release_id FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE t.id=?", item.TrackID).Scan(&owner)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && owner != releaseID {
+			return ErrReleaseConflict
+		}
+		if err != nil {
+			return err
+		}
+		if err = verifyBatchTarget(ctx, tx, "track", item.TrackID, field, item.BatchHistoryRefs); err != nil {
+			return err
+		}
+	}
+	for _, item := range out.Items {
+		if !item.Changed {
+			continue
+		}
+		refs, err := restoreBatchTarget(ctx, tx, "track", item.TrackID, field, item.BatchHistoryRefs)
+		if err != nil {
+			return err
+		}
+		credits, err := encodeBatchCreditState(refs.RestoredCredits)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE metadata_batch_item SET restore_value_id=?,restore_mode_id=?,restore_credits_json=?,restore_cover_id=? WHERE batch_id=? AND track_id=?", refs.RestoreValueID, refs.RestoreModeID, credits, refs.RestoreCoverID, batchID, item.TrackID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func verifyBatchTarget(ctx context.Context, tx *sql.Tx, kind string, id int64, field string, refs BatchHistoryRefs) error {
+	if field == "cover" {
+		key, err := coverTarget(kind)
+		if err != nil {
+			return err
+		}
+		current, err := currentCover(ctx, tx, key, id)
+		if err != nil {
+			return err
+		}
+		if current.ID != batchHistoryID(refs.AfterCoverID) {
+			return ErrReleaseConflict
+		}
+		return nil
+	}
+	scope, err := metadataTarget(kind)
+	if err != nil {
+		return err
+	}
+	if field == "credits" {
+		state, _, err := readBatchCreditState(ctx, tx, kind, id)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(state, refs.AfterCredits) || refs.BeforeCredits == nil {
+			return ErrReleaseConflict
+		}
+	}
+	value, mode, err := latestBatchHistoryFor(ctx, tx, scope.key, id, field)
+	if err != nil {
+		return err
+	}
+	if batchHistoryID(value) != batchHistoryID(refs.AfterValueID) || batchHistoryID(mode) != batchHistoryID(refs.AfterModeID) {
+		return ErrReleaseConflict
+	}
+	return nil
+}
+
+func restoreBatchTarget(ctx context.Context, tx *sql.Tx, kind string, id int64, field string, refs BatchHistoryRefs) (BatchHistoryRefs, error) {
+	if field == "cover" {
+		key, err := coverTarget(kind)
+		if err != nil {
+			return refs, err
+		}
+		refs.RestoreCoverID, err = restoreCoverHistoryTx(ctx, tx, key, id, refs.BeforeCoverID)
+		return refs, err
+	}
+	scope, err := metadataTarget(kind)
+	if err != nil {
+		return refs, err
+	}
+	if field == "credits" && !reflect.DeepEqual(refs.BeforeCredits, refs.AfterCredits) {
+		if err = restoreCreditsTx(ctx, tx, kind, id, CreditRestoreRequest{HistoryIDs: refs.BeforeCredits.ActiveIDs}); err != nil {
+			return refs, err
+		}
+	}
+	if batchHistoryID(refs.BeforeValueID) != batchHistoryID(refs.AfterValueID) {
+		after, err := batchValueHistory(ctx, tx, scope.key, id, field, refs.AfterValueID)
+		if err != nil {
+			return refs, err
+		}
+		value, source, restoredFrom, side := after.Previous, (*MetadataAdoptionSource)(nil), refs.AfterValueID, "baseline"
+		if refs.BeforeValueID != nil {
+			before, err := batchValueHistory(ctx, tx, scope.key, id, field, refs.BeforeValueID)
+			if err != nil {
+				return refs, err
+			}
+			if !bytes.Equal(before.Value, after.Previous) {
+				return refs, ErrReleaseConflict
+			}
+			value, source, restoredFrom, side = before.Value, before.Source, refs.BeforeValueID, "value"
+		}
+		if err = applyMetadataEvidenceTx(ctx, tx, kind, scope, id, field, value, source, restoredFrom, &side); err != nil {
+			return refs, err
+		}
+	}
+	mode, err := batchPreviousMode(ctx, tx, scope.key, id, field, refs.BeforeModeID)
+	if err != nil {
+		return refs, err
+	}
+	if err = setMetadataModeTx(ctx, tx, scope.key, id, field, mode); err != nil {
+		return refs, err
+	}
+	valueID, modeID, err := latestBatchHistoryFor(ctx, tx, scope.key, id, field)
+	if err != nil {
+		return refs, err
+	}
+	if batchHistoryID(valueID) != batchHistoryID(refs.AfterValueID) {
+		refs.RestoreValueID = valueID
+	}
+	if batchHistoryID(modeID) != batchHistoryID(refs.AfterModeID) {
+		refs.RestoreModeID = modeID
+	}
+	if field == "credits" {
+		refs.RestoredCredits, _, err = readBatchCreditState(ctx, tx, kind, id)
+	}
+	return refs, err
 }

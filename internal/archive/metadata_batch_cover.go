@@ -73,26 +73,22 @@ func confirmBatchCover(ctx context.Context, tx *sql.Tx, batchID int64, item Meta
 	return err
 }
 
-func restoreBatchCover(ctx context.Context, tx *sql.Tx, batchID int64, item MetadataBatchResultItem) error {
+func restoreCoverHistoryTx(ctx context.Context, tx *sql.Tx, key string, id int64, beforeID *int64) (*int64, error) {
 	v := CoverChange{Mode: "default"}
-	if item.BeforeCoverID != nil {
+	if beforeID != nil {
 		var err error
-		v, err = scanCoverChange(tx.QueryRowContext(ctx, coverQuery("track_id")+" AND c.id=?", item.TrackID, *item.BeforeCoverID))
+		v, err = scanCoverChange(tx.QueryRowContext(ctx, coverQuery(key)+" AND c.id=?", id, *beforeID))
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrReleaseConflict
+			return nil, ErrReleaseConflict
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
-		v.RestoredFromID = item.BeforeCoverID
+		v.RestoredFromID = beforeID
 	}
-	if err := appendCoverChange(ctx, tx, "track_id", item.TrackID, v); err != nil {
-		return err
+	if err := appendCoverChange(ctx, tx, key, id, v); err != nil {
+		return nil, err
 	}
-	current, err := currentCover(ctx, tx, "track_id", item.TrackID)
-	if err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, "UPDATE metadata_batch_item SET restore_cover_id=? WHERE batch_id=? AND track_id=?", coverHistoryRef(current.ID), batchID, item.TrackID)
-	return err
+	current, err := currentCover(ctx, tx, key, id)
+	return coverHistoryRef(current.ID), err
 }
