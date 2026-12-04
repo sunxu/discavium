@@ -1,0 +1,246 @@
+package archive
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"sort"
+)
+
+const MaxMetadataBatchTracks = 100
+
+type MetadataBatchRequest struct {
+	TrackIDs  []int64         `json:"track_ids"`
+	Field     string          `json:"field"`
+	Operation string          `json:"operation"`
+	Value     json.RawMessage `json:"value,omitempty"`
+}
+
+type MetadataBatchItem struct {
+	TrackID      int64          `json:"track_id"`
+	DiscID       int64          `json:"disc_id"`
+	Before       EffectiveField `json:"before"`
+	After        EffectiveField `json:"after"`
+	LocalHistory int64          `json:"local_history_id"`
+	ModeRevision int64          `json:"mode_revision"`
+}
+
+type MetadataBatchPreview struct {
+	ReleaseID int64                `json:"release_id"`
+	Request   MetadataBatchRequest `json:"request"`
+	Items     []MetadataBatchItem  `json:"items"`
+	Token     string               `json:"token"`
+}
+
+// 首增量限定曲目文本、多值与对应投影模式；编号、总数及其他业务字段不在此入口猜测。
+func normalizeMetadataBatch(input MetadataBatchRequest) (MetadataBatchRequest, error) {
+	if len(input.TrackIDs) == 0 || len(input.TrackIDs) > MaxMetadataBatchTracks {
+		return input, ErrInvalidReleaseData
+	}
+	switch input.Field {
+	case "title", "raw_number", "genres", "composers", "comment":
+	default:
+		return input, ErrInvalidReleaseData
+	}
+	input.TrackIDs = append([]int64(nil), input.TrackIDs...)
+	sort.Slice(input.TrackIDs, func(i, j int) bool { return input.TrackIDs[i] < input.TrackIDs[j] })
+	for i, id := range input.TrackIDs {
+		if id <= 0 || i > 0 && id == input.TrackIDs[i-1] {
+			return input, ErrInvalidReleaseData
+		}
+	}
+	switch input.Operation {
+	case "set":
+		if len(input.Value) == 0 {
+			return input, ErrInvalidReleaseData
+		}
+		var value any
+		if input.Field == "genres" || input.Field == "composers" {
+			var list []string
+			if json.Unmarshal(input.Value, &list) != nil || !validMetadataList(list) {
+				return input, ErrInvalidReleaseData
+			}
+			// JSON null 成员不能被当成文本；字符串类型由现有校验限制。
+			value = list
+		} else {
+			var text *string
+			if json.Unmarshal(input.Value, &text) != nil || !validOptionalReleaseText(text) {
+				return input, ErrInvalidReleaseData
+			}
+			value = text
+		}
+		var err error
+		input.Value, err = json.Marshal(value)
+		if err != nil {
+			return input, err
+		}
+	case "default", "cleared", "inherit":
+		if len(input.Value) != 0 || !validMetadataMode("track", input.Field, input.Operation) {
+			return input, ErrInvalidReleaseData
+		}
+	default:
+		return input, ErrInvalidReleaseData
+	}
+	return input, nil
+}
+
+func metadataModeRevision(ctx context.Context, tx *sql.Tx, key string, id int64, field string) (int64, error) {
+	var revision int64
+	err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM metadata_mode_change WHERE "+key+"=? AND field=?", id, field).Scan(&revision)
+	return revision, err
+}
+
+func trackBatchValue(track ReleaseTrack, fields MetadataFields, field string) any {
+	switch field {
+	case "title":
+		return track.Title
+	case "raw_number":
+		return track.RawNumber
+	case "comment":
+		return fields.Comment
+	case "genres":
+		return fields.Genres
+	case "composers":
+		return fields.Composers
+	}
+	return nil
+}
+
+func projectBatchTrack(track, parent effectiveOwner, field string, value any, parentFields MetadataFields) (EffectiveField, error) {
+	switch field {
+	case "genres":
+		return projectTrackList(track, parent, field, value.([]string), parentFields.Genres)
+	case "composers":
+		return projectTrackList(track, parent, field, value.([]string), parentFields.Composers)
+	case "title":
+		return track.field("track_title", field, value, false)
+	case "raw_number":
+		return track.field("track_raw_number", field, value, false)
+	default:
+		return track.field(field, field, value, false)
+	}
+}
+
+// 全程只读，不试写、不创建临时历史。依赖包含本地隐藏的管理历史及父级相关字段版本，
+// 因而即使当前覆盖或清除阻断继承，后续确认也能拒绝已变化的预览。
+func readMetadataBatchPreview(ctx context.Context, tx *sql.Tx, releaseID int64, input MetadataBatchRequest) (MetadataBatchPreview, error) {
+	out := MetadataBatchPreview{ReleaseID: releaseID, Request: input, Items: make([]MetadataBatchItem, 0, len(input.TrackIDs))}
+	if releaseID <= 0 {
+		return out, ErrInvalidReleaseData
+	}
+	parent, pf, err := readEffectiveOwner(ctx, tx, "release", releaseID)
+	if err != nil {
+		return out, err
+	}
+	var parentField *EffectiveField
+	var parentRevision int64
+	if input.Field == "genres" || input.Field == "composers" {
+		list := pf.Genres
+		if input.Field == "composers" {
+			list = pf.Composers
+		}
+		v, err := parent.field(input.Field, input.Field, list, false)
+		if err != nil {
+			return out, err
+		}
+		parentField = &v
+		parentRevision, err = metadataModeRevision(ctx, tx, "release_id", releaseID, input.Field)
+		if err != nil {
+			return out, err
+		}
+	}
+	for _, id := range input.TrackIDs {
+		track, err := readReleaseTrack(ctx, tx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return out, ErrReleaseConflict
+		}
+		if err != nil {
+			return out, err
+		}
+		disc, err := readDisc(ctx, tx, track.DiscID)
+		if err != nil {
+			return out, err
+		}
+		if disc.ReleaseID != releaseID {
+			return out, ErrReleaseConflict
+		}
+		owner, fields, err := readEffectiveOwner(ctx, tx, "track", id)
+		if err != nil {
+			return out, err
+		}
+		value := trackBatchValue(track, fields, input.Field)
+		before, err := projectBatchTrack(owner, parent, input.Field, value, pf)
+		if err != nil {
+			return out, err
+		}
+		item := MetadataBatchItem{TrackID: id, DiscID: track.DiscID, Before: before, LocalHistory: owner.changes[input.Field].ID}
+		item.ModeRevision, err = metadataModeRevision(ctx, tx, "track_id", id, input.Field)
+		if err != nil {
+			return out, err
+		}
+		if input.Operation == "set" {
+			old, err := json.Marshal(value)
+			if err != nil {
+				return out, err
+			}
+			if !bytes.Equal(old, input.Value) {
+				owner.modes[input.Field] = "default"
+				// 预览人工修改不伪造未来历史 ID。
+				owner.changes[input.Field] = MetadataChange{}
+				if input.Field == "genres" || input.Field == "composers" {
+					var list []string
+					if err = json.Unmarshal(input.Value, &list); err != nil {
+						return out, err
+					}
+					value = list
+				} else {
+					var text *string
+					if err = json.Unmarshal(input.Value, &text); err != nil {
+						return out, err
+					}
+					value = text
+				}
+			}
+		} else {
+			owner.modes[input.Field] = input.Operation
+		}
+		item.After, err = projectBatchTrack(owner, parent, input.Field, value, pf)
+		if err != nil {
+			return out, err
+		}
+		out.Items = append(out.Items, item)
+	}
+	// 请求已规范化；哈希绑定所有选中对象、前后值和实际父级依赖，不是授权凭据。
+	raw, err := json.Marshal(struct {
+		Preview        MetadataBatchPreview
+		Parent         *EffectiveField
+		ParentRevision int64
+	}{out, parentField, parentRevision})
+	if err != nil {
+		return out, err
+	}
+	digest := sha256.Sum256(raw)
+	out.Token = hex.EncodeToString(digest[:])
+	return out, nil
+}
+
+func (s *Store) PreviewMetadataBatch(ctx context.Context, releaseID int64, input MetadataBatchRequest) (MetadataBatchPreview, error) {
+	input, err := normalizeMetadataBatch(input)
+	if err != nil {
+		return MetadataBatchPreview{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return MetadataBatchPreview{}, err
+	}
+	defer tx.Rollback()
+	out, err := readMetadataBatchPreview(ctx, tx, releaseID, input)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}

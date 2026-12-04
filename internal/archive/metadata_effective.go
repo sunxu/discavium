@@ -237,29 +237,16 @@ func readEffectiveMetadata(ctx context.Context, tx *sql.Tx, kind string, id int6
 	); err != nil {
 		return out, err
 	}
-	// 显式继承保留独立管理值但停用其投影；默认流派未知才回退。
 	for _, v := range []struct {
-		name    string
-		local   []string
-		parent  []string
-		inherit bool
-	}{
-		{"genres", tf.Genres, rf.Genres, to.mode("genres") == "inherit" || to.mode("genres") == "default" && tf.Genres == nil},
-		{"composers", tf.Composers, rf.Composers, to.mode("composers") == "inherit"},
-	} {
-		local, err := to.field(v.name, v.name, v.local, false)
+		name   string
+		local  []string
+		parent []string
+	}{{"genres", tf.Genres, rf.Genres}, {"composers", tf.Composers, rf.Composers}} {
+		field, err := projectTrackList(to, ro, v.name, v.local, v.parent)
 		if err != nil {
 			return out, err
 		}
-		if v.inherit {
-			parent, err := ro.field(v.name, v.name, v.parent, true)
-			if err != nil {
-				return out, err
-			}
-			parent.Managed, parent.Mode = local.Managed, local.Mode
-			local = parent
-		}
-		out.Fields = append(out.Fields, local)
+		out.Fields = append(out.Fields, field)
 	}
 	if to.mode("credits") == "inherit" {
 		if err = appendEffectiveCredits(ctx, tx, &out, to, "track_credits", false); err != nil {
@@ -276,4 +263,22 @@ func readEffectiveMetadata(ctx context.Context, tx *sql.Tx, kind string, id int6
 		return out, err
 	}
 	return out, nil
+}
+
+// 生效读取及批量预览共享同一固定继承规则。
+func projectTrackList(track, release effectiveOwner, field string, local, parent []string) (EffectiveField, error) {
+	v, err := track.field(field, field, local, false)
+	if err != nil {
+		return v, err
+	}
+	inherit := track.mode(field) == "inherit" || field == "genres" && track.mode(field) == "default" && local == nil
+	if !inherit {
+		return v, nil
+	}
+	p, err := release.field(field, field, parent, true)
+	if err != nil {
+		return p, err
+	}
+	p.Managed, p.Mode = v.Managed, v.Mode
+	return p, nil
 }

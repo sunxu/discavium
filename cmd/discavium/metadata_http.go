@@ -9,6 +9,26 @@ import (
 )
 
 func registerMetadataRoutes(mux *http.ServeMux, s *archive.Store) {
+	mux.HandleFunc("POST /api/releases/{id}/metadata/batch-preview", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var v *archive.MetadataBatchRequest
+		if !decodeManagementJSON(w, r, &v) {
+			return
+		}
+		if v == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		out, err := s.PreviewMetadataBatch(r.Context(), id, *v)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
 	for _, target := range []struct{ path, kind string }{
 		{"/api/releases/{id}/metadata", "release"},
 		{"/api/discs/{id}/metadata", "disc"},
