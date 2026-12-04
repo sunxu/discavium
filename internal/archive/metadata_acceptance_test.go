@@ -70,11 +70,17 @@ func acceptSampleMetadata(t *testing.T, ctx context.Context, s *Store, root stri
 	input := ParentImpactConfirm{RequestKey: "local-metadata-parent-001", Token: p.Token, Request: p.Request}
 	batch, err := s.ConfirmParentImpact(ctx, v.releaseID, input)
 	check(t, err)
+	parent, err = s.EffectiveMetadata(ctx, "release", v.releaseID)
+	check(t, err)
+	f = effectiveByField(t, parent, "album_title")
+	if !bytes.Equal(f.Managed, v.title) || string(f.Value) != "null" || f.Mode != "cleared" {
+		t.Fatal("父级明确清除不应改写登记标题")
+	}
 	for _, id := range v.trackIDs {
 		m, err := s.EffectiveMetadata(ctx, "track", id)
 		check(t, err)
 		f := effectiveByField(t, m, "album_title")
-		if !f.Inherited || string(f.Value) != "null" || !bytes.Equal(f.Managed, v.title) {
+		if !f.Inherited || f.OwnerKind != "release" || f.OwnerID != v.releaseID || f.OwnerMode != "cleared" || f.State != "cleared" || string(f.Value) != "null" || string(f.Managed) != "null" {
 			t.Fatal("真实样本父级清除投影不符")
 		}
 	}
