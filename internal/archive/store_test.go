@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"image"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -112,7 +114,11 @@ func TestRealFLAC(t *testing.T) {
 	put(uint32(8820))
 	b.Write(make([]byte, 8820))
 	check(t, os.WriteFile(wav, b.Bytes(), 0600))
-	if out, e := exec.Command(tool, "-s", "-T", "TITLE=fixture", "-o", target, wav).CombinedOutput(); e != nil {
+	cover := filepath.Join(t.TempDir(), "cover.png")
+	var imageBytes bytes.Buffer
+	check(t, png.Encode(&imageBytes, image.NewRGBA(image.Rect(0, 0, 1, 1))))
+	check(t, os.WriteFile(cover, imageBytes.Bytes(), 0600))
+	if out, e := exec.Command(tool, "-s", "-T", "TITLE=fixture", "--picture="+cover, "-o", target, wav).CombinedOutput(); e != nil {
 		t.Fatalf("%s: %v", out, e)
 	}
 	before, e := os.ReadFile(target)
@@ -130,6 +136,16 @@ func TestRealFLAC(t *testing.T) {
 	check(t, s.db.QueryRow("SELECT parse_state,metadata_json FROM content_version").Scan(&state, &meta))
 	if state != "metadata_parsed" || !bytes.Contains([]byte(meta), []byte("TITLE=fixture")) {
 		t.Fatal(state, meta)
+	}
+	files, e := s.List(ctx, 0, 100)
+	check(t, e)
+	if len(files) != 1 {
+		t.Fatal(files)
+	}
+	p, e := s.Pictures(ctx, files[0].ID)
+	check(t, e)
+	if len(p.Pictures) != 1 || p.Pictures[0].MIME != "image/png" || p.Pictures[0].Width != 1 || p.Pictures[0].Height != 1 {
+		t.Fatal(p)
 	}
 	after, e := os.ReadFile(target)
 	check(t, e)

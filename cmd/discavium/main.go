@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -169,6 +170,38 @@ func run(ctx context.Context, args []string) error {
 	})
 	mux.HandleFunc("GET /api/moves", func(w http.ResponseWriter, r *http.Request) {
 		servePage(w, r, s.Moves)
+	})
+	mux.HandleFunc("GET /api/versions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			http.Error(w, "版本 ID 无效", 400)
+			return
+		}
+		v, err := s.VersionDetail(r.Context(), id)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "版本不存在", 404)
+			return
+		}
+		if err != nil {
+			slog.Error("版本查询失败", "error", err)
+			http.Error(w, "版本查询失败", 500)
+			return
+		}
+		writeJSON(w, v)
+	})
+	mux.HandleFunc("GET /api/files/{id}/pictures", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			http.Error(w, "位置 ID 无效", 400)
+			return
+		}
+		p, err := s.Pictures(r.Context(), id)
+		if err != nil {
+			slog.Error("图片观察失败", "error", err)
+			http.Error(w, "当前图片观察不可用", 409)
+			return
+		}
+		writeJSON(w, p)
 	})
 	mux.HandleFunc("GET /api/files/{id}/verifications", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
