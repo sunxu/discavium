@@ -23,6 +23,11 @@ func run(ctx context.Context, args []string) error {
 	root := flags.String("scan", "", "明确授权扫描的目录；指定后仅执行一次扫描")
 	storageID := flags.Int64("storage-id", 0, "扫描已登记存储 ID，记录不可访问状态")
 	full := flags.Bool("full", false, "重新读取所有支持格式的元数据（不是完整内容校验）")
+	abandon := flags.Int64("abandon-scan", 0, "显式终止指定未完成扫描 ID")
+	create := flags.String("create-archive", "", "人工创建逻辑档案")
+	group := flags.Int64("archive-id", 0, "待编辑的逻辑档案 ID")
+	add := flags.Int64("add-file", 0, "明确确认的原始文件 ID")
+	remove := flags.Int64("remove-file", 0, "解除成员的原始文件 ID")
 	port := flags.Int("port", 18590, "本机 HTTP 端口")
 	if e := flags.Parse(args); e != nil {
 		return e
@@ -32,6 +37,15 @@ func run(ctx context.Context, args []string) error {
 	}
 	if *storageID < 0 || (*storageID != 0 && *root != "") {
 		return errors.New("scan 与 storage-id 互斥，ID 必须为正")
+	}
+	actions := 0
+	for _, enabled := range []bool{*root != "", *storageID != 0, *abandon != 0, *create != "", *add != 0, *remove != 0} {
+		if enabled {
+			actions++
+		}
+	}
+	if actions > 1 || *abandon < 0 || *group < 0 || *add < 0 || *remove < 0 || ((*add != 0 || *remove != 0) != (*group != 0)) {
+		return errors.New("管理操作互斥，成员操作必须指定正整数 archive-id")
 	}
 	dir, e := archive.CanonicalDir(*data)
 	if e != nil {
@@ -52,6 +66,20 @@ func run(ctx context.Context, args []string) error {
 		return e
 	}
 	defer s.Close()
+	switch {
+	case *abandon != 0:
+		return s.AbandonScan(ctx, *abandon)
+	case *create != "":
+		g, err := s.CreateGroup(ctx, *create)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(g)
+	case *add != 0:
+		return s.AddMember(ctx, *group, *add)
+	case *remove != 0:
+		return s.RemoveMember(ctx, *group, *remove)
+	}
 	if *root != "" || *storageID != 0 {
 		var result archive.ScanResult
 		if *storageID != 0 {
@@ -78,30 +106,24 @@ func run(ctx context.Context, args []string) error {
 		}
 		writeJSON(w, items)
 	})
-	mux.HandleFunc("GET /api/files", func(w http.ResponseWriter, r *http.Request) {
-		after, limit := int64(0), 100
-		var e error
-		if v := r.URL.Query().Get("after"); v != "" {
-			after, e = strconv.ParseInt(v, 10, 64)
-			if e != nil || after < 0 {
-				http.Error(w, "after 无效", 400)
-				return
-			}
-		}
-		if v := r.URL.Query().Get("limit"); v != "" {
-			limit, e = strconv.Atoi(v)
-			if e != nil || limit < 1 || limit > 500 {
-				http.Error(w, "limit 无效", 400)
-				return
-			}
-		}
-		files, e := s.List(r.Context(), after, limit)
-		if e != nil {
-			slog.Error("查询失败", "error", e)
-			http.Error(w, "查询失败", 500)
+	mux.HandleFunc("GET /api/scans", func(w http.ResponseWriter, r *http.Request) {
+		servePage(w, r, s.Tasks)
+	})
+	mux.HandleFunc("GET /api/archives", func(w http.ResponseWriter, r *http.Request) {
+		servePage(w, r, s.Groups)
+	})
+	mux.HandleFunc("GET /api/archives/{id}/members", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			http.Error(w, "档案 ID 无效", 400)
 			return
 		}
-		writeJSON(w, files)
+		servePage(w, r, func(ctx context.Context, after int64, limit int) ([]archive.Member, error) {
+			return s.Members(ctx, id, after, limit)
+		})
+	})
+	mux.HandleFunc("GET /api/files", func(w http.ResponseWriter, r *http.Request) {
+		servePage(w, r, s.List)
 	})
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
 	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -132,6 +154,32 @@ func run(ctx context.Context, args []string) error {
 		return server.Shutdown(stop)
 	}
 }
+func servePage[T any](w http.ResponseWriter, r *http.Request, load func(context.Context, int64, int) ([]T, error)) {
+	after, limit := int64(0), 100
+	var err error
+	if v := r.URL.Query().Get("after"); v != "" {
+		after, err = strconv.ParseInt(v, 10, 64)
+		if err != nil || after < 0 {
+			http.Error(w, "after 无效", 400)
+			return
+		}
+	}
+	if v := r.URL.Query().Get("limit"); v != "" {
+		limit, err = strconv.Atoi(v)
+		if err != nil || limit < 1 || limit > 500 {
+			http.Error(w, "limit 无效", 400)
+			return
+		}
+	}
+	items, err := load(r.Context(), after, limit)
+	if err != nil {
+		slog.Error("查询失败", "error", err)
+		http.Error(w, "查询失败", 500)
+		return
+	}
+	writeJSON(w, items)
+}
+
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if e := json.NewEncoder(w).Encode(v); e != nil {

@@ -53,4 +53,14 @@ CGO_ENABLED=0 go run -mod=readonly ./cmd/discavium -data-dir "$HOME/.discavium" 
 CGO_ENABLED=0 go run -mod=readonly ./cmd/discavium -data-dir "$HOME/.discavium"
 ```
 
-本机只读 API: `GET http://127.0.0.1:18590/api/health`、`GET /api/storages`、`GET /api/files?after=0&limit=100`。用 `-storage-id ID` 重新扫描已登记根，记录不可访问或身份观察冲突；不自动重绑。默认增量快速筛选，`-full` 重读支持格式元数据，不代表全文件校验。FLAC 元数据块解析复用实验的 ReaderAt 和头部限制；保留原始注释字符串及块偏移，暂不提取完整图片、不解码。其他格式基础登记。文件变化或未观察后重新出现时保留旧观察绑定并登记新待核查身份；设备/文件观察值用于拒绝明显身份冲突，不证明内容完整或卷全局身份；未观察不认定缺失。扫描中断不确认缺失；崩溃留下 running 记录时拒绝竞争扫描，恢复操作尚未实现。当前不支持跨设备重绑、已证实移动/副本关联、完整存储身份核验、逻辑档案归组、真实 Web UI、挂载或生产备份恢复。本 PR 尚未合并，初始迁移仍可调整；早期草稿数据库不兼容新校验值，测试请使用全新的独立管理目录，勿删除任何有用旧数据。实际用户曲库和生产性能未验收。管理目录与原件分离由调用前核查及路径限制保障；当前只针对明确授权、非恶意并发修改的本地目录，尚未验证全部路径别名、挂载边界与竞态。后续仍需补足 V01，不把本切片当作整个阶段完成。
+本机只读 API: `GET http://127.0.0.1:18590/api/health`、`GET /api/storages`、`GET /api/files?after=0&limit=100`。用 `-storage-id ID` 重新扫描已登记根，记录不可访问或身份观察冲突；不自动重绑。默认增量快速筛选，`-full` 重读支持格式元数据，不代表全文件校验。FLAC 元数据块解析复用实验的 ReaderAt 和头部限制；保留原始注释字符串及块偏移，暂不提取完整图片、不解码。其他格式基础登记。文件变化或未观察后重新出现时保留旧观察绑定并登记新待核查身份；设备/文件观察值用于拒绝明显身份冲突，不证明内容完整或卷全局身份；未观察不认定缺失。扫描中断不确认缺失；崩溃留下 running 记录时拒绝竞争扫描；通过 `/api/scans` 查询任务 ID，`-abandon-scan ID` 显式终止后再用 `-storage-id ID` 重扫，已终止任务不能提交新观察或覆盖完成状态。此为安全重试，不是字节级断点续扫。当前不支持跨设备重绑、已证实移动/副本关联、完整存储身份核验、自动归组建议、批量拆分合并、真实 Web UI、挂载或生产备份恢复。本 PR 尚未合并，初始迁移仍可调整；早期草稿数据库不兼容新校验值，测试请使用全新的独立管理目录，勿删除任何有用旧数据。实际用户曲库和生产性能未验收。管理目录与原件分离由调用前核查及路径限制保障；当前只针对明确授权、非恶意并发修改的本地目录，尚未验证全部路径别名、挂载边界与竞态。后续仍需补足 V01，不把本切片当作整个阶段完成。
+
+人工档案登记（CLI，暂不引入写入 HTTP API；使用实际返回的 ID）：
+
+```bash
+go run -mod=readonly ./cmd/discavium -data-dir "$HOME/.discavium" -create-archive "原始档案 A"
+go run -mod=readonly ./cmd/discavium -data-dir "$HOME/.discavium" -archive-id 1 -add-file 12
+go run -mod=readonly ./cmd/discavium -data-dir "$HOME/.discavium" -archive-id 1 -remove-file 12
+```
+
+成员 ID 使用 `/api/files` 返回的 original_file_id，而非 location_id。明确人工确认才建立成员；重复添加不重复登记，解除保留历史。通过 `/api/archives`、`/api/archives/{id}/members` 查询，包括历史成员。无自动来源判定、无自动归属迁移；同路径替换不继承旧成员关系。此为 V01 基础人工归组，不代表完整 V01 或 V05 已完成。

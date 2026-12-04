@@ -49,3 +49,19 @@ CREATE TABLE location_binding (
 CREATE UNIQUE INDEX uq_location_current_binding ON location_binding(location_id) WHERE ended_at IS NULL;
 CREATE INDEX ix_binding_version ON location_binding(version_id);
 CREATE INDEX ix_version_file ON content_version(original_file_id);
+CREATE UNIQUE INDEX uq_running_scan ON scan_run(storage_id) WHERE state='running';
+CREATE TABLE archive (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL CHECK(length(trim(name)) > 0),
+    source_kind TEXT NOT NULL DEFAULT 'unknown',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE archive_member (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    archive_id INTEGER NOT NULL REFERENCES archive(id),
+    original_file_id INTEGER NOT NULL REFERENCES original_file(id),
+    confirmed_at TEXT NOT NULL,
+    ended_at TEXT
+);
+CREATE UNIQUE INDEX uq_active_archive_member ON archive_member(archive_id,original_file_id) WHERE ended_at IS NULL;
+CREATE INDEX ix_archive_member_file ON archive_member(original_file_id);

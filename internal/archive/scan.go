@@ -84,7 +84,7 @@ func (s *Store) Scan(ctx context.Context, path string, full bool) (out ScanResul
 		return out, e
 	}
 	if conflict {
-		if _, e = tx.ExecContext(ctx, "UPDATE storage_location SET scan_state='identity_conflict' WHERE root_path=?", path); e != nil {
+		if _, e = tx.ExecContext(ctx, "UPDATE storage_location SET scan_state='identity_conflict' WHERE root_path=? AND NOT EXISTS (SELECT 1 FROM scan_run WHERE storage_id=storage_location.id AND state='running')", path); e != nil {
 			return out, e
 		}
 		if e = tx.Commit(); e != nil {
@@ -99,8 +99,7 @@ func (s *Store) Scan(ctx context.Context, path string, full bool) (out ScanResul
 	if e = tx.QueryRowContext(ctx, "SELECT id FROM storage_location WHERE root_path=?", path).Scan(&out.StorageID); e != nil {
 		return out, e
 	}
-	// 无跨进程扫描锁：同一库的扫描入口通过短事务检查活动任务；
-	// 意外中止的 running 不自动冒充完成，需人工核查后再恢复。
+	// 部分唯一索引禁止竞争扫描；任务状态是写入栅栏，人工终止后旧任务不可再提交。
 	var active int
 	if e = tx.QueryRowContext(ctx, "SELECT count(*) FROM scan_run WHERE storage_id=? AND state='running'", out.StorageID).Scan(&active); e != nil {
 		return out, e
@@ -138,6 +137,11 @@ func (s *Store) Scan(ctx context.Context, path string, full bool) (out ScanResul
 			return
 		}
 		defer t.Rollback()
+		if e = requireRunning(finishCtx, t, out.ScanID, out.StorageID); e != nil {
+			err = errors.Join(err, e)
+			out.State = "incomplete"
+			return
+		}
 		var msg any
 		if err != nil {
 			msg = err.Error()
@@ -252,7 +256,21 @@ func (s *Store) observe(ctx context.Context, root *os.Root, rel string, info fs.
 		if !os.SameFile(before, current) || before.Size() != current.Size() || !before.ModTime().Equal(current.ModTime()) {
 			return false, false, errors.New("快速观察期间文件变化")
 		}
-		_, e = s.db.ExecContext(ctx, "UPDATE location_binding SET last_seen_scan=?,observation_state='observed_unverified' WHERE location_id=? AND ended_at IS NULL AND version_id=?", scan, p.location, p.version)
+		tx, e := s.db.BeginTx(ctx, nil)
+		if e != nil {
+			return false, false, e
+		}
+		defer tx.Rollback()
+		if e = requireRunning(ctx, tx, scan, storage); e != nil {
+			return false, false, e
+		}
+		res, e := tx.ExecContext(ctx, "UPDATE location_binding SET last_seen_scan=?,observation_state='observed_unverified' WHERE location_id=? AND ended_at IS NULL AND version_id=?", scan, p.location, p.version)
+		if e == nil {
+			e = exactlyOne(res)
+		}
+		if e == nil {
+			e = tx.Commit()
+		}
 		return false, false, e
 	}
 	format := strings.TrimPrefix(strings.ToLower(filepath.Ext(rel)), ".")
@@ -288,8 +306,14 @@ func (s *Store) observe(ctx context.Context, root *os.Root, rel string, info fs.
 		return false, false, e
 	}
 	defer tx.Rollback()
+	if e = requireRunning(ctx, tx, scan, storage); e != nil {
+		return false, false, e
+	}
 	if exists && sameL0 && format == p.format && state == p.state && metadata == p.metadata && parseError == p.parseError {
-		_, e = tx.ExecContext(ctx, "UPDATE location_binding SET last_seen_scan=?,observation_state='observed_unverified' WHERE location_id=? AND ended_at IS NULL AND version_id=?", scan, p.location, p.version)
+		res, e := tx.ExecContext(ctx, "UPDATE location_binding SET last_seen_scan=?,observation_state='observed_unverified' WHERE location_id=? AND ended_at IS NULL AND version_id=?", scan, p.location, p.version)
+		if e == nil {
+			e = exactlyOne(res)
+		}
 		if e == nil {
 			e = tx.Commit()
 		}
