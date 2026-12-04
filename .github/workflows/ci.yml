@@ -16,6 +16,7 @@ jobs:
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_WEB: '1'
     defaults:
       run:
         shell: bash
@@ -28,17 +29,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: 前端依赖解析与构建
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: 前端锁定依赖与构建
         working-directory: web
         run: |
           set -eu
-          if [ -f package-lock.json ]; then
-            npm ci
-          else
-            npm install --package-lock-only --ignore-scripts
-            node -e 'console.log("DISCAVIUM_LOCK_BEGIN"); console.log(require("fs").readFileSync("package-lock.json","utf8")); console.log("DISCAVIUM_LOCK_END")'
-            npm ci
-          fi
+          npm ci
+          git diff --exit-code -- package-lock.json
           npm run build
           test -f ../cmd/discavium/web/dist/index.html
       - name: 独立 FLAC 工具

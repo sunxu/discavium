@@ -8,6 +8,7 @@ import (
 )
 
 // 源码构建允许无前端产物；正式构建必须先执行 Vite build。
+//
 //go:embed web/placeholder.txt all:web/dist
 var webAssets embed.FS
 
