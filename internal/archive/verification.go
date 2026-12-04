@@ -15,19 +15,19 @@ import (
 var ErrContentConflict = errors.New("字节校验与已有基准冲突，需要重新扫描核查")
 
 type Verification struct {
-	ID          int64  `json:"id"`
-	LocationID  int64  `json:"location_id"`
-	VersionID   int64  `json:"version_id"`
-	Algorithm   string `json:"algorithm"`
-	Digest      string `json:"digest"`
-	ByteLength  int64  `json:"byte_length"`
-	ObservedAt  string `json:"observed_at"`
-	Outcome     string `json:"outcome"`
+	ID         int64  `json:"id"`
+	LocationID int64  `json:"location_id"`
+	VersionID  int64  `json:"version_id"`
+	Algorithm  string `json:"algorithm"`
+	Digest     string `json:"digest"`
+	ByteLength int64  `json:"byte_length"`
+	ObservedAt string `json:"observed_at"`
+	Outcome    string `json:"outcome"`
 }
 
 type verifySource struct {
 	storage, binding, version, scan, size, mtime int64
-	path, key, root, rootKey                    string
+	path, key, root, rootKey                     string
 }
 
 const verifyQuery = `SELECT l.storage_id,b.id,b.version_id,b.last_seen_scan,v.byte_length,v.mtime_ns,l.relative_path,v.observed_key,s.root_path,s.root_key
