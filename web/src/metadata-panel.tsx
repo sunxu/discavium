@@ -110,9 +110,12 @@ function RawSourceForm({ kind, id, releaseID, path, done }: { kind: MetadataKind
 }
 const effectiveLabels: Record<string, string> = { ...labels, album_title: "专辑标题", album_credits: "专辑署名", disc_total: "声明碟片总数", disc_number: "规范碟号", disc_raw_number: "原始碟号", track_total: "声明曲目总数", track_title: "曲目标题", track_number: "规范轨号", track_raw_number: "原始轨号", track_credits: "曲目署名" };
 const modeNames: Record<string, string> = { default: "默认规则 / 登记值", cleared: "明确清除", inherit: "显式继承发行版" };
-function EffectivePreview({ path, kind, done }: { path: string; kind: MetadataKind; done: () => void }) {
+function EffectivePreview({ path, kind }: { path: string; kind: MetadataKind }) {
   const result = useLoad<EffectiveMetadata>(path + "/effective");
-  const mutation = useMutation(done);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  // A projection-only change does not change managed values. Refresh only the
+  // projection and its history, without unmounting other editors or their drafts.
+  const mutation = useMutation(() => { result.reload(); setHistoryRevision(v => v + 1); });
   const origins: Record<string, string> = { registered: "既有登记", manual: "人工编辑", raw_tag: "明确采用原始标签", unknown: "未知", credit_history: "有序署名", suppressed: "明确清除" };
   function change(field: string, mode: string) {
     if (window.confirm("确认调整 " + (labels[field] ?? field) + " 的生效状态为：" + modeNames[mode] + "？保留原管理值及历史。")) void mutation.run(() => api(path + "/mode", "PUT", { field, mode }));
@@ -128,7 +131,7 @@ function EffectivePreview({ path, kind, done }: { path: string; kind: MetadataKi
       return [effectiveLabels[v.field] ?? v.field, v.inherited && !flexible ? "—（上级投影）" : valueText(v.managed), valueText(v.value), <div className="space-y-1"><p>{title[v.owner_kind]} #{v.owner_id} · {v.inherited ? "上级 · " : ""}{origins[v.origin] ?? v.origin}</p>{v.source && sourceText(v.source)}{v.credit_evidence?.map(c => <div key={c.id}><p>{c.credited_name}</p>{sourceText(c.source)}</div>)}</div>, <div className="space-y-1"><p>{modeNames[v.mode] ?? v.mode}{v.inherited && v.owner_mode === "cleared" ? "（上级已清除）" : ""}</p>{editable && <div className="flex flex-wrap gap-1"><Button variant="outline" disabled={mutation.busy || v.mode === "cleared"} onClick={() => change(field, "cleared")}>明确清除</Button>{flexible && <Button variant="outline" disabled={mutation.busy || v.mode === "inherit"} onClick={() => change(field, "inherit")}>显式继承</Button>}<Button variant="outline" disabled={mutation.busy || v.mode === "default"} onClick={() => change(field, "default")}>恢复默认规则</Button></div>}</div>];
     })} />}
     <Button variant="outline" onClick={result.reload}>刷新生效预览</Button>
-    <details><summary className="cursor-pointer text-sm font-medium">投影状态历史</summary><Paged<MetadataModeChange> path={path + "/mode-history"} id={v => v.id} headers={["ID", "字段", "原状态", "新状态", "时间"]} cells={v => [v.id, labels[v.field] ?? v.field, modeNames[v.previous_mode] ?? v.previous_mode, modeNames[v.mode] ?? v.mode, v.changed_at]} /></details>
+    <details><summary className="cursor-pointer text-sm font-medium">投影状态历史</summary><Paged<MetadataModeChange> key={historyRevision} path={path + "/mode-history"} id={v => v.id} headers={["ID", "字段", "原状态", "新状态", "时间"]} cells={v => [v.id, labels[v.field] ?? v.field, modeNames[v.previous_mode] ?? v.previous_mode, modeNames[v.mode] ?? v.mode, v.changed_at]} /></details>
   </div>;
 }
 
@@ -139,7 +142,7 @@ function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id
   return <div className="mt-3 space-y-4">
     <Status error={fields.error} loading={!fields.data} />
     {fields.data && <FieldsForm kind={kind} path={path} initial={fields.data} done={() => done(false)} />}
-    <EffectivePreview path={path} kind={kind} done={() => done(false)} />
+    <EffectivePreview path={path} kind={kind} />
     <RawSourceForm kind={kind} id={id} releaseID={releaseID} path={path} done={done} />
     <div><h3 className="mb-2 font-medium">当前字段来源</h3><p className="text-sm text-muted-foreground">未列出的字段是已有登记资料或未知值，不补造历史来源。</p><Status error={current.error} loading={!current.data} />{current.data && <Table headers={["字段", "当前登记值", "来源"]} rows={current.data.map(v => [labels[v.field] ?? v.field, valueText(v.value), sourceText(v.source)])} />}</div>
     <div><h3 className="mb-2 font-medium">字段修改历史</h3><Paged<MetadataChange> path={path + "/history"} id={v => v.id} headers={["ID", "字段", "原值", "新值", "来源", "时间"]} cells={v => [v.id, labels[v.field] ?? v.field, valueText(v.previous), valueText(v.value), sourceText(v.source), v.changed_at]} /></div>
