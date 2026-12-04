@@ -13,7 +13,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 
 已确认 Go、Go-FUSE v3、SQLite（modernc.org/sqlite）及统一重挂载设计。核心选型和验证边界以 ADR 0002/0003 及项目文档为准。
 
-当前完整产品业务需求基线 v1.0 已收口（36 项需求、203 项业务决策），仍处于 M0；[首版建设范围 V01–V09](docs/ROADMAP.md#首版建设范围-v01v09approved) 已批准，Owner 明确暂不启动代码开发。尚未授权或开展业务代码开发，暂无可安装版本。
+当前完整产品业务需求基线 v1.0 已收口（36 项需求、203 项业务决策），[首版建设范围 V01–V09](docs/ROADMAP.md#首版建设范围-v01v09approved) 已批准，Owner 已授权开发。当前为第一阶段登记基础切片，尚未完成首版。
 
 ## 项目文档
 
@@ -42,3 +42,15 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 | [ADR 0002](docs/decisions/0002-go-fuse-v3.md)、[ADR 0003](docs/decisions/0003-sqlite-and-derived-attributes.md) | FUSE、数据库及派生属性；[ADR 0001](docs/decisions/0001-go-and-cgofuse.md) 保留历史 |
 
 项目采用独立分支开发，经 PR 审核及验证后合并至 main。开源许可证尚待 Owner 确认。
+
+## 第一阶段登记基础切片
+
+绑定 V01、R-001/R-009/R-101/R-102/R-103、A-001/A-007/A-018/A-028 的适用断言。沿用 Go 1.25.14 与 SQLite 实验驱动 v1.39.1 作为开发基线，不声明正式发行依赖版本。使用 Go 1.25+、CGO_ENABLED=0。管理目录必须预先存在，位于原件授权范围之外；一次扫描一个显式授权根，可重复登记其他根。
+
+```bash
+mkdir -p "$HOME/.discavium"
+CGO_ENABLED=0 go run -mod=mod ./cmd/discavium -data-dir "$HOME/.discavium" -scan /path/to/music
+CGO_ENABLED=0 go run -mod=mod ./cmd/discavium -data-dir "$HOME/.discavium"
+```
+
+本机只读 API: `GET http://127.0.0.1:18590/api/health`、`GET /api/files?after=0&limit=100`。默认增量快速筛选，`-full` 重读支持格式元数据，不代表全文件校验。FLAC 元数据块解析复用实验的 ReaderAt 和头部限制；保留原始注释字符串及块偏移，暂不提取完整图片、不解码。其他格式基础登记。文件变化时保留旧观察绑定并登记新待核查身份；未观察不认定缺失。扫描中断不确认缺失；崩溃留下 running 记录时拒绝竞争扫描，恢复操作尚未实现。当前不支持跨设备重绑、已证实移动/副本关联、完整存储身份核验、逻辑档案归组、真实 Web UI、挂载或生产备份恢复。实际用户曲库和生产性能未验收。管理目录与原件分离由调用前核查及路径限制保障；当前只针对明确授权、非恶意并发修改的本地目录，尚未验证全部路径别名、挂载边界与竞态。后续仍需补足 V01，不把本切片当作整个阶段完成。

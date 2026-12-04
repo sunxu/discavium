@@ -1,0 +1,93 @@
+package archive
+
+import (
+ "context"
+ "crypto/sha256"
+ "database/sql"
+ _ "embed"
+ "encoding/hex"
+ "errors"
+ "fmt"
+ "net/url"
+ "os"
+ "path/filepath"
+ "strings"
+
+ _ "modernc.org/sqlite"
+)
+
+//go:embed 001.sql
+var migration string
+
+type Store struct {db *sql.DB; dataDir string}
+
+// 管理目录须由操作人显式建立；不在扫描目录创建任何文件。
+// 复用 SQLite 实验的 URI、连接级外键及 WAL 配置。
+func Open(ctx context.Context,dataDir string)(*Store,error){
+ dir,err:=CanonicalDir(dataDir);if err!=nil{return nil,err}
+ path:=filepath.Join(dir,"discavium.db")
+ if i,e:=os.Lstat(path);e==nil&&!i.Mode().IsRegular(){return nil,errors.New("数据库必须是普通文件")}else if e!=nil&&!os.IsNotExist(e){return nil,e}
+ for _,suffix:=range []string{"-wal","-shm","-journal"}{if i,e:=os.Lstat(path+suffix);e==nil&&!i.Mode().IsRegular(){return nil,errors.New("数据库附属文件必须是普通文件")}else if e!=nil&&!os.IsNotExist(e){return nil,e}}
+ uriPath:=filepath.ToSlash(path)
+ if !strings.HasPrefix(uriPath,"/"){uriPath="/"+uriPath}
+ u:=url.URL{Scheme:"file",Path:uriPath}
+ q:=u.Query();q.Add("_pragma","busy_timeout(5000)");q.Add("_pragma","foreign_keys(1)");u.RawQuery=q.Encode()
+ db,err:=sql.Open("sqlite",u.String());if err!=nil{return nil,err}
+ db.SetMaxOpenConns(1);db.SetMaxIdleConns(1)
+ fail:=func(e error)(*Store,error){db.Close();return nil,e}
+ var mode string
+ if err=db.QueryRowContext(ctx,"PRAGMA journal_mode=WAL").Scan(&mode);err!=nil{return fail(err)}
+ if mode!="wal"{return fail(fmt.Errorf("未启用 WAL: %s",mode))}
+ tx,err:=db.BeginTx(ctx,nil);if err!=nil{return fail(err)}
+ defer tx.Rollback()
+ if _,err=tx.ExecContext(ctx,"CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)");err!=nil{tx.Rollback();return fail(err)}
+ sum:=sha256.Sum256([]byte(migration));checksum:=hex.EncodeToString(sum[:])
+ var existing string
+ err=tx.QueryRowContext(ctx,"SELECT checksum FROM schema_migrations WHERE version=1").Scan(&existing)
+ switch {
+ case errors.Is(err,sql.ErrNoRows):
+  if _,err=tx.ExecContext(ctx,migration);err==nil{_,err=tx.ExecContext(ctx,"INSERT INTO schema_migrations VALUES(1,?)",checksum)}
+ case err==nil&&existing!=checksum:err=errors.New("迁移校验值不一致")
+ }
+ if err!=nil{tx.Rollback();return fail(err)}
+ var maxVersion int
+ if err=tx.QueryRowContext(ctx,"SELECT max(version) FROM schema_migrations").Scan(&maxVersion);err!=nil||maxVersion!=1{tx.Rollback();return fail(fmt.Errorf("不支持的数据库版本 %d: %v",maxVersion,err))}
+ if err=tx.Commit();err!=nil{return fail(err)}
+ return &Store{db:db,dataDir:dir},nil
+}
+func(s *Store)Close()error{return s.db.Close()}
+func CanonicalDir(path string)(string,error){
+ if path==""{return "",errors.New("必须指定目录")}
+ a,e:=filepath.Abs(path);if e!=nil{return "",e}
+ a,e=filepath.EvalSymlinks(a);if e!=nil{return "",e}
+ i,e:=os.Stat(a);if e!=nil{return "",e}
+ if !i.IsDir(){return "",errors.New("不是目录")}
+ return filepath.Clean(a),nil
+}
+
+// 保守使用大小写无关比较拒绝重叠授权根；实际文件路径键不盲目小写。
+func Overlap(a,b string)bool{
+ a,b=strings.ToLower(filepath.Clean(a)),strings.ToLower(filepath.Clean(b))
+ contains:=func(x,y string)bool{r,e:=filepath.Rel(x,y);return e==nil&&(r=="."||r!=".."&&!strings.HasPrefix(r,".."+string(filepath.Separator)))}
+ return contains(a,b)||contains(b,a)
+}
+
+type Entry struct{
+ ID int64 `json:"location_id"`
+ StorageID int64 `json:"storage_id"`
+ Path string `json:"relative_path"`
+ OriginalFileID int64 `json:"original_file_id"`
+ VersionID int64 `json:"version_id"`
+ Size int64 `json:"size"`
+ Format string `json:"format"`
+ ParseState string `json:"parse_state"`
+ ObservationState string `json:"observation_state"`
+}
+func(s *Store)List(ctx context.Context,after int64,limit int)([]Entry,error){
+ if limit<1||limit>500{return nil,errors.New("limit 必须为 1–500")}
+ rows,e:=s.db.QueryContext(ctx,`SELECT l.id,l.storage_id,l.relative_path,b.original_file_id,b.version_id,v.byte_length,v.format,v.parse_state,b.observation_state FROM file_location l JOIN location_binding b ON b.location_id=l.id AND b.ended_at IS NULL JOIN content_version v ON v.id=b.version_id WHERE l.retired_at IS NULL AND l.id>? ORDER BY l.id LIMIT ?`,after,limit)
+ if e!=nil{return nil,e};defer rows.Close()
+ out:=make([]Entry,0)
+ for rows.Next(){var x Entry;if e=rows.Scan(&x.ID,&x.StorageID,&x.Path,&x.OriginalFileID,&x.VersionID,&x.Size,&x.Format,&x.ParseState,&x.ObservationState);e!=nil{return nil,e};out=append(out,x)}
+ return out,rows.Err()
+}
