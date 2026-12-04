@@ -48,7 +48,7 @@ type CoverView struct {
 }
 
 type CoverRequest struct {
-	Mode           string       `json:"mode"`
+	Mode      string `json:"mode"`
 	HistoryID *int64 `json:"history_id"`
 }
 
