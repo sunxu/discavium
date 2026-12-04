@@ -7,10 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 
 	"github.com/sunxu/discavium/internal/flac"
 )
+
+var ErrVirtualLayout = errors.New("虚拟 FLAC 布局暂不支持或源结构无效")
 
 // VirtualAttributes 仅为可重建的精确派生属性；Reused 表示本次复用有效持久记录。
 type VirtualAttributes struct {
@@ -108,14 +111,14 @@ func (s *Store) prepareVirtualAttribute(ctx context.Context, p virtualTrackPlan)
 	if !out.Reused {
 		m, err := flac.ValidateViewSource(observed.file, p.detail.Size)
 		if err != nil {
-			return out, err
+			return out, fmt.Errorf("%w: %v", ErrVirtualLayout, err)
 		}
 		if !reflect.DeepEqual(m, *p.detail.Metadata) {
 			return out, ErrReleaseConflict
 		}
 		out.Layout, err = virtualLayout(p, comments)
 		if err != nil {
-			return out, err
+			return out, fmt.Errorf("%w: %v", ErrVirtualLayout, err)
 		}
 	}
 	if !virtualObservationStable(observed) {

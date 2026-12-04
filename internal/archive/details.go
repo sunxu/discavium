@@ -81,7 +81,12 @@ func (s *Store) openVerifiedObservation(ctx context.Context, id int64) (*verifie
 	if err != nil {
 		return nil, err
 	}
-	if err = s.checkMovePath(x, false); err != nil {
+	return s.openFixedObservation(x)
+}
+
+// 快照打开固定的已授权观察，不重新读取可变的当前位置或选择关系。
+func (s *Store) openFixedObservation(x verifySource) (*verifiedObservation, error) {
+	if err := s.checkMovePath(x, false); err != nil {
 		return nil, err
 	}
 	root, err := os.OpenRoot(x.root)

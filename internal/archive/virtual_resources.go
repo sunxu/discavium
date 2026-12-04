@@ -1,0 +1,134 @@
+package archive
+
+import (
+	"context"
+	"errors"
+	"sync"
+
+	"github.com/sunxu/discavium/internal/flac"
+)
+
+var ErrVirtualResourceLimit = errors.New("虚拟读取资源达到当前预算")
+
+// 逻辑字节/句柄工程上限，非 RSS 或生产 SLA；打开构建并发也独立限制。
+const (
+	virtualImageBudget  = int64(64 << 20)
+	virtualHeaderBudget = int64(64 << 20)
+	virtualHandleBudget = 128
+)
+
+type VirtualResourceStats struct {
+	ActiveHandles int   `json:"active_handles"`
+	HeaderBytes   int64 `json:"header_bytes"`
+	ImageCount    int   `json:"image_count"`
+	ImageBytes    int64 `json:"image_bytes"`
+}
+
+type cachedVirtualCover struct {
+	image CoverImage
+	body  *flac.PreparedCover
+	refs  int
+	used  uint64
+}
+
+type virtualResources struct {
+	mu          sync.Mutex
+	builders    chan struct{}
+	images      map[int64]*cachedVirtualCover
+	imageBytes  int64
+	headerBytes int64
+	active      int
+	tick        uint64
+	maxImages   int64
+	maxHeaders  int64
+	maxHandles  int
+}
+
+func newVirtualResources() *virtualResources {
+	return &virtualResources{builders: make(chan struct{}, 2), images: make(map[int64]*cachedVirtualCover), maxImages: virtualImageBudget, maxHeaders: virtualHeaderBudget, maxHandles: virtualHandleBudget}
+}
+
+func (v *virtualResources) stats() VirtualResourceStats {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return VirtualResourceStats{ActiveHandles: v.active, HeaderBytes: v.headerBytes, ImageCount: len(v.images), ImageBytes: v.imageBytes}
+}
+
+func (v *virtualResources) evictIdle(need int64) bool {
+	for need > v.maxImages-v.imageBytes {
+		var oldest *cachedVirtualCover
+		for _, image := range v.images {
+			if image.refs == 0 && (oldest == nil || image.used < oldest.used) {
+				oldest = image
+			}
+		}
+		if oldest == nil {
+			return false
+		}
+		delete(v.images, oldest.image.ID)
+		v.imageBytes -= oldest.image.ByteLength
+	}
+	return true
+}
+
+// 共享图片只保存一份正文，活跃引用禁止逐出。小前缀/句柄按打开对象记账；
+// 失败或 Close 释放预留，未打开音轨不生成完整头。
+func (v *virtualResources) reserve(ctx context.Context, s *Store, entry frozenVirtualTrack) (*flac.PreparedCover, func(), error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	header := entry.file.HeaderSize
+	if entry.cover != nil {
+		header -= entry.cover.ByteLength
+	}
+	if header <= 0 || v.active >= v.maxHandles || header > v.maxHeaders-v.headerBytes {
+		return nil, nil, ErrVirtualResourceLimit
+	}
+	var image *cachedVirtualCover
+	if img := entry.cover; img != nil {
+		image = v.images[img.ID]
+		if image != nil && image.image != *img {
+			return nil, nil, ErrContentConflict
+		}
+		if image == nil {
+			if img.ByteLength <= 0 || img.ByteLength > v.maxImages || !v.evictIdle(img.ByteLength) {
+				return nil, nil, ErrVirtualResourceLimit
+			}
+			raw, err := s.loadVirtualCover(ctx, img)
+			if err != nil {
+				return nil, nil, err
+			}
+			body, err := flac.PrepareCover(*raw)
+			if err != nil {
+				return nil, nil, err
+			}
+			image = &cachedVirtualCover{image: *img, body: body}
+			v.images[img.ID] = image
+			v.imageBytes += img.ByteLength
+		}
+		v.tick++
+		image.used, image.refs = v.tick, image.refs+1
+	}
+	v.active++
+	v.headerBytes += header
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			v.mu.Lock()
+			defer v.mu.Unlock()
+			v.active--
+			v.headerBytes -= header
+			if image != nil {
+				image.refs--
+				v.tick++
+				image.used = v.tick
+			}
+		})
+	}
+	if image == nil {
+		return nil, release, nil
+	}
+	return image.body, release, nil
+}

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/sunxu/discavium/internal/flac"
 )
 
 func TestVirtualAttributeCache(t *testing.T) {
@@ -91,8 +93,114 @@ func TestVirtualAttributeCache(t *testing.T) {
 	if attr(a.ID, false).Dependency != changed.Dependency {
 		t.Fatal("属性丢失不能重建")
 	}
+	// 不可变快照共享图片、固定旧新打开和精确派生属性。
+	_, err = s.SetCover(ctx, "track", b.ID, CoverRequest{Mode: "default"})
+	check(t, err)
+	snap, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	check(t, err)
+	check(t, snap.Validate(ctx))
+	if snap.Stats().Tracks != 2 || snap.Stats().Ready != 2 || snap.Stats().Reused != 1 || snap.Stats().Recomputed != 1 {
+		t.Fatal("快照计数或复用不符", snap.Stats())
+	}
+	filesInView := snap.Files()
+	if len(filesInView) != 2 || filesInView[0].Path == filesInView[1].Path {
+		t.Fatal("同名曲目路径冲突", filesInView)
+	}
+	paths := make(map[int64]string)
+	for _, f := range filesInView {
+		paths[f.TrackID] = f.Path
+	}
+	filesInView[0].Path = "mutated"
+	if _, ok := snap.Lookup("mutated"); ok {
+		t.Fatal("外部修改污染快照索引")
+	}
+	firstHandle, err := snap.Open(ctx, paths[a.ID])
+	check(t, err)
+	secondHandle, err := snap.Open(ctx, paths[b.ID])
+	check(t, err)
+	resource := snap.ResourceStats()
+	if resource.ActiveHandles != 2 || resource.ImageCount != 1 || resource.ImageBytes <= 0 || resource.HeaderBytes != firstHandle.HeaderSize()+secondHandle.HeaderSize()-2*resource.ImageBytes {
+		t.Fatal("共享图片或资源记账不符", resource)
+	}
+	check(t, firstHandle.Close())
+	check(t, secondHandle.Close())
+	if snap.ResourceStats().ActiveHandles != 0 || snap.ResourceStats().HeaderBytes != 0 {
+		t.Fatal("关闭未释放资源", snap.ResourceStats())
+	}
+	snap.resources.maxHandles = 1
+	firstHandle, err = snap.Open(ctx, paths[a.ID])
+	check(t, err)
+	if _, err = snap.Open(ctx, paths[b.ID]); !errors.Is(err, ErrVirtualResourceLimit) {
+		t.Fatal("句柄预算未限制", err)
+	}
+	check(t, firstHandle.Close())
+	secondHandle, err = snap.Open(ctx, paths[b.ID])
+	check(t, err)
+	check(t, secondHandle.Close())
+	snap.resources.maxHandles = virtualHandleBudget
+	check(t, s.SetMetadataFields(ctx, "release", r.ID, MetadataFields{Genres: []string{"Next Genre"}}))
+	if err = snap.Validate(ctx); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("过期快照仍允许发布", err)
+	}
+	newSnap, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	check(t, err)
+	if newSnap.ID() == snap.ID() || newSnap.Stats().Reused != 1 || newSnap.Stats().Recomputed != 1 {
+		t.Fatal("新快照局部失效不符", newSnap.Stats())
+	}
+	// 管理编辑后新打开旧快照也保持原字节；不是仅已有句柄保持旧值。
+	firstHandle, err = snap.Open(ctx, paths[a.ID])
+	check(t, err)
+	m, err := flac.Parse(firstHandle, firstHandle.Size())
+	check(t, err)
+	check(t, firstHandle.Close())
+	if !containsTag(m.Comments, "GENRE=Jazz") || containsTag(m.Comments, "GENRE=Next Genre") {
+		t.Fatal("旧快照新打开受污染")
+	}
+	firstHandle, err = newSnap.Open(ctx, paths[a.ID])
+	check(t, err)
+	m, err = flac.Parse(firstHandle, firstHandle.Size())
+	check(t, err)
+	check(t, firstHandle.Close())
+	if !containsTag(m.Comments, "GENRE=Next Genre") {
+		t.Fatal("新快照未发布新值")
+	}
+	if _, err = snap.Open(ctx, "../track.flac"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("快照接受任意路径", err)
+	}
+	unlinked, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID})
+	check(t, err)
+	if err = newSnap.Validate(ctx); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("新增对象未使快照过期", err)
+	}
+	withIssue, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	check(t, err)
+	issues := withIssue.Issues()
+	if len(issues) != 1 || issues[0].TrackID != unlinked.ID || issues[0].Reason != "source_unavailable" || withIssue.Stats().Ready != 2 {
+		t.Fatal("无来源音轨未明确列出", issues)
+	}
 	check(t, os.WriteFile(path, append(original, 7), 0600))
+	if _, err = snap.Open(ctx, paths[a.ID]); !errors.Is(err, ErrVirtualSourceUnavailable) {
+		t.Fatal("旧快照新打开变化源", err)
+	}
 	if _, err = s.VirtualTrackAttributes(ctx, a.ID); !errors.Is(err, ErrVirtualSourceUnavailable) && !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("缓存命中时接受实际源变化", err)
+	}
+}
+
+func containsTag(tags []string, want string) bool {
+	for _, tag := range tags {
+		if tag == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestVirtualPathComponents(t *testing.T) {
+	if got := virtualName("  ../A:B\\C?*  ", "Release"); got != "_A_B_C__" {
+		t.Fatal("非法路径字符处理", got)
+	}
+	if got := virtualName(" ... ", "Track"); got != "Track" {
+		t.Fatal("空组件回退", got)
 	}
 }
