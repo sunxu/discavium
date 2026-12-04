@@ -54,6 +54,15 @@ func (s *Store) Scan(ctx context.Context, path string, full bool) (out ScanResul
 	if e != nil {
 		return out, e
 	}
+	managementInfo, e := os.Stat(s.dataDir)
+	if e != nil {
+		return out, e
+	}
+	if os.SameFile(rootInfo, managementInfo) {
+		return out, errors.New("扫描根与管理目录为同一目录")
+	}
+	rootDevice := deviceKey(rootKey)
+	visited := map[string]bool{rootKey: true}
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
 		return out, e
@@ -175,6 +184,27 @@ func (s *Store) Scan(ctx context.Context, path string, full bool) (out ScanResul
 			return walkErr
 		}
 		if de.IsDir() {
+			if rel == "." {
+				return nil
+			}
+			dir, e := root.Open(rel)
+			if e != nil {
+				return e
+			}
+			defer dir.Close()
+			info, e := dir.Stat()
+			if e != nil {
+				return e
+			}
+			key, e := observedKey(dir, info)
+			if e != nil {
+				return e
+			}
+			// os.Root 本身不限制跨挂载点，额外拒绝明显跨设备与目录别名。
+			if !info.IsDir() || os.SameFile(info, managementInfo) || deviceKey(key) != rootDevice || visited[key] {
+				return errors.New("扫描遇到跨设备目录、管理目录或重复目录身份")
+			}
+			visited[key] = true
 			return nil
 		}
 		if de.Type()&fs.ModeSymlink != 0 {
@@ -189,7 +219,7 @@ func (s *Store) Scan(ctx context.Context, path string, full bool) (out ScanResul
 			out.Skipped++
 			return nil
 		}
-		changed, parseError, e := s.observe(ctx, root, rel, info, out.StorageID, out.ScanID, full)
+		changed, parseError, e := s.observe(ctx, root, rel, info, out.StorageID, out.ScanID, full, rootDevice)
 		if e != nil {
 			return fmt.Errorf("%s: %w", rel, e)
 		}
@@ -222,7 +252,7 @@ type previous struct {
 	metadata, parseError                 sql.NullString
 }
 
-func (s *Store) observe(ctx context.Context, root *os.Root, rel string, info fs.FileInfo, storage, scan int64, full bool) (bool, bool, error) {
+func (s *Store) observe(ctx context.Context, root *os.Root, rel string, info fs.FileInfo, storage, scan int64, full bool, rootDevice string) (bool, bool, error) {
 	var p previous
 	// 保持原始路径大小写；不以全平台 lower() 假定文件身份。
 	e := s.db.QueryRowContext(ctx, `SELECT l.id,b.original_file_id,b.version_id,v.byte_length,v.mtime_ns,v.format,v.parse_state,v.metadata_json,v.parse_error,v.observed_key,b.observation_state FROM file_location l JOIN location_binding b ON b.location_id=l.id AND b.ended_at IS NULL JOIN content_version v ON v.id=b.version_id WHERE l.storage_id=? AND l.path_key=? AND l.retired_at IS NULL`, storage, rel).Scan(&p.location, &p.file, &p.version, &p.size, &p.mtime, &p.format, &p.state, &p.metadata, &p.parseError, &p.key, &p.observation)
@@ -245,6 +275,9 @@ func (s *Store) observe(ctx context.Context, root *os.Root, rel string, info fs.
 	key, e := observedKey(f, before)
 	if e != nil {
 		return false, false, e
+	}
+	if deviceKey(key) != rootDevice {
+		return false, false, errors.New("文件不在授权根的设备观察范围")
 	}
 	// 未观察后重新出现，即使 L0 一致也不静默沿用原身份。
 	sameL0 := exists && p.observation == "observed_unverified" && p.key == key && p.size == before.Size() && p.mtime == before.ModTime().UnixNano()
@@ -361,4 +394,10 @@ func (s *Store) observe(ctx context.Context, root *os.Root, rel string, info fs.
 		e = tx.Commit()
 	}
 	return true, state == "parse_error", e
+}
+
+// 仅比较平台观察值的设备/卷部分，不把它作为持久设备身份证明。
+func deviceKey(key string) string {
+	device, _, _ := strings.Cut(key, ":")
+	return device
 }

@@ -17,3 +17,8 @@ func observedKey(f *os.File, info os.FileInfo) (string, error) {
 	}
 	return fmt.Sprintf("%d:%d:%d", st.VolumeSerialNumber, st.FileIndexHigh, st.FileIndexLow), nil
 }
+
+func singleLink(f *os.File, info os.FileInfo) bool {
+	var st syscall.ByHandleFileInformation
+	return syscall.GetFileInformationByHandle(syscall.Handle(f.Fd()), &st) == nil && st.NumberOfLinks == 1
+}

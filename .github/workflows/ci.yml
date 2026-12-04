@@ -31,7 +31,8 @@ jobs:
       - name: 检查代码格式与依赖锁定
         run: |
           set -eu
-          test -z "$(gofmt -l cmd internal)"
+          unformatted="$(gofmt -l cmd internal)"
+          if [ -n "$unformatted" ]; then printf '%s\n' "$unformatted"; exit 1; fi
           go mod verify
           go mod tidy
           git diff --exit-code -- go.mod go.sum

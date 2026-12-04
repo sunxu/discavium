@@ -81,6 +81,37 @@ func TestAbandonedScanFence(t *testing.T) {
 	if len(x) != 1 || x[0].ObservationState != "observed_unverified" {
 		t.Fatal("终止误改变文件状态", x)
 	}
+	// 从另一个 Store 模拟仍持有旧任务 ID 的进程，验证实际观察提交路径。
+	other, err := Open(ctx, data)
+	check(t, err)
+	defer other.Close()
+	handle, err := os.OpenRoot(root)
+	check(t, err)
+	defer handle.Close()
+	dir, err := handle.Open(".")
+	check(t, err)
+	dirInfo, err := dir.Stat()
+	check(t, err)
+	key, err := observedKey(dir, dirInfo)
+	check(t, err)
+	check(t, dir.Close())
+	info, err := handle.Stat("a")
+	check(t, err)
+	if _, _, err = other.observe(ctx, handle, "a", info, a.StorageID, oldID, false, deviceKey(key)); err == nil {
+		t.Fatal("旧任务仍能更新快速观察")
+	}
+	check(t, os.WriteFile(filepath.Join(root, "b"), []byte("b"), 0600))
+	info, err = handle.Stat("b")
+	check(t, err)
+	if _, _, err = other.observe(ctx, handle, "b", info, a.StorageID, oldID, false, deviceKey(key)); err == nil {
+		t.Fatal("旧任务仍能登记新文件")
+	}
+	x, err = s.List(ctx, 0, 100)
+	check(t, err)
+	if len(x) != 1 {
+		t.Fatal("旧任务污染了登记", x)
+	}
+	check(t, os.Remove(filepath.Join(root, "b")))
 	// 旧任务的写入栅栏失效，观察提交及完成状态不得覆盖新任务。
 	tx, err := s.db.BeginTx(ctx, nil)
 	check(t, err)

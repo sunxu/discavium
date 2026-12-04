@@ -32,16 +32,10 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		return nil, err
 	}
 	path := filepath.Join(dir, "discavium.db")
-	if i, e := os.Lstat(path); e == nil && !i.Mode().IsRegular() {
-		return nil, errors.New("数据库必须是普通文件")
-	} else if e != nil && !os.IsNotExist(e) {
-		return nil, e
-	}
-	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
-		if i, e := os.Lstat(path + suffix); e == nil && !i.Mode().IsRegular() {
-			return nil, errors.New("数据库附属文件必须是普通文件")
-		} else if e != nil && !os.IsNotExist(e) {
-			return nil, e
+	// 在 SQLite 可能写入之前拒绝已有符号链接、硬链接及非普通文件。
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		if err := checkManagementFile(path + suffix); err != nil {
+			return nil, err
 		}
 	}
 	uriPath := filepath.ToSlash(path)
@@ -102,6 +96,33 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	}
 	return &Store{db: db, dataDir: dir}, nil
 }
+// 管理目录必须是可信的独立目录；不承诺抵抗并发恶意替换。
+func checkManagementFile(path string) error {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("管理数据库及附属文件必须是普通文件")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	actual, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !actual.Mode().IsRegular() || !os.SameFile(info, actual) || !singleLink(f, actual) {
+		return errors.New("管理数据库或附属文件身份异常或存在硬链接")
+	}
+	return nil
+}
+
 func (s *Store) Close() error { return s.db.Close() }
 func CanonicalDir(path string) (string, error) {
 	if path == "" {
