@@ -182,7 +182,7 @@ func (s *Store) MetadataCurrentChanges(ctx context.Context, kind string, id int6
 	if _, err = readMetadataFields(ctx, s.db, scope, id); err != nil {
 		return nil, err
 	}
-	return s.queryMetadataChanges(ctx, "SELECT "+metadataChangeColumns+" FROM metadata_change WHERE id IN (SELECT max(id) FROM metadata_change WHERE "+scope.key+"=? GROUP BY field) ORDER BY field", id)
+	return readCurrentMetadataChanges(ctx, s.db, scope, id)
 }
 
 const metadataChangeColumns = "id,field,previous_json,value_json,changed_at,source_track_id,source_member_id,source_version_id,source_selections_json"
@@ -215,8 +215,20 @@ func decodeAdoptionSource(track, member, version *int64, selections *string) (*M
 	return v, nil
 }
 
+type metadataQuerier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func readCurrentMetadataChanges(ctx context.Context, db metadataQuerier, scope metadataScope, id int64) ([]MetadataChange, error) {
+	return queryMetadataChanges(ctx, db, "SELECT "+metadataChangeColumns+" FROM metadata_change WHERE id IN (SELECT max(id) FROM metadata_change WHERE "+scope.key+"=? GROUP BY field) ORDER BY field", id)
+}
+
 func (s *Store) queryMetadataChanges(ctx context.Context, query string, args ...any) ([]MetadataChange, error) {
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	return queryMetadataChanges(ctx, s.db, query, args...)
+}
+
+func queryMetadataChanges(ctx context.Context, db metadataQuerier, query string, args ...any) ([]MetadataChange, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

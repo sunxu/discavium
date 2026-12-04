@@ -250,6 +250,14 @@ async function run() {
   await button(discMetadata, "收起碟片元数据").click();
   const trackMetadata = card(page, "曲目元数据");
   await button(trackMetadata, "展开曲目元数据").click();
+  await trackMetadata.getByRole("heading", { name: "生效元数据预览" }).waitFor();
+  const effectivePath = "/release-tracks/" + track.id + "/metadata/effective";
+  const effectiveGenre = (await api(effectivePath)).fields.find(v => v.field === "genres");
+  assert.deepEqual(effectiveGenre.value, ["Rock", "Folk"]);
+  assert.equal(effectiveGenre.inherited, true);
+  assert.equal(effectiveGenre.owner_id, firstID);
+  assert.equal(effectiveGenre.source.content_version_id, source.content_version_id);
+  await trackMetadata.getByText('["Rock","Folk"]', { exact: true }).first().waitFor();
   await trackMetadata.getByLabel("备注", { exact: true }).fill("Manual Note");
   await button(trackMetadata, "保存基础元数据").click();
   const trackMetaPath = "/release-tracks/" + track.id + "/metadata";
