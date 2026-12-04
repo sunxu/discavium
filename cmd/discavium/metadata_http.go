@@ -84,6 +84,28 @@ func registerMetadataRoutes(mux *http.ServeMux, s *archive.Store) {
 			}
 			w.WriteHeader(http.StatusNoContent)
 		})
+		mux.HandleFunc("PUT "+target.path+"/mode", func(w http.ResponseWriter, r *http.Request) {
+			id, ok := managementID(w, r)
+			if !ok {
+				return
+			}
+			var v *archive.MetadataModeRequest
+			if !decodeManagementJSON(w, r, &v) {
+				return
+			}
+			if v == nil {
+				managementError(w, archive.ErrInvalidReleaseData)
+				return
+			}
+			if err := s.SetMetadataMode(r.Context(), target.kind, id, *v); err != nil {
+				managementError(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+		registerChildList(mux, target.path+"/mode-history", func(ctx context.Context, id, after int64, limit int) ([]archive.MetadataModeChange, error) {
+			return s.MetadataModeHistory(ctx, target.kind, id, after, limit)
+		})
 		mux.HandleFunc("GET "+target.path+"/effective", func(w http.ResponseWriter, r *http.Request) {
 			id, ok := managementID(w, r)
 			if !ok {

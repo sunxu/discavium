@@ -220,6 +220,9 @@ func (s *Store) AdoptMetadata(ctx context.Context, kind string, id int64, input 
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	if err = setMetadataModeTx(ctx, tx, scope.key, id, input.Field, "default"); err != nil {
+		return err
+	}
 	if after.ID == before.ID {
 		// 相同业务值但不同来源仍是一次来源变更；同源重复提交不新增历史。
 		if reflect.DeepEqual(before.Source, &source) {

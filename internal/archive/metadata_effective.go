@@ -13,6 +13,8 @@ type EffectiveField struct {
 	OwnerID        int64                   `json:"owner_id"`
 	OwnerField     string                  `json:"owner_field"`
 	State          string                  `json:"state"`
+	Mode           string                  `json:"mode"`
+	OwnerMode      string                  `json:"owner_mode"`
 	Managed        json.RawMessage         `json:"managed"`
 	Value          json.RawMessage         `json:"value"`
 	Inherited      bool                    `json:"inherited"`
@@ -32,6 +34,7 @@ type effectiveOwner struct {
 	kind    string
 	id      int64
 	changes map[string]MetadataChange
+	modes   map[string]string
 }
 
 func readEffectiveOwner(ctx context.Context, tx *sql.Tx, kind string, id int64) (effectiveOwner, MetadataFields, error) {
@@ -51,7 +54,15 @@ func readEffectiveOwner(ctx context.Context, tx *sql.Tx, kind string, id int64) 
 	for _, change := range changes {
 		owner.changes[change.Field] = change
 	}
-	return owner, fields, nil
+	owner.modes, err = readMetadataModes(ctx, tx, scope, id)
+	return owner, fields, err
+}
+
+func (owner effectiveOwner) mode(field string) string {
+	if mode := owner.modes[field]; mode != "" {
+		return mode
+	}
+	return "default"
 }
 
 func (owner effectiveOwner) field(name, local string, value any, inherited bool) (EffectiveField, error) {
@@ -72,6 +83,14 @@ func (owner effectiveOwner) field(name, local string, value any, inherited bool)
 	}
 	if inherited {
 		v.State, v.Managed = "unset", json.RawMessage("null")
+	}
+	v.Mode, v.OwnerMode = owner.mode(local), owner.mode(local)
+	if v.OwnerMode == "cleared" {
+		v.State, v.Origin, v.Value = "cleared", "suppressed", json.RawMessage("null")
+		v.Source = nil
+	}
+	if inherited {
+		v.Mode = "default"
 	}
 	return v, nil
 }
@@ -110,7 +129,7 @@ func appendEffectiveCredits(ctx context.Context, tx *sql.Tx, out *EffectiveMetad
 	if err != nil {
 		return err
 	}
-	if len(credits) > 0 {
+	if len(credits) > 0 && field.OwnerMode != "cleared" {
 		field.Origin = "credit_history"
 		field.CreditEvidence = rows
 	}
@@ -214,20 +233,47 @@ func readEffectiveMetadata(ctx context.Context, tx *sql.Tx, kind string, id int6
 		projectedValue{"track_title", "title", track.Title},
 		projectedValue{"track_number", "number", track.Number},
 		projectedValue{"track_raw_number", "raw_number", track.RawNumber},
-		projectedValue{"composers", "composers", tf.Composers},
 		projectedValue{"comment", "comment", tf.Comment},
 	); err != nil {
 		return out, err
 	}
-	// 仅流派的未知值默认继承发行版；明确的空列表仍是本对象的已登记值。
-	if tf.Genres == nil {
-		err = appendEffective(&out, ro, true, projectedValue{"genres", "genres", rf.Genres})
-	} else {
-		err = appendEffective(&out, to, false, projectedValue{"genres", "genres", tf.Genres})
+	// 显式继承保留独立管理值但停用其投影；默认流派未知才回退。
+	for _, v := range []struct {
+		name    string
+		local   []string
+		parent  []string
+		inherit bool
+	}{
+		{"genres", tf.Genres, rf.Genres, to.mode("genres") == "inherit" || to.mode("genres") == "default" && tf.Genres == nil},
+		{"composers", tf.Composers, rf.Composers, to.mode("composers") == "inherit"},
+	} {
+		local, err := to.field(v.name, v.name, v.local, false)
+		if err != nil {
+			return out, err
+		}
+		if v.inherit {
+			parent, err := ro.field(v.name, v.name, v.parent, true)
+			if err != nil {
+				return out, err
+			}
+			parent.Managed, parent.Mode = local.Managed, local.Mode
+			local = parent
+		}
+		out.Fields = append(out.Fields, local)
 	}
-	if err != nil {
+	if to.mode("credits") == "inherit" {
+		if err = appendEffectiveCredits(ctx, tx, &out, to, "track_credits", false); err != nil {
+			return out, err
+		}
+		local := out.Fields[len(out.Fields)-1]
+		out.Fields = out.Fields[:len(out.Fields)-1]
+		if err = appendEffectiveCredits(ctx, tx, &out, ro, "track_credits", true); err != nil {
+			return out, err
+		}
+		out.Fields[len(out.Fields)-1].Managed = local.Managed
+		out.Fields[len(out.Fields)-1].Mode = "inherit"
+	} else if err = appendEffectiveCredits(ctx, tx, &out, to, "track_credits", false); err != nil {
 		return out, err
 	}
-	err = appendEffectiveCredits(ctx, tx, &out, to, "track_credits", false)
-	return out, err
+	return out, nil
 }

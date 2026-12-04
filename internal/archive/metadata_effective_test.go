@@ -122,3 +122,112 @@ func TestEffectiveMetadata(t *testing.T) {
 		t.Fatal("重启改变生效值或来源")
 	}
 }
+
+func TestMetadataModes(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s, err := Open(ctx, dir)
+	check(t, err)
+	defer func() { s.Close() }()
+	r, err := s.CreateRelease(ctx, Release{Title: "album"})
+	check(t, err)
+	d, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID})
+	check(t, err)
+	tr, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID})
+	check(t, err)
+	sibling, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID})
+	check(t, err)
+	artist, err := s.CreateArtist(ctx, Artist{Name: "artist"})
+	check(t, err)
+	check(t, s.SetReleaseCredits(ctx, r.ID, []ArtistCredit{{ArtistID: artist.ID, CreditedName: "parent"}}))
+	check(t, s.SetTrackCredits(ctx, tr.ID, []ArtistCredit{{ArtistID: artist.ID, CreditedName: "child"}}))
+	check(t, s.SetMetadataFields(ctx, "release", r.ID, MetadataFields{Genres: []string{"Folk"}, Composers: []string{"parent composer"}}))
+	check(t, s.SetMetadataFields(ctx, "track", tr.ID, MetadataFields{Genres: []string{"Rock"}, Composers: []string{"child composer"}}))
+	mode := func(kind string, id int64, field, value string) {
+		t.Helper()
+		check(t, s.SetMetadataMode(ctx, kind, id, MetadataModeRequest{Field: field, Mode: value}))
+	}
+	get := func(id int64, field string) EffectiveField {
+		t.Helper()
+		v, err := s.EffectiveMetadata(ctx, "track", id)
+		check(t, err)
+		return effectiveByField(t, v, field)
+	}
+	mode("track", tr.ID, "genres", "cleared")
+	mode("track", tr.ID, "genres", "cleared")
+	v := get(tr.ID, "genres")
+	if v.State != "cleared" || v.Mode != "cleared" || string(v.Value) != "null" || string(v.Managed) != "[\"Rock\"]" || v.Inherited {
+		t.Fatal("清除破坏管理值或回退", v)
+	}
+	if string(get(sibling.ID, "genres").Value) != "[\"Folk\"]" {
+		t.Fatal("曲目清除影响其他曲目")
+	}
+	check(t, s.SetMetadataFields(ctx, "release", r.ID, MetadataFields{Genres: []string{"Jazz"}, Composers: []string{"parent composer"}}))
+	check(t, s.SetMetadataFields(ctx, "track", tr.ID, MetadataFields{Genres: []string{"Rock"}, Composers: []string{"child composer"}}))
+	if get(tr.ID, "genres").Mode != "cleared" {
+		t.Fatal("未改变的普通 PUT 丢失状态")
+	}
+	mode("track", tr.ID, "genres", "inherit")
+	v = get(tr.ID, "genres")
+	if v.Mode != "inherit" || !v.Inherited || v.OwnerID != r.ID || string(v.Value) != "[\"Jazz\"]" || string(v.Managed) != "[\"Rock\"]" {
+		t.Fatal("显式继承错误", v)
+	}
+	mode("release", r.ID, "genres", "cleared")
+	v = get(tr.ID, "genres")
+	if v.Mode != "inherit" || v.OwnerMode != "cleared" || string(v.Value) != "null" {
+		t.Fatal("上级清除未阻断继承", v)
+	}
+	mode("release", r.ID, "genres", "default")
+	mode("track", tr.ID, "genres", "default")
+	if string(get(tr.ID, "genres").Value) != "[\"Rock\"]" {
+		t.Fatal("默认规则未恢复本对象登记值")
+	}
+	mode("track", tr.ID, "composers", "inherit")
+	mode("track", tr.ID, "credits", "inherit")
+	if v = get(tr.ID, "composers"); !v.Inherited || string(v.Value) != "[\"parent composer\"]" || string(v.Managed) != "[\"child composer\"]" {
+		t.Fatal("作曲家继承错误", v)
+	}
+	if v = get(tr.ID, "track_credits"); !v.Inherited || len(v.CreditEvidence) != 1 || v.CreditEvidence[0].CreditedName != "parent" {
+		t.Fatal("署名继承错误", v)
+	}
+	mode("release", r.ID, "title", "cleared")
+	if string(get(tr.ID, "album_title").Value) != "null" {
+		t.Fatal("专辑标题清除未投影")
+	}
+	actual, err := s.Release(ctx, r.ID)
+	check(t, err)
+	if actual.Title != "album" {
+		t.Fatal("必填实体标题被删除")
+	}
+	check(t, s.UpdateRelease(ctx, actual))
+	if get(tr.ID, "album_title").OwnerMode != "cleared" {
+		t.Fatal("未改变的旧核心 PUT 丢失清除")
+	}
+	actual.Title = "corrected"
+	check(t, s.UpdateRelease(ctx, actual))
+	if v = get(tr.ID, "album_title"); v.OwnerMode != "default" || string(v.Value) != "\"corrected\"" {
+		t.Fatal("实际改值未退出清除", v)
+	}
+	check(t, s.SetTrackCredits(ctx, tr.ID, []ArtistCredit{{ArtistID: artist.ID, CreditedName: "new child"}}))
+	if v = get(tr.ID, "track_credits"); v.Mode != "default" || v.Inherited || v.CreditEvidence[0].CreditedName != "new child" {
+		t.Fatal("实际署名修改未退出继承", v)
+	}
+	if err = s.SetMetadataMode(ctx, "release", r.ID, MetadataModeRequest{Field: "genres", Mode: "inherit"}); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("接受非法继承路径", err)
+	}
+	if err = s.SetMetadataMode(ctx, "track", tr.ID, MetadataModeRequest{Field: "comment", Mode: "inherit"}); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("备注错误继承", err)
+	}
+	history, err := s.MetadataModeHistory(ctx, "track", tr.ID, 0, 100)
+	check(t, err)
+	if len(history) != 6 || history[0].Mode != "cleared" || history[1].PreviousMode != "cleared" || history[1].Mode != "inherit" || history[2].Mode != "default" {
+		t.Fatal("状态历史或幂等错误", history)
+	}
+	before := get(tr.ID, "composers")
+	check(t, s.Close())
+	s, err = Open(ctx, dir)
+	check(t, err)
+	if !reflect.DeepEqual(before, get(tr.ID, "composers")) {
+		t.Fatal("重启丢失投影状态")
+	}
+}

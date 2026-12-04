@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "./api";
-import type { MetadataKind, MetadataFields, MetadataRawSource, MetadataRaw, MetadataAdoptionSource, MetadataChange, CreditHistory, TagReceipt, EffectiveMetadata } from "./api";
+import type { MetadataKind, MetadataFields, MetadataRawSource, MetadataRaw, MetadataAdoptionSource, MetadataChange, CreditHistory, TagReceipt, EffectiveMetadata, MetadataModeChange } from "./api";
 import { Field, Paged, Status, Table, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
 import { Button, Card, Input } from "./ui";
 
@@ -25,7 +25,7 @@ function ListEditor({ label, value, setValue, busy }: { label: string; value: st
   const rows = value ?? [];
   return <div className="space-y-2 rounded-md border border-border p-2">
     <p className="text-sm font-medium">{label}：{value === null ? "未知" : value.length === 0 ? "空列表" : value.length + " 项"}</p>
-    {rows.map((v, i) => <div key={i} className="flex items-end gap-2"><div className="flex-1"><Field label={label + " " + (i + 1)}><textarea rows={1} required className={textareaClass} value={v} onChange={e => setValue(rows.map((x, j) => j === i ? e.target.value : x))} disabled={busy} /></Field></div><Button type="button" variant="outline" disabled={busy || i === 0} onClick={() => { const next = [...rows]; [next[i - 1], next[i]] = [next[i], next[i - 1]]; setValue(next); }}>上移</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue(rows.filter((_, j) => j !== i))}>移除</Button></div>)}
+    {rows.map((v, i) => <div key={i} className="flex items-end gap-2"><div className="flex-1"><Field label={label + " " + (i + 1)}><textarea aria-label={label + " " + (i + 1)} rows={1} required className={textareaClass} value={v} onChange={e => setValue(rows.map((x, j) => j === i ? e.target.value : x))} disabled={busy} /></Field></div><Button type="button" variant="outline" disabled={busy || i === 0} onClick={() => { const next = [...rows]; [next[i - 1], next[i]] = [next[i], next[i - 1]]; setValue(next); }}>上移</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue(rows.filter((_, j) => j !== i))}>移除</Button></div>)}
     <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy || (value?.length ?? 0) >= 32} onClick={() => setValue([...(value ?? []), ""])}>添加{label}</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue([])}>设为空列表</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue(null)}>设为未知</Button></div>
   </div>;
 }
@@ -37,8 +37,8 @@ function FieldsForm({ kind, path, initial, done }: { kind: MetadataKind; path: s
   const mutation = useMutation(done);
   return <form className="space-y-3" onSubmit={e => { e.preventDefault(); void mutation.run(() => api(path, "PUT", { declared_total: kind === "track" ? null : optionalNumber(total), genres: kind === "disc" ? null : genres, composers: kind === "disc" ? null : composers, comment: kind === "disc" ? null : optionalText(comment) })); }}>
     {kind !== "track" && <Field label={kind === "release" ? "声明碟片总数" : "声明曲目总数"}><Input value={total} onChange={e => setTotal(e.target.value)} disabled={mutation.busy} placeholder="未知" /></Field>}
-    {kind !== "disc" && <><ListEditor label="流派" value={genres} setValue={setGenres} busy={mutation.busy} /><ListEditor label="作曲家" value={composers} setValue={setComposers} busy={mutation.busy} /><Field label="备注"><textarea rows={2} className={textareaClass} value={comment} onChange={e => setComment(e.target.value)} disabled={mutation.busy} /></Field></>}
-    <p className="text-sm text-muted-foreground">仅保存当前管理资料。空值为未知，空多值列表独立保留；本阶段尚无继承或明确清除。</p>
+    {kind !== "disc" && <><ListEditor label="流派" value={genres} setValue={setGenres} busy={mutation.busy} /><ListEditor label="作曲家" value={composers} setValue={setComposers} busy={mutation.busy} /><Field label="备注"><textarea aria-label="备注" rows={2} className={textareaClass} value={comment} onChange={e => setComment(e.target.value)} disabled={mutation.busy} /></Field></>}
+    <p className="text-sm text-muted-foreground">仅保存当前管理资料。空值为未知，空多值列表独立保留；投影状态在下方单独调整。实际改值恢复默认规则，未改值保留原状态。</p>
     <Status error={mutation.error} loading={false} /><Button type="submit" disabled={mutation.busy}>保存基础元数据</Button>
   </form>;
 }
@@ -109,10 +109,30 @@ function RawSourceForm({ kind, id, releaseID, path, done }: { kind: MetadataKind
   </div>;
 }
 const effectiveLabels: Record<string, string> = { ...labels, album_title: "专辑标题", album_credits: "专辑署名", disc_total: "声明碟片总数", disc_number: "规范碟号", disc_raw_number: "原始碟号", track_total: "声明曲目总数", track_title: "曲目标题", track_number: "规范轨号", track_raw_number: "原始轨号", track_credits: "曲目署名" };
-function EffectivePreview({ path }: { path: string }) {
+const modeNames: Record<string, string> = { default: "默认规则 / 登记值", cleared: "明确清除", inherit: "显式继承发行版" };
+function EffectivePreview({ path, kind }: { path: string; kind: MetadataKind }) {
   const result = useLoad<EffectiveMetadata>(path + "/effective");
-  const origins: Record<string, string> = { registered: "既有登记", manual: "人工编辑", raw_tag: "明确采用原始标签", unknown: "未知", credit_history: "有序署名" };
-  return <div className="space-y-2"><h3 className="font-medium">生效元数据预览</h3><p className="text-sm text-muted-foreground">按所属发行版和碟片计算；尚未生成虚拟 FLAC。来源是已登记证据，不证明原件现场可用。</p><Status error={result.error} loading={!result.data} />{result.data && <Table headers={["字段", "本对象管理值", "生效值", "归属与来源"]} rows={result.data.fields.map(v => [effectiveLabels[v.field] ?? v.field, v.inherited ? "—（上级投影）" : valueText(v.managed), valueText(v.value), <div className="space-y-1"><p>{title[v.owner_kind]} #{v.owner_id} · {v.inherited ? "上级 · " : ""}{origins[v.origin] ?? v.origin}</p>{v.source && sourceText(v.source)}{v.credit_evidence?.map(c => <div key={c.id}><p>{c.credited_name}</p>{sourceText(c.source)}</div>)}</div>])} />}<Button variant="outline" onClick={result.reload}>刷新生效预览</Button></div>;
+  const [historyRevision, setHistoryRevision] = useState(0);
+  // A projection-only change does not change managed values. Refresh only the
+  // projection and its history, without unmounting other editors or their drafts.
+  const mutation = useMutation(() => { result.reload(); setHistoryRevision(v => v + 1); });
+  const origins: Record<string, string> = { registered: "既有登记", manual: "人工编辑", raw_tag: "明确采用原始标签", unknown: "未知", credit_history: "有序署名", suppressed: "明确清除" };
+  function change(field: string, mode: string) {
+    if (window.confirm("确认调整 " + (labels[field] ?? field) + " 的生效状态为：" + modeNames[mode] + "？保留原管理值及历史。")) void mutation.run(() => api(path + "/mode", "PUT", { field, mode }));
+  }
+  return <div className="space-y-2">
+    <h3 className="font-medium">生效元数据预览</h3>
+    <p className="text-sm text-muted-foreground">明确清除仅抑制输出，显式继承停用本对象覆盖但保留登记值；恢复默认规则可重新启用登记值。专辑、碟片的固定投影在所属对象修改。尚未生成虚拟 FLAC。</p>
+    <Status error={result.error || mutation.error} loading={!result.data} />
+    {result.data && <Table headers={["字段", "本对象管理值", "生效值", "归属与来源", "生效状态"]} rows={result.data.fields.map(v => {
+      const flexible = kind === "track" && ["genres", "composers", "track_credits"].includes(v.field);
+      const editable = v.owner_kind === kind || flexible;
+      const field = v.field === "track_credits" ? "credits" : v.owner_field;
+      return [effectiveLabels[v.field] ?? v.field, v.inherited && !flexible ? "—（上级投影）" : valueText(v.managed), valueText(v.value), <div className="space-y-1"><p>{title[v.owner_kind]} #{v.owner_id} · {v.inherited ? "上级 · " : ""}{origins[v.origin] ?? v.origin}</p>{v.source && sourceText(v.source)}{v.credit_evidence?.map(c => <div key={c.id}><p>{c.credited_name}</p>{sourceText(c.source)}</div>)}</div>, <div className="space-y-1"><p>{modeNames[v.mode] ?? v.mode}{v.inherited && v.owner_mode === "cleared" ? "（上级已清除）" : ""}</p>{editable && <div className="flex flex-wrap gap-1"><Button variant="outline" disabled={mutation.busy || v.mode === "cleared"} onClick={() => change(field, "cleared")}>明确清除</Button>{flexible && <Button variant="outline" disabled={mutation.busy || v.mode === "inherit"} onClick={() => change(field, "inherit")}>显式继承</Button>}<Button variant="outline" disabled={mutation.busy || v.mode === "default"} onClick={() => change(field, "default")}>恢复默认规则</Button></div>}</div>];
+    })} />}
+    <Button variant="outline" onClick={result.reload}>刷新生效预览</Button>
+    <details><summary className="cursor-pointer text-sm font-medium">投影状态历史</summary><Paged<MetadataModeChange> key={historyRevision} path={path + "/mode-history"} id={v => v.id} headers={["ID", "字段", "原状态", "新状态", "时间"]} cells={v => [v.id, labels[v.field] ?? v.field, modeNames[v.previous_mode] ?? v.previous_mode, modeNames[v.mode] ?? v.mode, v.changed_at]} /></details>
+  </div>;
 }
 
 function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id: number; releaseID: number; done: (refreshCore: boolean) => void }) {
@@ -122,7 +142,7 @@ function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id
   return <div className="mt-3 space-y-4">
     <Status error={fields.error} loading={!fields.data} />
     {fields.data && <FieldsForm kind={kind} path={path} initial={fields.data} done={() => done(false)} />}
-    <EffectivePreview path={path} />
+    <EffectivePreview path={path} kind={kind} />
     <RawSourceForm kind={kind} id={id} releaseID={releaseID} path={path} done={done} />
     <div><h3 className="mb-2 font-medium">当前字段来源</h3><p className="text-sm text-muted-foreground">未列出的字段是已有登记资料或未知值，不补造历史来源。</p><Status error={current.error} loading={!current.data} />{current.data && <Table headers={["字段", "当前登记值", "来源"]} rows={current.data.map(v => [labels[v.field] ?? v.field, valueText(v.value), sourceText(v.source)])} />}</div>
     <div><h3 className="mb-2 font-medium">字段修改历史</h3><Paged<MetadataChange> path={path + "/history"} id={v => v.id} headers={["ID", "字段", "原值", "新值", "来源", "时间"]} cells={v => [v.id, labels[v.field] ?? v.field, valueText(v.previous), valueText(v.value), sourceText(v.source), v.changed_at]} /></div>

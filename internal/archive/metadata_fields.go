@@ -267,6 +267,9 @@ func appendMetadataChanges(ctx context.Context, tx *sql.Tx, key string, id int64
 			continue
 		}
 		changed = true
+		if err = setMetadataModeTx(ctx, tx, key, id, field.name, "default"); err != nil {
+			return false, err
+		}
 		if _, err = tx.ExecContext(ctx, "INSERT INTO metadata_change("+key+",field,previous_json,value_json,changed_at) VALUES(?,?,?,?,?)", id, field.name, string(before), string(after), stamp); err != nil {
 			return false, err
 		}
