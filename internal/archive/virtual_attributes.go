@@ -1,0 +1,148 @@
+package archive
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"reflect"
+
+	"github.com/sunxu/discavium/internal/flac"
+)
+
+// VirtualAttributes 仅为可重建的精确派生属性；Reused 表示本次复用有效持久记录。
+type VirtualAttributes struct {
+	Source     VirtualTrackSource
+	Dependency string
+	Layout     flac.ViewLayout
+	Reused     bool
+}
+
+// 依赖实际输出，而不是全库 revision 或最近扫描号。不同来源、版本、位置、
+// 实际输出标签、图片及编码规则改变才影响该轨。原始结构参与核对。
+func virtualAttributeDependency(p virtualTrackPlan, comments []string) (string, error) {
+	x := p.observed
+	raw, err := json.Marshal(struct {
+		Rule      int
+		Source    VirtualTrackSource
+		Identity  [5]int64
+		Path      [4]string
+		Structure *flac.Metadata
+		Comments  []string
+		Cover     *CoverImage
+	}{VirtualOutputVersion, p.ref, [5]int64{x.storage, x.binding, x.version, x.size, x.mtime}, [4]string{x.root, x.rootKey, x.path, x.key}, p.detail.Metadata, comments, p.cover.Effective.Image})
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func virtualLayout(p virtualTrackPlan, comments []string) (flac.ViewLayout, error) {
+	var mime string
+	var size int64
+	if img := p.cover.Effective.Image; img != nil {
+		mime, size = img.MIME, img.ByteLength
+	}
+	return flac.PlanView(*p.detail.Metadata, comments, mime, size)
+}
+
+func readVirtualAttribute(ctx context.Context, db metadataReader, p virtualTrackPlan, dep string) (flac.ViewLayout, bool, error) {
+	var v flac.ViewLayout
+	var version int64
+	err := db.QueryRowContext(ctx, "SELECT content_version_id,header_size,virtual_size,frame_offset,frame_bytes FROM virtual_track_attribute WHERE track_id=? AND dependency_hash=?", p.ref.TrackID, dep).Scan(&version, &v.HeaderSize, &v.Size, &v.FrameOffset, &v.FrameBytes)
+	if errors.Is(err, sql.ErrNoRows) {
+		return v, false, nil
+	}
+	if err != nil {
+		return v, false, err
+	}
+	m := p.detail.Metadata
+	valid := version == p.ref.VersionID && v.HeaderSize >= 42 && v.HeaderSize <= flac.MetadataLimit && v.Size > v.HeaderSize && v.Size-v.HeaderSize == v.FrameBytes && v.FrameOffset == m.FrameOffset && v.FrameBytes == m.FrameBytes
+	return v, valid, nil
+}
+
+func saveVirtualAttribute(ctx context.Context, tx *sql.Tx, v VirtualAttributes) error {
+	l := v.Layout
+	_, err := tx.ExecContext(ctx, `INSERT INTO virtual_track_attribute(track_id,content_version_id,dependency_hash,header_size,virtual_size,frame_offset,frame_bytes)
+ VALUES(?,?,?,?,?,?,?) ON CONFLICT(track_id) DO UPDATE SET content_version_id=excluded.content_version_id,
+ dependency_hash=excluded.dependency_hash,header_size=excluded.header_size,virtual_size=excluded.virtual_size,
+ frame_offset=excluded.frame_offset,frame_bytes=excluded.frame_bytes`, v.Source.TrackID, v.Source.VersionID, v.Dependency, l.HeaderSize, l.Size, l.FrameOffset, l.FrameBytes)
+	return err
+}
+
+// VirtualTrackAttributes 只保存精确派生值，不读取图片正文、不复制音频。
+// 复用时仍检查源现场身份与可用性，但不重读 FLAC 头部或重算有效长度。
+func (s *Store) VirtualTrackAttributes(ctx context.Context, trackID int64) (VirtualAttributes, error) {
+	p, err := s.virtualPlan(ctx, trackID)
+	if err != nil {
+		return VirtualAttributes{}, err
+	}
+	return s.prepareVirtualAttribute(ctx, p)
+}
+
+func (s *Store) prepareVirtualAttribute(ctx context.Context, p virtualTrackPlan) (VirtualAttributes, error) {
+	out := VirtualAttributes{Source: p.ref}
+	comments, err := virtualComments(p.metadata)
+	if err != nil {
+		return out, err
+	}
+	out.Dependency, err = virtualAttributeDependency(p, comments)
+	if err != nil {
+		return out, err
+	}
+	out.Layout, out.Reused, err = readVirtualAttribute(ctx, s.db, p, out.Dependency)
+	if err != nil {
+		return out, err
+	}
+	observed, err := s.openVerifiedObservation(ctx, p.ref.LocationID)
+	if err != nil {
+		return out, ErrVirtualSourceUnavailable
+	}
+	defer observed.close()
+	if observed.source != p.observed {
+		return out, ErrReleaseConflict
+	}
+	if !out.Reused {
+		m, err := flac.ValidateViewSource(observed.file, p.detail.Size)
+		if err != nil {
+			return out, err
+		}
+		if !reflect.DeepEqual(m, *p.detail.Metadata) {
+			return out, ErrReleaseConflict
+		}
+		out.Layout, err = virtualLayout(p, comments)
+		if err != nil {
+			return out, err
+		}
+	}
+	if !virtualObservationStable(observed) {
+		return out, ErrReleaseConflict
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	now, err := readVirtualTrackPlan(ctx, tx, p.ref.TrackID)
+	if err != nil {
+		return out, err
+	}
+	if !reflect.DeepEqual(now, p) || !virtualObservationStable(observed) {
+		return out, ErrReleaseConflict
+	}
+	// 并发的同依赖准备已完成时复用，不重复写；缓存丢失可安全重建。
+	if existing, ok, err := readVirtualAttribute(ctx, tx, p, out.Dependency); err != nil {
+		return out, err
+	} else if ok && existing == out.Layout {
+		out.Reused = true
+	} else {
+		if err = saveVirtualAttribute(ctx, tx, out); err != nil {
+			return out, err
+		}
+		out.Reused = false
+	}
+	return out, tx.Commit()
+}
