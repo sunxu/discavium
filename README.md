@@ -84,3 +84,5 @@ DISCAVIUM_ACCEPT_ROOT="/Volumes/Music/某张专辑" CGO_ENABLED=0 go test -mod=r
 ```
 
 测试用独立临时管理数据库，不写入原始目录，不移动或删除音乐；比较两次原件路径及全文件 SHA-256，核查首次登记、FLAC 规格/帧区间及现场图片描述、临时档案重复确认、增量/全量重扫及数据库重开。输出汇总 `LOCAL_ARCHIVE_ACCEPTANCE_PASS`；若原件被其他程序修改、解析失败或样本超限则失败，不将其自动认定为数据损坏。不要求上传原件、路径或标签；分享结果前检查错误信息可能含路径。该测试不能代替大规模性能、BT 并行、跨设备、真实 FUSE、独立 PCM 或生产备份恢复验收。
+
+按需现场可用性：`GET /api/files/LOCATION_ID/availability` 同时返回历史存储/观察/解析状态及 current_check。openable_unverified 仅表示现场普通文件可打开且基础观察一致；missing_at_check 要求同根身份、完整扫描未观察及现场确认不存在；access_error 为权限异常；scan_in_progress、storage_not_ready、needs_rescan 不表示缺失。根离线或身份不明不能据此确认丢失，历史记录不变；未做全量读、PCM 或下载完成判定。已有 `/api/scans` 额外返回任务 error（可能含路径，仅本机）。权限失败或中断仍保守停止本次扫描，不自动标记其他文件缺失。真实样本前确认临时目录不在原件内。

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -78,6 +79,13 @@ func TestLocalArchiveAcceptance(t *testing.T) {
 	ctx := context.Background()
 	root, err := CanonicalDir(path)
 	check(t, err)
+	// 先验证临时目录的父路径，避免在样本内创建临时管理目录。
+	tempParent, err := CanonicalDir(os.TempDir())
+	check(t, err)
+	rel, err := filepath.Rel(strings.ToLower(root), strings.ToLower(tempParent))
+	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		t.Fatal("系统临时目录位于样本范围内")
+	}
 	data := t.TempDir()
 	data, err = CanonicalDir(data)
 	check(t, err)

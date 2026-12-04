@@ -34,13 +34,14 @@ type ScanTask struct {
 	State      string  `json:"state"`
 	StartedAt  string  `json:"started_at"`
 	FinishedAt *string `json:"finished_at"`
+	Error      *string `json:"error"`
 }
 
 func (s *Store) Tasks(ctx context.Context, after int64, limit int) ([]ScanTask, error) {
 	if after < 0 || limit < 1 || limit > 500 {
 		return nil, errors.New("分页参数无效")
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,storage_id,state,started_at,finished_at FROM scan_run WHERE id>? ORDER BY id LIMIT ?", after, limit)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,storage_id,state,started_at,finished_at,error FROM scan_run WHERE id>? ORDER BY id LIMIT ?", after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +49,7 @@ func (s *Store) Tasks(ctx context.Context, after int64, limit int) ([]ScanTask, 
 	out := make([]ScanTask, 0)
 	for rows.Next() {
 		var x ScanTask
-		if err = rows.Scan(&x.ID, &x.StorageID, &x.State, &x.StartedAt, &x.FinishedAt); err != nil {
+		if err = rows.Scan(&x.ID, &x.StorageID, &x.State, &x.StartedAt, &x.FinishedAt, &x.Error); err != nil {
 			return nil, err
 		}
 		out = append(out, x)

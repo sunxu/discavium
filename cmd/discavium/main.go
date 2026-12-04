@@ -189,6 +189,24 @@ func run(ctx context.Context, args []string) error {
 		}
 		writeJSON(w, v)
 	})
+	mux.HandleFunc("GET /api/files/{id}/availability", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			http.Error(w, "位置 ID 无效", 400)
+			return
+		}
+		a, err := s.CheckAvailability(r.Context(), id)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "当前登记位置不存在", 404)
+			return
+		}
+		if err != nil {
+			slog.Error("现场可用性检查失败", "error", err)
+			http.Error(w, "现场可用性检查失败", 409)
+			return
+		}
+		writeJSON(w, a)
+	})
 	mux.HandleFunc("GET /api/files/{id}/pictures", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
