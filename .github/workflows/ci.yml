@@ -16,6 +16,7 @@ jobs:
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_WEB: '1'
     defaults:
       run:
         shell: bash
@@ -25,6 +26,19 @@ jobs:
         with:
           go-version: '1.25.14'
           cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: 前端锁定依赖与构建
+        working-directory: web
+        run: |
+          set -eu
+          npm ci
+          git diff --exit-code -- package-lock.json
+          npm run build
+          test -f ../cmd/discavium/web/dist/index.html
       - name: 独立 FLAC 工具
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y flac

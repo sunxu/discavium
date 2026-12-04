@@ -119,3 +119,7 @@ curl -X POST http://127.0.0.1:18590/api/releases \\
 POST /api/archives/{id}/tag-preview 接受 sources 数组，每项包含 archive_member_id、content_version_id（最多 50 项）；沿用本机 JSON 安全头。只读预览，原始标签保留，未知编号不补造，重复位置提示。DATE、LABEL、CATALOGNUMBER 可作为建议供用户选择；完整字段管理留 V03。
 
 审核后 POST /api/archives/{id}/tag-confirm，提交 request_key（16–128 字节）、release（title、可空 group_id/edition/release_date/label/catalog_number）、可选 credits（既有 Artist ID）、discs 数组（每项 disc 与 tracks，tracks 每项 track、source、可选 credits）。所有新实体 ID/父 ID 必须为 0 或省略；source 明确 archive_member_id/content_version_id；未知编号保留 null。不自动创建 Artist 或关联。一次最多 50 个实际曲目，部分多碟允许。相同请求键和内容重试返回原 release_id，键冲突返回 409。录入要求当前未冲突登记版本；历史标签仍可预览或手工录入。GET /api/releases/{id}/tag-import 查询已确认来源。发行日期支持 YYYY、YYYY-MM、YYYY-MM-DD；PUT 基础字段为完整编辑。此处不是 PCM 或归属证据。
+
+### Web UI（B04 基础增量）
+
+开发依赖 Node.js 22（至少 22.12）。在 web 目录执行 npm ci、npm run build，再按既有 Go 命令启动服务；Vite 输出至 cmd/discavium/web/dist，由 Go embed 内嵌。访问 http://127.0.0.1:18590/（使用实际 -port）。不运行独立前端服务作为正式部署；无前端产物的纯 Go 源码构建仍可使用 API/CLI，但首页返回 503。当前界面仅含已实现的四类管理入口，其他阶段能力不提前展示。
