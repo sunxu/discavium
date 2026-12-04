@@ -2,9 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -67,4 +71,121 @@ func TestReleaseManagementHTTP(t *testing.T) {
 	request("PUT", path+"/1/credits", "null", host, "", "1", media, 400)
 	request("PUT", path+"/1/credits", "[]", host, "", "1", media, 204)
 	request("GET", path+"/1/credits", "", host, "", "", "", 200)
+}
+
+func TestAssociationHTTP(t *testing.T) {
+	ctx := context.Background()
+	s, err := archive.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	root := t.TempDir()
+	var stream [34]byte
+	binary.BigEndian.PutUint64(stream[10:18], uint64(44100)<<44|1<<41|15<<36|44100)
+	original := append([]byte("fLaC"), 0x80, 0, 0, 34)
+	original = append(original, stream[:]...)
+	original = append(original, 0xff, 0xf8, 0)
+	file := filepath.Join(root, "track.flac")
+	if err = os.WriteFile(file, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Scan(ctx, root, false); err != nil {
+		t.Fatal(err)
+	}
+	files, err := s.List(ctx, 0, 100)
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	g, err := s.CreateGroup(ctx, "archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.AddMember(ctx, g.ID, files[0].OriginalFileID); err != nil {
+		t.Fatal(err)
+	}
+	members, err := s.Members(ctx, g.ID, 0, 100)
+	if err != nil || len(members) != 1 {
+		t.Fatal(members, err)
+	}
+	release, err := s.CreateRelease(ctx, archive.Release{Title: "release"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	disc, err := s.CreateDisc(ctx, archive.Disc{ReleaseID: release.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	track, err := s.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: disc.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recording, err := s.CreateRecording(ctx, archive.Recording{Title: "recording"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	registerReleaseRoutes(mux, s)
+	h := localAPIHandler(mux, "127.0.0.1:18590", "localhost:18590")
+	request := func(method, path, body, origin, intent string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Host = "127.0.0.1:18590"
+		r.Header.Set("Origin", origin)
+		r.Header.Set("X-Discavium-Write", intent)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s: got %d want %d: %s", method, path, w.Code, want, w.Body.String())
+		}
+		return w
+	}
+	idFrom := func(w *httptest.ResponseRecorder) int64 {
+		t.Helper()
+		var v struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || v.ID <= 0 {
+			t.Fatal(w.Body.String(), err)
+		}
+		return v.ID
+	}
+	arPath := fmt.Sprintf("/api/releases/%d/archive-links", release.ID)
+	assetPath := fmt.Sprintf("/api/release-tracks/%d/asset-links", track.ID)
+	recPath := fmt.Sprintf("/api/release-tracks/%d/recording-links", track.ID)
+	arBody := fmt.Sprintf(`{"archive_id":%d,"coverage":"partial"}`, g.ID)
+	request("POST", arPath, arBody, "http://evil.test", "1", 403)
+	request("POST", arPath, arBody, "", "", 403)
+	request("POST", arPath, `{"archive_id":1,"coverage":"invalid"}`, "", "1", 400)
+	ar := idFrom(request("POST", arPath, arBody, "", "1", 200))
+	if idFrom(request("POST", arPath, arBody, "", "1", 200)) != ar {
+		t.Fatal("重复确认")
+	}
+	assetBody := fmt.Sprintf(`{"archive_release_link_id":%d,"archive_member_id":%d,"content_version_id":%d}`, ar, members[0].ID, files[0].VersionID)
+	asset := idFrom(request("POST", assetPath, assetBody, "", "1", 200))
+	recBody := fmt.Sprintf(`{"recording_id":%d,"position":1}`, recording.ID)
+	rec := idFrom(request("POST", recPath, recBody, "", "1", 200))
+	var assets []archive.TrackAssetLink
+	w := request("GET", assetPath, "", "", "", 200)
+	if err = json.Unmarshal(w.Body.Bytes(), &assets); err != nil || len(assets) != 1 || assets[0].ID != asset || assets[0].ContentVersionID != files[0].VersionID {
+		t.Fatal(assets, err)
+	}
+	arDelete := fmt.Sprintf("/api/archive-release-links/%d", ar)
+	request("DELETE", arDelete, "", "http://evil.test", "1", 403)
+	request("DELETE", arDelete, "", "", "", 403)
+	request("DELETE", arDelete, "", "", "1", 204)
+	request("DELETE", arDelete, "", "", "1", 204)
+	request("POST", assetPath, assetBody, "", "1", 409)
+	w = request("GET", assetPath, "", "", "", 200)
+	if err = json.Unmarshal(w.Body.Bytes(), &assets); err != nil || len(assets) != 1 || assets[0].ObservationState != "archive_link_ended" {
+		t.Fatal(assets, err)
+	}
+	request("DELETE", fmt.Sprintf("/api/track-asset-links/%d", asset), "", "", "1", 204)
+	request("DELETE", fmt.Sprintf("/api/track-recording-links/%d", rec), "", "", "1", 204)
+	request("GET", recPath, "", "", "", 200)
+	got, err := os.ReadFile(file)
+	if err != nil || string(got) != string(original) {
+		t.Fatal("管理请求修改原件", err)
+	}
 }
