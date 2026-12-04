@@ -196,11 +196,21 @@ func scanMetadataChange(row interface{ Scan(...any) error }) (MetadataChange, er
 		return v, err
 	}
 	v.Previous, v.Value = json.RawMessage(before), json.RawMessage(value)
-	if track != nil && member != nil && version != nil && selections != nil {
-		v.Source = &MetadataAdoptionSource{MetadataRawSource: MetadataRawSource{TrackID: *track, TagSource: TagSource{MemberID: *member, VersionID: *version}}}
-		if err := json.Unmarshal([]byte(*selections), &v.Source.Selections); err != nil {
-			return MetadataChange{}, err
-		}
+	var err error
+	v.Source, err = decodeAdoptionSource(track, member, version, selections)
+	return v, err
+}
+
+func decodeAdoptionSource(track, member, version *int64, selections *string) (*MetadataAdoptionSource, error) {
+	if track == nil && member == nil && version == nil && selections == nil {
+		return nil, nil
+	}
+	if track == nil || member == nil || version == nil || selections == nil {
+		return nil, ErrInvalidReleaseData
+	}
+	v := &MetadataAdoptionSource{MetadataRawSource: MetadataRawSource{TrackID: *track, TagSource: TagSource{MemberID: *member, VersionID: *version}}}
+	if err := json.Unmarshal([]byte(*selections), &v.Selections); err != nil {
+		return nil, err
 	}
 	return v, nil
 }

@@ -181,14 +181,27 @@ func setCreditsTx(ctx context.Context, tx *sql.Tx, id int64, credits []ArtistCre
 		return nil
 	}
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err = tx.ExecContext(ctx, "UPDATE "+table+" SET ended_at=? WHERE "+key+"=? AND ended_at IS NULL", stamp, id); err != nil {
-		return err
+	// 未改变的位置保留原历史行及来源；调整位置或内容视为新的人工确认。
+	for i := range current {
+		if i < len(credits) && equalCredits(current[i:i+1], credits[i:i+1]) {
+			continue
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE "+table+" SET ended_at=? WHERE "+key+"=? AND position=? AND ended_at IS NULL", stamp, id, i+1); err != nil {
+			return err
+		}
 	}
 	for i, v := range credits {
-		_, err = tx.ExecContext(ctx, "INSERT INTO "+table+"("+key+",artist_id,position,credited_name,role,join_phrase,confirmed_at) VALUES(?,?,?,?,?,?,?)", id, v.ArtistID, i+1, v.CreditedName, v.Role, v.JoinPhrase, stamp)
-		if err != nil {
+		if i < len(current) && equalCredits(current[i:i+1], credits[i:i+1]) {
+			continue
+		}
+		if err = insertCreditTx(ctx, tx, table, key, id, i+1, v, stamp); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func insertCreditTx(ctx context.Context, tx *sql.Tx, table, key string, id int64, position int, v ArtistCredit, stamp string) error {
+	_, err := tx.ExecContext(ctx, "INSERT INTO "+table+"("+key+",artist_id,position,credited_name,role,join_phrase,confirmed_at) VALUES(?,?,?,?,?,?,?)", id, v.ArtistID, position, v.CreditedName, v.Role, v.JoinPhrase, stamp)
+	return err
 }
