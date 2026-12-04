@@ -29,6 +29,9 @@ type MetadataBatchResultItem struct {
 	BeforeCredits   *BatchCreditState `json:"before_credits,omitempty"`
 	AfterCredits    *BatchCreditState `json:"after_credits,omitempty"`
 	RestoredCredits *BatchCreditState `json:"restored_credits,omitempty"`
+	BeforeCoverID   *int64            `json:"before_cover_id,omitempty"`
+	AfterCoverID    *int64            `json:"after_cover_id,omitempty"`
+	RestoreCoverID  *int64            `json:"restore_cover_id,omitempty"`
 }
 
 type MetadataBatchReceipt struct {
@@ -69,7 +72,7 @@ func readMetadataBatchReceipt(ctx context.Context, tx *sql.Tx, releaseID, batchI
 	if err = json.Unmarshal([]byte(raw), &out.Request); err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT track_id,before_value_id,after_value_id,before_mode_id,after_mode_id,restore_value_id,restore_mode_id,before_credits_json,after_credits_json,restore_credits_json FROM metadata_batch_item WHERE batch_id=? ORDER BY track_id", batchID)
+	rows, err := tx.QueryContext(ctx, "SELECT track_id,before_value_id,after_value_id,before_mode_id,after_mode_id,restore_value_id,restore_mode_id,before_credits_json,after_credits_json,restore_credits_json,before_cover_id,after_cover_id,restore_cover_id FROM metadata_batch_item WHERE batch_id=? ORDER BY track_id", batchID)
 	if err != nil {
 		return out, err
 	}
@@ -78,7 +81,7 @@ func readMetadataBatchReceipt(ctx context.Context, tx *sql.Tx, releaseID, batchI
 	for rows.Next() {
 		var item MetadataBatchResultItem
 		var beforeCredits, afterCredits, restoredCredits *string
-		if err = rows.Scan(&item.TrackID, &item.BeforeValueID, &item.AfterValueID, &item.BeforeModeID, &item.AfterModeID, &item.RestoreValueID, &item.RestoreModeID, &beforeCredits, &afterCredits, &restoredCredits); err != nil {
+		if err = rows.Scan(&item.TrackID, &item.BeforeValueID, &item.AfterValueID, &item.BeforeModeID, &item.AfterModeID, &item.RestoreValueID, &item.RestoreModeID, &beforeCredits, &afterCredits, &restoredCredits, &item.BeforeCoverID, &item.AfterCoverID, &item.RestoreCoverID); err != nil {
 			return out, err
 		}
 		for _, pair := range []struct {
@@ -89,7 +92,7 @@ func readMetadataBatchReceipt(ctx context.Context, tx *sql.Tx, releaseID, batchI
 				return out, err
 			}
 		}
-		item.Changed = !reflect.DeepEqual(item.BeforeCredits, item.AfterCredits) || batchHistoryID(item.BeforeValueID) != batchHistoryID(item.AfterValueID) || batchHistoryID(item.BeforeModeID) != batchHistoryID(item.AfterModeID)
+		item.Changed = batchHistoryID(item.BeforeCoverID) != batchHistoryID(item.AfterCoverID) || !reflect.DeepEqual(item.BeforeCredits, item.AfterCredits) || batchHistoryID(item.BeforeValueID) != batchHistoryID(item.AfterValueID) || batchHistoryID(item.BeforeModeID) != batchHistoryID(item.AfterModeID)
 		out.Items = append(out.Items, item)
 	}
 	return out, rows.Err()
@@ -156,6 +159,12 @@ func (s *Store) ConfirmMetadataBatch(ctx context.Context, releaseID int64, input
 		return out, err
 	}
 	for _, item := range preview.Items {
+		if request.Field == "cover" {
+			if err = confirmBatchCover(ctx, tx, batchID, item); err != nil {
+				return out, err
+			}
+			continue
+		}
 		beforeValue, beforeMode, err := latestBatchHistory(ctx, tx, item.TrackID, request.Field)
 		if err != nil {
 			return out, err

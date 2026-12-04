@@ -36,6 +36,7 @@ type CoverChange struct {
 	SourceKind     *string      `json:"source_kind"`
 	Source         *CoverSource `json:"source"`
 	RestoredFromID *int64       `json:"restored_from_id"`
+	SelectedFromID *int64       `json:"selected_from_id,omitempty"`
 	ChangedAt      string       `json:"changed_at"`
 }
 
@@ -137,7 +138,7 @@ func coverReleaseID(ctx context.Context, tx *sql.Tx, kind string, id int64) (int
 	return releaseID, err
 }
 
-const coverColumns = "c.id,c.mode,c.source_kind,c.restored_from_id,c.changed_at,i.id,i.sha256,i.mime,i.width,i.height,i.byte_length,c.source_location_id,c.source_member_id,c.source_version_id,c.source_track_id,c.picture_index"
+const coverColumns = "c.id,c.mode,c.source_kind,c.restored_from_id,c.changed_at,i.id,i.sha256,i.mime,i.width,i.height,i.byte_length,c.source_location_id,c.source_member_id,c.source_version_id,c.source_track_id,c.picture_index,c.selected_from_id"
 
 func scanCoverChange(row interface{ Scan(...any) error }) (CoverChange, error) {
 	var v CoverChange
@@ -146,7 +147,7 @@ func scanCoverChange(row interface{ Scan(...any) error }) (CoverChange, error) {
 	var width, height *int
 	var size, location, member, version *int64
 	var source CoverSource
-	if err := row.Scan(&v.ID, &v.Mode, &v.SourceKind, &v.RestoredFromID, &v.ChangedAt, &imageID, &sha, &mime, &width, &height, &size, &location, &member, &version, &source.TrackID, &source.PictureIndex); err != nil {
+	if err := row.Scan(&v.ID, &v.Mode, &v.SourceKind, &v.RestoredFromID, &v.ChangedAt, &imageID, &sha, &mime, &width, &height, &size, &location, &member, &version, &source.TrackID, &source.PictureIndex, &v.SelectedFromID); err != nil {
 		return v, err
 	}
 	if imageID != nil {
@@ -184,12 +185,23 @@ func readCoverView(ctx context.Context, tx *sql.Tx, kind string, id int64) (Cove
 	if err != nil {
 		return CoverView{}, err
 	}
+	var parent CoverChange
+	if kind == "track" && current.Mode == "default" {
+		parent, err = currentCover(ctx, tx, "release_id", releaseID)
+		if err != nil {
+			return CoverView{}, err
+		}
+	}
+	return projectCover(kind, id, releaseID, current, parent), nil
+}
+
+func projectCover(kind string, id, releaseID int64, current, parent CoverChange) CoverView {
 	v := CoverView{Current: current, Effective: current, OwnerKind: kind, OwnerID: id}
 	if kind == "track" && current.Mode == "default" {
-		v.Effective, err = currentCover(ctx, tx, "release_id", releaseID)
+		v.Effective = parent
 		v.OwnerKind, v.OwnerID, v.Inherited = "release", releaseID, true
 	}
-	return v, err
+	return v
 }
 
 func (s *Store) Cover(ctx context.Context, kind string, id int64) (CoverView, error) {
@@ -212,7 +224,7 @@ func sameCover(a, b CoverChange) bool {
 	if a.Image == nil || b.Image == nil {
 		return a.Image == nil && b.Image == nil
 	}
-	return a.Image.ID == b.Image.ID && a.SourceKind != nil && b.SourceKind != nil && *a.SourceKind == *b.SourceKind && reflect.DeepEqual(a.Source, b.Source)
+	return a.Image.ID == b.Image.ID && a.SourceKind != nil && b.SourceKind != nil && *a.SourceKind == *b.SourceKind && reflect.DeepEqual(a.Source, b.Source) && reflect.DeepEqual(a.SelectedFromID, b.SelectedFromID)
 }
 
 func appendCoverChange(ctx context.Context, tx *sql.Tx, key string, id int64, v CoverChange) error {
@@ -228,7 +240,7 @@ func appendCoverChange(ctx context.Context, tx *sql.Tx, key string, id int64, v 
 	if v.Source != nil {
 		location, member, version, track, picture = v.Source.LocationID, v.Source.MemberID, v.Source.VersionID, v.Source.TrackID, v.Source.PictureIndex
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO cover_change("+key+",mode,image_id,source_kind,restored_from_id,changed_at,source_location_id,source_member_id,source_version_id,source_track_id,picture_index) VALUES(?,?,?,?,?,?,?,?,?,?,?)", id, v.Mode, imageID, v.SourceKind, v.RestoredFromID, associationStamp(), location, member, version, track, picture)
+	_, err = tx.ExecContext(ctx, "INSERT INTO cover_change("+key+",mode,image_id,source_kind,restored_from_id,changed_at,source_location_id,source_member_id,source_version_id,source_track_id,picture_index,selected_from_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", id, v.Mode, imageID, v.SourceKind, v.RestoredFromID, associationStamp(), location, member, version, track, picture, v.SelectedFromID)
 	return err
 }
 
