@@ -1,39 +1,13 @@
-import { useEffect, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import { useState } from "react";
+import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
-import type { Archive, ArchiveLink, Disc, FileEntry, Member, Release, Track } from "./api";
+import type { Archive, FileEntry, Member, Release } from "./api";
 import { Button, Card, Input } from "./ui";
+import { Field, Paged, Status, Table, useLoad } from "./common";
+import { ReleaseOperations, IdentityManagement } from "./release-operations";
 import "./index.css";
 
-function useLoad<T>(path: string) {
-  const [data, setData] = useState<T>();
-  const [error, setError] = useState("");
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setData(undefined);
-    setError("");
-    api<T>(path).then(value => { if (active) setData(value); }).catch(e => { if (active) setError(String(e)); });
-    return () => { active = false; };
-  }, [path, revision]);
-  return { data, error, reload: () => setRevision(v => v + 1) };
-}
-function Status({ error, loading }: { error: string; loading: boolean }) {
-  return error ? <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">{error}</p> : loading ? <p className="text-muted-foreground">正在读取…</p> : null;
-}
-function Table({ headers, rows }: { headers: string[]; rows: ReactNode[][] }) {
-  return <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b border-border text-muted-foreground">{headers.map((h, i) => <th key={i} className="px-2 py-2 font-medium">{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr className="border-b border-border last:border-0" key={i}>{row.map((cell, j) => <td key={j} className="px-2 py-2 break-all">{cell}</td>)}</tr>)}</tbody></table>{rows.length === 0 && <p className="py-3 text-muted-foreground">暂无记录</p>}</div>;
-}
-function Paged<T>({ path, id, headers, cells }: { path: string; id: (v: T) => number; headers: string[]; cells: (v: T) => ReactNode[] }) {
-  const [history, setHistory] = useState([0]);
-  const after = history[history.length - 1];
-  const result = useLoad<T[]>(path + (path.includes("?") ? "&" : "?") + "limit=50&after=" + after);
-  return <><Status error={result.error} loading={!result.data} />{result.data && <Table headers={headers} rows={result.data.map(cells)} />}<div className="mt-3 flex gap-2"><Button variant="outline" disabled={history.length === 1} onClick={() => setHistory(v => v.slice(0, -1))}>上一页</Button><Button variant="outline" disabled={!result.data || result.data.length < 50} onClick={() => { const list = result.data; if (list?.length) setHistory(v => [...v, id(list[list.length - 1])]); }}>下一页</Button><Button variant="outline" onClick={result.reload}>刷新</Button></div></>;
-}
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="block space-y-1 text-sm font-medium"><span>{label}</span>{children}</label>;
-}
 function Overview() {
   const health = useLoad<{ status: string }>("/health");
   return <Card title="管理服务"><Status error={health.error} loading={!health.data} />{health.data && <p>服务状态：{health.data.status}</p>}<p className="mt-3 text-sm text-muted-foreground">原始档案与发行资料独立管理。关联和标签录入必须由用户确认；登记观察不保证现场可播放。</p></Card>;
@@ -66,21 +40,19 @@ function ReleaseEditor({ current, done }: { current?: Release; done: (id: number
   }
   return <form onSubmit={submit} className="space-y-3"><Field label="发行版标题"><Input required value={title} onChange={e => setTitle(e.target.value)} /></Field><div className="grid gap-3 sm:grid-cols-2"><Field label="版本说明"><Input value={edition} onChange={e => setEdition(e.target.value)} /></Field><Field label="发行日期（年、月或日精度）"><Input placeholder="2021-03" value={date} onChange={e => setDate(e.target.value)} /></Field><Field label="厂牌"><Input value={label} onChange={e => setLabel(e.target.value)} /></Field><Field label="目录号"><Input value={catalog} onChange={e => setCatalog(e.target.value)} /></Field></div><Status error={error} loading={false} /><Button disabled={busy || !title.trim()} type="submit">{busy ? "提交中…" : current ? "保存" : "创建独立发行版"}</Button></form>;
 }
-function DiscTracks({ disc }: { disc: Disc }) {
-  return <div className="rounded-lg border border-border p-3"><h3 className="mb-2 font-medium">碟片 #{disc.id} · 编号 {disc.number ?? "未知"}</h3><Paged<Track> path={"/discs/" + disc.id + "/tracks"} id={v => v.id} headers={["ID", "轨号", "原始编号", "标题"]} cells={v => [v.id, v.number ?? "未知", v.raw_number ?? "—", v.title ?? "未知"]} /></div>;
-}
 function ReleaseDetail({ id, onChange }: { id: number; onChange: () => void }) {
   const detail = useLoad<Release>("/releases/" + id);
-  const discs = useLoad<Disc[]>("/releases/" + id + "/discs?limit=50");
-  const links = useLoad<ArchiveLink[]>("/releases/" + id + "/archive-links?limit=50");
-  return <div className="space-y-4"><Card title={"发行版 #" + id}><Status error={detail.error} loading={!detail.data} />{detail.data && <ReleaseEditor key={id} current={detail.data} done={() => { detail.reload(); onChange(); }} />}</Card><Card title="碟片与曲目（前 50 碟）"><Status error={discs.error} loading={!discs.data} />{discs.data && (discs.data.length ? <div className="space-y-3">{discs.data.map(d => <DiscTracks key={d.id} disc={d} />)}</div> : <p>尚未登记碟片</p>)}</Card><Card title="档案关联（前 50 条）"><Status error={links.error} loading={!links.data} />{links.data && <Table headers={["关联", "档案", "范围", "状态"]} rows={links.data.map(v => [v.id, v.archive_id, v.coverage, v.ended_at ? "已解除" : "人工确认"])} />}</Card></div>;
+  return <div className="space-y-4">
+    <Card title={"发行版 #" + id}><Status error={detail.error} loading={!detail.data} />{detail.data && <ReleaseEditor key={id} current={detail.data} done={() => { detail.reload(); onChange(); }} />}</Card>
+    {detail.data && <ReleaseOperations release={detail.data} onChange={() => { detail.reload(); onChange(); }} />}
+  </div>;
 }
 function ReleasesPage() {
   const [selected, setSelected] = useState<number | null>(null);
   const [create, setCreate] = useState(false);
   const [revision, setRevision] = useState(0);
   function updated(id: number) { setSelected(id); setCreate(false); setRevision(v => v + 1); }
-  return <div className="space-y-4"><Card title="发行版"><Button onClick={() => setCreate(v => !v)}>{create ? "取消新建" : "新建发行版"}</Button><Paged<Release> key={revision} path="/releases" id={v => v.id} headers={["ID", "标题", "版本", "日期"]} cells={v => [v.id, <Button variant="outline" onClick={() => { setSelected(v.id); setCreate(false); }}>{v.title}</Button>, v.edition ?? "—", v.release_date ?? "—"]} /></Card>{create && <Card title="新建独立发行资料"><ReleaseEditor done={updated} /></Card>}{selected !== null && !create && <ReleaseDetail key={selected} id={selected} onChange={() => setRevision(v => v + 1)} />}</div>;
+  return <div className="space-y-4"><IdentityManagement /><Card title="发行版"><Button onClick={() => setCreate(v => !v)}>{create ? "取消新建" : "新建发行版"}</Button><Paged<Release> key={revision} path="/releases" id={v => v.id} headers={["ID", "标题", "版本", "日期"]} cells={v => [v.id, <Button variant="outline" onClick={() => { setSelected(v.id); setCreate(false); }}>{v.title}</Button>, v.edition ?? "—", v.release_date ?? "—"]} /></Card>{create && <Card title="新建独立发行资料"><ReleaseEditor done={updated} /></Card>}{selected !== null && !create && <ReleaseDetail key={selected} id={selected} onChange={() => setRevision(v => v + 1)} />}</div>;
 }
 const tabs = ["概览", "原始档案", "发行版", "存储管理"] as const;
 function App() {
