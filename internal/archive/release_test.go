@@ -38,8 +38,51 @@ func TestReleaseCoreMigration(t *testing.T) {
 	}
 	var version int
 	check(t, s.db.QueryRow("SELECT max(version) FROM schema_migrations").Scan(&version))
-	if version != 8 {
+	if version != 9 {
 		t.Fatal("迁移版本错误", version)
+	}
+}
+
+func TestMetadataMigrationFromV8(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "discavium.db"))
+	check(t, err)
+	defer db.Close()
+	_, err = db.Exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)")
+	check(t, err)
+	for i, script := range []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8} {
+		_, err = db.Exec(script)
+		check(t, err)
+		sum := sha256.Sum256([]byte(script))
+		_, err = db.Exec("INSERT INTO schema_migrations VALUES(?,?)", i+1, hex.EncodeToString(sum[:]))
+		check(t, err)
+	}
+	_, err = db.Exec("INSERT INTO release(id,title,release_date,catalog_number) VALUES(42,'album','2021-03','0001'); INSERT INTO disc(id,release_id,number,raw_number) VALUES(43,42,2,'02'); INSERT INTO release_track(id,disc_id,number,raw_number,title) VALUES(44,43,3,'03','track')")
+	check(t, err)
+	check(t, db.Close())
+	s, err := Open(ctx, dir)
+	check(t, err)
+	defer s.Close()
+	r, err := s.Release(ctx, 42)
+	check(t, err)
+	if r.Title != "album" || r.Date == nil || *r.Date != "2021-03" || r.CatalogNumber == nil || *r.CatalogNumber != "0001" {
+		t.Fatal("迁移改变已有发行资料", r)
+	}
+	track, err := s.ReleaseTrack(ctx, 44)
+	check(t, err)
+	if track.DiscID != 43 || track.RawNumber == nil || *track.RawNumber != "03" {
+		t.Fatal("迁移改变已有曲目身份", track)
+	}
+	fields, err := s.MetadataFields(ctx, "release", 42)
+	check(t, err)
+	if fields.DeclaredTotal != nil || fields.Genres != nil || fields.Composers != nil || fields.Comment != nil {
+		t.Fatal("迁移虚构声明资料", fields)
+	}
+	history, err := s.MetadataChanges(ctx, "release", 42, 0, 100)
+	check(t, err)
+	if len(history) != 0 {
+		t.Fatal("迁移虚构编辑历史", history)
 	}
 }
 
