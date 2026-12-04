@@ -28,22 +28,18 @@ jobs:
       - name: 独立 FLAC 工具
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y flac
-      - name: 生成待提交的格式及依赖锁定（本轮开发）
-        if: runner.os == 'Linux'
+      - name: 检查代码格式与依赖锁定
         run: |
           set -eu
+          test -z "$(gofmt -l cmd internal)"
+          go mod verify
           go mod tidy
-          gofmt -w cmd internal
-          for f in go.mod go.sum $(find cmd internal -name '*.go' | sort); do
-            printf 'DISCAVIUM_NORMALIZED %s ' "$f"
-            base64 -w0 "$f"
-            printf '\n'
-          done
+          git diff --exit-code -- go.mod go.sum
       - name: 编译与测试
         run: |
           set -euxo pipefail
           go env GOOS GOARCH CGO_ENABLED
-          go test -mod=mod -count=1 -v ./...
-          go vet -mod=mod ./...
-          go build -mod=mod -o discavium.exe ./cmd/discavium
+          go test -mod=readonly -count=1 -v ./...
+          go vet -mod=readonly ./...
+          go build -mod=readonly -o discavium.exe ./cmd/discavium
           go version -m discavium.exe
