@@ -184,6 +184,38 @@ func TestAssociationHTTP(t *testing.T) {
 	request("DELETE", fmt.Sprintf("/api/track-asset-links/%d", asset), "", "", "1", 204)
 	request("DELETE", fmt.Sprintf("/api/track-recording-links/%d", rec), "", "", "1", 204)
 	request("GET", recPath, "", "", "", 200)
+	// 使用同一真实登记 fixture 验证标签预览、审核提交及来源凭据。
+	previewPath := fmt.Sprintf("/api/archives/%d/tag-preview", g.ID)
+	confirmPath := fmt.Sprintf("/api/archives/%d/tag-confirm", g.ID)
+	source := archive.TagSource{MemberID: members[0].ID, VersionID: files[0].VersionID}
+	previewBody, err := json.Marshal(map[string][]archive.TagSource{"sources": {source}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request("POST", previewPath, string(previewBody), "", "1", 200)
+	review := archive.ReviewedTagRelease{
+		RequestKey: "http-reviewed-request-1",
+		Release:    archive.Release{Title: "reviewed"},
+		Discs: []archive.ReviewedTagDisc{
+			{Tracks: []archive.ReviewedTagTrack{{Source: source}}},
+		},
+	}
+	body, err := json.Marshal(review)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request("POST", confirmPath, string(body), "http://evil.test", "1", 403)
+	request("POST", confirmPath, string(body), "", "", 403)
+	w = request("POST", confirmPath, string(body), "", "1", 200)
+	var result map[string]int64
+	if err = json.Unmarshal(w.Body.Bytes(), &result); err != nil || result["release_id"] <= 0 {
+		t.Fatal(w.Body.String(), err)
+	}
+	w2 := request("POST", confirmPath, string(body), "", "1", 200)
+	if w2.Body.String() != w.Body.String() {
+		t.Fatal("重试返回不同发行 ID")
+	}
+	request("GET", fmt.Sprintf("/api/releases/%d/tag-import", result["release_id"]), "", "", "", 200)
 	got, err := os.ReadFile(file)
 	if err != nil || string(got) != string(original) {
 		t.Fatal("管理请求修改原件", err)
