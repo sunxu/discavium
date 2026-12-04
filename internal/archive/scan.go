@@ -76,6 +76,9 @@ func (s *Store) scan(ctx context.Context, path string, full bool, expectedID int
 		return out, e
 	}
 	defer tx.Rollback()
+	if e = rejectVirtualMountOverlap(ctx, tx, path, rootKey); e != nil {
+		return out, e
+	}
 	rows, e := tx.QueryContext(ctx, "SELECT root_path,root_key FROM storage_location")
 	if e != nil {
 		return out, e
