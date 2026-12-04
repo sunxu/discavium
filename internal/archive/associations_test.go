@@ -126,6 +126,59 @@ func TestManualAssociations(t *testing.T) {
 	if _, err = s.ConfirmTrackAsset(ctx, track.ID, ar, m, f.VersionID); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("旧版本仍可确认", err)
 	}
+	// 新版本需明确登记新成员、重新确认；校验冲突后拒绝再确认。
+	files, err = s.List(ctx, 0, 100)
+	check(t, err)
+	if len(files) != 1 || files[0].VersionID == f.VersionID || files[0].OriginalFileID == f.OriginalFileID {
+		t.Fatal("替换后身份未分离", files)
+	}
+	replacement := files[0]
+	check(t, s.AddMember(ctx, g.ID, replacement.OriginalFileID))
+	members, err = s.Members(ctx, g.ID, 0, 100)
+	check(t, err)
+	if len(members) != 2 {
+		t.Fatal(members)
+	}
+	newMember := members[1].ID
+	newTrack, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID})
+	check(t, err)
+	newLink, err := s.ConfirmTrackAsset(ctx, newTrack.ID, ar, newMember, replacement.VersionID)
+	check(t, err)
+	baseline, err := s.VerifyFile(ctx, replacement.ID)
+	check(t, err)
+	if baseline.Outcome != "baseline" {
+		t.Fatal(baseline)
+	}
+	info, err := os.Stat(path)
+	check(t, err)
+	changed := append(append([]byte(nil), original...), 2)
+	check(t, os.WriteFile(path, changed, 0600))
+	check(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
+	conflict, err := s.VerifyFile(ctx, replacement.ID)
+	if !errors.Is(err, ErrContentConflict) || conflict.Outcome != "conflict" {
+		t.Fatal(conflict, err)
+	}
+	newRows, err := s.TrackAssetLinks(ctx, newTrack.ID, 0, 100)
+	check(t, err)
+	if len(newRows) != 1 || newRows[0].ID != newLink || newRows[0].ObservationState != "content_conflict" || newRows[0].EndedAt != nil {
+		t.Fatal("冲突未独立保留人工历史", newRows)
+	}
+	if _, err = s.ConfirmTrackAsset(ctx, newTrack.ID, ar, newMember, replacement.VersionID); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("接受冲突版本", err)
+	}
+	_, err = s.ScanRegistered(ctx, scan.StorageID, false)
+	check(t, err)
+	newRows, err = s.TrackAssetLinks(ctx, newTrack.ID, 0, 100)
+	check(t, err)
+	if len(newRows) != 1 || newRows[0].ObservationState != "content_conflict" {
+		t.Fatal("重新扫描抹去旧版本冲突", newRows)
+	}
+	check(t, s.RemoveMember(ctx, g.ID, replacement.OriginalFileID))
+	newRows, err = s.TrackAssetLinks(ctx, newTrack.ID, 0, 100)
+	check(t, err)
+	if len(newRows) != 1 || newRows[0].ObservationState != "member_ended" {
+		t.Fatal("解除成员未使关系失效", newRows)
+	}
 	check(t, s.EndArchiveRelease(ctx, ar))
 	assertState("archive_link_ended")
 	check(t, s.EndTrackAsset(ctx, link))
