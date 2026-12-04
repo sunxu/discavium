@@ -32,3 +32,12 @@ export type TagTrack = { source: TagSource; observation_state: string; fields: R
 export type TagPreview = { archive_id: number; fields: Record<string, TagField>; tracks: TagTrack[] };
 export type ReviewedTagRelease = { request_key: string; release: Omit<Release, "id">; credits: ArtistCredit[]; discs: { disc: Omit<Disc, "id" | "release_id">; tracks: { track: Omit<Track, "id" | "disc_id">; source: TagSource; credits: ArtistCredit[] }[] }[] };
 export type TagReceipt = { request_key: string; archive_id: number; release_id: number; confirmed_at: string; sources: (TagSource & { track_id: number })[] };
+
+export type MetadataKind = "release" | "disc" | "track";
+export type MetadataFields = { declared_total: number | null; genres: string[] | null; composers: string[] | null; comment: string | null };
+export type MetadataRawSource = TagSource & { track_id: number };
+export type MetadataRaw = { source: MetadataRawSource; observation_state: string; comments: string[] };
+export type MetadataSelection = { position: number; comment: string };
+export type MetadataAdoptionSource = MetadataRawSource & { selections: MetadataSelection[] };
+export type MetadataChange = { id: number; field: string; previous: unknown; value: unknown; changed_at: string; source: MetadataAdoptionSource | null };
+export type CreditHistory = ArtistCredit & { id: number; position: number; confirmed_at: string; ended_at: string | null; source: MetadataAdoptionSource | null };

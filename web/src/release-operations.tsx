@@ -4,6 +4,7 @@ import { api } from "./api";
 import type { ArchiveLink, ArtistCredit, AssetLink, Disc, RecordingLink, Release, Track } from "./api";
 import { Field, Paged, Status, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
 import { Button, Card, Input } from "./ui";
+import { MetadataPanel } from "./metadata-panel";
 
 function Submit({ busy, error, children }: { busy: boolean; error: string; children: ReactNode }) {
   return <><Status error={error} loading={false} /><Button type="submit" disabled={busy}>{busy ? "提交中…" : children}</Button></>;
@@ -91,9 +92,9 @@ function CreditsForm({ path, initial, done }: { path: string; initial: ArtistCre
     <Submit busy={mutation.busy} error={mutation.error}>确认保存署名</Submit>
   </form>;
 }
-function Credits({ path, title }: { path: string; title: string }) {
+function Credits({ path, title, onChange }: { path: string; title: string; onChange?: () => void }) {
   const result = useLoad<ArtistCredit[]>(path);
-  return <Card title={title}><Status error={result.error} loading={!result.data} />{result.data && <CreditsForm path={path} initial={result.data} done={result.reload} />}</Card>;
+  return <Card title={title}><Status error={result.error} loading={!result.data} />{result.data && <CreditsForm path={path} initial={result.data} done={() => { result.reload(); onChange?.(); }} />}</Card>;
 }
 
 function DiscEditor({ releaseID, disc, done }: { releaseID: number; disc?: Disc; done: () => void }) {
@@ -174,9 +175,11 @@ function TrackLinks({ trackID, releaseID }: { trackID: number; releaseID: number
 
 function TrackDetail({ discID, releaseID, trackID, done }: { discID: number; releaseID: number; trackID: number; done: () => void }) {
   const result = useLoad<Track>("/release-tracks/" + trackID);
+  const [creditRev, setCreditRev] = useState(0);
   return <div className="space-y-3">
     <Card title={"曲目 #" + trackID}><Status error={result.error} loading={!result.data} />{result.data && <TrackEditor discID={discID} track={result.data} done={() => { result.reload(); done(); }} />}</Card>
-    <Credits path={"/release-tracks/" + trackID + "/credits"} title="曲目署名" />
+    {result.data && <MetadataPanel kind="track" id={trackID} releaseID={releaseID} onChange={() => { result.reload(); done(); setCreditRev(v => v + 1); }} />}
+    <Credits key={creditRev} path={"/release-tracks/" + trackID + "/credits"} title="曲目署名" onChange={result.reload} />
     <TrackLinks trackID={trackID} releaseID={releaseID} />
   </div>;
 }
@@ -188,6 +191,7 @@ function DiscDetail({ discID, releaseID, done }: { discID: number; releaseID: nu
   const refresh = () => setRevision(v => v + 1);
   return <div className="space-y-3">
     <Card title={"碟片 #" + discID}><Status error={result.error} loading={!result.data} />{result.data && <DiscEditor releaseID={releaseID} disc={result.data} done={() => { result.reload(); done(); }} />}</Card>
+    {result.data && <MetadataPanel kind="disc" id={discID} releaseID={releaseID} onChange={() => { result.reload(); done(); }} />}
     <Card title="曲目">
       <Paged<Track> key={revision} path={"/discs/" + discID + "/tracks"} id={v => v.id} headers={["ID", "轨号", "原始编号", "标题"]} cells={v => [v.id, v.number ?? "未知", v.raw_number ?? "—", <Button variant="outline" onClick={() => { setTrack(v.id); setCreating(false); }}>{v.title ?? "未知"}</Button>]} />
       <Button className="mt-3" variant="outline" onClick={() => { setCreating(v => !v); setTrack(null); }}>{creating ? "取消" : "创建曲目"}</Button>
@@ -204,7 +208,7 @@ export function ReleaseOperations({ release, onChange }: { release: Release; onC
   const refresh = () => setRevision(v => v + 1);
   return <div className="space-y-4">
     <GroupEditor release={release} done={onChange} />
-    <Credits path={"/releases/" + release.id + "/credits"} title="发行版署名" />
+    <Credits path={"/releases/" + release.id + "/credits"} title="发行版署名" onChange={onChange} />
     <ArchiveLinks releaseID={release.id} done={() => setLinkRev(v => v + 1)} />
     <Card title="碟片">
       <Paged<Disc> key={revision} path={"/releases/" + release.id + "/discs"} id={v => v.id} headers={["ID", "编号", "原始编号", "操作"]} cells={v => [v.id, v.number ?? "未知", v.raw_number ?? "—", <Button variant="outline" onClick={() => { setDisc(v.id); setCreating(false); }}>碟片详情</Button>]} />
