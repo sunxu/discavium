@@ -72,18 +72,22 @@ func sampleSnapshot(root string) (map[string][32]byte, int64, error) {
 }
 
 func TestLocalArchiveAcceptance(t *testing.T) {
-	localArchiveAcceptance(t, false, false)
+	localArchiveAcceptance(t, false, false, false)
 }
 
 func TestLocalReleaseAcceptance(t *testing.T) {
-	localArchiveAcceptance(t, true, false)
+	localArchiveAcceptance(t, true, false, false)
 }
 
 func TestLocalMetadataAcceptance(t *testing.T) {
-	localArchiveAcceptance(t, true, true)
+	localArchiveAcceptance(t, true, true, false)
 }
 
-func localArchiveAcceptance(t *testing.T, withRelease, withMetadata bool) {
+func TestLocalVirtualTrackAcceptance(t *testing.T) {
+	localArchiveAcceptance(t, true, true, true)
+}
+
+func localArchiveAcceptance(t *testing.T, withRelease, withMetadata, withVirtual bool) {
 	t.Helper()
 	path := os.Getenv("DISCAVIUM_ACCEPT_ROOT")
 	if path == "" {
@@ -184,10 +188,17 @@ func localArchiveAcceptance(t *testing.T, withRelease, withMetadata bool) {
 	if metadataCheck != nil {
 		metadataCheck.verify(t, ctx, s)
 	}
+	var virtualCheck *sampleVirtualCheck
+	if withVirtual {
+		virtualCheck = acceptSampleVirtual(t, ctx, s, root, releaseCheck.receipt, metadataCheck, files)
+	}
 	after, afterSize, err := sampleSnapshot(root)
 	check(t, err)
 	if size != afterSize || !reflect.DeepEqual(before, after) {
 		t.Fatal("样本路径或字节变化")
+	}
+	if virtualCheck != nil {
+		t.Logf("LOCAL_VIRTUAL_TRACK_ACCEPTANCE_PASS tracks=%d source_bytes=%d virtual_bytes=%d independent_decode=%t frames_equal=true streaminfo_equal=true cover_bytes=true effective_tags=true source_sha256_unchanged=true", virtualCheck.tracks, virtualCheck.sourceBytes, virtualCheck.virtualBytes, virtualCheck.independentDecode)
 	}
 	if metadataCheck != nil {
 		t.Logf("LOCAL_METADATA_ACCEPTANCE_PASS files=%d bytes=%d flac=%d selected_tracks=%d discs=%d embedded=%t directory=%t raw_provenance=true inheritance=true suppression=true cover_bytes=true batch_restore=true parent_restore=true stale_rejected=true idempotent=true restart=true source_sha256_unchanged=true", len(files), size, flacs, len(releaseCheck.receipt.Sources), releaseCheck.discs, metadataCheck.embedded, metadataCheck.directory)
