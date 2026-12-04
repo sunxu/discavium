@@ -1,0 +1,159 @@
+package virtualmount
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/sunxu/discavium/internal/archive"
+)
+
+type fixtureSnapshot struct {
+	id  string
+	err error
+}
+
+func (s fixtureSnapshot) ID() string                     { return s.id }
+func (s fixtureSnapshot) Validate(context.Context) error { return s.err }
+func (s fixtureSnapshot) Files() []archive.VirtualFile   { return nil }
+func (s fixtureSnapshot) Issues() []archive.VirtualIssue { return nil }
+func (s fixtureSnapshot) Open(context.Context, string) (*archive.VirtualTrack, error) {
+	return nil, errors.New("fixture")
+}
+
+type fixtureSession struct {
+	done    chan struct{}
+	stopErr error
+	delay   bool
+	stops   int
+}
+
+func (s *fixtureSession) Done() <-chan struct{} { return s.done }
+func (s *fixtureSession) Unmount(context.Context) error {
+	s.stops++
+	if s.stopErr != nil {
+		return s.stopErr
+	}
+	if !s.delay {
+		close(s.done)
+	}
+	return nil
+}
+
+type fixtureBackend struct {
+	session *fixtureSession
+	gate    *Gate
+	err     error
+	starts  int
+}
+
+func (b *fixtureBackend) Start(_ context.Context, _ string, _ Snapshot, gate *Gate) (Session, error) {
+	b.starts++
+	if b.err != nil {
+		return nil, b.err
+	}
+	b.session, b.gate = &fixtureSession{done: make(chan struct{})}, gate
+	return b.session, nil
+}
+
+func TestSessionPublication(t *testing.T) {
+	ctx := context.Background()
+	desired := fixtureSnapshot{id: "old"}
+	b := new(fixtureBackend)
+	reserved := false
+	m := New(func(context.Context, []int64) (Snapshot, error) { return desired, nil }, func(_ context.Context, path string) (string, func() error, error) {
+		if reserved {
+			t.Fatal("double reservation")
+		}
+		reserved = true
+		return path, func() error { reserved = false; return nil }, nil
+	}, b)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(m.Mount(ctx, "fixture", []int64{1}))
+	old := b.session
+	desired.id = "new"
+	must(m.CheckPending(ctx))
+	if s := m.Status(); !s.Pending || s.Published != "old" {
+		t.Fatalf("pending status: %+v", s)
+	}
+	release, ok := b.gate.Acquire()
+	if !ok {
+		t.Fatal("open denied")
+	}
+	if err := m.Refresh(ctx); !errors.Is(err, ErrBusy) || old.stops != 0 || m.Status().Published != "old" {
+		t.Fatal("busy refresh disturbed old session", err)
+	}
+	release()
+	release()
+	old.stopErr = errors.New("normal unmount refused")
+	if err := m.Refresh(ctx); err == nil || m.Status().Published != "old" || b.starts != 1 {
+		t.Fatal("failed unmount did not retain publication")
+	}
+	release, ok = b.gate.Acquire()
+	if !ok {
+		t.Fatal("old session remained drained")
+	}
+	release()
+	old.stopErr = nil
+	b.err = errors.New("new mount refused")
+	if err := m.Refresh(ctx); err == nil {
+		t.Fatal("mount failure not reported")
+	}
+	if s := m.Status(); s.State != "unmounted" || s.Published != "" || !s.Pending || !reserved {
+		t.Fatalf("incorrect failed publication: %+v", s)
+	}
+	b.err = nil
+	must(m.Refresh(ctx))
+	if s := m.Status(); s.Published != "new" || s.Pending {
+		t.Fatalf("retry: %+v", s)
+	}
+	must(m.Refresh(ctx))
+	if b.starts != 3 {
+		t.Fatal("unchanged refresh unnecessarily restarted session")
+	}
+	must(m.Unmount(ctx))
+	if reserved || m.Status().State != "idle" {
+		t.Fatal("reservation retained after confirmed unmount")
+	}
+}
+
+func TestSessionUncertain(t *testing.T) {
+	ctx := context.Background()
+	desired := fixtureSnapshot{id: "old"}
+	b := new(fixtureBackend)
+	m := New(func(context.Context, []int64) (Snapshot, error) { return desired, nil }, func(_ context.Context, path string) (string, func() error, error) {
+		return path, func() error { return nil }, nil
+	}, b)
+	if err := m.Mount(ctx, "fixture", []int64{1}); err != nil {
+		t.Fatal(err)
+	}
+	desired.id = "new"
+	b.session.delay = true
+	c, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer cancel()
+	if err := m.Refresh(c); !errors.Is(err, ErrUncertain) {
+		t.Fatal("unconfirmed stop accepted", err)
+	}
+	if s := m.Status(); s.State != "uncertain" || s.Published != "" || !s.Pending {
+		t.Fatalf("uncertain state: %+v", s)
+	}
+	if err := m.Refresh(ctx); err == nil || b.starts != 1 {
+		t.Fatal("started a second session before confirmed stop")
+	}
+	if _, ok := b.gate.Acquire(); ok {
+		t.Fatal("unconfirmed drain reopened")
+	}
+	close(b.session.done)
+	if err := m.Refresh(ctx); err != nil || m.Status().Published != "new" {
+		t.Fatal("retry after confirmed stop failed", err)
+	}
+	if err := m.Unmount(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
