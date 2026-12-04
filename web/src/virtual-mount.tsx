@@ -1,0 +1,55 @@
+import { useState } from "react";
+import { api } from "./api";
+import type { Release } from "./api";
+import { Button, Card, Input } from "./ui";
+import { Field, Paged, Status, Table, useLoad } from "./common";
+
+type VirtualFile = { path: string; track_id: number; size: number };
+type Issue = { track_id: number; reason: string };
+type MountStatus = { state: string; path: string; release_ids: number[] | null; published_snapshot: string; pending: boolean; check_needed: boolean; closing: boolean; active: number; last_error?: string; files: VirtualFile[] | null; issues: Issue[] | null };
+type Preview = { snapshot_id: string; files: VirtualFile[]; issues: Issue[]; stats: { ready: number; unavailable: number; reused: number; recomputed: number } };
+const endpoint = "/virtual-mount";
+const states: Record<string, string> = { idle: "未挂载", mounted: "已挂载", unmounted: "待重试（路径已保留）", uncertain: "挂载状态未确认" };
+const reasons: Record<string, string> = { source_unavailable: "来源不可用", source_ambiguous: "存在多个来源", source_conflict: "来源冲突", unsupported_flac_layout: "不支持的 FLAC 结构" };
+
+function Contents({ files, issues }: { files: VirtualFile[] | null; issues: Issue[] | null }) {
+  return <><Table headers={["曲目 ID", "虚拟路径", "字节数"]} rows={(files ?? []).map(v => [v.track_id, v.path, v.size])} /><h3 className="mt-3 font-medium">未输出曲目</h3><Table headers={["曲目 ID", "原因"]} rows={(issues ?? []).map(v => [v.track_id, reasons[v.reason] ?? v.reason])} /></>;
+}
+
+export function VirtualMountPage() {
+  const result = useLoad<MountStatus>(endpoint);
+  const state = result.data;
+  const [selected, setSelected] = useState<number[]>([]);
+  const [path, setPath] = useState("");
+  const [preview, setPreview] = useState<Preview>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const ready = !!state && state.state === "idle" && !state.closing;
+  async function act(action: string, body: unknown = {}) {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      if (action === "preview") setPreview(await api<Preview>(endpoint + "/preview", "POST", body));
+      else { await api(endpoint + "/" + action, "POST", body); setPreview(undefined); }
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); result.reload(); }
+  }
+  return <div className="space-y-4">
+    <Card title="虚拟曲库挂载"><Status error={error || result.error} loading={!state || busy} />
+      {state && <div className="space-y-2"><p>状态：{states[state.state] ?? state.state}；活跃句柄及操作：{state.active}</p>{state.closing && <p>服务正在等待安全卸载。</p>}
+        <p>挂载点：{state.path || "—"}</p><p>已选发行版：{state.release_ids?.join(", ") || "—"}</p>
+        <p className="break-all">已发布快照：{state.published_snapshot || "—"}</p>
+        {state.state !== "idle" && <p>{state.check_needed ? "管理资料已操作，需检查是否待刷新" : state.pending ? "待刷新" : "上次检查无待刷新；外部变化须主动检查"}</p>}
+        {state.last_error && <p role="alert">{state.last_error}</p>}
+        <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={result.reload}>读取状态</Button><Button disabled={busy || state.closing || state.state !== "mounted"} onClick={() => act("check")}>检查待刷新</Button><Button disabled={busy || state.closing || !["mounted", "unmounted"].includes(state.state)} onClick={() => act("refresh")}>安全重挂载 / 重试</Button><Button variant="outline" disabled={busy || state.state === "idle"} onClick={() => act("unmount")}>正常卸载</Button></div>
+      </div>}
+    </Card>
+    {ready && <Card title="明确选择挂载范围"><p className="text-sm text-muted-foreground">仅输出具有已确认固定音频来源的曲目。Linux/macOS 使用已存在的空绝对目录；Windows 使用不存在的目录路径。不可与原件根或管理目录重叠。</p>
+      <Paged<Release> path="/releases" id={v => v.id} headers={["选择", "发行版", "版本"]} cells={v => [<input aria-label={"选择挂载发行版 #" + v.id} type="checkbox" checked={selected.includes(v.id)} disabled={busy || (!selected.includes(v.id) && selected.length >= 100)} onChange={e => { setSelected(ids => e.target.checked ? [...ids, v.id] : ids.filter(id => id !== v.id)); setPreview(undefined); }} />, v.title, v.edition ?? "—"]} />
+      <p className="my-2">已选 {selected.length}/100 个发行版：{selected.join(", ")}</p><Field label="挂载绝对路径"><Input value={path} disabled={busy} onChange={e => setPath(e.target.value)} /></Field>
+      <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !selected.length} onClick={() => act("preview", { release_ids: selected })}>预览虚拟文件</Button><Button disabled={busy || !selected.length || !path.trim()} onClick={() => act("mount", { path, release_ids: selected })}>确认只读挂载</Button></div>
+    </Card>}
+    {ready && preview && <Card title="候选虚拟文件（未发布）"><p>可用 {preview.stats.ready}；不可用 {preview.stats.unavailable}；复用属性 {preview.stats.reused}；重新计算 {preview.stats.recomputed}</p><Contents files={preview.files} issues={preview.issues} /></Card>}
+    {state?.state === "mounted" && <Card title="当前已发布虚拟文件"><Contents files={state.files} issues={state.issues} /></Card>}
+  </div>;
+}
