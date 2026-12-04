@@ -39,7 +39,7 @@ export type MetadataRawSource = TagSource & { track_id: number };
 export type MetadataRaw = { source: MetadataRawSource; observation_state: string; comments: string[] };
 export type MetadataSelection = { position: number; comment: string };
 export type MetadataAdoptionSource = MetadataRawSource & { selections: MetadataSelection[] };
-export type MetadataChange = { id: number; field: string; previous: unknown; value: unknown; changed_at: string; source: MetadataAdoptionSource | null };
+export type MetadataChange = { id: number; field: string; previous: unknown; value: unknown; changed_at: string; source: MetadataAdoptionSource | null; restored_from_id: number | null; restore_side: "value" | "baseline" | null };
 export type CreditHistory = ArtistCredit & { id: number; position: number; confirmed_at: string; ended_at: string | null; source: MetadataAdoptionSource | null };
 
 export type EffectiveField = { field: string; owner_kind: MetadataKind; owner_id: number; owner_field: string; state: string; mode: string; owner_mode: string; managed: unknown; value: unknown; inherited: boolean; origin: string; change_id?: number; source?: MetadataAdoptionSource; credit_evidence?: CreditHistory[] };

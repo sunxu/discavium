@@ -102,8 +102,11 @@ func adoptedValue(kind, field string, comments []string, selections []MetadataRa
 	return value, nil
 }
 
-// 复用核心及新增字段的事务写入函数，业务值仍只存于所属实体。
-func applyAdoptedValue(ctx context.Context, tx *sql.Tx, kind string, id int64, field string, value any) error {
+// 采用与恢复共用类型化字段写入，业务值仍只存于所属实体。
+func applyMetadataValue(ctx context.Context, tx *sql.Tx, kind string, id int64, field string, value json.RawMessage) error {
+	if !validMetadataMode(kind, field, "default") || field == "credits" {
+		return ErrInvalidReleaseData
+	}
 	switch field {
 	case "declared_total", "genres", "composers", "comment":
 		scope, err := metadataTarget(kind)
@@ -114,17 +117,19 @@ func applyAdoptedValue(ctx context.Context, tx *sql.Tx, kind string, id int64, f
 		if err != nil {
 			return err
 		}
+		var target any
 		switch field {
 		case "declared_total":
-			n := value.(int64)
-			v.DeclaredTotal = &n
+			target = &v.DeclaredTotal
 		case "genres":
-			v.Genres = value.([]string)
+			target = &v.Genres
 		case "composers":
-			v.Composers = value.([]string)
+			target = &v.Composers
 		case "comment":
-			text := value.(string)
-			v.Comment = &text
+			target = &v.Comment
+		}
+		if err = json.Unmarshal(value, target); err != nil {
+			return ErrInvalidReleaseData
 		}
 		return setMetadataFieldsTx(ctx, tx, kind, id, v)
 	}
@@ -134,17 +139,24 @@ func applyAdoptedValue(ctx context.Context, tx *sql.Tx, kind string, id int64, f
 		if err != nil {
 			return err
 		}
-		text := value.(string)
+		var target any
 		switch field {
 		case "title":
-			v.Title = text
+			// json null 不得被解释为保持原必填标题。
+			v.Title = ""
+			target = &v.Title
+		case "edition":
+			target = &v.Edition
 		case "release_date":
-			v.Date = &text
+			target = &v.Date
 		case "label":
-			v.Label = &text
+			target = &v.Label
 		case "catalog_number":
-			v.CatalogNumber = &text
+			target = &v.CatalogNumber
 		default:
+			return ErrInvalidReleaseData
+		}
+		if err = json.Unmarshal(value, target); err != nil {
 			return ErrInvalidReleaseData
 		}
 		return updateReleaseTx(ctx, tx, v)
@@ -153,14 +165,16 @@ func applyAdoptedValue(ctx context.Context, tx *sql.Tx, kind string, id int64, f
 		if err != nil {
 			return err
 		}
+		var target any
 		switch field {
 		case "number":
-			n := value.(int64)
-			v.Number = &n
+			target = &v.Number
 		case "raw_number":
-			text := value.(string)
-			v.RawNumber = &text
+			target = &v.RawNumber
 		default:
+			return ErrInvalidReleaseData
+		}
+		if err = json.Unmarshal(value, target); err != nil {
 			return ErrInvalidReleaseData
 		}
 		return updateDiscTx(ctx, tx, v)
@@ -169,17 +183,18 @@ func applyAdoptedValue(ctx context.Context, tx *sql.Tx, kind string, id int64, f
 		if err != nil {
 			return err
 		}
+		var target any
 		switch field {
 		case "number":
-			n := value.(int64)
-			v.Number = &n
+			target = &v.Number
 		case "raw_number":
-			text := value.(string)
-			v.RawNumber = &text
+			target = &v.RawNumber
 		case "title":
-			text := value.(string)
-			v.Title = &text
+			target = &v.Title
 		default:
+			return ErrInvalidReleaseData
+		}
+		if err = json.Unmarshal(value, target); err != nil {
 			return ErrInvalidReleaseData
 		}
 		return updateReleaseTrackTx(ctx, tx, v)
@@ -208,31 +223,46 @@ func (s *Store) AdoptMetadata(ctx context.Context, kind string, id int64, input 
 	if err != nil {
 		return err
 	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if err = applyMetadataEvidenceTx(ctx, tx, kind, scope, id, input.Field, encoded, &source, nil, nil); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// 仅写入本次产生的历史行，原历史不可覆写。恢复引用与原始来源是独立证据。
+func applyMetadataEvidenceTx(ctx context.Context, tx *sql.Tx, kind string, scope metadataScope, id int64, field string, value json.RawMessage, source *MetadataAdoptionSource, restoredFrom *int64, restoreSide *string) error {
 	query := "SELECT " + metadataChangeColumns + " FROM metadata_change WHERE " + scope.key + "=? AND field=? ORDER BY id DESC LIMIT 1"
-	before, err := scanMetadataChange(tx.QueryRowContext(ctx, query, id, input.Field))
+	before, err := scanMetadataChange(tx.QueryRowContext(ctx, query, id, field))
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if err = applyAdoptedValue(ctx, tx, kind, id, input.Field, value); err != nil {
+	mode, err := readMetadataMode(ctx, tx, scope.key, id, field)
+	if err != nil {
 		return err
 	}
-	after, err := scanMetadataChange(tx.QueryRowContext(ctx, query, id, input.Field))
+	if err = applyMetadataValue(ctx, tx, kind, id, field, value); err != nil {
+		return err
+	}
+	after, err := scanMetadataChange(tx.QueryRowContext(ctx, query, id, field))
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if err = setMetadataModeTx(ctx, tx, scope.key, id, input.Field, "default"); err != nil {
+	if err = setMetadataModeTx(ctx, tx, scope.key, id, field, "default"); err != nil {
 		return err
 	}
 	if after.ID == before.ID {
-		// 相同业务值但不同来源仍是一次来源变更；同源重复提交不新增历史。
-		if reflect.DeepEqual(before.Source, &source) {
-			return tx.Commit()
+		// 同值同来源且无状态改变是幂等操作；不同来源须追加事件。
+		if reflect.DeepEqual(before.Source, source) && before.ID > 0 && (restoredFrom == nil || mode == "default") {
+			return nil
 		}
-		encoded, err := json.Marshal(value)
-		if err != nil {
-			return err
+		if before.ID == 0 && source == nil {
+			return nil
 		}
-		result, err := tx.ExecContext(ctx, "INSERT INTO metadata_change("+scope.key+",field,previous_json,value_json,changed_at) VALUES(?,?,?,?,?)", id, input.Field, string(encoded), string(encoded), associationStamp())
+		result, err := tx.ExecContext(ctx, "INSERT INTO metadata_change("+scope.key+",field,previous_json,value_json,changed_at) VALUES(?,?,?,?,?)", id, field, string(value), string(value), associationStamp())
 		if err != nil {
 			return err
 		}
@@ -241,18 +271,20 @@ func (s *Store) AdoptMetadata(ctx context.Context, kind string, id int64, input 
 			return err
 		}
 	}
-	selections, err := json.Marshal(source.Selections)
+	var track, member, version any
+	var selections any
+	if source != nil {
+		encoded, err := json.Marshal(source.Selections)
+		if err != nil {
+			return err
+		}
+		track, member, version, selections = source.TrackID, source.MemberID, source.VersionID, string(encoded)
+	}
+	result, err := tx.ExecContext(ctx, "UPDATE metadata_change SET source_track_id=?,source_member_id=?,source_version_id=?,source_selections_json=?,restored_from_id=?,restore_side=? WHERE id=?", track, member, version, selections, restoredFrom, restoreSide, after.ID)
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, "UPDATE metadata_change SET source_track_id=?,source_member_id=?,source_version_id=?,source_selections_json=? WHERE id=?", source.TrackID, source.MemberID, source.VersionID, string(selections), after.ID)
-	if err != nil {
-		return err
-	}
-	if err = releaseUpdateResult(result); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return releaseUpdateResult(result)
 }
 
 func readAdoptableRawTags(ctx context.Context, tx *sql.Tx, kind string, id int64, source MetadataRawSource) (MetadataRawTags, error) {

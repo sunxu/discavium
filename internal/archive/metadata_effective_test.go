@@ -231,3 +231,98 @@ func TestMetadataModes(t *testing.T) {
 		t.Fatal("重启丢失投影状态")
 	}
 }
+
+func TestMetadataRestore(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s, err := Open(ctx, dir)
+	check(t, err)
+	defer func() { s.Close() }()
+	r, err := s.CreateRelease(ctx, Release{Title: "baseline"})
+	check(t, err)
+	other, err := s.CreateRelease(ctx, Release{Title: "other"})
+	check(t, err)
+	r.Title = "edited"
+	check(t, s.UpdateRelease(ctx, r))
+	history, err := s.MetadataChanges(ctx, "release", r.ID, 0, 100)
+	check(t, err)
+	first := history[0].ID
+	input := MetadataRestoreRequest{HistoryID: first, Side: "baseline"}
+	if err = s.RestoreMetadata(ctx, "release", other.ID, input); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("跨发行恢复", err)
+	}
+	check(t, s.SetMetadataMode(ctx, "release", r.ID, MetadataModeRequest{Field: "title", Mode: "cleared"}))
+	check(t, s.RestoreMetadata(ctx, "release", r.ID, input))
+	check(t, s.RestoreMetadata(ctx, "release", r.ID, input))
+	actual, err := s.Release(ctx, r.ID)
+	check(t, err)
+	if actual.Title != "baseline" {
+		t.Fatal(actual)
+	}
+	v, err := s.EffectiveMetadata(ctx, "release", r.ID)
+	check(t, err)
+	if field := effectiveByField(t, v, "album_title"); field.Mode != "default" || string(field.Value) != "\"baseline\"" {
+		t.Fatal("恢复未退出清除", field)
+	}
+	history, err = s.MetadataChanges(ctx, "release", r.ID, 0, 100)
+	check(t, err)
+	if len(history) != 2 || history[1].RestoredFromID == nil || *history[1].RestoredFromID != first || history[1].RestoreSide == nil || *history[1].RestoreSide != "baseline" || history[1].Source != nil {
+		t.Fatal("恢复审计或幂等错误", history)
+	}
+	input.Side = "value"
+	check(t, s.RestoreMetadata(ctx, "release", r.ID, input))
+	actual, err = s.Release(ctx, r.ID)
+	check(t, err)
+	if actual.Title != "edited" {
+		t.Fatal(actual)
+	}
+	one, two := int64(1), int64(2)
+	d, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID})
+	check(t, err)
+	check(t, s.SetMetadataFields(ctx, "disc", d.ID, MetadataFields{DeclaredTotal: &one}))
+	check(t, s.SetMetadataFields(ctx, "disc", d.ID, MetadataFields{DeclaredTotal: &two}))
+	tr, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &two})
+	check(t, err)
+	dh, err := s.MetadataChanges(ctx, "disc", d.ID, 0, 100)
+	check(t, err)
+	check(t, s.SetMetadataMode(ctx, "disc", d.ID, MetadataModeRequest{Field: "declared_total", Mode: "cleared"}))
+	if err = s.RestoreMetadata(ctx, "disc", d.ID, MetadataRestoreRequest{HistoryID: dh[0].ID, Side: "value"}); err == nil {
+		t.Fatal("恢复冲突总数")
+	}
+	after, err := s.MetadataChanges(ctx, "disc", d.ID, 0, 100)
+	check(t, err)
+	dv, err := s.EffectiveMetadata(ctx, "disc", d.ID)
+	check(t, err)
+	if !reflect.DeepEqual(dh, after) || effectiveByField(t, dv, "track_total").Mode != "cleared" {
+		t.Fatal("冲突恢复污染历史或状态", after)
+	}
+	check(t, s.RestoreMetadata(ctx, "disc", d.ID, MetadataRestoreRequest{HistoryID: dh[1].ID, Side: "baseline"}))
+	df, err := s.MetadataFields(ctx, "disc", d.ID)
+	check(t, err)
+	if df.DeclaredTotal != nil {
+		t.Fatal("基线未知值丢失", df)
+	}
+	check(t, s.SetMetadataFields(ctx, "track", tr.ID, MetadataFields{Genres: []string{}}))
+	th, err := s.MetadataChanges(ctx, "track", tr.ID, 0, 100)
+	check(t, err)
+	check(t, s.RestoreMetadata(ctx, "track", tr.ID, MetadataRestoreRequest{HistoryID: th[0].ID, Side: "baseline"}))
+	tf, err := s.MetadataFields(ctx, "track", tr.ID)
+	check(t, err)
+	if tf.Genres != nil {
+		t.Fatal("未知与空列表混淆", tf)
+	}
+	check(t, s.RestoreMetadata(ctx, "track", tr.ID, MetadataRestoreRequest{HistoryID: th[0].ID, Side: "value"}))
+	tf, err = s.MetadataFields(ctx, "track", tr.ID)
+	check(t, err)
+	if tf.Genres == nil || len(tf.Genres) != 0 {
+		t.Fatal("空列表恢复错误", tf)
+	}
+	check(t, s.Close())
+	s, err = Open(ctx, dir)
+	check(t, err)
+	history, err = s.MetadataChanges(ctx, "release", r.ID, 0, 100)
+	check(t, err)
+	if len(history) != 3 || history[2].RestoredFromID == nil || *history[2].RestoredFromID != first || string(history[2].Value) != "\"edited\"" {
+		t.Fatal("重启丢失恢复审计", history)
+	}
+}
