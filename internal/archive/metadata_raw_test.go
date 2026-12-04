@@ -12,14 +12,14 @@ import (
 
 func TestMetadataRawScope(t *testing.T) {
 	ctx := context.Background()
-	root := t.TempDir()
-	tags := []string{"ALBUM=original", "genre=Folk", "GENRE=Folk", "CUSTOM=001", "TITLE=track"}
+	root, data := t.TempDir(), t.TempDir()
+	tags := []string{"ALBUM=original", "genre=Folk", "GENRE=Folk", "CUSTOM=001", "TITLE=track", "ALBUMARTIST=Actual", "albumartist=Actual", "ARTIST=Solo"}
 	original := tagFixture(t, tags)
 	file := filepath.Join(root, "track.flac")
 	check(t, os.WriteFile(file, original, 0600))
-	s, err := Open(ctx, t.TempDir())
+	s, err := Open(ctx, data)
 	check(t, err)
-	defer s.Close()
+	defer func() { s.Close() }()
 	scan, err := s.Scan(ctx, root, false)
 	check(t, err)
 	files, err := s.List(ctx, 0, 100)
@@ -99,6 +99,59 @@ func TestMetadataRawScope(t *testing.T) {
 	if release.Title != "original" {
 		t.Fatal("未采用核心字段", release)
 	}
+	artist, err := s.CreateArtist(ctx, Artist{Name: "Canonical"})
+	check(t, err)
+	another, err := s.CreateArtist(ctx, Artist{Name: "Canonical"})
+	check(t, err)
+	credit := CreditAdoption{Position: 1, Credit: ArtistCredit{ArtistID: artist.ID, CreditedName: "Actual"}, Source: MetadataAdoptionSource{MetadataRawSource: rawSource, Selections: []MetadataRawSelection{{Position: 5, Comment: tags[5]}}}}
+	check(t, s.AdoptCredit(ctx, "release", id, credit))
+	check(t, s.AdoptCredit(ctx, "release", id, credit))
+	creditHistory, err := s.CreditHistory(ctx, "release", id, 0, 100)
+	check(t, err)
+	if len(creditHistory) != 1 || creditHistory[0].ArtistID != artist.ID || !reflect.DeepEqual(creditHistory[0].Source, &credit.Source) {
+		t.Fatal("署名来源或幂等错误", creditHistory)
+	}
+	credit.Source.Selections = []MetadataRawSelection{{Position: 6, Comment: tags[6]}}
+	check(t, s.AdoptCredit(ctx, "release", id, credit))
+	check(t, s.AdoptCredit(ctx, "release", id, credit))
+	creditHistory, err = s.CreditHistory(ctx, "release", id, 0, 100)
+	check(t, err)
+	if len(creditHistory) != 2 || creditHistory[0].EndedAt == nil || creditHistory[0].Source.Selections[0].Position != 5 || creditHistory[1].EndedAt != nil || !reflect.DeepEqual(creditHistory[1].Source, &credit.Source) {
+		t.Fatal("相同署名不同来源未保留历史", creditHistory)
+	}
+	activeID := creditHistory[1].ID
+	check(t, s.SetReleaseCredits(ctx, id, []ArtistCredit{credit.Credit, {ArtistID: another.ID, CreditedName: "Other"}}))
+	creditHistory, err = s.CreditHistory(ctx, "release", id, 0, 100)
+	check(t, err)
+	if len(creditHistory) != 3 || creditHistory[1].ID != activeID || creditHistory[1].EndedAt != nil || creditHistory[1].Source == nil || creditHistory[2].Source != nil {
+		t.Fatal("普通编辑破坏未改动署名来源", creditHistory)
+	}
+	invalid := credit
+	invalid.Credit.ArtistID = 999999
+	if err = s.AdoptCredit(ctx, "release", id, invalid); err == nil {
+		t.Fatal("接受不存在的艺术家")
+	}
+	invalid = credit
+	invalid.Credit.CreditedName = "different"
+	if err = s.AdoptCredit(ctx, "release", id, invalid); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("接受错误署名文字", err)
+	}
+	invalid = credit
+	invalid.Position = 4
+	if err = s.AdoptCredit(ctx, "release", id, invalid); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("接受非连续署名位置", err)
+	}
+	trackCredit := CreditAdoption{Position: 1, Credit: ArtistCredit{ArtistID: another.ID, CreditedName: "Solo"}, Source: MetadataAdoptionSource{MetadataRawSource: rawSource, Selections: []MetadataRawSelection{{Position: 7, Comment: tags[7]}}}}
+	check(t, s.AdoptCredit(ctx, "track", trackID, trackCredit))
+	if err = s.AdoptCredit(ctx, "release", id, trackCredit); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("曲目署名误作发行版署名", err)
+	}
+	check(t, s.SetReleaseCredits(ctx, id, []ArtistCredit{{ArtistID: artist.ID, CreditedName: "Manual"}, {ArtistID: another.ID, CreditedName: "Other"}}))
+	creditHistory, err = s.CreditHistory(ctx, "release", id, 0, 100)
+	check(t, err)
+	if len(creditHistory) != 4 || creditHistory[1].EndedAt == nil || creditHistory[1].Source == nil || creditHistory[2].EndedAt != nil || creditHistory[3].Source != nil {
+		t.Fatal("人工修改或失败事务污染历史", creditHistory)
+	}
 	other, err := s.CreateRelease(ctx, Release{Title: "reviewed"})
 	check(t, err)
 	if _, err = s.MetadataRawTags(ctx, "release", other.ID, rawSource); !errors.Is(err, ErrReleaseConflict) {
@@ -106,6 +159,9 @@ func TestMetadataRawScope(t *testing.T) {
 	}
 	if err = s.AdoptMetadata(ctx, "release", other.ID, adopt); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("跨发行采用来源", err)
+	}
+	if err = s.AdoptCredit(ctx, "release", other.ID, credit); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("跨发行采用署名", err)
 	}
 	// 独立发行只有明确关联后才可读取同一版本，不继承其他发行的来源凭据。
 	otherDisc, err := s.CreateDisc(ctx, Disc{ReleaseID: other.ID})
@@ -154,6 +210,22 @@ func TestMetadataRawScope(t *testing.T) {
 	}
 	if got.Observation == "observed_unverified" || !reflect.DeepEqual(got.Comments, tags) {
 		t.Fatal("历史观察或原始标签改变", got)
+	}
+	if err = s.AdoptCredit(ctx, "track", trackID, trackCredit); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("旧版本仍可新采用署名", err)
+	}
+	check(t, s.Close())
+	s, err = Open(ctx, data)
+	check(t, err)
+	persisted, err := s.CreditHistory(ctx, "release", id, 0, 100)
+	check(t, err)
+	if !reflect.DeepEqual(persisted, creditHistory) {
+		t.Fatal("重启丢失署名历史", persisted)
+	}
+	trackHistory, err := s.CreditHistory(ctx, "track", trackID, 0, 100)
+	check(t, err)
+	if len(trackHistory) != 1 || !reflect.DeepEqual(trackHistory[0].Source, &trackCredit.Source) || trackHistory[0].ArtistID != another.ID {
+		t.Fatal("重启丢失独立曲目署名来源", trackHistory)
 	}
 }
 
