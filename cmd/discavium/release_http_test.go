@@ -85,6 +85,8 @@ func TestReleaseManagementHTTP(t *testing.T) {
 	request("POST", path+"/1/metadata/parent-preview", `{"kind":"release","parent_id":999,"field":"title","operation":"cleared"}`, host, "", "1", media, 409)
 	request("POST", path+"/1/metadata/parent-confirm", "null", host, "", "", media, 403)
 	request("POST", path+"/1/metadata/parent-confirm", "null", host, "", "1", media, 400)
+	request("GET", path+"/1/metadata/batches", "", host, "", "", "", 200)
+	request("GET", path+"/1/metadata/batches?after=-1", "", host, "", "", "", 400)
 	metadataPath := path + "/1/metadata"
 	metadataBody := `{"declared_total":1,"genres":["Folk","Rock"]}`
 	request("PUT", metadataPath, metadataBody, host, "", "", media, 403)

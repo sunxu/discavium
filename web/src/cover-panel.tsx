@@ -7,7 +7,7 @@ import { Button, Card, Input } from "./ui";
 const modes = { default: "默认规则", selected: "独立封面", cleared: "明确清除" };
 function evidence(v: CoverChange) {
   const names: Record<string, string> = { upload: "本地上传", embedded: "FLAC 内嵌图", directory: "登记目录图" };
-  return <div>{v.source_kind ? names[v.source_kind] ?? v.source_kind : "—"}{v.source && <p>位置 #{v.source.location_id} · 成员 #{v.source.archive_member_id} · 版本 #{v.source.content_version_id}{v.source.track_id != null && " · 曲目 #" + v.source.track_id}{v.source.picture_index != null && " · 图片 #" + v.source.picture_index}</p>}{v.restored_from_id != null && <p>恢复封面历史 #{v.restored_from_id}</p>}</div>;
+  return <div>{v.source_kind ? names[v.source_kind] ?? v.source_kind : "—"}{v.source && <p>位置 #{v.source.location_id} · 成员 #{v.source.archive_member_id} · 版本 #{v.source.content_version_id}{v.source.track_id != null && " · 曲目 #" + v.source.track_id}{v.source.picture_index != null && " · 图片 #" + v.source.picture_index}</p>}{v.restored_from_id != null && <p>恢复封面历史 #{v.restored_from_id}</p>}{v.selected_from_id != null && <p>选择发行版封面历史 #{v.selected_from_id}</p>}</div>;
 }
 
 function EmbeddedChoices({ source, adopt, busy }: { source: CoverSource; adopt: (v: CoverSource) => void; busy: boolean }) {
