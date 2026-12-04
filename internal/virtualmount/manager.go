@@ -1,0 +1,255 @@
+package virtualmount
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sync"
+
+	"github.com/sunxu/discavium/internal/archive"
+)
+
+var (
+	ErrBusy      = errors.New("挂载正在使用，拒绝卸载或刷新")
+	ErrState     = errors.New("当前挂载状态不允许此操作")
+	ErrUncertain = errors.New("挂载状态未确认，禁止启动新会话")
+)
+
+// Snapshot is immutable; Validate checks whether a prepared candidate is
+// still eligible for publication against current management data.
+type Snapshot interface {
+	ID() string
+	Validate(context.Context) error
+	Files() []archive.VirtualFile
+	Issues() []archive.VirtualIssue
+	Open(context.Context, string) (*archive.VirtualTrack, error)
+}
+
+type Prepare func(context.Context, []int64) (Snapshot, error)
+
+// Reserve must exclusively protect the mount path against scanning and other
+// mount sessions, until release succeeds after confirmed unmount.
+type Reserve func(context.Context, string) (canonical string, release func() error, err error)
+
+// Backend.Start must return a ready session, or an error. If cleanup of a
+// partial start is unconfirmed it MUST also return the session for tracking.
+type Backend interface {
+	Start(context.Context, string, Snapshot, *Gate) (Session, error)
+}
+
+// Unmount must use normal, non-forced unmount. On failure, return ErrUncertain
+// if the old session cannot be confirmed intact. Done closes only once the
+// serving session has actually stopped; never on mere initiation of unmount.
+type Session interface {
+	Unmount(context.Context) error
+	Done() <-chan struct{}
+}
+
+type Status struct {
+	State      string  `json:"state"`
+	Path       string  `json:"path"`
+	ReleaseIDs []int64 `json:"release_ids"`
+	Published  string  `json:"published_snapshot"`
+	Pending    bool    `json:"pending"`
+	Active     int     `json:"active"`
+	LastError  string  `json:"last_error,omitempty"`
+}
+
+type Manager struct {
+	mu      sync.Mutex
+	prepare Prepare
+	reserve Reserve
+	backend Backend
+	status  Status
+	release func() error
+	session Session
+	gate    *Gate
+	// Retained only until replacement succeeds or the configuration is cleared.
+	previous Snapshot
+}
+
+func New(prepare Prepare, reserve Reserve, backend Backend) *Manager {
+	return &Manager{prepare: prepare, reserve: reserve, backend: backend, status: Status{State: "idle"}}
+}
+
+func stopped(s Session) bool {
+	select {
+	case <-s.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+func (m *Manager) reconcile() {
+	if m.session != nil && stopped(m.session) {
+		m.session, m.gate = nil, nil
+		m.status.State, m.status.Published, m.status.Pending = "unmounted", "", true
+	}
+}
+
+func (m *Manager) Status() Status {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reconcile()
+	out := m.status
+	out.ReleaseIDs = slices.Clone(out.ReleaseIDs)
+	if m.gate != nil {
+		out.Active = m.gate.Active()
+	}
+	return out
+}
+
+func (m *Manager) fail(err error) error {
+	m.status.LastError = err.Error()
+	return err
+}
+
+func (m *Manager) Mount(ctx context.Context, path string, releases []int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reconcile()
+	if m.status.State != "idle" {
+		return ErrState
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	candidate, err := m.prepare(ctx, slices.Clone(releases))
+	if err != nil {
+		return err
+	}
+	canonical, release, err := m.reserve(ctx, path)
+	if err != nil {
+		return err
+	}
+	m.release = release
+	m.status = Status{State: "unmounted", Path: canonical, ReleaseIDs: slices.Clone(releases), Pending: true}
+	return m.start(ctx, candidate)
+}
+
+// Refresh also retries after an unsuccessful mount or external unmount.
+// It always prepares current data, rather than blindly publishing a stale
+// candidate. A busy or failed normal unmount preserves the old publication.
+func (m *Manager) Refresh(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reconcile()
+	if m.status.State != "mounted" && m.status.State != "unmounted" {
+		return ErrState
+	}
+	m.status.Pending = true
+	candidate, err := m.prepare(ctx, slices.Clone(m.status.ReleaseIDs))
+	if err != nil {
+		return m.fail(err)
+	}
+	if err = candidate.Validate(ctx); err != nil {
+		return m.fail(err)
+	}
+	if m.session != nil && candidate.ID() == m.status.Published {
+		m.status.Pending, m.status.LastError = false, ""
+		return nil
+	}
+	if err = m.stop(ctx); err != nil {
+		return m.fail(err)
+	}
+	return m.start(ctx, candidate)
+}
+
+// CheckPending compares current prepared output without publishing it.
+// Called explicitly by management status/preview; no background polling.
+func (m *Manager) CheckPending(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reconcile()
+	if m.status.State != "mounted" {
+		return ErrState
+	}
+	candidate, err := m.prepare(ctx, slices.Clone(m.status.ReleaseIDs))
+	if err != nil {
+		m.status.Pending = true
+		return m.fail(err)
+	}
+	m.status.Pending = candidate.ID() != m.status.Published
+	return nil
+}
+
+func (m *Manager) start(ctx context.Context, candidate Snapshot) error {
+	if err := candidate.Validate(ctx); err != nil {
+		return m.fail(err)
+	}
+	if err := ctx.Err(); err != nil {
+		return m.fail(err)
+	}
+	gate := new(Gate)
+	session, err := m.backend.Start(ctx, m.status.Path, candidate, gate)
+	if err != nil || session == nil {
+		if err == nil {
+			err = ErrUncertain
+		}
+		if session != nil && !stopped(session) {
+			gate.seal()
+			m.session, m.gate = session, gate
+			m.status.State = "uncertain"
+			err = errors.Join(err, ErrUncertain)
+		}
+		return m.fail(err)
+	}
+	if stopped(session) {
+		return m.fail(ErrUncertain)
+	}
+	m.session, m.gate, m.previous = session, gate, candidate
+	m.status.State, m.status.Published, m.status.Pending, m.status.LastError = "mounted", candidate.ID(), false, ""
+	return nil
+}
+
+func (m *Manager) stop(ctx context.Context) error {
+	if m.session == nil {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if m.status.State == "uncertain" {
+		return ErrUncertain
+	}
+	if !m.gate.drain() {
+		return ErrBusy
+	}
+	if err := m.session.Unmount(ctx); err != nil {
+		if stopped(m.session) {
+			m.reconcile()
+		} else if errors.Is(err, ErrUncertain) {
+			m.status.State, m.status.Published = "uncertain", ""
+		} else {
+			m.gate.resume()
+		}
+		return err
+	}
+	select {
+	case <-m.session.Done():
+		m.reconcile()
+		return nil
+	case <-ctx.Done():
+		m.status.State, m.status.Published = "uncertain", ""
+		return errors.Join(ErrUncertain, ctx.Err())
+	}
+}
+
+func (m *Manager) Unmount(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reconcile()
+	if m.status.State == "idle" {
+		return nil
+	}
+	if err := m.stop(ctx); err != nil {
+		return m.fail(err)
+	}
+	if err := m.release(); err != nil {
+		return m.fail(err)
+	}
+	m.release, m.previous = nil, nil
+	m.status = Status{State: "idle"}
+	return nil
+}
