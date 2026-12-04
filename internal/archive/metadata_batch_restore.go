@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"reflect"
 )
 
 func batchValueHistory(ctx context.Context, tx *sql.Tx, trackID int64, field string, id *int64) (MetadataChange, error) {
@@ -62,6 +63,15 @@ func (s *Store) RestoreMetadataBatch(ctx context.Context, releaseID, batchID int
 		if err != nil {
 			return out, err
 		}
+		if field == "credits" {
+			state, _, err := readBatchCreditState(ctx, tx, "track", item.TrackID)
+			if err != nil {
+				return out, err
+			}
+			if !reflect.DeepEqual(state, item.AfterCredits) || item.BeforeCredits == nil {
+				return out, ErrReleaseConflict
+			}
+		}
 		valueID, modeID, err := latestBatchHistory(ctx, tx, item.TrackID, field)
 		if err != nil {
 			return out, err
@@ -77,6 +87,11 @@ func (s *Store) RestoreMetadataBatch(ctx context.Context, releaseID, batchID int
 	for _, item := range out.Items {
 		if !item.Changed {
 			continue
+		}
+		if field == "credits" && !reflect.DeepEqual(item.BeforeCredits, item.AfterCredits) {
+			if err = restoreCreditsTx(ctx, tx, "track", item.TrackID, CreditRestoreRequest{HistoryIDs: item.BeforeCredits.ActiveIDs}); err != nil {
+				return out, err
+			}
 		}
 		if batchHistoryID(item.BeforeValueID) != batchHistoryID(item.AfterValueID) {
 			after, err := batchValueHistory(ctx, tx, item.TrackID, field, item.AfterValueID)
@@ -115,7 +130,18 @@ func (s *Store) RestoreMetadataBatch(ctx context.Context, releaseID, batchID int
 		if batchHistoryID(modeID) == batchHistoryID(item.AfterModeID) {
 			modeID = nil
 		}
-		if _, err = tx.ExecContext(ctx, "UPDATE metadata_batch_item SET restore_value_id=?,restore_mode_id=? WHERE batch_id=? AND track_id=?", valueID, modeID, batchID, item.TrackID); err != nil {
+		var restoredCredits any
+		if field == "credits" {
+			state, _, err := readBatchCreditState(ctx, tx, "track", item.TrackID)
+			if err != nil {
+				return out, err
+			}
+			restoredCredits, err = encodeBatchCreditState(state)
+			if err != nil {
+				return out, err
+			}
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE metadata_batch_item SET restore_value_id=?,restore_mode_id=?,restore_credits_json=? WHERE batch_id=? AND track_id=?", valueID, modeID, restoredCredits, batchID, item.TrackID); err != nil {
 			return out, err
 		}
 	}
