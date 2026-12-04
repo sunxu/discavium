@@ -224,6 +224,21 @@ async function run() {
   await button(releaseMetadata, "展开发行版元数据").click();
   await releaseMetadata.getByRole("heading", { name: "署名来源及历史" }).waitFor();
   await releaseMetadata.getByText(/\[\d+\] ALBUMARTIST=Fixture Artist/).first().waitFor();
+  const priorCredit = (await api(releaseMetaPath + "/credit-history")).find(v => v.ended_at && !v.source);
+  assert.ok(priorCredit, "既有人工署名历史");
+  await button(releaseMetadata, "选择署名 #" + priorCredit.id).click();
+  page.once("dialog", dialog => dialog.accept());
+  await button(releaseMetadata, "确认恢复完整署名列表").click();
+  const manualCredit = await eventually(async () => (await api(releaseMetaPath + "/credit-history")).find(v => !v.ended_at && v.restored_from_id === priorCredit.id), "恢复人工署名历史");
+  assert.equal(manualCredit.source, null);
+  await button(releaseMetadata, "展开发行版元数据").click();
+  await button(releaseMetadata, "选择署名 #" + activeCredit.id).click();
+  page.once("dialog", dialog => dialog.accept());
+  await button(releaseMetadata, "确认恢复完整署名列表").click();
+  const restoredCredit = await eventually(async () => (await api(releaseMetaPath + "/credit-history")).find(v => !v.ended_at && v.restored_from_id === activeCredit.id), "恢复原始署名来源");
+  assert.deepEqual(restoredCredit.source, activeCredit.source);
+  await button(releaseMetadata, "展开发行版元数据").click();
+  await releaseMetadata.getByText("恢复署名历史 #" + activeCredit.id, { exact: true }).waitFor();
   await button(releaseMetadata, "收起发行版元数据").click();
   const archiveLinks = card(page, "档案归属（人工确认）");
   await archiveLinks.getByLabel("目标档案 ID（原始档案页可查）").fill(String(group.id));
@@ -342,11 +357,12 @@ async function run() {
   assert.ok((await api("/release-tracks/" + track.id + "/asset-links"))[0].ended_at);
   assert.deepEqual((await api(releaseMetaPath)).genres, ["Rock", "Folk"]);
   assert.equal((await api(releaseMetaPath + "/sources")).find(v => v.field === "genres").source.content_version_id, source.content_version_id);
-  assert.equal((await api(releaseMetaPath + "/credit-history")).find(v => !v.ended_at).id, activeCredit.id);
+  assert.equal((await api(releaseMetaPath + "/credit-history")).find(v => !v.ended_at).id, restoredCredit.id);
   assert.equal((await api(discMetaPath)).declared_total, 1);
   assert.equal((await api(trackMetaPath)).comment, "Original Note");
   assert.equal((await api(trackMetaPath + "/sources")).find(v => v.field === "comment").source.content_version_id, source.content_version_id);
   assert.deepEqual(snapshot(), before);
+  console.log("C02_BROWSER_ACCEPTANCE_PASS effective=true suppression=true inheritance=true draft_preserved=true field_restore=true credit_restore=true provenance=true restart=true source_sha256_unchanged=true");
   console.log("C01_BROWSER_ACCEPTANCE_PASS release_fields=true disc_total=true track_fields=true raw_unknown=true ordered_values=true provenance=true credit_provenance=true history=true restart=true source_sha256_unchanged=true");
   console.log("B04_BROWSER_ACCEPTANCE_PASS files=2 flac=2 releases=1 discs=2 tracks=2 lost_ack_replay=true restart=true history=true source_sha256_unchanged=true");
 }

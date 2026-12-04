@@ -135,6 +135,23 @@ function EffectivePreview({ path, kind }: { path: string; kind: MetadataKind }) 
   </div>;
 }
 
+function CreditRestorePanel({ path, done }: { path: string; done: () => void }) {
+  const [selected, setSelected] = useState<CreditHistory[]>([]);
+  const mutation = useMutation(done);
+  function submit() {
+    const description = selected.length ? selected.map((v, i) => (i + 1) + ". #" + v.id + " " + v.credited_name + " (Artist #" + v.artist_id + ")").join("\n") : "空列表（解除全部当前署名）";
+    if (window.confirm("确认用以下完整有序署名替换当前列表？将恢复默认投影状态，保留历史，未保存的其他编辑不会提交。\n" + description)) void mutation.run(() => api(path + "/restore-credits", "POST", { history_ids: selected.map(v => v.id) }));
+  }
+  return <div className="space-y-2"><h3 className="mb-2 font-medium">署名来源及历史</h3>
+    <p className="text-sm text-muted-foreground">明确选取本对象历史行，按选择顺序组成完整恢复列表，不推断历史快照。未选中的当前署名将解除。</p>
+    <Paged<CreditHistory> path={path + "/credit-history"} id={v => v.id} headers={["ID", "顺序", "Artist ID", "实际署名", "角色 / 连接语", "来源", "确认 / 解除", "恢复选择"]} cells={v => [v.id, v.position, v.artist_id, v.credited_name, [v.role, v.join_phrase].filter(Boolean).join(" / ") || "—", <div>{sourceText(v.source)}{v.restored_from_id != null && <p>恢复署名历史 #{v.restored_from_id}</p>}</div>, v.confirmed_at + (v.ended_at ? " / " + v.ended_at : " / 当前"), <Button variant="outline" disabled={mutation.busy || selected.some(x => x.id === v.id) || selected.length >= 100} onClick={() => setSelected(old => [...old, v])}>选择署名 #{v.id}</Button>]} />
+    <h4 className="text-sm font-medium">拟恢复完整署名列表</h4>
+    {selected.length === 0 && <p className="text-sm text-muted-foreground">尚未选择署名。</p>}
+    {selected.map((v, i) => <div key={v.id} className="flex flex-wrap items-center gap-2"><span>{i + 1}. #{v.id} · {v.credited_name} · Artist #{v.artist_id} · {v.role ?? "—"} · {v.join_phrase || "—"}</span><Button variant="outline" disabled={mutation.busy || i === 0} onClick={() => setSelected(old => { const next = [...old]; [next[i-1], next[i]] = [next[i], next[i-1]]; return next; })}>上移署名</Button><Button variant="outline" disabled={mutation.busy} onClick={() => setSelected(old => old.filter(x => x.id !== v.id))}>取消署名 #{v.id}</Button></div>)}
+    <Status error={mutation.error} loading={false} /><Button disabled={mutation.busy} onClick={submit}>{selected.length ? "确认恢复完整署名列表" : "确认解除全部署名"}</Button>
+  </div>;
+}
+
 function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id: number; releaseID: number; done: (refreshCore: boolean) => void }) {
   const path = paths[kind] + id + "/metadata";
   const fields = useLoad<MetadataFields>(path);
@@ -152,7 +169,7 @@ function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id
     <RawSourceForm kind={kind} id={id} releaseID={releaseID} path={path} done={done} />
     <div><h3 className="mb-2 font-medium">当前字段来源</h3><p className="text-sm text-muted-foreground">未列出的字段是已有登记资料或未知值，不补造历史来源。</p><Status error={current.error} loading={!current.data} />{current.data && <Table headers={["字段", "当前登记值", "来源"]} rows={current.data.map(v => [labels[v.field] ?? v.field, valueText(v.value), sourceText(v.source)])} />}</div>
     <div><h3 className="mb-2 font-medium">字段修改历史</h3><Status error={restore.error} loading={false} /><Paged<MetadataChange> path={path + "/history"} id={v => v.id} headers={["ID", "字段", "原值", "新值", "来源", "时间", "恢复"]} cells={v => [v.id, labels[v.field] ?? v.field, valueText(v.previous), valueText(v.value), <div>{sourceText(v.source)}{v.restored_from_id != null && <p>恢复历史 #{v.restored_from_id}（{v.restore_side === "baseline" ? "登记基线" : "历史新值"}）</p>}</div>, v.changed_at, <div className="flex flex-wrap gap-1"><Button variant="outline" disabled={restore.busy} onClick={() => restoreValue(v, "value")}>恢复此值</Button><Button variant="outline" disabled={restore.busy} onClick={() => restoreValue(v, "baseline")}>恢复首次编辑前</Button></div>]} /></div>
-    {kind !== "disc" && <div><h3 className="mb-2 font-medium">署名来源及历史</h3><Paged<CreditHistory> path={path + "/credit-history"} id={v => v.id} headers={["ID", "顺序", "Artist ID", "实际署名", "角色 / 连接语", "来源", "确认 / 解除"]} cells={v => [v.id, v.position, v.artist_id, v.credited_name, [v.role, v.join_phrase].filter(Boolean).join(" / ") || "—", sourceText(v.source), v.confirmed_at + (v.ended_at ? " / " + v.ended_at : " / 当前")]} /></div>}
+    {kind !== "disc" && <CreditRestorePanel path={path} done={() => done(true)} />}
   </div>;
 }
 export function MetadataPanel({ kind, id, releaseID, onChange }: { kind: MetadataKind; id: number; releaseID: number; onChange: () => void }) {
