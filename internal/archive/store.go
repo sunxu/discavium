@@ -96,6 +96,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	}
 	return &Store{db: db, dataDir: dir}, nil
 }
+
 // 管理目录必须是可信的独立目录；不承诺抵抗并发恶意替换。
 func checkManagementFile(path string) error {
 	info, err := os.Lstat(path)
