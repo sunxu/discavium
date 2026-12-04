@@ -6,12 +6,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/sunxu/discavium/internal/archive"
@@ -27,6 +29,7 @@ func run(ctx context.Context, args []string) error {
 	create := flags.String("create-archive", "", "人工创建逻辑档案")
 	group := flags.Int64("archive-id", 0, "待编辑的逻辑档案 ID")
 	add := flags.Int64("add-file", 0, "明确确认的原始文件 ID")
+	addFiles := flags.String("add-files", "", "批量确认的原始文件 ID，逗号分隔，最多 500 个")
 	remove := flags.Int64("remove-file", 0, "解除成员的原始文件 ID")
 	port := flags.Int("port", 18590, "本机 HTTP 端口")
 	if e := flags.Parse(args); e != nil {
@@ -39,12 +42,12 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("scan 与 storage-id 互斥，ID 必须为正")
 	}
 	actions := 0
-	for _, enabled := range []bool{*root != "", *storageID != 0, *abandon != 0, *create != "", *add != 0, *remove != 0} {
+	for _, enabled := range []bool{*root != "", *storageID != 0, *abandon != 0, *create != "", *add != 0, *addFiles != "", *remove != 0} {
 		if enabled {
 			actions++
 		}
 	}
-	if actions > 1 || *abandon < 0 || *group < 0 || *add < 0 || *remove < 0 || ((*add != 0 || *remove != 0) != (*group != 0)) {
+	if actions > 1 || *abandon < 0 || *group < 0 || *add < 0 || *remove < 0 || ((*add != 0 || *addFiles != "" || *remove != 0) != (*group != 0)) {
 		return errors.New("管理操作互斥，成员操作必须指定正整数 archive-id")
 	}
 	dir, e := archive.CanonicalDir(*data)
@@ -77,6 +80,12 @@ func run(ctx context.Context, args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(g)
 	case *add != 0:
 		return s.AddMember(ctx, *group, *add)
+	case *addFiles != "":
+		ids, err := parseFileIDs(*addFiles)
+		if err != nil {
+			return err
+		}
+		return s.AddMembers(ctx, *group, ids)
 	case *remove != 0:
 		return s.RemoveMember(ctx, *group, *remove)
 	}
@@ -123,6 +132,18 @@ func run(ctx context.Context, args []string) error {
 		})
 	})
 	mux.HandleFunc("GET /api/files", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Has("storage_id") || q.Has("dir") {
+			id, err := strconv.ParseInt(q.Get("storage_id"), 10, 64)
+			if err != nil || id <= 0 || !fs.ValidPath(q.Get("dir")) {
+				http.Error(w, "storage_id 或 dir 无效", 400)
+				return
+			}
+			servePage(w, r, func(ctx context.Context, after int64, limit int) ([]archive.Entry, error) {
+				return s.ListDirectory(ctx, id, q.Get("dir"), after, limit)
+			})
+			return
+		}
 		servePage(w, r, s.List)
 	})
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
@@ -178,6 +199,22 @@ func servePage[T any](w http.ResponseWriter, r *http.Request, load func(context.
 		return
 	}
 	writeJSON(w, items)
+}
+
+func parseFileIDs(raw string) ([]int64, error) {
+	parts := strings.Split(raw, ",")
+	if len(parts) > 500 {
+		return nil, errors.New("最多确认 500 个文件")
+	}
+	ids := make([]int64, 0, len(parts))
+	for _, part := range parts {
+		id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
+		if err != nil || id <= 0 {
+			return nil, errors.New("文件 ID 无效")
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

@@ -37,11 +37,33 @@ func (s *Store) CreateGroup(ctx context.Context, name string) (Group, error) {
 // 成员绑定登记身份而非路径；同路径新文件不会继承旧档案关系。
 // 重复添加幂等，解除关系保留历史；不触碰原件。
 func (s *Store) AddMember(ctx context.Context, groupID, fileID int64) error {
-	if groupID <= 0 || fileID <= 0 {
-		return errors.New("档案或文件 ID 无效")
+	return s.AddMembers(ctx, groupID, []int64{fileID})
+}
+
+// AddMembers 只接受人工确认的明确 ID 清单，不按目录自动关联。
+// 一次有界事务：任一 ID 无效则整批回滚。
+func (s *Store) AddMembers(ctx context.Context, groupID int64, fileIDs []int64) error {
+	if groupID <= 0 || len(fileIDs) < 1 || len(fileIDs) > 500 {
+		return errors.New("档案 ID 或批量成员数量无效")
 	}
-	_, err := s.db.ExecContext(ctx, "INSERT INTO archive_member(archive_id,original_file_id,confirmed_at) VALUES(?,?,?) ON CONFLICT(archive_id,original_file_id) WHERE ended_at IS NULL DO NOTHING", groupID, fileID, time.Now().UTC().Format(time.RFC3339Nano))
-	return err
+	for _, id := range fileIDs {
+		if id <= 0 {
+			return errors.New("文件 ID 无效")
+		}
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, id := range fileIDs {
+		_, err = tx.ExecContext(ctx, "INSERT INTO archive_member(archive_id,original_file_id,confirmed_at) VALUES(?,?,?) ON CONFLICT(archive_id,original_file_id) WHERE ended_at IS NULL DO NOTHING", groupID, id, stamp)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) RemoveMember(ctx context.Context, groupID, fileID int64) error {
