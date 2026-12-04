@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -133,6 +134,26 @@ func TestCoverRegisteredSources(t *testing.T) {
 	check(t, err)
 	if restored.Current.RestoredFromID == nil || *restored.Current.RestoredFromID != first.ID || !reflect.DeepEqual(restored.Current.Source, &embedded) {
 		t.Fatal("离线恢复丢失来源", restored)
+	}
+	// 已管理的正面封面可在原件离线后明确选择，不重新采用原始标签。
+	raw, err := json.Marshal(first.ID)
+	check(t, err)
+	req := MetadataBatchRequest{TrackIDs: []int64{trackID}, Field: "cover", Operation: "set", Value: raw}
+	preview, err := s.PreviewMetadataBatch(ctx, id, req)
+	check(t, err)
+	batch, err := s.ConfirmMetadataBatch(ctx, id, MetadataBatchConfirm{RequestKey: "offline-cover-batch-001", Token: preview.Token, Request: req})
+	check(t, err)
+	copied, err := s.Cover(ctx, "track", trackID)
+	check(t, err)
+	if copied.Current.SelectedFromID == nil || *copied.Current.SelectedFromID != first.ID || !reflect.DeepEqual(copied.Current.Source, &embedded) || copied.Current.Image.ID != first.Image.ID {
+		t.Fatal("离线选择丢失原来源或选择引用", copied)
+	}
+	_, err = s.RestoreMetadataBatch(ctx, id, batch.ID)
+	check(t, err)
+	copied, err = s.Cover(ctx, "track", trackID)
+	check(t, err)
+	if copied.Current.SelectedFromID != nil || !reflect.DeepEqual(copied.Current.Source, &embedded) || copied.Current.RestoredFromID == nil || *copied.Current.RestoredFromID != track.Current.ID {
+		t.Fatal("恢复原曲目来源", copied)
 	}
 	check(t, s.Close())
 	s, err = Open(ctx, data)
