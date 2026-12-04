@@ -58,3 +58,10 @@ jobs:
           go vet -mod=readonly ./...
           go build -mod=readonly -o discavium.exe ./cmd/discavium
           go version -m discavium.exe
+      - name: 第二阶段真实浏览器回归
+        if: runner.os == 'Linux'
+        run: |
+          set -euxo pipefail
+          npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
+          node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" node web/tests/business.cjs ./discavium.exe
