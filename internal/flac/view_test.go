@@ -250,3 +250,49 @@ func TestViewIndependentFLAC(t *testing.T) {
 	}
 	t.Log("D01_FLAC_CORE_PASS independent_decode=true pcm_equal=true frames_equal=true jpeg=true png=true suppressed=true source_unchanged=true")
 }
+
+func TestViewLayoutAndSharedCover(t *testing.T) {
+	src := fixture()
+	m, err := ValidateViewSource(bytes.NewReader(src), int64(len(src)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mime := range []string{"image/png", "image/jpeg"} {
+		image := makeViewCover(t, mime)
+		cover, err := PrepareCover(image)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tags := range [][]string{{}, {"TITLE=one"}, {"TITLE=two", "GENRE=Folk", "GENRE=Pop"}} {
+			layout, err := PlanView(m, tags, mime, int64(len(image.Body)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, _, err := NewViewPrepared(bytes.NewReader(src), int64(len(src)), tags, cover)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, _, err := NewViewPrepared(bytes.NewReader(src), int64(len(src)), tags, cover)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.cover != b.cover || a.cover != cover || a.Size() != layout.Size || a.HeaderSize() != layout.HeaderSize || layout.FrameBytes != m.FrameBytes || layout.FrameOffset != m.FrameOffset || int64(len(a.header)) != layout.HeaderSize-int64(len(image.Body)) {
+				t.Fatal("精确属性或共享图片布局不符", layout)
+			}
+			all, err := io.ReadAll(io.NewSectionReader(a, 0, a.Size()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, off := range []int64{int64(len(a.header)) - 2, a.HeaderSize() - 2} {
+				buf := make([]byte, 5)
+				n, err := b.ReadAt(buf, off)
+				if err != nil || n != len(buf) || !bytes.Equal(buf, all[off:off+int64(n)]) {
+					t.Fatal("跨共享图像区间读取错误", off, n, err)
+				}
+			}
+		}
+	}
+	if _, err = PlanView(m, nil, "image/png", 0); err == nil {
+		t.Fatal("接受缺少图片正文的布局")
+	}
+}
