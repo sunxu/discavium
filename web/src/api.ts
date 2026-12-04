@@ -49,7 +49,7 @@ export type MetadataModeChange = { id: number; field: string; previous_mode: str
 
 export type CoverSource = TagSource & { location_id: number; track_id: number | null; picture_index: number | null };
 export type CoverImage = { id: number; sha256: string; mime: string; width: number; height: number; byte_length: number };
-export type CoverChange = { id: number; mode: "default" | "selected" | "cleared"; image: CoverImage | null; source_kind: string | null; source: CoverSource | null; restored_from_id: number | null; changed_at: string };
+export type CoverChange = { id: number; mode: "default" | "selected" | "cleared"; image: CoverImage | null; source_kind: string | null; source: CoverSource | null; restored_from_id: number | null; selected_from_id?: number; changed_at: string };
 export type CoverView = { current: CoverChange; effective: CoverChange; owner_kind: "release" | "track"; owner_id: number; inherited: boolean };
 export type PictureObservation = { version_id: number; pictures: { type: number; mime: string; description: string; width: number; height: number; data_length: number }[] };
 
@@ -59,3 +59,13 @@ export async function uploadCover(path: string, file: File): Promise<CoverView> 
   if (!response.ok) throw new APIError(response.status, (await response.text()).trim());
   return response.json() as Promise<CoverView>;
 }
+
+export type BatchRequest = { track_ids: number[]; field: string; operation: string; value?: unknown };
+export type ParentRequest = { kind: "release" | "disc"; parent_id: number; field: string; operation: string; value?: unknown };
+export type BatchPreviewItem = { track_id: number; disc_id: number; before: EffectiveField; after: EffectiveField; cover_before?: CoverView; cover_after?: CoverView; number_check?: { conflicts: string[]; declared_total: number | null; occupant_id: number | null } };
+export type ParentPreviewItem = { kind: "release" | "disc" | "track"; id: number; before: EffectiveField[]; after: EffectiveField[]; cover_before?: CoverView; cover_after?: CoverView; changed: boolean };
+export type BatchPreview = { release_id: number; request: BatchRequest; items: BatchPreviewItem[]; token: string };
+export type ParentPreview = { release_id: number; request: ParentRequest; items: ParentPreviewItem[]; token: string; conflicts: string[] };
+export type BatchSummary = { id: number; kind: "track" | "parent"; field: string; operation: string; confirmed_at: string; restored_at: string | null };
+export type BatchHistoryRefs = { changed: boolean; before_value_id: number | null; after_value_id: number | null; restore_value_id: number | null; before_mode_id: number | null; after_mode_id: number | null; restore_mode_id: number | null; before_cover_id?: number; after_cover_id?: number; restore_cover_id?: number; before_credits?: { active_ids: number[]; revision: number }; after_credits?: { active_ids: number[]; revision: number }; restored_credits?: { active_ids: number[]; revision: number } };
+export type BatchReceipt = { id: number; release_id: number; request_key: string; token: string; request: BatchRequest; confirmed_at: string; restored_at: string | null; items: (BatchHistoryRefs & { track_id: number })[]; parent?: BatchHistoryRefs & { request: ParentRequest; impact: { kind: string; id: number; changed: boolean }[] } };

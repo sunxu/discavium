@@ -21,7 +21,7 @@ function sourceText(source: MetadataAdoptionSource | null) {
 }
 function valueText(value: unknown) { return value === null ? "未知" : JSON.stringify(value); }
 
-function ListEditor({ label, value, setValue, busy }: { label: string; value: string[] | null; setValue: (v: string[] | null) => void; busy: boolean }) {
+export function ListEditor({ label, value, setValue, busy }: { label: string; value: string[] | null; setValue: (v: string[] | null) => void; busy: boolean }) {
   const rows = value ?? [];
   return <div className="space-y-2 rounded-md border border-border p-2">
     <p className="text-sm font-medium">{label}：{value === null ? "未知" : value.length === 0 ? "空列表" : value.length + " 项"}</p>
