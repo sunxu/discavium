@@ -72,3 +72,5 @@ go run -mod=readonly ./cmd/discavium -data-dir "$HOME/.discavium" -archive-id 1 
 人工确认已发生的文件移动（不移动物理文件）：旧位置在移动前需建立 SHA-256 基准；移动后完成相关存储扫描，旧位置未观察、新位置登记。用 `-move-from OLD_LOCATION_ID -move-to NEW_LOCATION_ID` 明确确认，现场复核旧根/旧路径及目标观察，重新读取目标 SHA-256，与历史基准匹配才在事务中结束旧绑定和目标暂登记绑定，将目标新观察关联到原 OriginalFile；保留原成员、旧身份/版本及实际证据，`GET /api/moves` 查询确认记录。已独立归档的目标、缺少基准、旧位置仍存在、观察冲突均拒绝；失败可能留下实际目标校验记录，但不改变移动关系。支持已登记且可访问的根之间的显式确认，不证明物理移动历史，不支持自动推断、根重绑或副本合并；移动确认也不证明并发静默修改不存在。新增 003，保持 001/002 原样。
 
 存储根显式换路径：`discavium -data-dir "$HOME/.discavium" -rebind-storage ID -rebind-path /new/music`。仅接受相同目录身份观察值且旧根现场不可见、新根不重叠、无活动扫描的情况；保留存储 ID、相对路径、档案及校验历史，记录旧/新根于 `GET /api/storage-rebinds`，状态为 rebind_pending，随后用 `-storage-id ID` 重扫。重扫前不允许文件校验或移动确认；重扫仍仅是观察，不证明整盘字节一致。拒绝身份不同、权限错误、仍存在的旧根及跨设备/跨平台身份变化；这类重绑尚未实现，不用抽样哈希冒充全盘身份。禁止旧路径的已登记扫描在重绑后创建新登记。新增 004，不修改既有迁移。
+
+版本详情 `GET /api/versions/VERSION_ID` 返回已经保存的原始标签、音频规格（时长由 total_samples/sample_rate 得出；total_samples=0 表示未知）、压缩帧偏移及解析异常，不要求原件在线。现场图片描述 `GET /api/files/LOCATION_ID/pictures` 按需只读解析 PICTURE 的用途、MIME、描述、尺寸及数据偏移/长度；不复制或解码图片、不请求外部 URL，不更新历史版本。当前观察不等于完整字节校验；未完成扫描、离线或观察变化时拒绝。此增量不改 Schema，不因解析器扩展重新分配已登记文件身份。
