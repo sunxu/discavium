@@ -90,6 +90,9 @@ func (s *Store) RebindStorage(ctx context.Context, id int64, path string) (Stora
 	if err = exactlyOne(res); err != nil {
 		return out, err
 	}
+	if err = rejectVirtualMountOverlap(ctx, tx, canonical, key); err != nil {
+		return out, err
+	}
 	rows, err := tx.QueryContext(ctx, "SELECT root_path,root_key FROM storage_location WHERE id<>?", id)
 	if err != nil {
 		return out, err
