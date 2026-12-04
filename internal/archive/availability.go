@@ -21,6 +21,7 @@ type availabilityInput struct {
 	source                           verifySource
 	storageState, observation, parse string
 	running, covered                 bool
+	latestScan                       int64
 }
 
 func (s *Store) availabilityInput(ctx context.Context, id int64) (availabilityInput, error) {
@@ -28,10 +29,11 @@ func (s *Store) availabilityInput(ctx context.Context, id int64) (availabilityIn
 	x := &a.source
 	err := s.db.QueryRowContext(ctx, `SELECT l.storage_id,b.id,b.version_id,b.last_seen_scan,v.byte_length,v.mtime_ns,l.relative_path,v.observed_key,s.root_path,s.root_key,s.scan_state,b.observation_state,v.parse_state,
  EXISTS(SELECT 1 FROM scan_run r WHERE r.storage_id=s.id AND r.state='running'),
- EXISTS(SELECT 1 FROM scan_run r WHERE r.storage_id=s.id AND r.state='complete' AND r.id>b.last_seen_scan)
+ EXISTS(SELECT 1 FROM scan_run r WHERE r.storage_id=s.id AND r.state='complete' AND r.id>b.last_seen_scan),
+ coalesce((SELECT max(r.id) FROM scan_run r WHERE r.storage_id=s.id),0)
  FROM file_location l JOIN location_binding b ON b.location_id=l.id AND b.ended_at IS NULL
  JOIN content_version v ON v.id=b.version_id JOIN storage_location s ON s.id=l.storage_id
- WHERE l.id=? AND l.retired_at IS NULL`, id).Scan(&x.storage, &x.binding, &x.version, &x.scan, &x.size, &x.mtime, &x.path, &x.key, &x.root, &x.rootKey, &a.storageState, &a.observation, &a.parse, &a.running, &a.covered)
+ WHERE l.id=? AND l.retired_at IS NULL`, id).Scan(&x.storage, &x.binding, &x.version, &x.scan, &x.size, &x.mtime, &x.path, &x.key, &x.root, &x.rootKey, &a.storageState, &a.observation, &a.parse, &a.running, &a.covered, &a.latestScan)
 	return a, err
 }
 

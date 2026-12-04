@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -93,5 +94,34 @@ func TestAvailabilityIncompleteAndRunning(t *testing.T) {
 	check(t, err)
 	if len(tasks) != 2 || tasks[1].Error == nil || *tasks[1].Error != "operator abandoned" {
 		t.Fatal(tasks)
+	}
+}
+
+func TestAvailabilityPermissionError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix 权限模式测试")
+	}
+	ctx := context.Background()
+	data, root := t.TempDir(), t.TempDir()
+	path := filepath.Join(root, "track.log")
+	check(t, os.WriteFile(path, []byte("one"), 0600))
+	s, err := Open(ctx, data)
+	check(t, err)
+	defer s.Close()
+	_, err = s.Scan(ctx, root, false)
+	check(t, err)
+	files, err := s.List(ctx, 0, 100)
+	check(t, err)
+	check(t, os.Chmod(path, 0))
+	defer os.Chmod(path, 0600)
+	f, err := os.Open(path)
+	if err == nil {
+		f.Close()
+		t.Skip("当前用户可绕过文件权限")
+	}
+	a, err := s.CheckAvailability(ctx, files[0].ID)
+	check(t, err)
+	if a.CurrentCheck != "access_error" || a.ObservationState != "observed_unverified" {
+		t.Fatal(a)
 	}
 }
