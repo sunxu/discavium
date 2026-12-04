@@ -71,6 +71,27 @@ func TestReleaseManagementHTTP(t *testing.T) {
 	request("PUT", path+"/1/credits", "null", host, "", "1", media, 400)
 	request("PUT", path+"/1/credits", "[]", host, "", "1", media, 204)
 	request("GET", path+"/1/credits", "", host, "", "", "", 200)
+	metadataPath := path + "/1/metadata"
+	metadataBody := `{"declared_total":1,"genres":["Folk","Rock"]}`
+	request("PUT", metadataPath, metadataBody, host, "", "", media, 403)
+	request("PUT", metadataPath, metadataBody, host, "http://evil.test", "1", media, 403)
+	request("PUT", metadataPath, "null", host, "", "1", media, 400)
+	request("PUT", metadataPath, metadataBody, host, "", "1", media, 204)
+	request("PUT", metadataPath, metadataBody, host, "", "1", media, 204)
+	request("PUT", path+"/1", `{"title":"edited again"}`, host, "", "1", media, 204)
+	w = request("GET", metadataPath, "", host, "", "", "", 200)
+	var fields archive.MetadataFields
+	if err = json.Unmarshal(w.Body.Bytes(), &fields); err != nil || fields.DeclaredTotal == nil || *fields.DeclaredTotal != 1 || len(fields.Genres) != 2 || fields.Genres[0] != "Folk" || fields.Genres[1] != "Rock" {
+		t.Fatal("既有 PUT 破坏新增资料", w.Body.String(), err)
+	}
+	w = request("GET", metadataPath+"/history", "", host, "", "", "", 200)
+	var history []archive.MetadataChange
+	if err = json.Unmarshal(w.Body.Bytes(), &history); err != nil || len(history) != 2 {
+		t.Fatal("历史或重复提交错误", w.Body.String(), err)
+	}
+	request("POST", "/api/discs", `{"release_id":1,"number":2}`, host, "", "1", media, 409)
+	request("PUT", "/api/discs/1/metadata", `{"genres":["Folk"]}`, host, "", "1", media, 400)
+	request("GET", path+"/999/metadata", "", host, "", "", "", 404)
 }
 
 func TestAssociationHTTP(t *testing.T) {
