@@ -23,12 +23,16 @@ type VersionDetail struct {
 
 // VersionDetail 查询已有历史观察，不声明当前文件可读，也不触发扫描。
 func (s *Store) VersionDetail(ctx context.Context, id int64) (VersionDetail, error) {
+	return readVersionDetail(ctx, s.db, id)
+}
+
+func readVersionDetail(ctx context.Context, db metadataReader, id int64) (VersionDetail, error) {
 	var v VersionDetail
 	var raw sql.NullString
 	if id <= 0 {
 		return v, errors.New("版本 ID 无效")
 	}
-	err := s.db.QueryRowContext(ctx, "SELECT id,original_file_id,byte_length,format,parse_state,parse_error,metadata_json FROM content_version WHERE id=?", id).Scan(&v.ID, &v.OriginalFileID, &v.Size, &v.Format, &v.ParseState, &v.ParseError, &raw)
+	err := db.QueryRowContext(ctx, "SELECT id,original_file_id,byte_length,format,parse_state,parse_error,metadata_json FROM content_version WHERE id=?", id).Scan(&v.ID, &v.OriginalFileID, &v.Size, &v.Format, &v.ParseState, &v.ParseError, &raw)
 	if err != nil {
 		return v, err
 	}

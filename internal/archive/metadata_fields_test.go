@@ -60,7 +60,39 @@ func TestMetadataFields(t *testing.T) {
 		t.Fatal("接受空白值")
 	}
 	check(t, s.SetMetadataFields(ctx, "track", track.ID, MetadataFields{Genres: []string{}}))
+	// 旧编号接口失败时不残留字段历史；合法修改及重复提交复用同一审计。
+	discHistory, err := s.MetadataChanges(ctx, "disc", d.ID, 0, 100)
+	check(t, err)
+	if len(discHistory) != 1 || discHistory[0].Field != "declared_total" {
+		t.Fatal("失败碟号修改残留历史", discHistory)
+	}
+	d.Number = &one
+	rawDisc := "01"
+	d.RawNumber = &rawDisc
+	check(t, s.UpdateDisc(ctx, d))
+	check(t, s.UpdateDisc(ctx, d))
+	discHistory, err = s.MetadataChanges(ctx, "disc", d.ID, 0, 100)
+	check(t, err)
+	if len(discHistory) != 3 || discHistory[1].Field != "number" || discHistory[2].Field != "raw_number" {
+		t.Fatal("碟片审计错误", discHistory)
+	}
+	trackHistory, err := s.MetadataChanges(ctx, "track", track.ID, 0, 100)
+	check(t, err)
+	if len(trackHistory) != 1 || trackHistory[0].Field != "genres" {
+		t.Fatal("失败轨号修改残留历史", trackHistory)
+	}
+	track.Number = &one
+	rawTrack, title := "01/2", "track"
+	track.RawNumber, track.Title = &rawTrack, &title
+	check(t, s.UpdateReleaseTrack(ctx, track))
+	check(t, s.UpdateReleaseTrack(ctx, track))
+	trackHistory, err = s.MetadataChanges(ctx, "track", track.ID, 0, 100)
+	check(t, err)
+	if len(trackHistory) != 4 || trackHistory[1].Field != "number" || trackHistory[2].Field != "raw_number" || trackHistory[3].Field != "title" {
+		t.Fatal("曲目审计错误", trackHistory)
+	}
 	r.Title = "corrected"
+	check(t, s.UpdateRelease(ctx, r))
 	check(t, s.UpdateRelease(ctx, r))
 	check(t, s.Close())
 	s, err = Open(ctx, dir)
@@ -82,7 +114,7 @@ func TestMetadataFields(t *testing.T) {
 	}
 	history, err = s.MetadataChanges(ctx, "release", r.ID, 0, 100)
 	check(t, err)
-	if len(history) != 4 {
-		t.Fatal("失败事务留下历史", history)
+	if len(history) != 5 || history[4].Field != "title" || string(history[4].Previous) != "\"album\"" || string(history[4].Value) != "\"corrected\"" {
+		t.Fatal("失败事务留下历史或核心修改未审计", history)
 	}
 }
