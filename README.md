@@ -113,3 +113,7 @@ curl -X POST http://127.0.0.1:18590/api/releases \\
 - `DELETE /api/archive-release-links/{id}`、`/api/track-recording-links/{id}`、`/api/track-asset-links/{id}`：仅结束指定关系，保留历史。修正范围或来源时显式解除后重新确认。POST 使用 JSON；DELETE 无请求体；写入均要求既有本机安全头。
 
 查询包括已解除历史，after/limit 分页。音频关系的 observation_state 仅反映登记库观察及依赖状态，不检查现场文件，不保证可播放、PCM 一致或收藏；需要现场观察时沿用位置 availability API。离线不取消人工归属，旧版本及校验冲突不自动沿用。
+
+### 标签辅助录入（B03）
+
+POST /api/archives/{id}/tag-preview 接受 sources 数组，每项包含 archive_member_id、content_version_id（最多 50 项）；沿用本机 JSON 安全头。只读预览，原始标签保留，未知编号不补造，重复位置提示。DATE、LABEL、CATALOGNUMBER 作为建议展示，完整字段管理留 V03。
