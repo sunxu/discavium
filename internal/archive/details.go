@@ -50,58 +50,80 @@ type PictureObservation struct {
 	Pictures  []flac.Picture `json:"pictures"`
 }
 
-// Pictures 按需读当前 FLAC 头部，复用扫描解析器及已登记路径核查。
-// 结果是现场观察，不代表字节校验，也不改写已保存的历史元数据或文件身份。
-func (s *Store) Pictures(ctx context.Context, id int64) (PictureObservation, error) {
-	var out PictureObservation
+// verifiedObservation 复用既有路径及现场身份核查；不宣称完整文件字节校验。
+type verifiedObservation struct {
+	source verifySource
+	file   *os.File
+	root   *os.Root
+}
+
+func (v *verifiedObservation) close() {
+	v.file.Close()
+	v.root.Close()
+}
+
+func (v *verifiedObservation) stable() bool {
+	x := v.source
+	info, err := v.file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() != x.size || info.ModTime().UnixNano() != x.mtime {
+		return false
+	}
+	key, err := observedKey(v.file, info)
+	if err != nil || key != x.key {
+		return false
+	}
+	current, err := v.root.Lstat(x.path)
+	return err == nil && current.Mode().IsRegular() && os.SameFile(info, current) && current.Size() == x.size && current.ModTime().UnixNano() == x.mtime
+}
+
+func (s *Store) openVerifiedObservation(ctx context.Context, id int64) (*verifiedObservation, error) {
 	x, err := readVerifySource(s.db.QueryRowContext(ctx, verifyQuery, id))
 	if err != nil {
-		return out, err
-	}
-	v, err := s.VersionDetail(ctx, x.version)
-	if err != nil {
-		return out, err
-	}
-	if v.Format != "flac" {
-		return out, errors.New("仅支持原生 FLAC 图片块")
+		return nil, err
 	}
 	if err = s.checkMovePath(x, false); err != nil {
-		return out, err
+		return nil, err
 	}
 	root, err := os.OpenRoot(x.root)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
-	defer root.Close()
 	f, err := root.Open(x.path)
 	if err != nil {
-		return out, err
+		root.Close()
+		return nil, err
 	}
-	defer f.Close()
-	stable := func() bool {
-		info, e := f.Stat()
-		if e != nil || !info.Mode().IsRegular() || info.Size() != x.size || info.ModTime().UnixNano() != x.mtime {
-			return false
-		}
-		key, e := observedKey(f, info)
-		if e != nil || key != x.key {
-			return false
-		}
-		current, e := root.Lstat(x.path)
-		return e == nil && current.Mode().IsRegular() && os.SameFile(info, current) && current.Size() == x.size && current.ModTime().UnixNano() == x.mtime
+	v := &verifiedObservation{source: x, file: f, root: root}
+	if !v.stable() {
+		v.close()
+		return nil, ErrReleaseConflict
 	}
-	if !stable() {
-		return out, errors.New("图片读取前文件观察变化")
+	return v, nil
+}
+
+func (s *Store) checkVerifiedObservation(ctx context.Context, db metadataReader, id int64, v *verifiedObservation) error {
+	if err := s.checkMovePath(v.source, false); err != nil {
+		return ErrReleaseConflict
 	}
-	m, err := flac.Parse(f, x.size)
+	current, err := readVerifySource(db.QueryRowContext(ctx, verifyQuery, id))
+	if err != nil || current != v.source || !v.stable() {
+		return ErrReleaseConflict
+	}
+	return nil
+}
+
+func readObservedPictures(ctx context.Context, v *verifiedObservation, detail VersionDetail) (PictureObservation, error) {
+	out := PictureObservation{VersionID: v.source.version, Pictures: make([]flac.Picture, 0)}
+	if detail.Format != "flac" || detail.ID != v.source.version {
+		return out, ErrInvalidReleaseData
+	}
+	m, err := flac.Parse(v.file, v.source.size)
 	if err != nil {
 		return out, err
 	}
-	if v.Metadata == nil || !reflect.DeepEqual(*v.Metadata, m) {
-		return out, errors.New("现场元数据与已登记观察不同，需重新扫描")
+	if detail.Metadata == nil || !reflect.DeepEqual(*detail.Metadata, m) {
+		return out, ErrReleaseConflict
 	}
-	out.VersionID = x.version
-	out.Pictures = make([]flac.Picture, 0)
 	for _, b := range m.Blocks {
 		if err = ctx.Err(); err != nil {
 			return PictureObservation{}, err
@@ -109,18 +131,32 @@ func (s *Store) Pictures(ctx context.Context, id int64) (PictureObservation, err
 		if b.Kind != 6 {
 			continue
 		}
-		p, err := flac.ParsePicture(f, b, x.size)
+		p, err := flac.ParsePicture(v.file, b, v.source.size)
 		if err != nil {
 			return PictureObservation{}, err
 		}
 		out.Pictures = append(out.Pictures, p)
 	}
-	if err = s.checkMovePath(x, false); err != nil {
+	return out, nil
+}
+
+// Pictures 按需读当前 FLAC 头部，复用扫描解析器及已登记路径核查。
+func (s *Store) Pictures(ctx context.Context, id int64) (PictureObservation, error) {
+	v, err := s.openVerifiedObservation(ctx, id)
+	if err != nil {
 		return PictureObservation{}, err
 	}
-	current, err := readVerifySource(s.db.QueryRowContext(ctx, verifyQuery, id))
-	if err != nil || current != x || !stable() {
-		return PictureObservation{}, errors.New("图片读取期间登记或文件观察变化")
+	defer v.close()
+	detail, err := s.VersionDetail(ctx, v.source.version)
+	if err != nil {
+		return PictureObservation{}, err
+	}
+	out, err := readObservedPictures(ctx, v, detail)
+	if err != nil {
+		return PictureObservation{}, err
+	}
+	if err = s.checkVerifiedObservation(ctx, s.db, id, v); err != nil {
+		return PictureObservation{}, err
 	}
 	return out, nil
 }

@@ -11,6 +11,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"reflect"
 )
 
 const MaxCoverBytes = 8 << 20
@@ -29,12 +30,13 @@ type CoverImage struct {
 }
 
 type CoverChange struct {
-	ID             int64       `json:"id"`
-	Mode           string      `json:"mode"`
-	Image          *CoverImage `json:"image"`
-	SourceKind     *string     `json:"source_kind"`
-	RestoredFromID *int64      `json:"restored_from_id"`
-	ChangedAt      string      `json:"changed_at"`
+	ID             int64        `json:"id"`
+	Mode           string       `json:"mode"`
+	Image          *CoverImage  `json:"image"`
+	SourceKind     *string      `json:"source_kind"`
+	Source         *CoverSource `json:"source"`
+	RestoredFromID *int64       `json:"restored_from_id"`
+	ChangedAt      string       `json:"changed_at"`
 }
 
 type CoverView struct {
@@ -46,7 +48,7 @@ type CoverView struct {
 }
 
 type CoverRequest struct {
-	Mode      string `json:"mode"`
+	Mode           string       `json:"mode"`
 	HistoryID *int64 `json:"history_id"`
 }
 
@@ -135,19 +137,24 @@ func coverReleaseID(ctx context.Context, tx *sql.Tx, kind string, id int64) (int
 	return releaseID, err
 }
 
-const coverColumns = "c.id,c.mode,c.source_kind,c.restored_from_id,c.changed_at,i.id,i.sha256,i.mime,i.width,i.height,i.byte_length"
+const coverColumns = "c.id,c.mode,c.source_kind,c.restored_from_id,c.changed_at,i.id,i.sha256,i.mime,i.width,i.height,i.byte_length,c.source_location_id,c.source_member_id,c.source_version_id,c.source_track_id,c.picture_index"
 
 func scanCoverChange(row interface{ Scan(...any) error }) (CoverChange, error) {
 	var v CoverChange
 	var imageID *int64
 	var sha, mime *string
 	var width, height *int
-	var size *int64
-	if err := row.Scan(&v.ID, &v.Mode, &v.SourceKind, &v.RestoredFromID, &v.ChangedAt, &imageID, &sha, &mime, &width, &height, &size); err != nil {
+	var size, location, member, version *int64
+	var source CoverSource
+	if err := row.Scan(&v.ID, &v.Mode, &v.SourceKind, &v.RestoredFromID, &v.ChangedAt, &imageID, &sha, &mime, &width, &height, &size, &location, &member, &version, &source.TrackID, &source.PictureIndex); err != nil {
 		return v, err
 	}
 	if imageID != nil {
 		v.Image = &CoverImage{ID: *imageID, SHA256: *sha, MIME: *mime, Width: *width, Height: *height, ByteLength: *size}
+	}
+	if location != nil && member != nil && version != nil {
+		source.LocationID, source.MemberID, source.VersionID = *location, *member, *version
+		v.Source = &source
 	}
 	return v, nil
 }
@@ -205,7 +212,7 @@ func sameCover(a, b CoverChange) bool {
 	if a.Image == nil || b.Image == nil {
 		return a.Image == nil && b.Image == nil
 	}
-	return a.Image.ID == b.Image.ID && a.SourceKind != nil && b.SourceKind != nil && *a.SourceKind == *b.SourceKind
+	return a.Image.ID == b.Image.ID && a.SourceKind != nil && b.SourceKind != nil && *a.SourceKind == *b.SourceKind && reflect.DeepEqual(a.Source, b.Source)
 }
 
 func appendCoverChange(ctx context.Context, tx *sql.Tx, key string, id int64, v CoverChange) error {
@@ -217,7 +224,11 @@ func appendCoverChange(ctx context.Context, tx *sql.Tx, key string, id int64, v 
 	if v.Image != nil {
 		imageID = &v.Image.ID
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO cover_change("+key+",mode,image_id,source_kind,restored_from_id,changed_at) VALUES(?,?,?,?,?,?)", id, v.Mode, imageID, v.SourceKind, v.RestoredFromID, associationStamp())
+	var location, member, version, track, picture any
+	if v.Source != nil {
+		location, member, version, track, picture = v.Source.LocationID, v.Source.MemberID, v.Source.VersionID, v.Source.TrackID, v.Source.PictureIndex
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO cover_change("+key+",mode,image_id,source_kind,restored_from_id,changed_at,source_location_id,source_member_id,source_version_id,source_track_id,picture_index) VALUES(?,?,?,?,?,?,?,?,?,?,?)", id, v.Mode, imageID, v.SourceKind, v.RestoredFromID, associationStamp(), location, member, version, track, picture)
 	return err
 }
 
@@ -239,21 +250,25 @@ func (s *Store) UploadCover(ctx context.Context, kind string, id int64, body []b
 	if _, err = coverReleaseID(ctx, tx, kind, id); err != nil {
 		return CoverView{}, err
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO cover_image(sha256,mime,width,height,byte_length,body) VALUES(?,?,?,?,?,?) ON CONFLICT(sha256) DO NOTHING", v.SHA256, v.MIME, v.Width, v.Height, v.ByteLength, body); err != nil {
-		return CoverView{}, err
-	}
-	if err = tx.QueryRowContext(ctx, "SELECT id FROM cover_image WHERE sha256=?", v.SHA256).Scan(&v.ID); err != nil {
-		return CoverView{}, err
-	}
 	source := "upload"
-	if err = appendCoverChange(ctx, tx, key, id, CoverChange{Mode: "selected", Image: &v, SourceKind: &source}); err != nil {
-		return CoverView{}, err
-	}
-	out, err := readCoverView(ctx, tx, kind, id)
+	out, err := saveCoverTx(ctx, tx, kind, key, id, body, v, source, nil)
 	if err != nil {
 		return out, err
 	}
 	return out, tx.Commit()
+}
+
+func saveCoverTx(ctx context.Context, tx *sql.Tx, kind, key string, id int64, body []byte, v CoverImage, source string, evidence *CoverSource) (CoverView, error) {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO cover_image(sha256,mime,width,height,byte_length,body) VALUES(?,?,?,?,?,?) ON CONFLICT(sha256) DO NOTHING", v.SHA256, v.MIME, v.Width, v.Height, v.ByteLength, body); err != nil {
+		return CoverView{}, err
+	}
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM cover_image WHERE sha256=?", v.SHA256).Scan(&v.ID); err != nil {
+		return CoverView{}, err
+	}
+	if err := appendCoverChange(ctx, tx, key, id, CoverChange{Mode: "selected", Image: &v, SourceKind: &source, Source: evidence}); err != nil {
+		return CoverView{}, err
+	}
+	return readCoverView(ctx, tx, kind, id)
 }
 
 // 仅同一对象历史可恢复；历史图保留，不要求原件仍在线。
