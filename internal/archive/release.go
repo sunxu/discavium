@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 )
 
 var ErrInvalidReleaseData = errors.New("发行资料参数无效")
@@ -151,18 +152,49 @@ func (s *Store) ReleaseGroups(ctx context.Context, after int64, limit int) ([]Re
 	return out, rows.Err()
 }
 
+// 复用单实体写入与审核录入短事务；不引入通用存储层。
+type releaseWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func validReleaseDate(v *string) bool {
+	if v == nil {
+		return true
+	}
+	var layout string
+	switch len(*v) {
+	case 4:
+		layout = "2006"
+	case 7:
+		layout = "2006-01"
+	case 10:
+		layout = "2006-01-02"
+	default:
+		return false
+	}
+	t, err := time.Parse(layout, *v)
+	return err == nil && t.Year() > 0 && t.Format(layout) == *v
+}
+
 type Release struct {
-	ID      int64   `json:"id"`
-	GroupID *int64  `json:"group_id"`
-	Title   string  `json:"title"`
-	Edition *string `json:"edition"`
+	ID            int64   `json:"id"`
+	GroupID       *int64  `json:"group_id"`
+	Title         string  `json:"title"`
+	Edition       *string `json:"edition"`
+	Date          *string `json:"release_date"`
+	Label         *string `json:"label"`
+	CatalogNumber *string `json:"catalog_number"`
 }
 
 func (s *Store) CreateRelease(ctx context.Context, v Release) (Release, error) {
-	if v.ID != 0 || !validReleaseNumber(v.GroupID) || !validReleaseText(v.Title) || !validOptionalReleaseText(v.Edition) {
+	return createRelease(ctx, s.db, v)
+}
+
+func createRelease(ctx context.Context, db releaseWriter, v Release) (Release, error) {
+	if v.ID != 0 || !validReleaseNumber(v.GroupID) || !validReleaseText(v.Title) || !validOptionalReleaseText(v.Edition) || !validReleaseDate(v.Date) || !validOptionalReleaseText(v.Label) || !validOptionalReleaseText(v.CatalogNumber) {
 		return Release{}, ErrInvalidReleaseData
 	}
-	res, err := s.db.ExecContext(ctx, "INSERT INTO release(group_id,title,edition) VALUES(?,?,?)", v.GroupID, v.Title, v.Edition)
+	res, err := db.ExecContext(ctx, "INSERT INTO release(group_id,title,edition,release_date,label,catalog_number) VALUES(?,?,?,?,?,?)", v.GroupID, v.Title, v.Edition, v.Date, v.Label, v.CatalogNumber)
 	if err != nil {
 		return Release{}, err
 	}
@@ -175,15 +207,15 @@ func (s *Store) Release(ctx context.Context, id int64) (Release, error) {
 	if id <= 0 {
 		return v, ErrInvalidReleaseData
 	}
-	err := s.db.QueryRowContext(ctx, "SELECT id,group_id,title,edition FROM release WHERE id=?", id).Scan(&v.ID, &v.GroupID, &v.Title, &v.Edition)
+	err := s.db.QueryRowContext(ctx, "SELECT id,group_id,title,edition,release_date,label,catalog_number FROM release WHERE id=?", id).Scan(&v.ID, &v.GroupID, &v.Title, &v.Edition, &v.Date, &v.Label, &v.CatalogNumber)
 	return v, err
 }
 
 func (s *Store) UpdateRelease(ctx context.Context, v Release) error {
-	if v.ID <= 0 || !validReleaseNumber(v.GroupID) || !validReleaseText(v.Title) || !validOptionalReleaseText(v.Edition) {
+	if v.ID <= 0 || !validReleaseNumber(v.GroupID) || !validReleaseText(v.Title) || !validOptionalReleaseText(v.Edition) || !validReleaseDate(v.Date) || !validOptionalReleaseText(v.Label) || !validOptionalReleaseText(v.CatalogNumber) {
 		return ErrInvalidReleaseData
 	}
-	res, err := s.db.ExecContext(ctx, "UPDATE release SET title=?,edition=? WHERE id=? AND group_id IS ?", v.Title, v.Edition, v.ID, v.GroupID)
+	res, err := s.db.ExecContext(ctx, "UPDATE release SET title=?,edition=?,release_date=?,label=?,catalog_number=? WHERE id=? AND group_id IS ?", v.Title, v.Edition, v.Date, v.Label, v.CatalogNumber, v.ID, v.GroupID)
 	if err != nil {
 		return err
 	}
@@ -194,7 +226,7 @@ func (s *Store) Releases(ctx context.Context, after int64, limit int) ([]Release
 	if !validReleasePage(after, limit) {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,group_id,title,edition FROM release WHERE id>? ORDER BY id LIMIT ?", after, limit)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,group_id,title,edition,release_date,label,catalog_number FROM release WHERE id>? ORDER BY id LIMIT ?", after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +234,7 @@ func (s *Store) Releases(ctx context.Context, after int64, limit int) ([]Release
 	out := make([]Release, 0)
 	for rows.Next() {
 		var v Release
-		if err = rows.Scan(&v.ID, &v.GroupID, &v.Title, &v.Edition); err != nil {
+		if err = rows.Scan(&v.ID, &v.GroupID, &v.Title, &v.Edition, &v.Date, &v.Label, &v.CatalogNumber); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -218,10 +250,14 @@ type Disc struct {
 }
 
 func (s *Store) CreateDisc(ctx context.Context, v Disc) (Disc, error) {
+	return createDisc(ctx, s.db, v)
+}
+
+func createDisc(ctx context.Context, db releaseWriter, v Disc) (Disc, error) {
 	if v.ID != 0 || v.ReleaseID <= 0 || !validReleaseNumber(v.Number) || !validOptionalReleaseText(v.RawNumber) {
 		return Disc{}, ErrInvalidReleaseData
 	}
-	res, err := s.db.ExecContext(ctx, "INSERT INTO disc(release_id,number,raw_number) VALUES(?,?,?)", v.ReleaseID, v.Number, v.RawNumber)
+	res, err := db.ExecContext(ctx, "INSERT INTO disc(release_id,number,raw_number) VALUES(?,?,?)", v.ReleaseID, v.Number, v.RawNumber)
 	if err != nil {
 		return Disc{}, err
 	}
@@ -278,10 +314,14 @@ type ReleaseTrack struct {
 }
 
 func (s *Store) CreateReleaseTrack(ctx context.Context, v ReleaseTrack) (ReleaseTrack, error) {
+	return createReleaseTrack(ctx, s.db, v)
+}
+
+func createReleaseTrack(ctx context.Context, db releaseWriter, v ReleaseTrack) (ReleaseTrack, error) {
 	if v.ID != 0 || v.DiscID <= 0 || !validReleaseNumber(v.Number) || !validOptionalReleaseText(v.RawNumber) || !validOptionalReleaseText(v.Title) {
 		return ReleaseTrack{}, ErrInvalidReleaseData
 	}
-	res, err := s.db.ExecContext(ctx, "INSERT INTO release_track(disc_id,number,raw_number,title) VALUES(?,?,?,?)", v.DiscID, v.Number, v.RawNumber, v.Title)
+	res, err := db.ExecContext(ctx, "INSERT INTO release_track(disc_id,number,raw_number,title) VALUES(?,?,?,?)", v.DiscID, v.Number, v.RawNumber, v.Title)
 	if err != nil {
 		return ReleaseTrack{}, err
 	}
