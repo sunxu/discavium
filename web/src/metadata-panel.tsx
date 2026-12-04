@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "./api";
-import type { MetadataKind, MetadataFields, MetadataRawSource, MetadataRaw, MetadataAdoptionSource, MetadataChange, CreditHistory, TagReceipt, EffectiveMetadata } from "./api";
+import type { MetadataKind, MetadataFields, MetadataRawSource, MetadataRaw, MetadataAdoptionSource, MetadataChange, CreditHistory, TagReceipt, EffectiveMetadata, MetadataModeChange } from "./api";
 import { Field, Paged, Status, Table, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
 import { Button, Card, Input } from "./ui";
 
@@ -109,10 +109,27 @@ function RawSourceForm({ kind, id, releaseID, path, done }: { kind: MetadataKind
   </div>;
 }
 const effectiveLabels: Record<string, string> = { ...labels, album_title: "专辑标题", album_credits: "专辑署名", disc_total: "声明碟片总数", disc_number: "规范碟号", disc_raw_number: "原始碟号", track_total: "声明曲目总数", track_title: "曲目标题", track_number: "规范轨号", track_raw_number: "原始轨号", track_credits: "曲目署名" };
-function EffectivePreview({ path }: { path: string }) {
+const modeNames: Record<string, string> = { default: "默认规则 / 登记值", cleared: "明确清除", inherit: "显式继承发行版" };
+function EffectivePreview({ path, kind, done }: { path: string; kind: MetadataKind; done: () => void }) {
   const result = useLoad<EffectiveMetadata>(path + "/effective");
-  const origins: Record<string, string> = { registered: "既有登记", manual: "人工编辑", raw_tag: "明确采用原始标签", unknown: "未知", credit_history: "有序署名" };
-  return <div className="space-y-2"><h3 className="font-medium">生效元数据预览</h3><p className="text-sm text-muted-foreground">按所属发行版和碟片计算；尚未生成虚拟 FLAC。来源是已登记证据，不证明原件现场可用。</p><Status error={result.error} loading={!result.data} />{result.data && <Table headers={["字段", "本对象管理值", "生效值", "归属与来源"]} rows={result.data.fields.map(v => [effectiveLabels[v.field] ?? v.field, v.inherited ? "—（上级投影）" : valueText(v.managed), valueText(v.value), <div className="space-y-1"><p>{title[v.owner_kind]} #{v.owner_id} · {v.inherited ? "上级 · " : ""}{origins[v.origin] ?? v.origin}</p>{v.source && sourceText(v.source)}{v.credit_evidence?.map(c => <div key={c.id}><p>{c.credited_name}</p>{sourceText(c.source)}</div>)}</div>])} />}<Button variant="outline" onClick={result.reload}>刷新生效预览</Button></div>;
+  const mutation = useMutation(done);
+  const origins: Record<string, string> = { registered: "既有登记", manual: "人工编辑", raw_tag: "明确采用原始标签", unknown: "未知", credit_history: "有序署名", suppressed: "明确清除" };
+  function change(field: string, mode: string) {
+    if (window.confirm("确认调整 " + (labels[field] ?? field) + " 的生效状态为：" + modeNames[mode] + "？保留原管理值及历史。")) void mutation.run(() => api(path + "/mode", "PUT", { field, mode }));
+  }
+  return <div className="space-y-2">
+    <h3 className="font-medium">生效元数据预览</h3>
+    <p className="text-sm text-muted-foreground">明确清除仅抑制输出，显式继承停用本对象覆盖但保留登记值；恢复默认规则可重新启用登记值。专辑、碟片的固定投影在所属对象修改。尚未生成虚拟 FLAC。</p>
+    <Status error={result.error || mutation.error} loading={!result.data} />
+    {result.data && <Table headers={["字段", "本对象管理值", "生效值", "归属与来源", "生效状态"]} rows={result.data.fields.map(v => {
+      const flexible = kind === "track" && ["genres", "composers", "track_credits"].includes(v.field);
+      const editable = v.owner_kind === kind || flexible;
+      const field = v.field === "track_credits" ? "credits" : v.owner_field;
+      return [effectiveLabels[v.field] ?? v.field, v.inherited && !flexible ? "—（上级投影）" : valueText(v.managed), valueText(v.value), <div className="space-y-1"><p>{title[v.owner_kind]} #{v.owner_id} · {v.inherited ? "上级 · " : ""}{origins[v.origin] ?? v.origin}</p>{v.source && sourceText(v.source)}{v.credit_evidence?.map(c => <div key={c.id}><p>{c.credited_name}</p>{sourceText(c.source)}</div>)}</div>, <div className="space-y-1"><p>{modeNames[v.mode] ?? v.mode}{v.inherited && v.owner_mode === "cleared" ? "（上级已清除）" : ""}</p>{editable && <div className="flex flex-wrap gap-1"><Button variant="outline" disabled={mutation.busy || v.mode === "cleared"} onClick={() => change(field, "cleared")}>明确清除</Button>{flexible && <Button variant="outline" disabled={mutation.busy || v.mode === "inherit"} onClick={() => change(field, "inherit")}>显式继承</Button>}<Button variant="outline" disabled={mutation.busy || v.mode === "default"} onClick={() => change(field, "default")}>恢复默认规则</Button></div>}</div>];
+    })} />}
+    <Button variant="outline" onClick={result.reload}>刷新生效预览</Button>
+    <details><summary className="cursor-pointer text-sm font-medium">投影状态历史</summary><Paged<MetadataModeChange> path={path + "/mode-history"} id={v => v.id} headers={["ID", "字段", "原状态", "新状态", "时间"]} cells={v => [v.id, labels[v.field] ?? v.field, modeNames[v.previous_mode] ?? v.previous_mode, modeNames[v.mode] ?? v.mode, v.changed_at]} /></details>
+  </div>;
 }
 
 function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id: number; releaseID: number; done: (refreshCore: boolean) => void }) {
@@ -122,7 +139,7 @@ function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id
   return <div className="mt-3 space-y-4">
     <Status error={fields.error} loading={!fields.data} />
     {fields.data && <FieldsForm kind={kind} path={path} initial={fields.data} done={() => done(false)} />}
-    <EffectivePreview path={path} />
+    <EffectivePreview path={path} kind={kind} done={() => done(false)} />
     <RawSourceForm kind={kind} id={id} releaseID={releaseID} path={path} done={done} />
     <div><h3 className="mb-2 font-medium">当前字段来源</h3><p className="text-sm text-muted-foreground">未列出的字段是已有登记资料或未知值，不补造历史来源。</p><Status error={current.error} loading={!current.data} />{current.data && <Table headers={["字段", "当前登记值", "来源"]} rows={current.data.map(v => [labels[v.field] ?? v.field, valueText(v.value), sourceText(v.source)])} />}</div>
     <div><h3 className="mb-2 font-medium">字段修改历史</h3><Paged<MetadataChange> path={path + "/history"} id={v => v.id} headers={["ID", "字段", "原值", "新值", "来源", "时间"]} cells={v => [v.id, labels[v.field] ?? v.field, valueText(v.previous), valueText(v.value), sourceText(v.source), v.changed_at]} /></div>

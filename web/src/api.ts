@@ -42,5 +42,7 @@ export type MetadataAdoptionSource = MetadataRawSource & { selections: MetadataS
 export type MetadataChange = { id: number; field: string; previous: unknown; value: unknown; changed_at: string; source: MetadataAdoptionSource | null };
 export type CreditHistory = ArtistCredit & { id: number; position: number; confirmed_at: string; ended_at: string | null; source: MetadataAdoptionSource | null };
 
-export type EffectiveField = { field: string; owner_kind: MetadataKind; owner_id: number; owner_field: string; state: string; managed: unknown; value: unknown; inherited: boolean; origin: string; change_id?: number; source?: MetadataAdoptionSource; credit_evidence?: CreditHistory[] };
+export type EffectiveField = { field: string; owner_kind: MetadataKind; owner_id: number; owner_field: string; state: string; mode: string; owner_mode: string; managed: unknown; value: unknown; inherited: boolean; origin: string; change_id?: number; source?: MetadataAdoptionSource; credit_evidence?: CreditHistory[] };
 export type EffectiveMetadata = { kind: MetadataKind; id: number; fields: EffectiveField[] };
+
+export type MetadataModeChange = { id: number; field: string; previous_mode: string; mode: string; changed_at: string };

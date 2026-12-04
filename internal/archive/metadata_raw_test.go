@@ -152,6 +152,10 @@ func TestMetadataRawScope(t *testing.T) {
 	if len(creditHistory) != 4 || creditHistory[1].EndedAt == nil || creditHistory[1].Source == nil || creditHistory[2].EndedAt != nil || creditHistory[3].Source != nil {
 		t.Fatal("人工修改或失败事务污染历史", creditHistory)
 	}
+	check(t, s.SetMetadataMode(ctx, "release", id, MetadataModeRequest{Field: "title", Mode: "cleared"}))
+	check(t, s.AdoptMetadata(ctx, "release", id, adopt))
+	check(t, s.SetMetadataMode(ctx, "track", trackID, MetadataModeRequest{Field: "credits", Mode: "cleared"}))
+	check(t, s.AdoptCredit(ctx, "track", trackID, trackCredit))
 	preview, err := s.EffectiveMetadata(ctx, "track", trackID)
 	check(t, err)
 	projected := effectiveByField(t, preview, "album_title")
