@@ -191,6 +191,7 @@ func registerReleaseRoutes(mux *http.ServeMux, s *archive.Store) {
 	registerAssociationRoutes(mux, s)
 	registerTagPreviewRoutes(mux, s)
 	registerMetadataRoutes(mux, s)
+	registerCoverRoutes(mux, s)
 	registerEntity(mux, "/api/artists", s.Artists, s.Artist, s.CreateArtist, s.UpdateArtist, func(v *archive.Artist, id int64) bool {
 		if v.ID != 0 && v.ID != id {
 			return false
