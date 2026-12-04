@@ -150,6 +150,25 @@ func registerMetadataRoutes(mux *http.ServeMux, s *archive.Store) {
 			writeJSON(w, v)
 		})
 		if target.kind != "disc" {
+			mux.HandleFunc("POST "+target.path+"/restore-credits", func(w http.ResponseWriter, r *http.Request) {
+				id, ok := managementID(w, r)
+				if !ok {
+					return
+				}
+				var v *archive.CreditRestoreRequest
+				if !decodeManagementJSON(w, r, &v) {
+					return
+				}
+				if v == nil {
+					managementError(w, archive.ErrInvalidReleaseData)
+					return
+				}
+				if err := s.RestoreCredits(r.Context(), target.kind, id, *v); err != nil {
+					managementError(w, err)
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
 			mux.HandleFunc("POST "+target.path+"/adopt-credit", func(w http.ResponseWriter, r *http.Request) {
 				id, ok := managementID(w, r)
 				if !ok {
