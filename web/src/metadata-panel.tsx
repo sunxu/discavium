@@ -25,7 +25,7 @@ function ListEditor({ label, value, setValue, busy }: { label: string; value: st
   const rows = value ?? [];
   return <div className="space-y-2 rounded-md border border-border p-2">
     <p className="text-sm font-medium">{label}：{value === null ? "未知" : value.length === 0 ? "空列表" : value.length + " 项"}</p>
-    {rows.map((v, i) => <div key={i} className="flex items-end gap-2"><div className="flex-1"><Field label={label + " " + (i + 1)}><textarea rows={1} required className={textareaClass} value={v} onChange={e => setValue(rows.map((x, j) => j === i ? e.target.value : x))} disabled={busy} /></Field></div><Button type="button" variant="outline" disabled={busy || i === 0} onClick={() => { const next = [...rows]; [next[i - 1], next[i]] = [next[i], next[i - 1]]; setValue(next); }}>上移</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue(rows.filter((_, j) => j !== i))}>移除</Button></div>)}
+    {rows.map((v, i) => <div key={i} className="flex items-end gap-2"><div className="flex-1"><Field label={label + " " + (i + 1)}><textarea aria-label={label + " " + (i + 1)} rows={1} required className={textareaClass} value={v} onChange={e => setValue(rows.map((x, j) => j === i ? e.target.value : x))} disabled={busy} /></Field></div><Button type="button" variant="outline" disabled={busy || i === 0} onClick={() => { const next = [...rows]; [next[i - 1], next[i]] = [next[i], next[i - 1]]; setValue(next); }}>上移</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue(rows.filter((_, j) => j !== i))}>移除</Button></div>)}
     <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy || (value?.length ?? 0) >= 32} onClick={() => setValue([...(value ?? []), ""])}>添加{label}</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue([])}>设为空列表</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue(null)}>设为未知</Button></div>
   </div>;
 }
@@ -37,8 +37,8 @@ function FieldsForm({ kind, path, initial, done }: { kind: MetadataKind; path: s
   const mutation = useMutation(done);
   return <form className="space-y-3" onSubmit={e => { e.preventDefault(); void mutation.run(() => api(path, "PUT", { declared_total: kind === "track" ? null : optionalNumber(total), genres: kind === "disc" ? null : genres, composers: kind === "disc" ? null : composers, comment: kind === "disc" ? null : optionalText(comment) })); }}>
     {kind !== "track" && <Field label={kind === "release" ? "声明碟片总数" : "声明曲目总数"}><Input value={total} onChange={e => setTotal(e.target.value)} disabled={mutation.busy} placeholder="未知" /></Field>}
-    {kind !== "disc" && <><ListEditor label="流派" value={genres} setValue={setGenres} busy={mutation.busy} /><ListEditor label="作曲家" value={composers} setValue={setComposers} busy={mutation.busy} /><Field label="备注"><textarea rows={2} className={textareaClass} value={comment} onChange={e => setComment(e.target.value)} disabled={mutation.busy} /></Field></>}
-    <p className="text-sm text-muted-foreground">仅保存当前管理资料。空值为未知，空多值列表独立保留；本阶段尚无继承或明确清除。</p>
+    {kind !== "disc" && <><ListEditor label="流派" value={genres} setValue={setGenres} busy={mutation.busy} /><ListEditor label="作曲家" value={composers} setValue={setComposers} busy={mutation.busy} /><Field label="备注"><textarea aria-label="备注" rows={2} className={textareaClass} value={comment} onChange={e => setComment(e.target.value)} disabled={mutation.busy} /></Field></>}
+    <p className="text-sm text-muted-foreground">仅保存当前管理资料。空值为未知，空多值列表独立保留；投影状态在下方单独调整。实际改值恢复默认规则，未改值保留原状态。</p>
     <Status error={mutation.error} loading={false} /><Button type="submit" disabled={mutation.busy}>保存基础元数据</Button>
   </form>;
 }

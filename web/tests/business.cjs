@@ -276,8 +276,12 @@ async function run() {
   await genreRow.locator("p").filter({ hasText: /^默认规则 \/ 登记值$/ }).waitFor();
   assert.equal((await api("/release-tracks/" + track.id + "/metadata/mode-history")).length, 3);
   assert.equal(await trackMetadata.getByLabel("备注", { exact: true }).inputValue(), "Manual Note", "投影状态切换不得丢弃未保存的管理字段草稿");
-  await button(trackMetadata, "保存基础元数据").click();
   const trackMetaPath = "/release-tracks/" + track.id + "/metadata";
+  const saved = page.waitForResponse(response => new URL(response.url()).pathname === "/api" + trackMetaPath && response.request().method() === "PUT");
+  await button(trackMetadata, "保存基础元数据").click();
+  const savedResponse = await saved;
+  assert.equal(savedResponse.request().postDataJSON().comment, "Manual Note", "保存请求必须包含保留的备注草稿");
+  assert.equal(savedResponse.status(), 204, "曲目备注保存响应");
   await eventually(async () => (await api(trackMetaPath)).comment === "Manual Note", "曲目独立编辑");
   await trackMetadata.getByText('"Manual Note"', { exact: true }).first().waitFor();
   await button(trackMetadata, "查看来源 #" + track.id).click();
