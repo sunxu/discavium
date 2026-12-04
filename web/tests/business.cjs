@@ -95,6 +95,8 @@ async function run() {
   fixture("01", ["ALBUM=Fixture A", "ALBUMARTIST=Fixture Artist", "ARTIST=Fixture Artist", "TITLE=Track One", "DISCNUMBER=1/2", "TRACKNUMBER=01/1", "DATE=2021-03", "LABEL=Fixture Label", "CATALOGNUMBER=F001"], 0);
   fixture("02", ["ALBUM=Fixture B", "ALBUMARTIST=Fixture Artist", "ARTIST=Fixture Artist", "TITLE=Track Two", "DISCNUMBER=2/2", "TRACKNUMBER=A1"], 17);
   const before = snapshot();
+  // 用同一独立编码 fixture 验证 Owner 本机验收入口，不读取用户文件。
+  execFileSync("go", ["test", "-mod=readonly", "-count=1", "-v", "./internal/archive", "-run", "^TestLocalReleaseAcceptance$"], { env: { ...process.env, DISCAVIUM_ACCEPT_ROOT: root }, stdio: "inherit" });
   cli("-scan", root);
   const group = JSON.parse(cli("-create-archive", "Browser Fixture"));
   await start();

@@ -72,6 +72,15 @@ func sampleSnapshot(root string) (map[string][32]byte, int64, error) {
 }
 
 func TestLocalArchiveAcceptance(t *testing.T) {
+	localArchiveAcceptance(t, false)
+}
+
+func TestLocalReleaseAcceptance(t *testing.T) {
+	localArchiveAcceptance(t, true)
+}
+
+func localArchiveAcceptance(t *testing.T, withRelease bool) {
+	t.Helper()
 	path := os.Getenv("DISCAVIUM_ACCEPT_ROOT")
 	if path == "" {
 		t.Skip("未明确提供真实曲库样本目录")
@@ -148,6 +157,10 @@ func TestLocalArchiveAcceptance(t *testing.T) {
 	if second.NewObservations != 0 || second.Unchanged != len(files) || third.NewObservations != 0 || third.Unchanged != len(files) {
 		t.Fatalf("重复扫描不幂等: %+v %+v", second, third)
 	}
+	var releaseCheck *sampleReleaseCheck
+	if withRelease {
+		releaseCheck = acceptSampleRelease(t, ctx, s, group.ID, files, members)
+	}
 	check(t, s.Close())
 	s, err = Open(ctx, data)
 	check(t, err)
@@ -157,10 +170,17 @@ func TestLocalArchiveAcceptance(t *testing.T) {
 	if !reflect.DeepEqual(files, reopened) {
 		t.Fatal("重启后文件身份或版本变化")
 	}
+	if releaseCheck != nil {
+		releaseCheck.verify(t, ctx, s)
+	}
 	after, afterSize, err := sampleSnapshot(root)
 	check(t, err)
 	if size != afterSize || !reflect.DeepEqual(before, after) {
 		t.Fatal("样本路径或字节变化")
 	}
-	t.Logf("LOCAL_ARCHIVE_ACCEPTANCE_PASS files=%d bytes=%d flac=%d pictures=%d repeat_scans=2 source_sha256_unchanged=true", len(files), size, flacs, pictures)
+	if releaseCheck != nil {
+		t.Logf("LOCAL_RELEASE_ACCEPTANCE_PASS files=%d bytes=%d flac=%d selected_tracks=%d discs=%d idempotent=true restart=true history=true source_sha256_unchanged=true", len(files), size, flacs, len(releaseCheck.receipt.Sources), releaseCheck.discs)
+	} else {
+		t.Logf("LOCAL_ARCHIVE_ACCEPTANCE_PASS files=%d bytes=%d flac=%d pictures=%d repeat_scans=2 source_sha256_unchanged=true", len(files), size, flacs, pictures)
+	}
 }
