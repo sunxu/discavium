@@ -8,6 +8,7 @@ import { Field, Paged, Status, Table, useLoad } from "./common";
 import { ReleaseOperations, IdentityManagement } from "./release-operations";
 import { TagReviewWorkflow } from "./tag-review";
 import { MetadataPanel } from "./metadata-panel";
+import { CoverPanel } from "./cover-panel";
 import "./index.css";
 
 function Overview() {
@@ -49,6 +50,7 @@ function ReleaseDetail({ id, onChange }: { id: number; onChange: () => void }) {
   const detail = useLoad<Release>("/releases/" + id);
   return <div className="space-y-4">
     <Card title={"发行版 #" + id}><Status error={detail.error} loading={!detail.data} />{detail.data && <ReleaseEditor key={id} current={detail.data} done={() => { detail.reload(); onChange(); }} />}</Card>
+    {detail.data && <CoverPanel kind="release" id={id} releaseID={id} />}
     {detail.data && <MetadataPanel kind="release" id={id} releaseID={id} onChange={() => { detail.reload(); onChange(); }} />}
     {detail.data && <ReleaseOperations release={detail.data} onChange={() => { detail.reload(); onChange(); }} />}
   </div>;

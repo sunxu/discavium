@@ -5,6 +5,7 @@ import type { ArchiveLink, ArtistCredit, AssetLink, Disc, RecordingLink, Release
 import { Field, Paged, Status, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
 import { Button, Card, Input } from "./ui";
 import { MetadataPanel } from "./metadata-panel";
+import { CoverPanel } from "./cover-panel";
 
 function Submit({ busy, error, children }: { busy: boolean; error: string; children: ReactNode }) {
   return <><Status error={error} loading={false} /><Button type="submit" disabled={busy}>{busy ? "提交中…" : children}</Button></>;
@@ -178,6 +179,7 @@ function TrackDetail({ discID, releaseID, trackID, done }: { discID: number; rel
   const [creditRev, setCreditRev] = useState(0);
   return <div className="space-y-3">
     <Card title={"曲目 #" + trackID}><Status error={result.error} loading={!result.data} />{result.data && <TrackEditor discID={discID} track={result.data} done={() => { result.reload(); done(); }} />}</Card>
+    {result.data && <CoverPanel kind="track" id={trackID} releaseID={releaseID} />}
     {result.data && <MetadataPanel kind="track" id={trackID} releaseID={releaseID} onChange={() => { result.reload(); done(); setCreditRev(v => v + 1); }} />}
     <Credits key={creditRev} path={"/release-tracks/" + trackID + "/credits"} title="曲目署名" onChange={result.reload} />
     <TrackLinks trackID={trackID} releaseID={releaseID} />

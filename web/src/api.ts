@@ -46,3 +46,16 @@ export type EffectiveField = { field: string; owner_kind: MetadataKind; owner_id
 export type EffectiveMetadata = { kind: MetadataKind; id: number; fields: EffectiveField[] };
 
 export type MetadataModeChange = { id: number; field: string; previous_mode: string; mode: string; changed_at: string };
+
+export type CoverSource = TagSource & { location_id: number; track_id: number | null; picture_index: number | null };
+export type CoverImage = { id: number; sha256: string; mime: string; width: number; height: number; byte_length: number };
+export type CoverChange = { id: number; mode: "default" | "selected" | "cleared"; image: CoverImage | null; source_kind: string | null; source: CoverSource | null; restored_from_id: number | null; changed_at: string };
+export type CoverView = { current: CoverChange; effective: CoverChange; owner_kind: "release" | "track"; owner_id: number; inherited: boolean };
+export type PictureObservation = { version_id: number; pictures: { type: number; mime: string; description: string; width: number; height: number; data_length: number }[] };
+
+export async function uploadCover(path: string, file: File): Promise<CoverView> {
+  if (file.size === 0 || file.size > 8 * 1024 * 1024) throw new Error("图片必须为 1 字节至 8 MiB");
+  const response = await fetch("/api" + path + "/upload", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-Discavium-Write": "1" }, body: file });
+  if (!response.ok) throw new APIError(response.status, (await response.text()).trim());
+  return response.json() as Promise<CoverView>;
+}
