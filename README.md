@@ -53,7 +53,7 @@ CGO_ENABLED=0 go run -mod=readonly ./cmd/discavium -data-dir "$HOME/.discavium" 
 CGO_ENABLED=0 go run -mod=readonly ./cmd/discavium -data-dir "$HOME/.discavium"
 ```
 
-本机只读 API: `GET http://127.0.0.1:18590/api/health`、`GET /api/storages`、`GET /api/files?after=0&limit=100`。用 `-storage-id ID` 重新扫描已登记根，记录不可访问或身份观察冲突；不自动重绑。默认增量快速筛选，`-full` 重读支持格式元数据，不代表全文件校验。FLAC 元数据块解析复用实验的 ReaderAt 和头部限制；保留原始注释字符串及块偏移，暂不提取完整图片、不解码。其他格式基础登记。文件变化或未观察后重新出现时保留旧观察绑定并登记新待核查身份；设备/文件观察值用于拒绝明显身份冲突，不证明内容完整或卷全局身份；未观察不认定缺失。扫描中断不确认缺失；崩溃留下 running 记录时拒绝竞争扫描；通过 `/api/scans` 查询任务 ID，`-abandon-scan ID` 显式终止后再用 `-storage-id ID` 重扫，已终止任务不能提交新观察或覆盖完成状态。此为安全重试，不是字节级断点续扫。当前不支持跨设备重绑、自动移动识别及副本关联、完整存储身份核验、自动归组建议、批量拆分合并、真实 Web UI、挂载或生产备份恢复。PR #27 已合并，首次正式迁移已进入 main；后续数据库结构变更使用新的版本化迁移。早期草稿数据库不兼容正式校验值，测试请使用独立管理目录，勿删除有用旧数据。实际用户曲库和生产性能未验收。管理目录与原件分离由调用前核查及路径限制保障；拒绝管理数据库及附属文件的硬链接/符号链接；扫描跳过符号链接，拒绝明显跨设备、管理目录及重复目录身份。当前只针对明确授权、可信管理目录和非恶意并发修改的本地目录，不能保证发现全部同设备挂载别名、硬链接来源或恶意竞态。后续仍需补足 V01，不把本切片当作整个阶段完成。
+本机只读 API: `GET http://127.0.0.1:18590/api/health`、`GET /api/storages`、`GET /api/files?after=0&limit=100`。用 `-storage-id ID` 重新扫描已登记根，记录不可访问或身份观察冲突；不自动重绑。默认增量快速筛选，`-full` 重读支持格式元数据，不代表全文件校验。FLAC 元数据块解析复用实验的 ReaderAt 和头部限制；保留原始注释字符串及块偏移，暂不提取完整图片、不解码。其他格式基础登记。文件变化或未观察后重新出现时保留旧观察绑定并登记新待核查身份；设备/文件观察值用于拒绝明显身份冲突，不证明内容完整或卷全局身份；未观察不认定缺失。扫描中断不确认缺失；崩溃留下 running 记录时拒绝竞争扫描；通过 `/api/scans` 查询任务 ID，`-abandon-scan ID` 显式终止后再用 `-storage-id ID` 重扫，已终止任务不能提交新观察或覆盖完成状态。此为安全重试，不是字节级断点续扫。当前不支持跨设备重绑、自动移动识别及副本关联、完整存储身份核验、自动归组建议、批量拆分合并、真实 Web UI、挂载或生产备份恢复。PR #27 已合并，首次正式迁移已进入 main；后续数据库结构变更使用新的版本化迁移。早期草稿数据库不兼容正式校验值，测试请使用独立管理目录，勿删除有用旧数据。有限真实曲库样本已通过 Owner 本机测试；完整 V01 及生产性能未验收。管理目录与原件分离由调用前核查及路径限制保障；拒绝管理数据库及附属文件的硬链接/符号链接；扫描跳过符号链接，拒绝明显跨设备、管理目录及重复目录身份。当前只针对明确授权、可信管理目录和非恶意并发修改的本地目录，不能保证发现全部同设备挂载别名、硬链接来源或恶意竞态。后续仍需补足 V01，不把本切片当作整个阶段完成。
 
 人工档案登记（CLI，暂不引入写入 HTTP API；使用实际返回的 ID）：
 
@@ -75,7 +75,7 @@ go run -mod=readonly ./cmd/discavium -data-dir "$HOME/.discavium" -archive-id 1 
 
 版本详情 `GET /api/versions/VERSION_ID` 返回已经保存的原始标签、音频规格（时长由 total_samples/sample_rate 得出；total_samples=0 表示未知）、压缩帧偏移及解析异常，不要求原件在线。现场图片描述 `GET /api/files/LOCATION_ID/pictures` 按需只读解析 PICTURE 的用途、MIME、描述、尺寸及数据偏移/长度；不复制或解码图片、不请求外部 URL，不更新历史版本。当前观察不等于完整字节校验；未完成扫描、离线或观察变化时拒绝。此增量不改 Schema，不因解析器扩展重新分配已登记文件身份。
 
-### 第一阶段真实样本验收（待 Owner 本机执行）
+### 第一阶段真实样本验收
 
 候选代码固定为 `c15a9f063e976fd1186c161325f4d263b3ef73b0`（PR #33 合并后的 main），不代表正式发行或 V01 完整验收通过。使用 Go 1.25.14（CI 基线）及独立工作树；在现有仓库目录执行 `git fetch origin main`、`git worktree add --detach ../discavium-v01-acceptance c15a9f063e976fd1186c161325f4d263b3ef73b0`，再进入新工作树。目标目录须尚不存在且位于原件范围之外。
 
@@ -88,3 +88,5 @@ DISCAVIUM_ACCEPT_ROOT="/Volumes/Music/某张专辑" CGO_ENABLED=0 go test -mod=r
 测试用独立临时管理数据库，不写入原始目录，不移动或删除音乐；比较两次原件路径及全文件 SHA-256，核查首次登记、FLAC 规格/帧区间及现场图片描述、临时档案重复确认、增量/全量重扫及数据库重开。退出码 0 且输出汇总 `LOCAL_ARCHIVE_ACCEPTANCE_PASS` 才算有限样本通过；图片数为 0 不证明真实图片样本覆盖。若原件被其他程序修改、解析失败或样本超限则失败，不将其自动认定为数据损坏。不要求上传原件、路径或标签；分享结果前检查错误信息可能含路径。该测试不能代替大规模性能、BT 并行、跨设备、真实 FUSE、独立 PCM 或生产备份恢复验收。
 
 按需现场可用性：`GET /api/files/LOCATION_ID/availability` 同时返回历史存储/观察/解析状态及 current_check。openable_unverified 仅表示现场普通文件可打开且基础观察一致；missing_at_check 要求同根身份、完整扫描未观察及现场确认不存在；access_error 为权限异常；scan_in_progress、storage_not_ready、needs_rescan 不表示缺失。根离线或身份不明不能据此确认丢失，历史记录不变；未做全量读、PCM 或下载完成判定。已有 `/api/scans` 额外返回任务 error（可能含路径，仅本机）。权限失败或中断仍保守停止本次扫描，不自动标记其他文件缺失。真实样本前确认临时目录不在原件内。
+
+2026-12-04 Owner 本机真实样本结果：`LOCAL_ARCHIVE_ACCEPTANCE_PASS files=16 bytes=271061102 flac=10 pictures=7 repeat_scans=2 source_sha256_unchanged=true`，测试 0.27 s。仅为有限样本通过，实际运行 HEAD/Go/OS 版本尚未随输出提供，不代表完整 V01 或生产性能验收。
