@@ -29,6 +29,43 @@ func registerMetadataRoutes(mux *http.ServeMux, s *archive.Store) {
 		}
 		writeJSON(w, out)
 	})
+	mux.HandleFunc("POST /api/releases/{id}/metadata/batch-confirm", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var v *archive.MetadataBatchConfirm
+		if !decodeManagementJSON(w, r, &v) {
+			return
+		}
+		if v == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		out, err := s.ConfirmMetadataBatch(r.Context(), id, *v)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("GET /api/releases/{id}/metadata/batches/{batch}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		batchID, err := strconv.ParseInt(r.PathValue("batch"), 10, 64)
+		if err != nil || batchID <= 0 {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		out, err := s.MetadataBatchReceipt(r.Context(), id, batchID)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
 	for _, target := range []struct{ path, kind string }{
 		{"/api/releases/{id}/metadata", "release"},
 		{"/api/discs/{id}/metadata", "disc"},
