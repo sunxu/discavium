@@ -70,9 +70,11 @@ func validMetadataFields(kind string, v MetadataFields) bool {
 	}
 }
 
-func readMetadataFields(ctx context.Context, db interface {
+type metadataReader interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, scope metadataScope, id int64) (MetadataFields, error) {
+}
+
+func readMetadataFields(ctx context.Context, db metadataReader, scope metadataScope, id int64) (MetadataFields, error) {
 	var out MetadataFields
 	var genres, composers *string
 	err := db.QueryRowContext(ctx, scope.read, id).Scan(&out.DeclaredTotal, &genres, &composers, &out.Comment)
@@ -115,34 +117,15 @@ func (s *Store) SetMetadataFields(ctx context.Context, kind string, id int64, v 
 	if err != nil {
 		return err
 	}
-	fields := []struct {
-		name   string
-		before any
-		after  any
-	}{
+	fields := []fieldChange{
 		{"declared_total", old.DeclaredTotal, v.DeclaredTotal},
 		{"genres", old.Genres, v.Genres},
 		{"composers", old.Composers, v.Composers},
 		{"comment", old.Comment, v.Comment},
 	}
-	changed := false
-	stamp := associationStamp()
-	for _, field := range fields {
-		before, err := json.Marshal(field.before)
-		if err != nil {
-			return err
-		}
-		after, err := json.Marshal(field.after)
-		if err != nil {
-			return err
-		}
-		if string(before) == string(after) {
-			continue
-		}
-		changed = true
-		if _, err = tx.ExecContext(ctx, "INSERT INTO metadata_change("+scope.key+",field,previous_json,value_json,changed_at) VALUES(?,?,?,?,?)", id, field.name, string(before), string(after), stamp); err != nil {
-			return err
-		}
+	changed, err := appendMetadataChanges(ctx, tx, scope.key, id, fields)
+	if err != nil {
+		return err
 	}
 	if !changed {
 		return tx.Commit()
@@ -195,4 +178,34 @@ func (s *Store) MetadataChanges(ctx context.Context, kind string, id, after int6
 		out = append(out, v)
 	}
 	return out, rows.Err()
+}
+
+type fieldChange struct {
+	name   string
+	before any
+	after  any
+}
+
+// key 只来自固定 metadataTarget 或三个既有核心写入入口。
+func appendMetadataChanges(ctx context.Context, tx *sql.Tx, key string, id int64, fields []fieldChange) (bool, error) {
+	changed := false
+	stamp := associationStamp()
+	for _, field := range fields {
+		before, err := json.Marshal(field.before)
+		if err != nil {
+			return false, err
+		}
+		after, err := json.Marshal(field.after)
+		if err != nil {
+			return false, err
+		}
+		if string(before) == string(after) {
+			continue
+		}
+		changed = true
+		if _, err = tx.ExecContext(ctx, "INSERT INTO metadata_change("+key+",field,previous_json,value_json,changed_at) VALUES(?,?,?,?,?)", id, field.name, string(before), string(after), stamp); err != nil {
+			return false, err
+		}
+	}
+	return changed, nil
 }

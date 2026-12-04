@@ -203,23 +203,56 @@ func createRelease(ctx context.Context, db releaseWriter, v Release) (Release, e
 }
 
 func (s *Store) Release(ctx context.Context, id int64) (Release, error) {
+	return readRelease(ctx, s.db, id)
+}
+
+func readRelease(ctx context.Context, db metadataReader, id int64) (Release, error) {
 	var v Release
 	if id <= 0 {
 		return v, ErrInvalidReleaseData
 	}
-	err := s.db.QueryRowContext(ctx, "SELECT id,group_id,title,edition,release_date,label,catalog_number FROM release WHERE id=?", id).Scan(&v.ID, &v.GroupID, &v.Title, &v.Edition, &v.Date, &v.Label, &v.CatalogNumber)
+	err := db.QueryRowContext(ctx, "SELECT id,group_id,title,edition,release_date,label,catalog_number FROM release WHERE id=?", id).Scan(&v.ID, &v.GroupID, &v.Title, &v.Edition, &v.Date, &v.Label, &v.CatalogNumber)
 	return v, err
 }
 
 func (s *Store) UpdateRelease(ctx context.Context, v Release) error {
-	if v.ID <= 0 || !validReleaseNumber(v.GroupID) || !validReleaseText(v.Title) || !validOptionalReleaseText(v.Edition) || !validReleaseDate(v.Date) || !validOptionalReleaseText(v.Label) || !validOptionalReleaseText(v.CatalogNumber) {
-		return ErrInvalidReleaseData
-	}
-	res, err := s.db.ExecContext(ctx, "UPDATE release SET title=?,edition=?,release_date=?,label=?,catalog_number=? WHERE id=? AND group_id IS ?", v.Title, v.Edition, v.Date, v.Label, v.CatalogNumber, v.ID, v.GroupID)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	return releaseUpdateResult(res)
+	defer tx.Rollback()
+	if err = updateReleaseTx(ctx, tx, v); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func updateReleaseTx(ctx context.Context, tx *sql.Tx, v Release) error {
+	if v.ID <= 0 || !validReleaseNumber(v.GroupID) || !validReleaseText(v.Title) || !validOptionalReleaseText(v.Edition) || !validReleaseDate(v.Date) || !validOptionalReleaseText(v.Label) || !validOptionalReleaseText(v.CatalogNumber) {
+		return ErrInvalidReleaseData
+	}
+	old, err := readRelease(ctx, tx, v.ID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrReleaseConflict
+		}
+		return err
+	}
+	res, err := tx.ExecContext(ctx, "UPDATE release SET title=?,edition=?,release_date=?,label=?,catalog_number=? WHERE id=? AND group_id IS ?", v.Title, v.Edition, v.Date, v.Label, v.CatalogNumber, v.ID, v.GroupID)
+	if err != nil {
+		return err
+	}
+	if err = releaseUpdateResult(res); err != nil {
+		return err
+	}
+	_, err = appendMetadataChanges(ctx, tx, "release_id", v.ID, []fieldChange{
+		{"title", old.Title, v.Title},
+		{"edition", old.Edition, v.Edition},
+		{"release_date", old.Date, v.Date},
+		{"label", old.Label, v.Label},
+		{"catalog_number", old.CatalogNumber, v.CatalogNumber},
+	})
+	return err
 }
 
 func (s *Store) Releases(ctx context.Context, after int64, limit int) ([]Release, error) {
@@ -266,23 +299,53 @@ func createDisc(ctx context.Context, db releaseWriter, v Disc) (Disc, error) {
 }
 
 func (s *Store) Disc(ctx context.Context, id int64) (Disc, error) {
+	return readDisc(ctx, s.db, id)
+}
+
+func readDisc(ctx context.Context, db metadataReader, id int64) (Disc, error) {
 	var v Disc
 	if id <= 0 {
 		return v, ErrInvalidReleaseData
 	}
-	err := s.db.QueryRowContext(ctx, "SELECT id,release_id,number,raw_number FROM disc WHERE id=?", id).Scan(&v.ID, &v.ReleaseID, &v.Number, &v.RawNumber)
+	err := db.QueryRowContext(ctx, "SELECT id,release_id,number,raw_number FROM disc WHERE id=?", id).Scan(&v.ID, &v.ReleaseID, &v.Number, &v.RawNumber)
 	return v, err
 }
 
 func (s *Store) UpdateDisc(ctx context.Context, v Disc) error {
-	if v.ID <= 0 || v.ReleaseID <= 0 || !validReleaseNumber(v.Number) || !validOptionalReleaseText(v.RawNumber) {
-		return ErrInvalidReleaseData
-	}
-	res, err := s.db.ExecContext(ctx, "UPDATE disc SET number=?,raw_number=? WHERE id=? AND release_id IS ?", v.Number, v.RawNumber, v.ID, v.ReleaseID)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	return releaseUpdateResult(res)
+	defer tx.Rollback()
+	if err = updateDiscTx(ctx, tx, v); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func updateDiscTx(ctx context.Context, tx *sql.Tx, v Disc) error {
+	if v.ID <= 0 || v.ReleaseID <= 0 || !validReleaseNumber(v.Number) || !validOptionalReleaseText(v.RawNumber) {
+		return ErrInvalidReleaseData
+	}
+	old, err := readDisc(ctx, tx, v.ID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrReleaseConflict
+		}
+		return err
+	}
+	res, err := tx.ExecContext(ctx, "UPDATE disc SET number=?,raw_number=? WHERE id=? AND release_id IS ?", v.Number, v.RawNumber, v.ID, v.ReleaseID)
+	if err != nil {
+		return err
+	}
+	if err = releaseUpdateResult(res); err != nil {
+		return err
+	}
+	_, err = appendMetadataChanges(ctx, tx, "disc_id", v.ID, []fieldChange{
+		{"number", old.Number, v.Number},
+		{"raw_number", old.RawNumber, v.RawNumber},
+	})
+	return err
 }
 
 func (s *Store) Discs(ctx context.Context, parentID, after int64, limit int) ([]Disc, error) {
@@ -330,23 +393,54 @@ func createReleaseTrack(ctx context.Context, db releaseWriter, v ReleaseTrack) (
 }
 
 func (s *Store) ReleaseTrack(ctx context.Context, id int64) (ReleaseTrack, error) {
+	return readReleaseTrack(ctx, s.db, id)
+}
+
+func readReleaseTrack(ctx context.Context, db metadataReader, id int64) (ReleaseTrack, error) {
 	var v ReleaseTrack
 	if id <= 0 {
 		return v, ErrInvalidReleaseData
 	}
-	err := s.db.QueryRowContext(ctx, "SELECT id,disc_id,number,raw_number,title FROM release_track WHERE id=?", id).Scan(&v.ID, &v.DiscID, &v.Number, &v.RawNumber, &v.Title)
+	err := db.QueryRowContext(ctx, "SELECT id,disc_id,number,raw_number,title FROM release_track WHERE id=?", id).Scan(&v.ID, &v.DiscID, &v.Number, &v.RawNumber, &v.Title)
 	return v, err
 }
 
 func (s *Store) UpdateReleaseTrack(ctx context.Context, v ReleaseTrack) error {
-	if v.ID <= 0 || v.DiscID <= 0 || !validReleaseNumber(v.Number) || !validOptionalReleaseText(v.RawNumber) || !validOptionalReleaseText(v.Title) {
-		return ErrInvalidReleaseData
-	}
-	res, err := s.db.ExecContext(ctx, "UPDATE release_track SET number=?,raw_number=?,title=? WHERE id=? AND disc_id IS ?", v.Number, v.RawNumber, v.Title, v.ID, v.DiscID)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	return releaseUpdateResult(res)
+	defer tx.Rollback()
+	if err = updateReleaseTrackTx(ctx, tx, v); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func updateReleaseTrackTx(ctx context.Context, tx *sql.Tx, v ReleaseTrack) error {
+	if v.ID <= 0 || v.DiscID <= 0 || !validReleaseNumber(v.Number) || !validOptionalReleaseText(v.RawNumber) || !validOptionalReleaseText(v.Title) {
+		return ErrInvalidReleaseData
+	}
+	old, err := readReleaseTrack(ctx, tx, v.ID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrReleaseConflict
+		}
+		return err
+	}
+	res, err := tx.ExecContext(ctx, "UPDATE release_track SET number=?,raw_number=?,title=? WHERE id=? AND disc_id IS ?", v.Number, v.RawNumber, v.Title, v.ID, v.DiscID)
+	if err != nil {
+		return err
+	}
+	if err = releaseUpdateResult(res); err != nil {
+		return err
+	}
+	_, err = appendMetadataChanges(ctx, tx, "track_id", v.ID, []fieldChange{
+		{"number", old.Number, v.Number},
+		{"raw_number", old.RawNumber, v.RawNumber},
+		{"title", old.Title, v.Title},
+	})
+	return err
 }
 
 func (s *Store) ReleaseTracks(ctx context.Context, parentID, after int64, limit int) ([]ReleaseTrack, error) {

@@ -82,7 +82,7 @@ func TestMetadataFields(t *testing.T) {
 	}
 	history, err = s.MetadataChanges(ctx, "release", r.ID, 0, 100)
 	check(t, err)
-	if len(history) != 4 {
-		t.Fatal("失败事务留下历史", history)
+	if len(history) != 5 || history[4].Field != "title" || string(history[4].Previous) != "\"album\"" || string(history[4].Value) != "\"corrected\"" {
+		t.Fatal("失败事务留下历史或核心修改未审计", history)
 	}
 }

@@ -86,7 +86,7 @@ func TestReleaseManagementHTTP(t *testing.T) {
 	}
 	w = request("GET", metadataPath+"/history", "", host, "", "", "", 200)
 	var history []archive.MetadataChange
-	if err = json.Unmarshal(w.Body.Bytes(), &history); err != nil || len(history) != 2 {
+	if err = json.Unmarshal(w.Body.Bytes(), &history); err != nil || len(history) != 4 {
 		t.Fatal("历史或重复提交错误", w.Body.String(), err)
 	}
 	request("POST", "/api/discs", `{"release_id":1,"number":2}`, host, "", "1", media, 409)

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/sunxu/discavium/internal/archive"
 )
@@ -43,6 +44,26 @@ func registerMetadataRoutes(mux *http.ServeMux, s *archive.Store) {
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
+		})
+		mux.HandleFunc("GET "+target.path+"/raw", func(w http.ResponseWriter, r *http.Request) {
+			id, ok := managementID(w, r)
+			if !ok {
+				return
+			}
+			q := r.URL.Query()
+			track, err1 := strconv.ParseInt(q.Get("track_id"), 10, 64)
+			member, err2 := strconv.ParseInt(q.Get("archive_member_id"), 10, 64)
+			version, err3 := strconv.ParseInt(q.Get("content_version_id"), 10, 64)
+			if err1 != nil || err2 != nil || err3 != nil {
+				managementError(w, archive.ErrInvalidReleaseData)
+				return
+			}
+			v, err := s.MetadataRawTags(r.Context(), target.kind, id, archive.MetadataRawSource{TrackID: track, TagSource: archive.TagSource{MemberID: member, VersionID: version}})
+			if err != nil {
+				managementError(w, err)
+				return
+			}
+			writeJSON(w, v)
 		})
 		registerChildList(mux, target.path+"/history", func(ctx context.Context, id, after int64, limit int) ([]archive.MetadataChange, error) {
 			return s.MetadataChanges(ctx, target.kind, id, after, limit)
