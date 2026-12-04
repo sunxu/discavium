@@ -56,11 +56,11 @@ func staticPNG(body []byte) bool {
 		return false
 	}
 	for p := 8; p+12 <= len(body); {
-		n := int64(binary.BigEndian.Uint32(body[p:p+4]))
+		n := int64(binary.BigEndian.Uint32(body[p : p+4]))
 		if n > int64(len(body)-p-12) {
 			return false
 		}
-		kind := string(body[p+4:p+8])
+		kind := string(body[p+4 : p+8])
 		p += int(n) + 12
 		switch kind {
 		case "acTL", "fcTL", "fdAT":
