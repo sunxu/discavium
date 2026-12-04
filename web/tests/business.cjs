@@ -92,7 +92,7 @@ function button(scope, name) {
 }
 
 async function run() {
-  fixture("01", ["ALBUM=Fixture A", "ALBUMARTIST=Fixture Artist", "ARTIST=Fixture Artist", "TITLE=Track One", "DISCNUMBER=1/2", "TRACKNUMBER=01/1", "DATE=2021-03", "LABEL=Fixture Label", "CATALOGNUMBER=F001"], 0);
+  fixture("01", ["ALBUM=Fixture A", "ALBUMARTIST=Fixture Artist", "ARTIST=Fixture Artist", "TITLE=Track One", "DISCNUMBER=1/2", "TRACKNUMBER=01/1", "DATE=2021-03", "LABEL=Fixture Label", "CATALOGNUMBER=F001", "GENRE=Folk", "GENRE=Rock", "COMPOSER=Composer One", "COMMENT=Original Note", "CUSTOM=001"], 0);
   fixture("02", ["ALBUM=Fixture B", "ALBUMARTIST=Fixture Artist", "ARTIST=Fixture Artist", "TITLE=Track Two", "DISCNUMBER=2/2", "TRACKNUMBER=A1"], 17);
   const before = snapshot();
   // 用同一独立编码 fixture 验证 Owner 本机验收入口，不读取用户文件。
@@ -187,6 +187,44 @@ async function run() {
   const source = receipt.sources.find(v => v.track_id === track.id);
   assert.ok(source);
   await button(page, "查看已创建发行版").click();
+  // C01：复用实际录入凭据、同一双碟 fixture 及现有浏览器，不创建测试专用 API。
+  const releaseMetadata = card(page, "发行版元数据");
+  await button(releaseMetadata, "展开发行版元数据").click();
+  await releaseMetadata.getByLabel("声明碟片总数").fill("2");
+  await button(releaseMetadata, "添加流派").click();
+  await releaseMetadata.getByLabel("流派 1", { exact: true }).fill("Manual Genre");
+  await button(releaseMetadata, "保存基础元数据").click();
+  const releaseMetaPath = "/releases/" + firstID + "/metadata";
+  await eventually(async () => (await api(releaseMetaPath)).declared_total === 2 && (await api(releaseMetaPath)).genres?.[0] === "Manual Genre", "人工编辑基础元数据");
+  await releaseMetadata.getByText('"Manual Genre"', { exact: false }).first().waitFor();
+  await button(releaseMetadata, "查看来源 #" + track.id).click();
+  await releaseMetadata.getByText("CUSTOM=001", { exact: true }).waitFor();
+  await releaseMetadata.getByLabel("采用目标字段").selectOption("genres");
+  await releaseMetadata.getByRole("checkbox", { name: /选择原始标签 .*GENRE=Rock$/ }).check();
+  await releaseMetadata.getByRole("checkbox", { name: /选择原始标签 .*GENRE=Folk$/ }).check();
+  await releaseMetadata.getByLabel("我确认将所选原始标签用于当前业务字段").check();
+  await button(releaseMetadata, "确认采用原始标签").click();
+  await eventually(async () => JSON.stringify((await api(releaseMetaPath)).genres) === '["Rock","Folk"]', "按选择顺序采用原始多值");
+  const genreSource = await eventually(async () => (await api(releaseMetaPath + "/sources")).find(v => v.field === "genres" && v.source), "字段来源保存");
+  assert.equal(genreSource.source.content_version_id, source.content_version_id);
+  assert.deepEqual(genreSource.source.selections.map(v => v.comment), ["GENRE=Rock", "GENRE=Folk"]);
+  await releaseMetadata.getByRole("heading", { name: "当前字段来源" }).waitFor();
+  await releaseMetadata.getByText(/版本 #/).first().waitFor();
+  await button(releaseMetadata, "查看来源 #" + track.id).click();
+  await releaseMetadata.getByLabel("采用目标字段").selectOption("credit");
+  await releaseMetadata.getByRole("checkbox", { name: /选择原始标签 .*ALBUMARTIST=Fixture Artist$/ }).check();
+  await releaseMetadata.getByLabel("署名采用艺术家 ID").fill(String(artist.id));
+  await releaseMetadata.getByLabel("署名采用位置（从 1 开始）").fill("1");
+  await releaseMetadata.getByLabel("我确认将所选原始标签用于当前业务字段").check();
+  await button(releaseMetadata, "确认采用原始标签").click();
+  const activeCredit = await eventually(async () => (await api(releaseMetaPath + "/credit-history")).find(v => !v.ended_at && v.source), "明确署名来源");
+  assert.equal(activeCredit.artist_id, artist.id);
+  assert.equal(activeCredit.source.selections[0].comment, "ALBUMARTIST=Fixture Artist");
+  await button(releaseMetadata, "展开发行版元数据").waitFor();
+  await button(releaseMetadata, "展开发行版元数据").click();
+  await releaseMetadata.getByRole("heading", { name: "署名来源及历史" }).waitFor();
+  await releaseMetadata.getByText(/\[\d+\] ALBUMARTIST=Fixture Artist/).first().waitFor();
+  await button(releaseMetadata, "收起发行版元数据").click();
   const archiveLinks = card(page, "档案归属（人工确认）");
   await archiveLinks.getByLabel("目标档案 ID（原始档案页可查）").fill(String(group.id));
   await archiveLinks.getByLabel("人工声明覆盖范围").selectOption("partial");
@@ -199,6 +237,34 @@ async function run() {
     await button(page, "Track One").click();
   }
   await openTrack();
+  const discMetadata = card(page, "碟片元数据");
+  await button(discMetadata, "展开碟片元数据").click();
+  await button(discMetadata, "查看来源 #" + track.id).click();
+  await discMetadata.getByLabel("采用目标字段").selectOption("declared_total");
+  await discMetadata.getByRole("checkbox", { name: /选择原始标签 .*TRACKNUMBER=01\/1$/ }).check();
+  await discMetadata.getByLabel("我确认将所选原始标签用于当前业务字段").check();
+  await button(discMetadata, "确认采用原始标签").click();
+  const discMetaPath = "/discs/" + discs[0].id + "/metadata";
+  await eventually(async () => (await api(discMetaPath)).declared_total === 1, "碟片声明总数采用");
+  await discMetadata.getByText(/版本 #/).first().waitFor();
+  await button(discMetadata, "收起碟片元数据").click();
+  const trackMetadata = card(page, "曲目元数据");
+  await button(trackMetadata, "展开曲目元数据").click();
+  await trackMetadata.getByLabel("备注", { exact: true }).fill("Manual Note");
+  await button(trackMetadata, "保存基础元数据").click();
+  const trackMetaPath = "/release-tracks/" + track.id + "/metadata";
+  await eventually(async () => (await api(trackMetaPath)).comment === "Manual Note", "曲目独立编辑");
+  await trackMetadata.getByText('"Manual Note"', { exact: true }).first().waitFor();
+  await button(trackMetadata, "查看来源 #" + track.id).click();
+  await trackMetadata.getByLabel("采用目标字段").selectOption("comment");
+  await trackMetadata.getByRole("checkbox", { name: /选择原始标签 .*COMMENT=Original Note$/ }).check();
+  await trackMetadata.getByLabel("我确认将所选原始标签用于当前业务字段").check();
+  await button(trackMetadata, "确认采用原始标签").click();
+  await eventually(async () => (await api(trackMetaPath)).comment === "Original Note", "采用曲目备注");
+  await trackMetadata.getByText(/版本 #/).first().waitFor();
+  assert.equal((await api(releaseMetaPath)).comment, null);
+  assert.equal((await api("/release-tracks/" + tracks[1][0].id + "/metadata")).comment, null);
+  await button(trackMetadata, "收起曲目元数据").click();
   const assets = card(page, "音频资产关联（固定内容版本）");
   await assets.getByLabel("档案关联 ID").fill(String(link.id));
   await assets.getByLabel("档案成员 ID").fill(String(source.archive_member_id));
@@ -228,7 +294,14 @@ async function run() {
   assert.equal((await api("/releases/" + firstID + "/tag-import")).request_key, firstKey);
   assert.ok((await api("/releases/" + firstID + "/archive-links"))[0].ended_at);
   assert.ok((await api("/release-tracks/" + track.id + "/asset-links"))[0].ended_at);
+  assert.deepEqual((await api(releaseMetaPath)).genres, ["Rock", "Folk"]);
+  assert.equal((await api(releaseMetaPath + "/sources")).find(v => v.field === "genres").source.content_version_id, source.content_version_id);
+  assert.equal((await api(releaseMetaPath + "/credit-history")).find(v => !v.ended_at).id, activeCredit.id);
+  assert.equal((await api(discMetaPath)).declared_total, 1);
+  assert.equal((await api(trackMetaPath)).comment, "Original Note");
+  assert.equal((await api(trackMetaPath + "/sources")).find(v => v.field === "comment").source.content_version_id, source.content_version_id);
   assert.deepEqual(snapshot(), before);
+  console.log("C01_BROWSER_ACCEPTANCE_PASS release_fields=true disc_total=true track_fields=true raw_unknown=true ordered_values=true provenance=true credit_provenance=true history=true restart=true source_sha256_unchanged=true");
   console.log("B04_BROWSER_ACCEPTANCE_PASS files=2 flac=2 releases=1 discs=2 tracks=2 lost_ack_replay=true restart=true history=true source_sha256_unchanged=true");
 }
 run().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {

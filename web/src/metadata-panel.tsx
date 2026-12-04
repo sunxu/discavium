@@ -22,9 +22,10 @@ function sourceText(source: MetadataAdoptionSource | null) {
 function valueText(value: unknown) { return value === null ? "未知" : JSON.stringify(value); }
 
 function ListEditor({ label, value, setValue, busy }: { label: string; value: string[] | null; setValue: (v: string[] | null) => void; busy: boolean }) {
+  const rows = value ?? [];
   return <div className="space-y-2 rounded-md border border-border p-2">
     <p className="text-sm font-medium">{label}：{value === null ? "未知" : value.length === 0 ? "空列表" : value.length + " 项"}</p>
-    {value?.map((v, i) => <div key={i} className="flex items-end gap-2"><div className="flex-1"><Field label={label + " " + (i + 1)}><textarea rows={1} required className={textareaClass} value={v} onChange={e => setValue(value.map((x, j) => j === i ? e.target.value : x))} disabled={busy} /></Field></div><Button type="button" variant="outline" disabled={busy || i === 0} onClick={() => { const next = [...value]; [next[i - 1], next[i]] = [next[i], next[i - 1]]; setValue(next); }}>上移</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue(value.filter((_, j) => j !== i))}>移除</Button></div>)}
+    {rows.map((v, i) => <div key={i} className="flex items-end gap-2"><div className="flex-1"><Field label={label + " " + (i + 1)}><textarea rows={1} required className={textareaClass} value={v} onChange={e => setValue(rows.map((x, j) => j === i ? e.target.value : x))} disabled={busy} /></Field></div><Button type="button" variant="outline" disabled={busy || i === 0} onClick={() => { const next = [...rows]; [next[i - 1], next[i]] = [next[i], next[i - 1]]; setValue(next); }}>上移</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue(rows.filter((_, j) => j !== i))}>移除</Button></div>)}
     <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy || (value?.length ?? 0) >= 32} onClick={() => setValue([...(value ?? []), ""])}>添加{label}</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue([])}>设为空列表</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setValue(null)}>设为未知</Button></div>
   </div>;
 }
