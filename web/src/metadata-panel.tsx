@@ -139,13 +139,19 @@ function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id
   const path = paths[kind] + id + "/metadata";
   const fields = useLoad<MetadataFields>(path);
   const current = useLoad<MetadataChange[]>(path + "/sources");
+  const restore = useMutation(() => {});
+  function restoreValue(v: MetadataChange, side: "value" | "baseline") {
+    const core = !["genres", "composers", "comment", "declared_total"].includes(v.field);
+    if (!window.confirm("确认恢复" + (labels[v.field] ?? v.field) + "至" + (side === "baseline" ? "首次编辑前的登记值" : "历史值 " + valueText(v.value)) + "？将恢复默认投影状态，保留原有历史。其他未保存的编辑不会提交。")) return;
+    void restore.run(async () => { await api(path + "/restore", "POST", { history_id: v.id, side }); done(core); });
+  }
   return <div className="mt-3 space-y-4">
     <Status error={fields.error} loading={!fields.data} />
     {fields.data && <FieldsForm kind={kind} path={path} initial={fields.data} done={() => done(false)} />}
     <EffectivePreview path={path} kind={kind} />
     <RawSourceForm kind={kind} id={id} releaseID={releaseID} path={path} done={done} />
     <div><h3 className="mb-2 font-medium">当前字段来源</h3><p className="text-sm text-muted-foreground">未列出的字段是已有登记资料或未知值，不补造历史来源。</p><Status error={current.error} loading={!current.data} />{current.data && <Table headers={["字段", "当前登记值", "来源"]} rows={current.data.map(v => [labels[v.field] ?? v.field, valueText(v.value), sourceText(v.source)])} />}</div>
-    <div><h3 className="mb-2 font-medium">字段修改历史</h3><Paged<MetadataChange> path={path + "/history"} id={v => v.id} headers={["ID", "字段", "原值", "新值", "来源", "时间"]} cells={v => [v.id, labels[v.field] ?? v.field, valueText(v.previous), valueText(v.value), sourceText(v.source), v.changed_at]} /></div>
+    <div><h3 className="mb-2 font-medium">字段修改历史</h3><Status error={restore.error} loading={false} /><Paged<MetadataChange> path={path + "/history"} id={v => v.id} headers={["ID", "字段", "原值", "新值", "来源", "时间", "恢复"]} cells={v => [v.id, labels[v.field] ?? v.field, valueText(v.previous), valueText(v.value), <div>{sourceText(v.source)}{v.restored_from_id != null && <p>恢复历史 #{v.restored_from_id}（{v.restore_side === "baseline" ? "登记基线" : "历史新值"}）</p>}</div>, v.changed_at, <div className="flex flex-wrap gap-1"><Button variant="outline" disabled={restore.busy} onClick={() => restoreValue(v, "value")}>恢复此值</Button><Button variant="outline" disabled={restore.busy} onClick={() => restoreValue(v, "baseline")}>恢复首次编辑前</Button></div>]} /></div>
     {kind !== "disc" && <div><h3 className="mb-2 font-medium">署名来源及历史</h3><Paged<CreditHistory> path={path + "/credit-history"} id={v => v.id} headers={["ID", "顺序", "Artist ID", "实际署名", "角色 / 连接语", "来源", "确认 / 解除"]} cells={v => [v.id, v.position, v.artist_id, v.credited_name, [v.role, v.join_phrase].filter(Boolean).join(" / ") || "—", sourceText(v.source), v.confirmed_at + (v.ended_at ? " / " + v.ended_at : " / 当前")]} /></div>}
   </div>;
 }

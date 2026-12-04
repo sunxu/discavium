@@ -225,6 +225,25 @@ func TestMetadataRawScope(t *testing.T) {
 	if got.Observation == "observed_unverified" || !reflect.DeepEqual(got.Comments, tags) {
 		t.Fatal("历史观察或原始标签改变", got)
 	}
+	oldFields, err := s.MetadataChanges(ctx, "release", id, 0, 100)
+	check(t, err)
+	var adoptedID int64
+	for _, h := range oldFields {
+		if h.Field == "title" && h.Source != nil {
+			adoptedID = h.ID
+		}
+	}
+	if adoptedID == 0 {
+		t.Fatal("缺少历史采用")
+	}
+	release.Title = "manual after scan"
+	check(t, s.UpdateRelease(ctx, release))
+	check(t, s.RestoreMetadata(ctx, "release", id, MetadataRestoreRequest{HistoryID: adoptedID, Side: "value"}))
+	restored, err := s.EffectiveMetadata(ctx, "release", id)
+	check(t, err)
+	if field := effectiveByField(t, restored, "album_title"); string(field.Value) != "\"original\"" || !reflect.DeepEqual(field.Source, &adopt.Source) {
+		t.Fatal("历史版本恢复丢失原来源", field)
+	}
 	if err = s.AdoptCredit(ctx, "track", trackID, trackCredit); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("旧版本仍可新采用署名", err)
 	}

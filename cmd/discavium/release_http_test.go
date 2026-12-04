@@ -98,6 +98,9 @@ func TestReleaseManagementHTTP(t *testing.T) {
 	request("PUT", metadataPath+"/mode", `{"field":"title","mode":"cleared"}`, host, "", "1", media, 204)
 	request("PUT", metadataPath+"/mode", `{"field":"title","mode":"default"}`, host, "", "1", media, 204)
 	request("GET", metadataPath+"/mode-history", "", host, "", "", "", 200)
+	request("POST", metadataPath+"/restore", "null", host, "", "", media, 403)
+	request("POST", metadataPath+"/restore", "null", host, "", "1", media, 400)
+	request("POST", metadataPath+"/restore", `{"history_id":999999,"side":"value"}`, host, "", "1", media, 409)
 	w = request("GET", metadataPath+"/effective", "", host, "", "", "", 200)
 	var effective archive.EffectiveMetadata
 	if err = json.Unmarshal(w.Body.Bytes(), &effective); err != nil || effective.ID != 1 || len(effective.Fields) == 0 {
