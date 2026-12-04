@@ -1,0 +1,236 @@
+// 有限第二阶段真实浏览器回归；只使用临时管理目录及独立编码的合成 FLAC。
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const net = require("node:net");
+const { createHash } = require("node:crypto");
+const { execFileSync, spawn } = require("node:child_process");
+const { chromium } = require("playwright");
+
+const binary = path.resolve(process.argv[2]);
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "discavium-browser-"));
+const root = path.join(tmp, "original");
+const data = path.join(tmp, "data");
+fs.mkdirSync(root);
+fs.mkdirSync(data);
+let server, browser, origin;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function cli(...args) {
+  return execFileSync(binary, ["-data-dir", data, ...args], { encoding: "utf8" });
+}
+function fixture(name, tags, phase) {
+  // 使用标准 WAV 输入和独立 flac 命令，不使用伪造压缩帧。
+  const frames = 4410;
+  const wave = Buffer.alloc(44 + frames * 4);
+  wave.write("RIFF", 0); wave.writeUInt32LE(wave.length - 8, 4);
+  wave.write("WAVEfmt ", 8); wave.writeUInt32LE(16, 16);
+  wave.writeUInt16LE(1, 20); wave.writeUInt16LE(2, 22);
+  wave.writeUInt32LE(44100, 24); wave.writeUInt32LE(176400, 28);
+  wave.writeUInt16LE(4, 32); wave.writeUInt16LE(16, 34);
+  wave.write("data", 36); wave.writeUInt32LE(frames * 4, 40);
+  for (let i = 0; i < frames; i++) {
+    const value = Math.round(2000 * Math.sin((i + phase) / 13));
+    wave.writeInt16LE(value, 44 + i * 4);
+    wave.writeInt16LE(-value, 46 + i * 4);
+  }
+  const wav = path.join(tmp, name + ".wav");
+  fs.writeFileSync(wav, wave);
+  execFileSync("flac", ["--silent", ...tags.flatMap(tag => ["-T", tag]), "-o", path.join(root, name + ".flac"), wav]);
+}
+function snapshot() {
+  return fs.readdirSync(root).sort().map(name => {
+    const file = path.join(root, name);
+    return [name, fs.statSync(file).size, createHash("sha256").update(fs.readFileSync(file)).digest("hex")];
+  });
+}
+async function api(url) {
+  const response = await fetch(origin + "/api" + url, { signal: AbortSignal.timeout(3000) });
+  assert.equal(response.status, 200, url);
+  return response.json();
+}
+async function eventually(action, description) {
+  let last;
+  for (let i = 0; i < 80; i++) {
+    try { const result = await action(); if (result) return result; } catch (error) { last = error; }
+    await sleep(150);
+  }
+  throw new Error("未达到验收条件：" + description, { cause: last });
+}
+async function start() {
+  const port = await new Promise((resolve, reject) => {
+    const listener = net.createServer();
+    listener.once("error", reject);
+    listener.listen(0, "127.0.0.1", () => {
+      const value = listener.address().port;
+      listener.close(() => resolve(value));
+    });
+  });
+  origin = "http://127.0.0.1:" + port;
+  server = spawn(binary, ["-data-dir", data, "-port", String(port)], { stdio: ["ignore", "ignore", "inherit"] });
+  await eventually(async () => (await api("/health")).status === "ok", "管理服务启动");
+}
+async function stop() {
+  if (!server) return;
+  const child = server;
+  server = undefined;
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise(resolve => child.once("exit", resolve));
+  child.kill("SIGINT");
+  await Promise.race([exited, sleep(5000)]);
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill("SIGKILL");
+    await exited;
+  }
+}
+function card(page, title) {
+  return page.getByRole("heading", { name: title, exact: true }).locator("..");
+}
+function button(scope, name) {
+  return scope.getByRole("button", { name, exact: true });
+}
+
+async function run() {
+  fixture("01", ["ALBUM=Fixture A", "ALBUMARTIST=Fixture Artist", "ARTIST=Fixture Artist", "TITLE=Track One", "DISCNUMBER=1/2", "TRACKNUMBER=01/1", "DATE=2021-03", "LABEL=Fixture Label", "CATALOGNUMBER=F001"], 0);
+  fixture("02", ["ALBUM=Fixture B", "ALBUMARTIST=Fixture Artist", "ARTIST=Fixture Artist", "TITLE=Track Two", "DISCNUMBER=2/2", "TRACKNUMBER=A1"], 17);
+  const before = snapshot();
+  cli("-scan", root);
+  const group = JSON.parse(cli("-create-archive", "Browser Fixture"));
+  await start();
+  const files = await api("/files?limit=50");
+  assert.equal(files.length, 2);
+  await stop();
+  cli("-archive-id", String(group.id), "-add-files", files.map(f => f.original_file_id).join(","));
+  await start();
+  const members = await api("/archives/" + group.id + "/members");
+  assert.equal(members.length, 2);
+  assert.equal((await api("/releases")).length, 0);
+
+  browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(15000);
+  const pageErrors = [];
+  page.on("pageerror", e => pageErrors.push(String(e)));
+  await page.goto(origin);
+  await page.getByText("服务状态：ok", { exact: true }).waitFor();
+  await button(page, "发行版").click();
+  await button(page, "艺术家、发行组、录音管理").click();
+  const artists = card(page, "艺术家");
+  await artists.getByLabel("新建名称").fill("Fixture Artist");
+  await button(artists, "新建独立身份").click();
+  const artist = await eventually(async () => (await api("/artists")).find(v => v.name === "Fixture Artist"), "创建艺术家");
+
+  await button(page, "原始档案").click();
+  await button(page, "Browser Fixture").click();
+  const memberCard = card(page, "档案成员 #" + group.id);
+  const sourceCard = card(page, "选择登记文件版本");
+  for (const file of files) {
+    const member = members.find(v => v.original_file_id === file.original_file_id);
+    assert.ok(member);
+    // 行中存在多个数字字段，以明确按钮和路径共同定位。
+    const memberRow = memberCard.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(String(member.id), { exact: true }) });
+    await button(memberRow, "选择成员").click();
+    const fileRow = sourceCard.getByRole("row").filter({ hasText: file.relative_path });
+    await button(fileRow, "选择版本").click();
+  }
+  await button(page, "预览原始标签").click();
+  const review = card(page, "发行资料审核");
+  await review.getByText('"Fixture A"', { exact: true }).waitFor();
+  await review.getByText('"Fixture B"', { exact: true }).waitFor();
+  assert.equal(await review.getByLabel("发行版标题").inputValue(), "");
+  assert.equal((await api("/releases")).length, 0);
+  await review.getByLabel("发行版标题").fill("Fixture Reviewed");
+  await button(review, "采用署名：Fixture Artist").click();
+  await review.getByLabel("艺术家 ID").fill(String(artist.id));
+
+  const confirmURL = "**/api/archives/*/tag-confirm";
+  let firstKey, firstID;
+  // 后端实际执行事务，仅模拟响应丢失，不伪造业务成功。
+  await page.route(confirmURL, async route => {
+    firstKey = route.request().postDataJSON().request_key;
+    const response = await route.fetch();
+    assert.equal(response.status(), 200);
+    firstID = (await response.json()).release_id;
+    await route.abort("failed");
+  }, { times: 1 });
+  await page.getByLabel("我已审核标题、署名、碟轨、未知值及来源；只创建独立发行资料，不自动确认档案或音频归属。").check();
+  await button(page, "确认录入独立发行版").click();
+  const frozen = card(page, "已冻结录入请求");
+  await frozen.getByRole("alert").waitFor();
+  assert.ok(firstKey && firstID);
+  const firstRelease = await api("/releases");
+  assert.equal(firstRelease.length, 1);
+  assert.equal(firstRelease[0].id, firstID);
+  const persisted = await page.evaluate(id => JSON.parse(sessionStorage.getItem("discavium:tag-confirm:" + id)), group.id);
+  assert.equal(persisted.request_key, firstKey);
+  await page.reload();
+  await button(page, "原始档案").click();
+  await button(page, "Browser Fixture").click();
+  await button(page, "重试同一请求").click();
+  await page.getByText("已创建独立发行版 #" + firstID + "，未自动建立归属。", { exact: true }).waitFor();
+  assert.equal((await api("/releases")).length, 1);
+  const receipt = await api("/releases/" + firstID + "/tag-import");
+  assert.equal(receipt.request_key, firstKey);
+  assert.equal(receipt.sources.length, 2);
+  assert.equal((await api("/releases/" + firstID + "/credits"))[0].artist_id, artist.id);
+  assert.equal((await api("/releases/" + firstID + "/archive-links")).length, 0);
+  const discs = await api("/releases/" + firstID + "/discs");
+  assert.deepEqual(discs.map(d => d.number), [1, 2]);
+  const tracks = await Promise.all(discs.map(d => api("/discs/" + d.id + "/tracks")));
+  assert.equal(tracks[0][0].number, 1);
+  assert.equal(tracks[1][0].number, null);
+  assert.equal(tracks[1][0].raw_number, "A1");
+  const track = tracks[0][0];
+  const source = receipt.sources.find(v => v.track_id === track.id);
+  assert.ok(source);
+  await button(page, "查看已创建发行版").click();
+  const archiveLinks = card(page, "档案归属（人工确认）");
+  await archiveLinks.getByLabel("目标档案 ID（原始档案页可查）").fill(String(group.id));
+  await archiveLinks.getByLabel("人工声明覆盖范围").selectOption("partial");
+  await button(archiveLinks, "确认档案归属").click();
+  const link = await eventually(async () => (await api("/releases/" + firstID + "/archive-links")).find(v => !v.ended_at), "档案归属确认");
+  await archiveLinks.getByText("partial", { exact: true }).waitFor();
+
+  async function openTrack() {
+    await button(page, "碟片详情").first().click();
+    await button(page, "Track One").click();
+  }
+  await openTrack();
+  const assets = card(page, "音频资产关联（固定内容版本）");
+  await assets.getByLabel("档案关联 ID").fill(String(link.id));
+  await assets.getByLabel("档案成员 ID").fill(String(source.archive_member_id));
+  await assets.getByLabel("内容版本 ID").fill(String(source.content_version_id));
+  await button(assets, "确认音频来源").click();
+  await assets.getByText("observed_unverified", { exact: true }).waitFor();
+  const asset = (await api("/release-tracks/" + track.id + "/asset-links"))[0];
+  assert.equal(asset.content_version_id, source.content_version_id);
+  assert.equal(asset.start_frame, 0);
+  assert.equal(asset.end_frame, 4410);
+
+  page.once("dialog", dialog => dialog.accept());
+  await button(archiveLinks, "解除").click();
+  await eventually(async () => (await api("/releases/" + firstID + "/archive-links"))[0].ended_at, "档案关系解除");
+  await archiveLinks.getByText("历史", { exact: true }).waitFor();
+  await openTrack();
+  await assets.getByText("archive_link_ended", { exact: true }).waitFor();
+  page.once("dialog", dialog => dialog.accept());
+  await button(assets, "解除").click();
+  await eventually(async () => (await api("/release-tracks/" + track.id + "/asset-links"))[0].ended_at, "音频关系解除");
+  assert.deepEqual(pageErrors, []);
+  await browser.close();
+  browser = undefined;
+  await stop();
+  await start();
+  assert.equal((await api("/releases")).length, 1);
+  assert.equal((await api("/releases/" + firstID + "/tag-import")).request_key, firstKey);
+  assert.ok((await api("/releases/" + firstID + "/archive-links"))[0].ended_at);
+  assert.ok((await api("/release-tracks/" + track.id + "/asset-links"))[0].ended_at);
+  assert.deepEqual(snapshot(), before);
+  console.log("B04_BROWSER_ACCEPTANCE_PASS files=2 flac=2 releases=1 discs=2 tracks=2 lost_ack_replay=true restart=true history=true source_sha256_unchanged=true");
+}
+run().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
+  if (browser) await browser.close();
+  await stop();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
