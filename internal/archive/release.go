@@ -2,11 +2,24 @@ package archive
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 )
 
 var ErrInvalidReleaseData = errors.New("发行资料参数无效")
+var ErrReleaseConflict = errors.New("发行资料已变化或不存在")
+
+func releaseUpdateResult(res sql.Result) error {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrReleaseConflict
+	}
+	return nil
+}
 
 func validReleaseText(v string) bool {
 	return len(v) <= 4096 && strings.TrimSpace(v) != ""
@@ -58,7 +71,7 @@ func (s *Store) UpdateArtist(ctx context.Context, v Artist) error {
 	if err != nil {
 		return err
 	}
-	return exactlyOne(res)
+	return releaseUpdateResult(res)
 }
 
 func (s *Store) Artists(ctx context.Context, after int64, limit int) ([]Artist, error) {
@@ -115,7 +128,7 @@ func (s *Store) UpdateReleaseGroup(ctx context.Context, v ReleaseGroup) error {
 	if err != nil {
 		return err
 	}
-	return exactlyOne(res)
+	return releaseUpdateResult(res)
 }
 
 func (s *Store) ReleaseGroups(ctx context.Context, after int64, limit int) ([]ReleaseGroup, error) {
@@ -174,7 +187,7 @@ func (s *Store) UpdateRelease(ctx context.Context, v Release) error {
 	if err != nil {
 		return err
 	}
-	return exactlyOne(res)
+	return releaseUpdateResult(res)
 }
 
 func (s *Store) Releases(ctx context.Context, after int64, limit int) ([]Release, error) {
@@ -233,7 +246,7 @@ func (s *Store) UpdateDisc(ctx context.Context, v Disc) error {
 	if err != nil {
 		return err
 	}
-	return exactlyOne(res)
+	return releaseUpdateResult(res)
 }
 
 func (s *Store) Discs(ctx context.Context, parentID, after int64, limit int) ([]Disc, error) {
@@ -293,7 +306,7 @@ func (s *Store) UpdateReleaseTrack(ctx context.Context, v ReleaseTrack) error {
 	if err != nil {
 		return err
 	}
-	return exactlyOne(res)
+	return releaseUpdateResult(res)
 }
 
 func (s *Store) ReleaseTracks(ctx context.Context, parentID, after int64, limit int) ([]ReleaseTrack, error) {
@@ -350,7 +363,7 @@ func (s *Store) UpdateRecording(ctx context.Context, v Recording) error {
 	if err != nil {
 		return err
 	}
-	return exactlyOne(res)
+	return releaseUpdateResult(res)
 }
 
 func (s *Store) Recordings(ctx context.Context, after int64, limit int) ([]Recording, error) {
