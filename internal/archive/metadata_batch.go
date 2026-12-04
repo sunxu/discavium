@@ -35,6 +35,7 @@ type MetadataBatchItem struct {
 	LocalHistory int64             `json:"local_history_id"`
 	ModeRevision int64             `json:"mode_revision"`
 	NumberCheck  *BatchNumberCheck `json:"number_check,omitempty"`
+	CreditState  *BatchCreditState `json:"credit_state,omitempty"`
 }
 
 type MetadataBatchPreview struct {
@@ -50,7 +51,7 @@ func normalizeMetadataBatch(input MetadataBatchRequest) (MetadataBatchRequest, e
 		return input, ErrInvalidReleaseData
 	}
 	switch input.Field {
-	case "title", "number", "raw_number", "genres", "composers", "comment":
+	case "title", "number", "raw_number", "genres", "composers", "comment", "credits":
 	default:
 		return input, ErrInvalidReleaseData
 	}
@@ -74,6 +75,12 @@ func normalizeMetadataBatch(input MetadataBatchRequest) (MetadataBatchRequest, e
 			}
 			// JSON null 成员不能被当成文本；字符串类型由现有校验限制。
 			value = list
+		} else if input.Field == "credits" {
+			credits, err := decodeBatchCredits(input.Value)
+			if err != nil {
+				return input, err
+			}
+			value = credits
 		} else if input.Field == "number" {
 			var number *int64
 			if json.Unmarshal(input.Value, &number) != nil || !validReleaseNumber(number) {
@@ -156,6 +163,33 @@ func readMetadataBatchPreview(ctx context.Context, tx *sql.Tx, releaseID int64, 
 	}
 	var parentField *EffectiveField
 	var parentRevision int64
+	var parentCreditState *BatchCreditState
+	var parentCredits []CreditHistory
+	var requestedCredits []ArtistCredit
+	if input.Field == "credits" {
+		parentCreditState, parentCredits, err = readBatchCreditState(ctx, tx, "release", releaseID)
+		if err != nil {
+			return out, err
+		}
+		v, err := effectiveCreditField(parent, "album_credits", parentCredits, false)
+		if err != nil {
+			return out, err
+		}
+		parentField = &v
+		parentRevision, err = metadataModeRevision(ctx, tx, "release_id", releaseID, "credits")
+		if err != nil {
+			return out, err
+		}
+		if input.Operation == "set" {
+			requestedCredits, err = decodeBatchCredits(input.Value)
+			if err != nil {
+				return out, err
+			}
+			if err = validateBatchArtists(ctx, tx, requestedCredits); err != nil {
+				return out, err
+			}
+		}
+	}
 	if input.Field == "genres" || input.Field == "composers" {
 		list := pf.Genres
 		if input.Field == "composers" {
@@ -189,6 +223,14 @@ func readMetadataBatchPreview(ctx context.Context, tx *sql.Tx, releaseID int64, 
 		owner, fields, err := readEffectiveOwner(ctx, tx, "track", id)
 		if err != nil {
 			return out, err
+		}
+		if input.Field == "credits" {
+			item, err := previewBatchCredits(ctx, tx, track, owner, parent, parentCredits, input.Operation, requestedCredits)
+			if err != nil {
+				return out, err
+			}
+			out.Items = append(out.Items, item)
+			continue
 		}
 		value := trackBatchValue(track, fields, input.Field)
 		before, err := projectBatchTrack(owner, parent, input.Field, value, pf)
@@ -248,7 +290,8 @@ func readMetadataBatchPreview(ctx context.Context, tx *sql.Tx, releaseID int64, 
 		Preview        MetadataBatchPreview
 		Parent         *EffectiveField
 		ParentRevision int64
-	}{out, parentField, parentRevision})
+		ParentCredits  *BatchCreditState
+	}{out, parentField, parentRevision, parentCreditState})
 	if err != nil {
 		return out, err
 	}

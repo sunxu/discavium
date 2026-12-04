@@ -2,6 +2,7 @@ package archive
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"reflect"
 )
@@ -13,15 +14,22 @@ type CreditRestoreRequest struct {
 // 用户明确选择完整有序列表，不根据时间戳推断历史快照。
 // 同一对象既有历史可在原件离线后恢复；不重新确认原始来源的现场可用性。
 func (s *Store) RestoreCredits(ctx context.Context, kind string, id int64, input CreditRestoreRequest) error {
-	parent, table, key, err := creditTarget(kind)
-	if err != nil || id <= 0 || input.HistoryIDs == nil || len(input.HistoryIDs) > 100 {
-		return ErrInvalidReleaseData
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err = restoreCreditsTx(ctx, tx, kind, id, input); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func restoreCreditsTx(ctx context.Context, tx *sql.Tx, kind string, id int64, input CreditRestoreRequest) error {
+	parent, table, key, err := creditTarget(kind)
+	if err != nil || id <= 0 || input.HistoryIDs == nil || len(input.HistoryIDs) > 100 {
+		return ErrInvalidReleaseData
+	}
 	// 校验父对象存在，读取原始活动行，保留未变化位置。
 	if _, err = readCredits(ctx, tx, id, parent, table, key); err != nil {
 		return err
@@ -84,5 +92,5 @@ func (s *Store) RestoreCredits(ctx context.Context, kind string, id int64, input
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }

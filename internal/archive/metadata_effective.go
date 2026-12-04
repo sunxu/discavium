@@ -121,20 +121,49 @@ func appendEffectiveCredits(ctx context.Context, tx *sql.Tx, out *EffectiveMetad
 	if err != nil {
 		return err
 	}
+	field, err := effectiveCreditField(owner, name, rows, inherited)
+	if err != nil {
+		return err
+	}
+	out.Fields = append(out.Fields, field)
+	return nil
+}
+
+func creditValues(rows []CreditHistory) []ArtistCredit {
 	var credits []ArtistCredit
 	for _, row := range rows {
 		credits = append(credits, row.ArtistCredit)
 	}
+	return credits
+}
+
+func effectiveCreditField(owner effectiveOwner, name string, rows []CreditHistory, inherited bool) (EffectiveField, error) {
+	credits := creditValues(rows)
 	field, err := owner.field(name, "credits", credits, inherited)
 	if err != nil {
-		return err
+		return field, err
 	}
 	if len(credits) > 0 && field.OwnerMode != "cleared" {
 		field.Origin = "credit_history"
-		field.CreditEvidence = rows
+		for _, row := range rows {
+			if row.ID == 0 {
+				field.Origin = "manual"
+			} else {
+				field.CreditEvidence = append(field.CreditEvidence, row)
+			}
+		}
 	}
-	out.Fields = append(out.Fields, field)
-	return nil
+	return field, nil
+}
+
+func projectTrackCredits(track, parent effectiveOwner, local, inherited []CreditHistory) (EffectiveField, error) {
+	v, err := effectiveCreditField(track, "track_credits", local, false)
+	if err != nil || track.mode("credits") != "inherit" {
+		return v, err
+	}
+	p, err := effectiveCreditField(parent, "track_credits", inherited, true)
+	p.Managed, p.Mode = v.Managed, v.Mode
+	return p, err
 }
 
 // 一次短只读事务按明确的 Release→Disc→Track 关系读取管理值及当前来源。
@@ -248,20 +277,22 @@ func readEffectiveMetadata(ctx context.Context, tx *sql.Tx, kind string, id int6
 		}
 		out.Fields = append(out.Fields, field)
 	}
-	if to.mode("credits") == "inherit" {
-		if err = appendEffectiveCredits(ctx, tx, &out, to, "track_credits", false); err != nil {
-			return out, err
-		}
-		local := out.Fields[len(out.Fields)-1]
-		out.Fields = out.Fields[:len(out.Fields)-1]
-		if err = appendEffectiveCredits(ctx, tx, &out, ro, "track_credits", true); err != nil {
-			return out, err
-		}
-		out.Fields[len(out.Fields)-1].Managed = local.Managed
-		out.Fields[len(out.Fields)-1].Mode = "inherit"
-	} else if err = appendEffectiveCredits(ctx, tx, &out, to, "track_credits", false); err != nil {
+	localCredits, err := queryCreditHistory(ctx, tx, "track_artist_credit", "track_id", " AND ended_at IS NULL ORDER BY position", track.ID)
+	if err != nil {
 		return out, err
 	}
+	var parentCredits []CreditHistory
+	if to.mode("credits") == "inherit" {
+		parentCredits, err = queryCreditHistory(ctx, tx, "release_artist_credit", "release_id", " AND ended_at IS NULL ORDER BY position", releaseID)
+		if err != nil {
+			return out, err
+		}
+	}
+	creditField, err := projectTrackCredits(to, ro, localCredits, parentCredits)
+	if err != nil {
+		return out, err
+	}
+	out.Fields = append(out.Fields, creditField)
 	return out, nil
 }
 

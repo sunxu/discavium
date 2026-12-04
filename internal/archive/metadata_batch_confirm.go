@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 )
 
@@ -17,14 +18,17 @@ type MetadataBatchConfirm struct {
 }
 
 type MetadataBatchResultItem struct {
-	TrackID        int64  `json:"track_id"`
-	BeforeValueID  *int64 `json:"before_value_id"`
-	AfterValueID   *int64 `json:"after_value_id"`
-	BeforeModeID   *int64 `json:"before_mode_id"`
-	AfterModeID    *int64 `json:"after_mode_id"`
-	Changed        bool   `json:"changed"`
-	RestoreValueID *int64 `json:"restore_value_id"`
-	RestoreModeID  *int64 `json:"restore_mode_id"`
+	TrackID         int64             `json:"track_id"`
+	BeforeValueID   *int64            `json:"before_value_id"`
+	AfterValueID    *int64            `json:"after_value_id"`
+	BeforeModeID    *int64            `json:"before_mode_id"`
+	AfterModeID     *int64            `json:"after_mode_id"`
+	Changed         bool              `json:"changed"`
+	RestoreValueID  *int64            `json:"restore_value_id"`
+	RestoreModeID   *int64            `json:"restore_mode_id"`
+	BeforeCredits   *BatchCreditState `json:"before_credits,omitempty"`
+	AfterCredits    *BatchCreditState `json:"after_credits,omitempty"`
+	RestoredCredits *BatchCreditState `json:"restored_credits,omitempty"`
 }
 
 type MetadataBatchReceipt struct {
@@ -65,7 +69,7 @@ func readMetadataBatchReceipt(ctx context.Context, tx *sql.Tx, releaseID, batchI
 	if err = json.Unmarshal([]byte(raw), &out.Request); err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT track_id,before_value_id,after_value_id,before_mode_id,after_mode_id,restore_value_id,restore_mode_id FROM metadata_batch_item WHERE batch_id=? ORDER BY track_id", batchID)
+	rows, err := tx.QueryContext(ctx, "SELECT track_id,before_value_id,after_value_id,before_mode_id,after_mode_id,restore_value_id,restore_mode_id,before_credits_json,after_credits_json,restore_credits_json FROM metadata_batch_item WHERE batch_id=? ORDER BY track_id", batchID)
 	if err != nil {
 		return out, err
 	}
@@ -73,10 +77,19 @@ func readMetadataBatchReceipt(ctx context.Context, tx *sql.Tx, releaseID, batchI
 	out.Items = make([]MetadataBatchResultItem, 0)
 	for rows.Next() {
 		var item MetadataBatchResultItem
-		if err = rows.Scan(&item.TrackID, &item.BeforeValueID, &item.AfterValueID, &item.BeforeModeID, &item.AfterModeID, &item.RestoreValueID, &item.RestoreModeID); err != nil {
+		var beforeCredits, afterCredits, restoredCredits *string
+		if err = rows.Scan(&item.TrackID, &item.BeforeValueID, &item.AfterValueID, &item.BeforeModeID, &item.AfterModeID, &item.RestoreValueID, &item.RestoreModeID, &beforeCredits, &afterCredits, &restoredCredits); err != nil {
 			return out, err
 		}
-		item.Changed = batchHistoryID(item.BeforeValueID) != batchHistoryID(item.AfterValueID) || batchHistoryID(item.BeforeModeID) != batchHistoryID(item.AfterModeID)
+		for _, pair := range []struct {
+			raw *string
+			out **BatchCreditState
+		}{{beforeCredits, &item.BeforeCredits}, {afterCredits, &item.AfterCredits}, {restoredCredits, &item.RestoredCredits}} {
+			if *pair.out, err = decodeBatchCreditState(pair.raw); err != nil {
+				return out, err
+			}
+		}
+		item.Changed = !reflect.DeepEqual(item.BeforeCredits, item.AfterCredits) || batchHistoryID(item.BeforeValueID) != batchHistoryID(item.AfterValueID) || batchHistoryID(item.BeforeModeID) != batchHistoryID(item.AfterModeID)
 		out.Items = append(out.Items, item)
 	}
 	return out, rows.Err()
@@ -150,7 +163,15 @@ func (s *Store) ConfirmMetadataBatch(ctx context.Context, releaseID int64, input
 		if batchHistoryID(beforeValue) != item.LocalHistory || batchHistoryID(beforeMode) != item.ModeRevision {
 			return out, ErrReleaseConflict
 		}
-		if request.Operation == "set" {
+		if request.Field == "credits" && request.Operation == "set" {
+			values, err := decodeBatchCredits(request.Value)
+			if err != nil {
+				return out, err
+			}
+			if err = setCreditsTx(ctx, tx, item.TrackID, values, "release_track", "track_artist_credit", "track_id"); err != nil {
+				return out, err
+			}
+		} else if request.Operation == "set" {
 			err = applyMetadataValue(ctx, tx, "track", item.TrackID, request.Field, request.Value)
 		} else {
 			err = setMetadataModeTx(ctx, tx, "track_id", item.TrackID, request.Field, request.Operation)
@@ -162,7 +183,22 @@ func (s *Store) ConfirmMetadataBatch(ctx context.Context, releaseID int64, input
 		if err != nil {
 			return out, err
 		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO metadata_batch_item(batch_id,track_id,before_value_id,after_value_id,before_mode_id,after_mode_id) VALUES(?,?,?,?,?,?)", batchID, item.TrackID, beforeValue, afterValue, beforeMode, afterMode); err != nil {
+		var beforeCredits, afterCredits any
+		if request.Field == "credits" {
+			state, _, err := readBatchCreditState(ctx, tx, "track", item.TrackID)
+			if err != nil {
+				return out, err
+			}
+			beforeCredits, err = encodeBatchCreditState(item.CreditState)
+			if err != nil {
+				return out, err
+			}
+			afterCredits, err = encodeBatchCreditState(state)
+			if err != nil {
+				return out, err
+			}
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO metadata_batch_item(batch_id,track_id,before_value_id,after_value_id,before_mode_id,after_mode_id,before_credits_json,after_credits_json) VALUES(?,?,?,?,?,?,?,?)", batchID, item.TrackID, beforeValue, afterValue, beforeMode, afterMode, beforeCredits, afterCredits); err != nil {
 			return out, err
 		}
 	}

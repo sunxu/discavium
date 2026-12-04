@@ -165,13 +165,8 @@ func (s *Store) setCredits(ctx context.Context, id int64, credits []ArtistCredit
 }
 
 func setCreditsTx(ctx context.Context, tx *sql.Tx, id int64, credits []ArtistCredit, parent, table, key string) error {
-	if id <= 0 || credits == nil || len(credits) > 100 {
+	if id <= 0 || !validCreditList(credits) {
 		return ErrInvalidReleaseData
-	}
-	for _, v := range credits {
-		if v.ArtistID <= 0 || !validReleaseText(v.CreditedName) || !validOptionalReleaseText(v.Role) || len(v.JoinPhrase) > 4096 {
-			return ErrInvalidReleaseData
-		}
 	}
 	current, err := readCredits(ctx, tx, id, parent, table, key)
 	if err != nil {
@@ -207,4 +202,16 @@ func setCreditsTx(ctx context.Context, tx *sql.Tx, id int64, credits []ArtistCre
 func insertCreditTx(ctx context.Context, tx *sql.Tx, table, key string, id int64, position int, v ArtistCredit, stamp string) error {
 	_, err := tx.ExecContext(ctx, "INSERT INTO "+table+"("+key+",artist_id,position,credited_name,role,join_phrase,confirmed_at) VALUES(?,?,?,?,?,?,?)", id, v.ArtistID, position, v.CreditedName, v.Role, v.JoinPhrase, stamp)
 	return err
+}
+
+func validCreditList(credits []ArtistCredit) bool {
+	if credits == nil || len(credits) > 100 {
+		return false
+	}
+	for _, v := range credits {
+		if v.ArtistID <= 0 || !validReleaseText(v.CreditedName) || !validOptionalReleaseText(v.Role) || len(v.JoinPhrase) > 4096 {
+			return false
+		}
+	}
+	return true
 }
