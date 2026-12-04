@@ -24,6 +24,8 @@ func run(ctx context.Context, args []string) error {
 	data := flags.String("data-dir", "", "已存在的独立管理目录")
 	root := flags.String("scan", "", "明确授权扫描的目录；指定后仅执行一次扫描")
 	storageID := flags.Int64("storage-id", 0, "扫描已登记存储 ID，记录不可访问状态")
+	rebindID := flags.Int64("rebind-storage", 0, "明确确认换路径的存储 ID")
+	rebindPath := flags.String("rebind-path", "", "同一目录身份的新根路径")
 	full := flags.Bool("full", false, "重新读取所有支持格式的元数据（不是完整内容校验）")
 	verify := flags.Int64("verify-file", 0, "按需 SHA-256 校验登记位置 ID")
 	moveFrom := flags.Int64("move-from", 0, "明确确认移动的旧位置 ID")
@@ -45,10 +47,13 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("scan 与 storage-id 互斥，ID 必须为正")
 	}
 	actions := 0
-	for _, enabled := range []bool{*root != "", *storageID != 0, *abandon != 0, *create != "", *add != 0, *addFiles != "", *remove != 0, *verify != 0, *moveFrom != 0 || *moveTo != 0} {
+	for _, enabled := range []bool{*root != "", *storageID != 0, *abandon != 0, *create != "", *add != 0, *addFiles != "", *remove != 0, *verify != 0, *moveFrom != 0 || *moveTo != 0, *rebindID != 0 || *rebindPath != ""} {
 		if enabled {
 			actions++
 		}
+	}
+	if *rebindID < 0 || (*rebindID != 0) != (*rebindPath != "") {
+		return errors.New("重绑必须同时指定存储 ID 及新路径")
 	}
 	if *moveFrom < 0 || *moveTo < 0 || (*moveFrom != 0) != (*moveTo != 0) {
 		return errors.New("移动确认必须同时指定两个正整数位置 ID")
@@ -61,8 +66,12 @@ func run(ctx context.Context, args []string) error {
 		return e
 	}
 	// 在打开或创建管理数据库之前核查原件边界。
-	if *root != "" {
-		p, e := archive.CanonicalDir(*root)
+	checkPath := *root
+	if *rebindPath != "" {
+		checkPath = *rebindPath
+	}
+	if checkPath != "" {
+		p, e := archive.CanonicalDir(checkPath)
 		if e != nil {
 			return e
 		}
@@ -76,6 +85,12 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer s.Close()
 	switch {
+	case *rebindID != 0:
+		r, err := s.RebindStorage(ctx, *rebindID, *rebindPath)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(r)
 	case *moveFrom != 0:
 		m, err := s.ConfirmMove(ctx, *moveFrom, *moveTo)
 		if err != nil {
@@ -132,6 +147,9 @@ func run(ctx context.Context, args []string) error {
 			return
 		}
 		writeJSON(w, items)
+	})
+	mux.HandleFunc("GET /api/storage-rebinds", func(w http.ResponseWriter, r *http.Request) {
+		servePage(w, r, s.Rebinds)
 	})
 	mux.HandleFunc("GET /api/scans", func(w http.ResponseWriter, r *http.Request) {
 		servePage(w, r, s.Tasks)

@@ -28,10 +28,18 @@ type ScanResult struct {
 
 // 登记已明确授权的根，拒绝重叠根。第一切片不推断设备身份或跨根副本。
 // 根身份观察变化须人工核查；保留旧记录，不作缺失判定。
-func (s *Store) Scan(ctx context.Context, path string, full bool) (out ScanResult, err error) {
+func (s *Store) Scan(ctx context.Context, path string, full bool) (ScanResult, error) {
+	return s.scan(ctx, path, full, 0)
+}
+
+func (s *Store) scan(ctx context.Context, path string, full bool, expectedID int64) (out ScanResult, err error) {
+	requested := path
 	path, e := CanonicalDir(path)
 	if e != nil {
 		return out, e
+	}
+	if expectedID != 0 && path != requested {
+		return out, errors.New("已登记根的规范路径已变化")
 	}
 	if Overlap(path, s.dataDir) {
 		return out, errors.New("扫描根与管理目录重叠")
@@ -91,6 +99,15 @@ func (s *Store) Scan(ctx context.Context, path string, full bool) (out ScanResul
 	rows.Close()
 	if e != nil {
 		return out, e
+	}
+	if expectedID != 0 {
+		var currentPath string
+		if e = tx.QueryRowContext(ctx, "SELECT root_path FROM storage_location WHERE id=?", expectedID).Scan(&currentPath); e != nil {
+			return out, e
+		}
+		if currentPath != path {
+			return out, errors.New("存储已重新绑定，拒绝旧路径扫描")
+		}
 	}
 	if conflict {
 		if _, e = tx.ExecContext(ctx, "UPDATE storage_location SET scan_state='identity_conflict' WHERE root_path=? AND NOT EXISTS (SELECT 1 FROM scan_run WHERE storage_id=storage_location.id AND state='running')", path); e != nil {
