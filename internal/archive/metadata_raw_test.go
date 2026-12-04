@@ -53,6 +53,28 @@ func TestMetadataRawScope(t *testing.T) {
 	if _, err = s.MetadataRawTags(ctx, "release", other.ID, rawSource); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("跨发行版借用凭据", err)
 	}
+	// 独立发行只有明确关联后才可读取同一版本，不继承其他发行的来源凭据。
+	otherDisc, err := s.CreateDisc(ctx, Disc{ReleaseID: other.ID})
+	check(t, err)
+	otherTrack, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: otherDisc.ID})
+	check(t, err)
+	otherSource := MetadataRawSource{TrackID: otherTrack.ID, TagSource: source}
+	if _, err = s.MetadataRawTags(ctx, "release", other.ID, otherSource); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("无确认来源仍可读取", err)
+	}
+	link, err := s.ConfirmArchiveRelease(ctx, g.ID, other.ID, "partial")
+	check(t, err)
+	_, err = s.ConfirmTrackAsset(ctx, otherTrack.ID, link, source.MemberID, source.VersionID)
+	check(t, err)
+	linked, err := s.MetadataRawTags(ctx, "release", other.ID, otherSource)
+	check(t, err)
+	if !reflect.DeepEqual(linked.Comments, tags) {
+		t.Fatal("有效人工关系未提供原始候选", linked)
+	}
+	check(t, s.EndArchiveRelease(ctx, link))
+	if _, err = s.MetadataRawTags(ctx, "release", other.ID, otherSource); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("已解除归属仍作为新候选来源", err)
+	}
 	bad := rawSource
 	bad.MemberID++
 	if _, err = s.MetadataRawTags(ctx, "track", trackID, bad); !errors.Is(err, ErrReleaseConflict) {

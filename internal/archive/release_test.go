@@ -44,6 +44,15 @@ func TestReleaseCoreMigration(t *testing.T) {
 }
 
 func TestMetadataMigrationFromV8(t *testing.T) {
+	testMetadataMigration(t, false)
+}
+
+func TestMetadataMigrationFromV9(t *testing.T) {
+	testMetadataMigration(t, true)
+}
+
+func testMetadataMigration(t *testing.T, withHistory bool) {
+	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
 	db, err := sql.Open("sqlite", filepath.Join(dir, "discavium.db"))
@@ -51,7 +60,11 @@ func TestMetadataMigrationFromV8(t *testing.T) {
 	defer db.Close()
 	_, err = db.Exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)")
 	check(t, err)
-	for i, script := range []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8} {
+	scripts := []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8}
+	if withHistory {
+		scripts = append(scripts, migration9)
+	}
+	for i, script := range scripts {
 		_, err = db.Exec(script)
 		check(t, err)
 		sum := sha256.Sum256([]byte(script))
@@ -60,6 +73,10 @@ func TestMetadataMigrationFromV8(t *testing.T) {
 	}
 	_, err = db.Exec("INSERT INTO release(id,title,release_date,catalog_number) VALUES(42,'album','2021-03','0001'); INSERT INTO disc(id,release_id,number,raw_number) VALUES(43,42,2,'02'); INSERT INTO release_track(id,disc_id,number,raw_number,title) VALUES(44,43,3,'03','track')")
 	check(t, err)
+	if withHistory {
+		_, err = db.Exec("UPDATE release SET genres_json='[\"Folk\"]' WHERE id=42; INSERT INTO metadata_change(id,release_id,field,previous_json,value_json,changed_at) VALUES(73,42,'genres','null','[\"Folk\"]','fixture')")
+		check(t, err)
+	}
 	check(t, db.Close())
 	s, err := Open(ctx, dir)
 	check(t, err)
@@ -76,13 +93,26 @@ func TestMetadataMigrationFromV8(t *testing.T) {
 	}
 	fields, err := s.MetadataFields(ctx, "release", 42)
 	check(t, err)
-	if fields.DeclaredTotal != nil || fields.Genres != nil || fields.Composers != nil || fields.Comment != nil {
+	if fields.DeclaredTotal != nil || fields.Composers != nil || fields.Comment != nil || !withHistory && fields.Genres != nil {
 		t.Fatal("迁移虚构声明资料", fields)
 	}
 	history, err := s.MetadataChanges(ctx, "release", 42, 0, 100)
 	check(t, err)
-	if len(history) != 0 {
-		t.Fatal("迁移虚构编辑历史", history)
+	if !withHistory {
+		if len(history) != 0 {
+			t.Fatal("迁移虚构编辑历史", history)
+		}
+		return
+	}
+	if len(fields.Genres) != 1 || fields.Genres[0] != "Folk" || len(history) != 1 || history[0].ID != 73 || history[0].Field != "genres" || string(history[0].Previous) != "null" || string(history[0].Value) != "[\"Folk\"]" || history[0].ChangedAt != "fixture" {
+		t.Fatal("009 资料或历史丢失", fields, history)
+	}
+	r.Title = "changed"
+	check(t, s.UpdateRelease(ctx, r))
+	history, err = s.MetadataChanges(ctx, "release", 42, 73, 100)
+	check(t, err)
+	if len(history) != 1 || history[0].ID <= 73 || history[0].Field != "title" {
+		t.Fatal("迁移后历史分页或新增记录错误", history)
 	}
 }
 
