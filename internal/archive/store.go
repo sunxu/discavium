@@ -1,0 +1,240 @@
+package archive
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	_ "embed"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	_ "modernc.org/sqlite"
+)
+
+//go:embed 001.sql
+var migration string
+
+type Store struct {
+	db      *sql.DB
+	dataDir string
+}
+
+// 管理目录须由操作人显式建立；不在扫描目录创建任何文件。
+// 复用 SQLite 实验的 URI、连接级外键及 WAL 配置。
+func Open(ctx context.Context, dataDir string) (*Store, error) {
+	dir, err := CanonicalDir(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, "discavium.db")
+	// 在 SQLite 可能写入之前拒绝已有符号链接、硬链接及非普通文件。
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		if err := checkManagementFile(path + suffix); err != nil {
+			return nil, err
+		}
+	}
+	uriPath := filepath.ToSlash(path)
+	if !strings.HasPrefix(uriPath, "/") {
+		uriPath = "/" + uriPath
+	}
+	u := url.URL{Scheme: "file", Path: uriPath}
+	q := u.Query()
+	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "foreign_keys(1)")
+	u.RawQuery = q.Encode()
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	fail := func(e error) (*Store, error) { db.Close(); return nil, e }
+	var mode string
+	if err = db.QueryRowContext(ctx, "PRAGMA journal_mode=WAL").Scan(&mode); err != nil {
+		return fail(err)
+	}
+	if mode != "wal" {
+		return fail(fmt.Errorf("未启用 WAL: %s", mode))
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fail(err)
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)"); err != nil {
+		tx.Rollback()
+		return fail(err)
+	}
+	sum := sha256.Sum256([]byte(migration))
+	checksum := hex.EncodeToString(sum[:])
+	var existing string
+	err = tx.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE version=1").Scan(&existing)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if _, err = tx.ExecContext(ctx, migration); err == nil {
+			_, err = tx.ExecContext(ctx, "INSERT INTO schema_migrations VALUES(1,?)", checksum)
+		}
+	case err == nil && existing != checksum:
+		err = errors.New("迁移校验值不一致")
+	}
+	if err != nil {
+		tx.Rollback()
+		return fail(err)
+	}
+	var maxVersion int
+	if err = tx.QueryRowContext(ctx, "SELECT max(version) FROM schema_migrations").Scan(&maxVersion); err != nil || maxVersion != 1 {
+		tx.Rollback()
+		return fail(fmt.Errorf("不支持的数据库版本 %d: %v", maxVersion, err))
+	}
+	if err = tx.Commit(); err != nil {
+		return fail(err)
+	}
+	return &Store{db: db, dataDir: dir}, nil
+}
+
+// 管理目录必须是可信的独立目录；不承诺抵抗并发恶意替换。
+func checkManagementFile(path string) error {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("管理数据库及附属文件必须是普通文件")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	actual, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !actual.Mode().IsRegular() || !os.SameFile(info, actual) || !singleLink(f, actual) {
+		return errors.New("管理数据库或附属文件身份异常或存在硬链接")
+	}
+	return nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+func CanonicalDir(path string) (string, error) {
+	if path == "" {
+		return "", errors.New("必须指定目录")
+	}
+	a, e := filepath.Abs(path)
+	if e != nil {
+		return "", e
+	}
+	a, e = filepath.EvalSymlinks(a)
+	if e != nil {
+		return "", e
+	}
+	i, e := os.Stat(a)
+	if e != nil {
+		return "", e
+	}
+	if !i.IsDir() {
+		return "", errors.New("不是目录")
+	}
+	return filepath.Clean(a), nil
+}
+
+// 保守使用大小写无关比较拒绝重叠授权根；实际文件路径键不盲目小写。
+func Overlap(a, b string) bool {
+	a, b = strings.ToLower(filepath.Clean(a)), strings.ToLower(filepath.Clean(b))
+	contains := func(x, y string) bool {
+		r, e := filepath.Rel(x, y)
+		return e == nil && (r == "." || r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)))
+	}
+	return contains(a, b) || contains(b, a)
+}
+
+type Entry struct {
+	ID               int64  `json:"location_id"`
+	StorageID        int64  `json:"storage_id"`
+	Path             string `json:"relative_path"`
+	OriginalFileID   int64  `json:"original_file_id"`
+	VersionID        int64  `json:"version_id"`
+	Size             int64  `json:"size"`
+	Format           string `json:"format"`
+	ParseState       string `json:"parse_state"`
+	ObservationState string `json:"observation_state"`
+}
+
+func (s *Store) List(ctx context.Context, after int64, limit int) ([]Entry, error) {
+	if limit < 1 || limit > 500 {
+		return nil, errors.New("limit 必须为 1–500")
+	}
+	rows, e := s.db.QueryContext(ctx, `SELECT l.id,l.storage_id,l.relative_path,b.original_file_id,b.version_id,v.byte_length,v.format,v.parse_state,b.observation_state FROM file_location l JOIN location_binding b ON b.location_id=l.id AND b.ended_at IS NULL JOIN content_version v ON v.id=b.version_id WHERE l.retired_at IS NULL AND l.id>? ORDER BY l.id LIMIT ?`, after, limit)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := make([]Entry, 0)
+	for rows.Next() {
+		var x Entry
+		if e = rows.Scan(&x.ID, &x.StorageID, &x.Path, &x.OriginalFileID, &x.VersionID, &x.Size, &x.Format, &x.ParseState, &x.ObservationState); e != nil {
+			return nil, e
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+type Storage struct {
+	ID         int64   `json:"id"`
+	RootPath   string  `json:"root_path"`
+	ScanState  string  `json:"scan_state"`
+	LastScanAt *string `json:"last_scan_at"`
+}
+
+func (s *Store) Storages(ctx context.Context) ([]Storage, error) {
+	rows, e := s.db.QueryContext(ctx, "SELECT id,root_path,scan_state,last_scan_at FROM storage_location ORDER BY id")
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := make([]Storage, 0)
+	for rows.Next() {
+		var x Storage
+		if e = rows.Scan(&x.ID, &x.RootPath, &x.ScanState, &x.LastScanAt); e != nil {
+			return nil, e
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// 按已登记 ID 扫描，不将不可访问根解释为档案缺失。
+// 拒绝重定向到其他规范路径；不创建新的存储登记。
+func (s *Store) ScanRegistered(ctx context.Context, id int64, full bool) (ScanResult, error) {
+	out := ScanResult{StorageID: id}
+	var path string
+	if e := s.db.QueryRowContext(ctx, "SELECT root_path FROM storage_location WHERE id=?", id).Scan(&path); e != nil {
+		return out, e
+	}
+	canonical, e := CanonicalDir(path)
+	if e == nil && canonical == path {
+		return s.Scan(ctx, path, full)
+	}
+	state := "unavailable"
+	if errors.Is(e, os.ErrPermission) {
+		state = "access_error"
+	}
+	if e == nil {
+		state = "identity_conflict"
+		e = errors.New("规范路径已变化，拒绝重新绑定")
+	}
+	out.State = state
+	// 不覆盖正在执行的任务状态。
+	_, updateErr := s.db.ExecContext(ctx, "UPDATE storage_location SET scan_state=? WHERE id=? AND NOT EXISTS (SELECT 1 FROM scan_run WHERE storage_id=? AND state='running')", state, id, id)
+	return out, errors.Join(e, updateErr)
+}

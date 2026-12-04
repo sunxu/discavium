@@ -1,0 +1,6 @@
+/discavium
+/discavium.exe
+*.db
+*.db-wal
+*.db-shm
+/evidence/

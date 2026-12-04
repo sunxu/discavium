@@ -1,0 +1,46 @@
+name: Go CI
+on:
+  pull_request:
+  push:
+    branches: [main, feat/archive-registration]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.14'
+          cache: false
+      - name: 独立 FLAC 工具
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y flac
+      - name: 检查代码格式与依赖锁定
+        run: |
+          set -eu
+          unformatted="$(gofmt -l cmd internal)"
+          if [ -n "$unformatted" ]; then printf '%s\n' "$unformatted"; exit 1; fi
+          go mod verify
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+      - name: 编译与测试
+        run: |
+          set -euxo pipefail
+          go env GOOS GOARCH CGO_ENABLED
+          go test -mod=readonly -count=1 -v ./...
+          go vet -mod=readonly ./...
+          go build -mod=readonly -o discavium.exe ./cmd/discavium
+          go version -m discavium.exe
