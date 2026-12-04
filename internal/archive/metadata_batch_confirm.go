@@ -129,6 +129,11 @@ func (s *Store) ConfirmMetadataBatch(ctx context.Context, releaseID int64, input
 	if preview.Token != input.Token {
 		return out, ErrReleaseConflict
 	}
+	for _, item := range preview.Items {
+		if item.NumberCheck != nil && len(item.NumberCheck.Conflicts) != 0 {
+			return out, ErrReleaseConflict
+		}
+	}
 	res, err := tx.ExecContext(ctx, "INSERT INTO metadata_batch(release_id,request_key,request_hash,preview_token,request_json,confirmed_at) VALUES(?,?,?,?,?,?)", releaseID, input.RequestKey, hash, input.Token, string(raw), associationStamp())
 	if err != nil {
 		return out, err
