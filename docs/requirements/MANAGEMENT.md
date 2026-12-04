@@ -51,7 +51,7 @@
 
 ## 8. 待细化与阶段边界
 
-Web UI 入口已确认，不等同于批准 React、TypeScript、Vite、shadcn/ui、Tailwind CSS、TanStack Table、TanStack Virtual、Lucide、Go embed 或任何具体框架。单 Go 服务及前端静态资源嵌入仍为候选实现。具体接口、布局、查询索引、任务持久化、配置格式、安全机制、备份恢复方案及首版交付范围未冻结。
+Web UI 工程选型及单 Go 服务/内嵌静态资源以 [技术架构](../ARCHITECTURE.md) 已批准条目为准；具体组件库的其他依赖、接口、布局、查询索引、任务持久化、配置格式、安全机制和备份恢复方案待设计。首版交付范围见 [V01–V09](../ROADMAP.md#首版建设范围-v01v09approved)。
 
 候选验收见 [验收标准](../ACCEPTANCE.md) A-021。按 Owner 最新决定暂不推进 MVP，不自动进入首版裁剪、正式技术架构设计、开发任务书或 M1 验证；后续工作等待 Owner 明确指示。
 

@@ -2,7 +2,7 @@
 
 ## 1. 文档状态
 
-产品业务需求基线 v1.0：36 项需求全部 APPROVED，203 项业务决策 D1–D203 已确认。详见 [统一业务基线](BUSINESS_BASELINE.md) 与 [验收追踪](ACCEPTANCE.md)。本文件不是第一版开发授权。
+产品业务需求基线 v1.0：36 项需求全部 APPROVED，203 项业务决策 D1–D203 已确认。详见 [统一业务基线](BUSINESS_BASELINE.md) 与 [验收追踪](ACCEPTANCE.md)。首版范围 V01–V09 已确认，统一见 [开发路线](ROADMAP.md#首版建设范围-v01v09approved)；本表保留完整长期需求，不是第一版开发授权。
 
 - `APPROVED`：Owner 已明确确认。
 - `DRAFT`：讨论形成的候选需求，待细化与确认。
@@ -31,33 +31,33 @@
 
 | ID | 模块 | 功能概要 | 状态 |
 | --- | --- | --- | --- |
-| R-101 | 原始档案 | 统一登记原始音频及附属资料，独立文件身份、内容版本、格式能力及档案纠错。详见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)；具体实现及首版范围待定。 | APPROVED |
-| R-102 | 音乐库扫描 | 多设备多根目录、授权范围、分阶段全量及增量扫描、变化检测及任务恢复。详见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)；具体实现及首版范围待定。 | APPROVED |
-| R-103 | 存储状态 | 存储身份、跨平台重绑、独立异常状态、健康副本及一致切换。详见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)；具体实现及首版范围待定。 | APPROVED |
-| R-104 | 完整性校验 | 分级校验、证据有效性及历史、可配置巡检与资源控制。详见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)；具体实现及首版范围待定。 | APPROVED |
-| R-105 | 重复分析 | 路径别名、物理副本、字节及 PCM 重复、来源区分及冗余统计，原件不变。详见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)；具体实现及首版范围待定。 | APPROVED |
-| R-201 | 专辑识别 | 分层按需识别、证据分类、候选排序与确认分离、来源及结构匹配、批量审核、规则版本及证据失效。详见 [自动识别与音频关联需求](requirements/IDENTIFICATION.md)；具体算法及首版范围待定。 | APPROVED |
-| R-202 | 元数据来源 | 可扩展接入及能力声明、资料库与访问实例、外部映射、多来源协作、字段证据、缓存与持久数据分离、在线离线及混合访问、更新与收藏单向同步、调度隔离、隐私及授权。详见 [外部数据源需求](requirements/EXTERNAL_SOURCES.md)；具体实现与首版范围待定。 | APPROVED |
-| R-203 | 标签管理 | 独立内部标准、Work、署名与角色、多语言、类型及多值字段、分类扩展、继承与来源选择、分析、歌词及格式输出映射。详见 [音乐元数据标准](requirements/METADATA_STANDARD.md)；具体实现与首版范围待定。 | APPROVED |
-| R-204 | 图片管理 | 图片内容、用途、关联、来源和输出分离，保留原图及派生关系、页序、可靠去重及选择嵌入。详见 [音乐元数据标准](requirements/METADATA_STANDARD.md)；具体实现与首版范围待定。 | APPROVED |
-| R-301 | 发行版 | 独立发行身份、制造变体、数字发行及商品、套装及收录、复杂介质、母带证据、多角色署名、多语言及发行关系纠错。详细规则见 [发行版管理需求](requirements/RELEASE.md)；具体实现与首版范围待定。 | APPROVED |
-| R-302 | 资产关联 | 复杂音轨匹配、文件及 PCM 与录音作品身份分离、统一 PCM 校验规范、偏移及母带差异分析、目标参考证据、授权替代播放及关联失效纠错。详见 [自动识别与音频关联需求](requirements/IDENTIFICATION.md)；具体实现与首版范围待定。 | APPROVED |
-| R-303 | 收藏管理 | 独立实体副本、品相及交易、三类收藏与历史、独立覆盖及完整性判断、统计和可扩展收藏清单导入导出。详见 [收藏管理需求](requirements/COLLECTION.md)；具体实现与首版范围待定。 | APPROVED |
-| R-304 | 缺失与愿望 | 独立 CollectionGoal，多层级多条件、固定与动态目标、基于明确范围及证据的缺失分析和历史快照。详见 [收藏管理需求](requirements/COLLECTION.md)；具体实现与首版范围待定。 | APPROVED |
-| R-401 | 虚拟文件 | 只读虚拟文件、独立统一读取引擎、精确大小、任意偏移、跨区间、并发、大文件及版本一致性。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；具体实现及首版范围待定。 | APPROVED |
-| R-402 | 格式合成 | 分轨 FLAC 无重编码合成及结构合法，独立格式能力矩阵、透传及适用无损输出。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；具体实现及首版范围待定。 | APPROVED |
-| R-403 | 虚拟目录 | 多视图及独立挂载、筛选、首选发行版、命名模板、稳定冲突与缺失展示。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；具体实现及首版范围待定。 | APPROVED |
-| R-404 | 虚拟分轨 | 整轨 CUE 虚拟分轨、间隙与隐藏音轨、精确采样边界及必要无损编码。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；具体实现及首版范围待定。 | APPROVED |
-| R-405 | 附属文件 | 配置展示原始与派生附属资料，主动复制及批量导出不增加收藏。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；具体实现及首版范围待定。 | APPROVED |
-| R-406 | 播放兼容 | 真实播放器、音乐服务器及文件管理器扫描、播放、跳转、并发及更新验证。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；具体实现及首版范围待定。 | APPROVED |
-| R-407 | 跨平台 | 统一核心及平台适配，三平台真实挂载、缓存、断开恢复与只读验证。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；具体实现及首版范围待定。 | APPROVED |
-| R-408 | 做种兼容 | 扫描、编辑、播放、BT 做种并行时原件字节及路径不变，资源竞争及性能验收。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；具体实现及首版范围待定。 | APPROVED |
-| R-501 | 管理界面 | 双核心 Web 入口、多维查询复用、详情导航、字段编辑、待处理事项及批量恢复。详见 [管理与运维需求](requirements/MANAGEMENT.md)；具体实现及首版范围待定。 | APPROVED |
-| R-502 | 备份恢复 | 一致性备份、恢复验证、版本升级、跨设备迁移及生命周期边界。详见 [管理与运维需求](requirements/MANAGEMENT.md)；具体实现及首版范围待定。 | APPROVED |
-| R-503 | 运维 | 统一任务及资源控制、分类配置、安全访问、分模块运行状态、脱敏诊断及长期运行验收。详见 [管理与运维需求](requirements/MANAGEMENT.md)；具体实现及首版范围待定。 | APPROVED |
+| R-101 | 原始档案 | 统一登记原始音频及附属资料，独立文件身份、内容版本、格式能力及档案纠错。详见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-102 | 音乐库扫描 | 多设备多根目录、授权范围、分阶段全量及增量扫描、变化检测及任务恢复。详见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-103 | 存储状态 | 存储身份、跨平台重绑、独立异常状态、健康副本及一致切换。详见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-104 | 完整性校验 | 分级校验、证据有效性及历史、可配置巡检与资源控制。详见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-105 | 重复分析 | 路径别名、物理副本、字节及 PCM 重复、来源区分及冗余统计，原件不变。详见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-201 | 专辑识别 | 分层按需识别、证据分类、候选排序与确认分离、来源及结构匹配、批量审核、规则版本及证据失效。详见 [自动识别与音频关联需求](requirements/IDENTIFICATION.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-202 | 元数据来源 | 可扩展接入及能力声明、资料库与访问实例、外部映射、多来源协作、字段证据、缓存与持久数据分离、在线离线及混合访问、更新与收藏单向同步、调度隔离、隐私及授权。详见 [外部数据源需求](requirements/EXTERNAL_SOURCES.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-203 | 标签管理 | 独立内部标准、Work、署名与角色、多语言、类型及多值字段、分类扩展、继承与来源选择、分析、歌词及格式输出映射。详见 [音乐元数据标准](requirements/METADATA_STANDARD.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-204 | 图片管理 | 图片内容、用途、关联、来源和输出分离，保留原图及派生关系、页序、可靠去重及选择嵌入。详见 [音乐元数据标准](requirements/METADATA_STANDARD.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-301 | 发行版 | 独立发行身份、制造变体、数字发行及商品、套装及收录、复杂介质、母带证据、多角色署名、多语言及发行关系纠错。详细规则见 [发行版管理需求](requirements/RELEASE.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-302 | 资产关联 | 复杂音轨匹配、文件及 PCM 与录音作品身份分离、统一 PCM 校验规范、偏移及母带差异分析、目标参考证据、授权替代播放及关联失效纠错。详见 [自动识别与音频关联需求](requirements/IDENTIFICATION.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-303 | 收藏管理 | 独立实体副本、品相及交易、三类收藏与历史、独立覆盖及完整性判断、统计和可扩展收藏清单导入导出。详见 [收藏管理需求](requirements/COLLECTION.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-304 | 缺失与愿望 | 独立 CollectionGoal，多层级多条件、固定与动态目标、基于明确范围及证据的缺失分析和历史快照。详见 [收藏管理需求](requirements/COLLECTION.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-401 | 虚拟文件 | 只读虚拟文件、独立统一读取引擎、精确大小、任意偏移、跨区间、并发、大文件及版本一致性。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-402 | 格式合成 | 分轨 FLAC 无重编码合成及结构合法，独立格式能力矩阵、透传及适用无损输出。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-403 | 虚拟目录 | 多视图及独立挂载、筛选、首选发行版、命名模板、稳定冲突与缺失展示。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-404 | 虚拟分轨 | 整轨 CUE 虚拟分轨、间隙与隐藏音轨、精确采样边界及必要无损编码。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-405 | 附属文件 | 配置展示原始与派生附属资料，主动复制及批量导出不增加收藏。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-406 | 播放兼容 | 真实播放器、音乐服务器及文件管理器扫描、播放、跳转、并发及更新验证。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-407 | 跨平台 | 统一核心及平台适配，三平台真实挂载、缓存、断开恢复与只读验证。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-408 | 做种兼容 | 扫描、编辑、播放、BT 做种并行时原件字节及路径不变，资源竞争及性能验收。详见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-501 | 管理界面 | 双核心 Web 入口、多维查询复用、详情导航、字段编辑、待处理事项及批量恢复。详见 [管理与运维需求](requirements/MANAGEMENT.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-502 | 备份恢复 | 一致性备份、恢复验证、版本升级、跨设备迁移及生命周期边界。详见 [管理与运维需求](requirements/MANAGEMENT.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
+| R-503 | 运维 | 统一任务及资源控制、分类配置、安全访问、分模块运行状态、脱敏诊断及长期运行验收。详见 [管理与运维需求](requirements/MANAGEMENT.md)；首版纳入范围见开发路线，具体实现待设计。 | APPROVED |
 
 ## 4. 需求细化方法
 
 逐模块讨论目标、使用场景、正常流程、异常处理、自动化边界和验收标准。每项需求经 Owner 确认后更新状态；必要时拆分详细需求文档并保留本表 ID 作为索引。
 
-核心业务与管理对象见 [领域模型](DOMAIN_MODEL.md)，发行版详细规则见 [发行版管理需求](requirements/RELEASE.md)，收藏详细规则见 [收藏管理需求](requirements/COLLECTION.md)，扫描与导入规则见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)。元数据规则见 [元数据管理需求](requirements/METADATA.md) 及 [音乐元数据标准](requirements/METADATA_STANDARD.md)、[外部数据源需求](requirements/EXTERNAL_SOURCES.md)。自动识别与音频关联规则见 [自动识别与音频关联需求](requirements/IDENTIFICATION.md)。虚拟曲库规则见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)。管理与运维规则见 [管理与运维需求](requirements/MANAGEMENT.md)。第一版范围尚未冻结；Owner 已决定暂不推进 MVP，已确认的是完整产品业务边界，不据此授权开发。候选实施顺序见 [开发路线](ROADMAP.md)。
+核心业务与管理对象见 [领域模型](DOMAIN_MODEL.md)，发行版详细规则见 [发行版管理需求](requirements/RELEASE.md)，收藏详细规则见 [收藏管理需求](requirements/COLLECTION.md)，扫描与导入规则见 [扫描与导入需求](requirements/ARCHIVE_SCAN.md)。元数据规则见 [元数据管理需求](requirements/METADATA.md) 及 [音乐元数据标准](requirements/METADATA_STANDARD.md)、[外部数据源需求](requirements/EXTERNAL_SOURCES.md)。自动识别与音频关联规则见 [自动识别与音频关联需求](requirements/IDENTIFICATION.md)。虚拟曲库规则见 [虚拟曲库需求](requirements/VIRTUAL_LIBRARY.md)。管理与运维规则见 [管理与运维需求](requirements/MANAGEMENT.md)。第一版范围 V01–V09 已确认；Owner 明确暂不启动代码开发，长期业务需求的 APPROVED 不等于全部纳入首版。候选实施顺序见 [开发路线](ROADMAP.md)。
