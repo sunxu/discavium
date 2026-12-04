@@ -84,6 +84,25 @@ func registerMetadataRoutes(mux *http.ServeMux, s *archive.Store) {
 			}
 			w.WriteHeader(http.StatusNoContent)
 		})
+		mux.HandleFunc("POST "+target.path+"/restore", func(w http.ResponseWriter, r *http.Request) {
+			id, ok := managementID(w, r)
+			if !ok {
+				return
+			}
+			var v *archive.MetadataRestoreRequest
+			if !decodeManagementJSON(w, r, &v) {
+				return
+			}
+			if v == nil {
+				managementError(w, archive.ErrInvalidReleaseData)
+				return
+			}
+			if err := s.RestoreMetadata(r.Context(), target.kind, id, *v); err != nil {
+				managementError(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
 		mux.HandleFunc("PUT "+target.path+"/mode", func(w http.ResponseWriter, r *http.Request) {
 			id, ok := managementID(w, r)
 			if !ok {
