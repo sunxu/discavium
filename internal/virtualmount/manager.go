@@ -193,6 +193,9 @@ func (m *Manager) start(ctx context.Context, candidate Snapshot) error {
 			m.status.State = "uncertain"
 			err = errors.Join(err, ErrUncertain)
 		}
+		if errors.Is(err, ErrUncertain) {
+			m.status.State = "uncertain"
+		}
 		return m.fail(err)
 	}
 	if stopped(session) {
