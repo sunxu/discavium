@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/sunxu/discavium/internal/flac"
 )
@@ -18,6 +19,9 @@ type sampleVirtualCheck struct {
 	sourceBytes       int64
 	virtualBytes      int64
 	independentDecode bool
+	cold, warm        time.Duration
+	originalRead      time.Duration
+	virtualRead       time.Duration
 }
 
 // 复用已登记、已审核及已恢复的真实目录；在隔离库明确建立新的测试关系。
@@ -38,6 +42,28 @@ func acceptSampleVirtual(t *testing.T, ctx context.Context, s *Store, root strin
 	}
 	ar, err := s.ConfirmArchiveRelease(ctx, receipt.ArchiveID, receipt.ReleaseID, "partial")
 	check(t, err)
+	links := make(map[int64]int64)
+	for _, source := range receipt.Sources {
+		link, err := s.ConfirmTrackAsset(ctx, source.TrackID, ar, source.MemberID, source.VersionID)
+		check(t, err)
+		links[source.TrackID] = link
+	}
+	start := time.Now()
+	cold, err := s.PrepareVirtualSnapshot(ctx, []int64{receipt.ReleaseID})
+	check(t, err)
+	out.cold = time.Since(start)
+	start = time.Now()
+	warm, err := s.PrepareVirtualSnapshot(ctx, []int64{receipt.ReleaseID})
+	check(t, err)
+	out.warm = time.Since(start)
+	count := len(receipt.Sources)
+	if cold.Stats().Ready != count || cold.Stats().Recomputed != count || warm.Stats().Reused != count || cold.ID() != warm.ID() || len(warm.Issues()) != 0 {
+		t.Fatal("真实样本快照索引或属性复用不一致")
+	}
+	indexed := make(map[int64]VirtualFile)
+	for _, file := range warm.Files() {
+		indexed[file.TrackID] = file
+	}
 	original, err := os.OpenRoot(root)
 	check(t, err)
 	defer original.Close()
@@ -71,12 +97,12 @@ func acceptSampleVirtual(t *testing.T, ctx context.Context, s *Store, root strin
 			if !ok {
 				t.Fatal("真实样本固定源缺失")
 			}
-			link, err := s.ConfirmTrackAsset(ctx, source.TrackID, ar, source.MemberID, source.VersionID)
-			check(t, err)
+			link := links[source.TrackID]
 			src, err := original.Open(f.Path)
 			check(t, err)
 			defer src.Close()
-			v, err := s.OpenVirtualTrack(ctx, source.TrackID)
+			file := indexed[source.TrackID]
+			v, err := warm.Open(ctx, file.Path)
 			check(t, err)
 			defer v.Close()
 			if v.Source().LinkID != link || v.Source().VersionID != f.VersionID || v.Source().LocationID != f.ID {
@@ -86,10 +112,16 @@ func acceptSampleVirtual(t *testing.T, ctx context.Context, s *Store, root strin
 			check(t, err)
 			b, err := flac.Parse(v, v.Size())
 			check(t, err)
-			if a.FrameBytes != b.FrameBytes || v.Size() != v.HeaderSize()+a.FrameBytes || b.FrameOffset != v.HeaderSize() {
+			if a.FrameBytes != b.FrameBytes || v.Size() != file.Size || v.HeaderSize() != file.HeaderSize || v.Size() != v.HeaderSize()+a.FrameBytes || b.FrameOffset != v.HeaderSize() {
 				t.Fatal("真实样本虚拟大小或帧范围不符")
 			}
-			if !bytes.Equal(digest(io.NewSectionReader(src, a.FrameOffset, a.FrameBytes), a.FrameBytes), digest(io.NewSectionReader(v, b.FrameOffset, b.FrameBytes), b.FrameBytes)) {
+			start := time.Now()
+			originalDigest := digest(io.NewSectionReader(src, a.FrameOffset, a.FrameBytes), a.FrameBytes)
+			out.originalRead += time.Since(start)
+			start = time.Now()
+			virtualDigest := digest(io.NewSectionReader(v, b.FrameOffset, b.FrameBytes), b.FrameBytes)
+			out.virtualRead += time.Since(start)
+			if !bytes.Equal(originalDigest, virtualDigest) {
 				t.Fatal("真实样本压缩帧不一致")
 			}
 			var originalStream, outputStream [34]byte
@@ -138,6 +170,9 @@ func acceptSampleVirtual(t *testing.T, ctx context.Context, s *Store, root strin
 	}
 	if out.tracks != len(receipt.Sources) || out.tracks == 0 {
 		t.Fatal("真实样本虚拟曲目数量错误")
+	}
+	if stats := warm.ResourceStats(); stats.ActiveHandles != 0 || stats.HeaderBytes != 0 || stats.ImageCount != 1 {
+		t.Fatalf("真实样本资源释放或共享封面不一致: %+v", stats)
 	}
 	return out
 }

@@ -198,6 +198,7 @@ func localArchiveAcceptance(t *testing.T, withRelease, withMetadata, withVirtual
 		t.Fatal("样本路径或字节变化")
 	}
 	if virtualCheck != nil {
+		t.Logf("LOCAL_VIRTUAL_SNAPSHOT_ACCEPTANCE_PASS tracks=%d cold_ms=%d warm_ms=%d frame_source_read_ms=%d frame_virtual_read_ms=%d attributes_reused=true shared_cover=true handles_released=true", virtualCheck.tracks, virtualCheck.cold.Milliseconds(), virtualCheck.warm.Milliseconds(), virtualCheck.originalRead.Milliseconds(), virtualCheck.virtualRead.Milliseconds())
 		t.Logf("LOCAL_VIRTUAL_TRACK_ACCEPTANCE_PASS tracks=%d source_bytes=%d virtual_bytes=%d independent_decode=%t frames_equal=true streaminfo_equal=true cover_bytes=true effective_tags=true source_sha256_unchanged=true", virtualCheck.tracks, virtualCheck.sourceBytes, virtualCheck.virtualBytes, virtualCheck.independentDecode)
 	}
 	if metadataCheck != nil {
