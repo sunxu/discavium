@@ -1,0 +1,374 @@
+package archive
+
+import (
+	"context"
+	"errors"
+	"strings"
+)
+
+var ErrInvalidReleaseData = errors.New("发行资料参数无效")
+
+func validReleaseText(v string) bool {
+	return len(v) <= 4096 && strings.TrimSpace(v) != ""
+}
+
+func validOptionalReleaseText(v *string) bool {
+	return v == nil || validReleaseText(*v)
+}
+
+func validReleaseNumber(v *int64) bool {
+	return v == nil || *v > 0
+}
+
+func validReleasePage(after int64, limit int) bool {
+	return after >= 0 && limit >= 1 && limit <= 500
+}
+
+type Artist struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+func (s *Store) CreateArtist(ctx context.Context, v Artist) (Artist, error) {
+	if v.ID != 0 || !validReleaseText(v.Name) {
+		return Artist{}, ErrInvalidReleaseData
+	}
+	res, err := s.db.ExecContext(ctx, "INSERT INTO artist(name) VALUES(?)", v.Name)
+	if err != nil {
+		return Artist{}, err
+	}
+	v.ID, err = res.LastInsertId()
+	return v, err
+}
+
+func (s *Store) Artist(ctx context.Context, id int64) (Artist, error) {
+	var v Artist
+	if id <= 0 {
+		return v, ErrInvalidReleaseData
+	}
+	err := s.db.QueryRowContext(ctx, "SELECT id,name FROM artist WHERE id=?", id).Scan(&v.ID, &v.Name)
+	return v, err
+}
+
+func (s *Store) UpdateArtist(ctx context.Context, v Artist) error {
+	if v.ID <= 0 || !validReleaseText(v.Name) {
+		return ErrInvalidReleaseData
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE artist SET name=? WHERE id=?", v.Name, v.ID)
+	if err != nil {
+		return err
+	}
+	return exactlyOne(res)
+}
+
+func (s *Store) Artists(ctx context.Context, after int64, limit int) ([]Artist, error) {
+	if !validReleasePage(after, limit) {
+		return nil, ErrInvalidReleaseData
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT id,name FROM artist WHERE id>? ORDER BY id LIMIT ?", after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Artist, 0)
+	for rows.Next() {
+		var v Artist
+		if err = rows.Scan(&v.ID, &v.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+type ReleaseGroup struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+}
+
+func (s *Store) CreateReleaseGroup(ctx context.Context, v ReleaseGroup) (ReleaseGroup, error) {
+	if v.ID != 0 || !validReleaseText(v.Title) {
+		return ReleaseGroup{}, ErrInvalidReleaseData
+	}
+	res, err := s.db.ExecContext(ctx, "INSERT INTO release_group(title) VALUES(?)", v.Title)
+	if err != nil {
+		return ReleaseGroup{}, err
+	}
+	v.ID, err = res.LastInsertId()
+	return v, err
+}
+
+func (s *Store) ReleaseGroup(ctx context.Context, id int64) (ReleaseGroup, error) {
+	var v ReleaseGroup
+	if id <= 0 {
+		return v, ErrInvalidReleaseData
+	}
+	err := s.db.QueryRowContext(ctx, "SELECT id,title FROM release_group WHERE id=?", id).Scan(&v.ID, &v.Title)
+	return v, err
+}
+
+func (s *Store) UpdateReleaseGroup(ctx context.Context, v ReleaseGroup) error {
+	if v.ID <= 0 || !validReleaseText(v.Title) {
+		return ErrInvalidReleaseData
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE release_group SET title=? WHERE id=?", v.Title, v.ID)
+	if err != nil {
+		return err
+	}
+	return exactlyOne(res)
+}
+
+func (s *Store) ReleaseGroups(ctx context.Context, after int64, limit int) ([]ReleaseGroup, error) {
+	if !validReleasePage(after, limit) {
+		return nil, ErrInvalidReleaseData
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT id,title FROM release_group WHERE id>? ORDER BY id LIMIT ?", after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]ReleaseGroup, 0)
+	for rows.Next() {
+		var v ReleaseGroup
+		if err = rows.Scan(&v.ID, &v.Title); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+type Release struct {
+	ID      int64   `json:"id"`
+	GroupID *int64  `json:"group_id"`
+	Title   string  `json:"title"`
+	Edition *string `json:"edition"`
+}
+
+func (s *Store) CreateRelease(ctx context.Context, v Release) (Release, error) {
+	if v.ID != 0 || !validReleaseNumber(v.GroupID) || !validReleaseText(v.Title) || !validOptionalReleaseText(v.Edition) {
+		return Release{}, ErrInvalidReleaseData
+	}
+	res, err := s.db.ExecContext(ctx, "INSERT INTO release(group_id,title,edition) VALUES(?,?,?)", v.GroupID, v.Title, v.Edition)
+	if err != nil {
+		return Release{}, err
+	}
+	v.ID, err = res.LastInsertId()
+	return v, err
+}
+
+func (s *Store) Release(ctx context.Context, id int64) (Release, error) {
+	var v Release
+	if id <= 0 {
+		return v, ErrInvalidReleaseData
+	}
+	err := s.db.QueryRowContext(ctx, "SELECT id,group_id,title,edition FROM release WHERE id=?", id).Scan(&v.ID, &v.GroupID, &v.Title, &v.Edition)
+	return v, err
+}
+
+func (s *Store) UpdateRelease(ctx context.Context, v Release) error {
+	if v.ID <= 0 || !validReleaseNumber(v.GroupID) || !validReleaseText(v.Title) || !validOptionalReleaseText(v.Edition) {
+		return ErrInvalidReleaseData
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE release SET title=?,edition=? WHERE id=? AND group_id IS ?", v.Title, v.Edition, v.ID, v.GroupID)
+	if err != nil {
+		return err
+	}
+	return exactlyOne(res)
+}
+
+func (s *Store) Releases(ctx context.Context, after int64, limit int) ([]Release, error) {
+	if !validReleasePage(after, limit) {
+		return nil, ErrInvalidReleaseData
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT id,group_id,title,edition FROM release WHERE id>? ORDER BY id LIMIT ?", after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Release, 0)
+	for rows.Next() {
+		var v Release
+		if err = rows.Scan(&v.ID, &v.GroupID, &v.Title, &v.Edition); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+type Disc struct {
+	ID        int64   `json:"id"`
+	ReleaseID int64   `json:"release_id"`
+	Number    *int64  `json:"number"`
+	RawNumber *string `json:"raw_number"`
+}
+
+func (s *Store) CreateDisc(ctx context.Context, v Disc) (Disc, error) {
+	if v.ID != 0 || v.ReleaseID <= 0 || !validReleaseNumber(v.Number) || !validOptionalReleaseText(v.RawNumber) {
+		return Disc{}, ErrInvalidReleaseData
+	}
+	res, err := s.db.ExecContext(ctx, "INSERT INTO disc(release_id,number,raw_number) VALUES(?,?,?)", v.ReleaseID, v.Number, v.RawNumber)
+	if err != nil {
+		return Disc{}, err
+	}
+	v.ID, err = res.LastInsertId()
+	return v, err
+}
+
+func (s *Store) Disc(ctx context.Context, id int64) (Disc, error) {
+	var v Disc
+	if id <= 0 {
+		return v, ErrInvalidReleaseData
+	}
+	err := s.db.QueryRowContext(ctx, "SELECT id,release_id,number,raw_number FROM disc WHERE id=?", id).Scan(&v.ID, &v.ReleaseID, &v.Number, &v.RawNumber)
+	return v, err
+}
+
+func (s *Store) UpdateDisc(ctx context.Context, v Disc) error {
+	if v.ID <= 0 || v.ReleaseID <= 0 || !validReleaseNumber(v.Number) || !validOptionalReleaseText(v.RawNumber) {
+		return ErrInvalidReleaseData
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE disc SET number=?,raw_number=? WHERE id=? AND release_id IS ?", v.Number, v.RawNumber, v.ID, v.ReleaseID)
+	if err != nil {
+		return err
+	}
+	return exactlyOne(res)
+}
+
+func (s *Store) Discs(ctx context.Context, parentID, after int64, limit int) ([]Disc, error) {
+	if parentID <= 0 || !validReleasePage(after, limit) {
+		return nil, ErrInvalidReleaseData
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT id,release_id,number,raw_number FROM disc WHERE release_id=? AND id>? ORDER BY id LIMIT ?", parentID, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Disc, 0)
+	for rows.Next() {
+		var v Disc
+		if err = rows.Scan(&v.ID, &v.ReleaseID, &v.Number, &v.RawNumber); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+type ReleaseTrack struct {
+	ID        int64   `json:"id"`
+	DiscID    int64   `json:"disc_id"`
+	Number    *int64  `json:"number"`
+	RawNumber *string `json:"raw_number"`
+	Title     *string `json:"title"`
+}
+
+func (s *Store) CreateReleaseTrack(ctx context.Context, v ReleaseTrack) (ReleaseTrack, error) {
+	if v.ID != 0 || v.DiscID <= 0 || !validReleaseNumber(v.Number) || !validOptionalReleaseText(v.RawNumber) || !validOptionalReleaseText(v.Title) {
+		return ReleaseTrack{}, ErrInvalidReleaseData
+	}
+	res, err := s.db.ExecContext(ctx, "INSERT INTO release_track(disc_id,number,raw_number,title) VALUES(?,?,?,?)", v.DiscID, v.Number, v.RawNumber, v.Title)
+	if err != nil {
+		return ReleaseTrack{}, err
+	}
+	v.ID, err = res.LastInsertId()
+	return v, err
+}
+
+func (s *Store) ReleaseTrack(ctx context.Context, id int64) (ReleaseTrack, error) {
+	var v ReleaseTrack
+	if id <= 0 {
+		return v, ErrInvalidReleaseData
+	}
+	err := s.db.QueryRowContext(ctx, "SELECT id,disc_id,number,raw_number,title FROM release_track WHERE id=?", id).Scan(&v.ID, &v.DiscID, &v.Number, &v.RawNumber, &v.Title)
+	return v, err
+}
+
+func (s *Store) UpdateReleaseTrack(ctx context.Context, v ReleaseTrack) error {
+	if v.ID <= 0 || v.DiscID <= 0 || !validReleaseNumber(v.Number) || !validOptionalReleaseText(v.RawNumber) || !validOptionalReleaseText(v.Title) {
+		return ErrInvalidReleaseData
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE release_track SET number=?,raw_number=?,title=? WHERE id=? AND disc_id IS ?", v.Number, v.RawNumber, v.Title, v.ID, v.DiscID)
+	if err != nil {
+		return err
+	}
+	return exactlyOne(res)
+}
+
+func (s *Store) ReleaseTracks(ctx context.Context, parentID, after int64, limit int) ([]ReleaseTrack, error) {
+	if parentID <= 0 || !validReleasePage(after, limit) {
+		return nil, ErrInvalidReleaseData
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT id,disc_id,number,raw_number,title FROM release_track WHERE disc_id=? AND id>? ORDER BY id LIMIT ?", parentID, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]ReleaseTrack, 0)
+	for rows.Next() {
+		var v ReleaseTrack
+		if err = rows.Scan(&v.ID, &v.DiscID, &v.Number, &v.RawNumber, &v.Title); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+type Recording struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+}
+
+func (s *Store) CreateRecording(ctx context.Context, v Recording) (Recording, error) {
+	if v.ID != 0 || !validReleaseText(v.Title) {
+		return Recording{}, ErrInvalidReleaseData
+	}
+	res, err := s.db.ExecContext(ctx, "INSERT INTO recording(title) VALUES(?)", v.Title)
+	if err != nil {
+		return Recording{}, err
+	}
+	v.ID, err = res.LastInsertId()
+	return v, err
+}
+
+func (s *Store) Recording(ctx context.Context, id int64) (Recording, error) {
+	var v Recording
+	if id <= 0 {
+		return v, ErrInvalidReleaseData
+	}
+	err := s.db.QueryRowContext(ctx, "SELECT id,title FROM recording WHERE id=?", id).Scan(&v.ID, &v.Title)
+	return v, err
+}
+
+func (s *Store) UpdateRecording(ctx context.Context, v Recording) error {
+	if v.ID <= 0 || !validReleaseText(v.Title) {
+		return ErrInvalidReleaseData
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE recording SET title=? WHERE id=?", v.Title, v.ID)
+	if err != nil {
+		return err
+	}
+	return exactlyOne(res)
+}
+
+func (s *Store) Recordings(ctx context.Context, after int64, limit int) ([]Recording, error) {
+	if !validReleasePage(after, limit) {
+		return nil, ErrInvalidReleaseData
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT id,title FROM recording WHERE id>? ORDER BY id LIMIT ?", after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Recording, 0)
+	for rows.Next() {
+		var v Recording
+		if err = rows.Scan(&v.ID, &v.Title); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
