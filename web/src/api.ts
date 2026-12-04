@@ -1,3 +1,6 @@
+export class APIError extends Error {
+  constructor(public readonly status: number, message: string) { super(status + " " + message); }
+}
 export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await fetch("/api" + path, {
     method,
@@ -5,7 +8,7 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
     headers: method === "GET" ? {} : { "Content-Type": "application/json", "X-Discavium-Write": "1" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(response.status + " " + (await response.text()).trim());
+  if (!response.ok) throw new APIError(response.status, (await response.text()).trim());
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
@@ -21,3 +24,11 @@ export type ArchiveLink = { id: number; archive_id: number; release_id: number; 
 export type ArtistCredit = { artist_id: number; credited_name: string; role: string | null; join_phrase: string };
 export type AssetLink = { id: number; track_id: number; asset_id: number; archive_release_link_id: number; archive_member_id: number; content_version_id: number; start_frame: number; end_frame: number; confirmed_at: string; ended_at: string | null; observation_state: string };
 export type RecordingLink = { id: number; track_id: number; recording_id: number; position: number; confirmed_at: string; ended_at: string | null };
+
+export type TagSource = { archive_member_id: number; content_version_id: number };
+export type TagField = { values: string[]; state: string };
+export type TagNumber = { raw: TagField; number: number | null; total: number | null };
+export type TagTrack = { source: TagSource; observation_state: string; fields: Record<string, TagField>; disc: TagNumber; track: TagNumber; duplicate_position: boolean };
+export type TagPreview = { archive_id: number; fields: Record<string, TagField>; tracks: TagTrack[] };
+export type ReviewedTagRelease = { request_key: string; release: Omit<Release, "id">; credits: ArtistCredit[]; discs: { disc: Omit<Disc, "id" | "release_id">; tracks: { track: Omit<Track, "id" | "disc_id">; source: TagSource; credits: ArtistCredit[] }[] }[] };
+export type TagReceipt = { request_key: string; archive_id: number; release_id: number; confirmed_at: string; sources: (TagSource & { track_id: number })[] };

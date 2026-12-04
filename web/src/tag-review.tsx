@@ -1,0 +1,203 @@
+import { useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { api, APIError } from "./api";
+import type { FileEntry, Member, ReviewedTagRelease, TagField, TagPreview, TagReceipt, TagSource, TagTrack } from "./api";
+import { Field, Paged, Status, Table, optionalNumber, optionalText } from "./common";
+import { Button, Card, Input } from "./ui";
+import { CreditFields, creditPayload } from "./release-operations";
+import type { CreditDraft } from "./release-operations";
+
+type Selected = TagSource & { path: string; original_file_id: number };
+type DiscDraft = { key: number; number: string; raw: string };
+type TrackDraft = { tag: TagTrack; discKey: number; number: string; raw: string; title: string; include: boolean; credits: CreditDraft[] };
+
+const single = (field?: TagField) => field?.state === "single" ? field.values[0] : "";
+const num = (value: number | null) => value !== null && Number.isSafeInteger(value) && value > 0 ? String(value) : "";
+function Tags({ fields }: { fields: Record<string, TagField> }) {
+  return <Table headers={["原始字段", "值", "状态"]} rows={Object.entries(fields).map(([key, field]) => [key, field.values.length ? field.values.map((v, i) => <div key={i}>{JSON.stringify(v)}</div>) : "未知", field.state])} />;
+}
+function initialStructure(preview: TagPreview) {
+  const discs: DiscDraft[] = [];
+  const tracks: TrackDraft[] = [];
+  for (const tag of preview.tracks) {
+    const number = num(tag.disc.number);
+    const raw = single(tag.disc.raw);
+    // 明确相同规范编号才作为初始分组建议；未知编号分别暂存，不推定为第一碟。
+    let disc = number ? discs.find(d => d.number === number) : undefined;
+    if (!disc) {
+      disc = { key: discs.length + 1, number, raw };
+      discs.push(disc);
+    } else if (disc.raw !== raw) {
+      disc.raw = "";
+    }
+    tracks.push({ tag, discKey: disc.key, number: num(tag.track.number), raw: single(tag.track.raw), title: single(tag.fields.TITLE), include: true, credits: [] });
+  }
+  return { discs, tracks };
+}
+function ReviewForm({ preview, paths, submit, busy, error }: { preview: TagPreview; paths: Selected[]; submit: (payload: ReviewedTagRelease) => void; busy: boolean; error: string }) {
+  const [title, setTitle] = useState(single(preview.fields.ALBUM));
+  const [date, setDate] = useState(single(preview.fields.DATE));
+  const [label, setLabel] = useState(single(preview.fields.LABEL));
+  const [catalog, setCatalog] = useState(single(preview.fields.CATALOGNUMBER));
+  const [edition, setEdition] = useState("");
+  const [credits, setCredits] = useState<CreditDraft[]>([]);
+  const [structure] = useState(() => initialStructure(preview));
+  const [discs, setDiscs] = useState(structure.discs);
+  const [tracks, setTracks] = useState(structure.tracks);
+  const [ack, setAck] = useState(false);
+  const [localError, setLocalError] = useState("");
+  function updateTrack(i: number, change: Partial<TrackDraft>) {
+    setTracks(old => old.map((v, j) => j === i ? { ...v, ...change } : v));
+    setAck(false);
+  }
+  function updateDisc(key: number, change: Partial<DiscDraft>) {
+    setDiscs(old => old.map(v => v.key === key ? { ...v, ...change } : v));
+    setAck(false);
+  }
+  function confirm(e: FormEvent) {
+    e.preventDefault();
+    setLocalError("");
+    try {
+      if (!ack || !title.trim()) throw new Error("请审核并明确确认发行资料");
+      const chosen = tracks.filter(t => t.include);
+      if (!chosen.length) throw new Error("至少选择一条曲目");
+      if (chosen.some(t => t.tag.observation_state !== "observed_unverified")) throw new Error("存在非当前登记观察或冲突版本，请排除或重新扫描后预览");
+      const used = discs.filter(d => chosen.some(t => t.discKey === d.key));
+      const knownDiscs = new Set<number>();
+      const payloadDiscs = used.map(d => {
+        const number = optionalNumber(d.number);
+        if (number !== null && knownDiscs.has(number)) throw new Error("规范碟号重复，请审核分组");
+        if (number !== null) knownDiscs.add(number);
+        const seen = new Set<number>();
+        const reviewedTracks = chosen.filter(t => t.discKey === d.key).map(t => {
+          const n = optionalNumber(t.number);
+          if (n !== null && seen.has(n)) throw new Error("同一碟片规范轨号重复，请修正或保留未知");
+          if (n !== null) seen.add(n);
+          return { source: t.tag.source, track: { number: n, raw_number: optionalText(t.raw), title: optionalText(t.title) }, credits: creditPayload(t.credits) };
+        });
+        return { disc: { number, raw_number: optionalText(d.raw) }, tracks: reviewedTracks };
+      });
+      submit({ request_key: crypto.randomUUID(), release: { title, group_id: null, edition: optionalText(edition), release_date: optionalText(date), label: optionalText(label), catalog_number: optionalText(catalog) }, credits: creditPayload(credits), discs: payloadDiscs });
+    } catch (e) { setLocalError(String(e)); }
+  }
+  return <form className="space-y-4" onSubmit={confirm}>
+    <fieldset disabled={busy} className="space-y-4">
+      <Card title="发行资料审核">
+        <Tags fields={preview.fields} />
+        <div className="mt-3 grid gap-3 sm:grid-cols-2" onChange={() => setAck(false)}>
+          <Field label="发行版标题"><Input required value={title} onChange={e => setTitle(e.target.value)} /></Field>
+          <Field label="发行日期"><Input value={date} onChange={e => setDate(e.target.value)} placeholder="YYYY / YYYY-MM / YYYY-MM-DD" /></Field>
+          <Field label="厂牌"><Input value={label} onChange={e => setLabel(e.target.value)} /></Field>
+          <Field label="目录号"><Input value={catalog} onChange={e => setCatalog(e.target.value)} /></Field>
+          <Field label="版本说明"><Input value={edition} onChange={e => setEdition(e.target.value)} /></Field>
+        </div>
+        <div className="mt-3"><CreditFields rows={credits} setRows={rows => { setCredits(rows); setAck(false); }} busy={busy} initialNames={preview.fields.ALBUMARTIST?.values} label="发行版署名（Artist ID 从发行版页查询）" /></div>
+      </Card>
+      <Card title="碟片分组审核">
+        <p className="mb-3 text-sm text-muted-foreground">同编号仅为分组建议，缺少编号不补造。每条曲目可选择实际碟片；不录入没有选中曲目的空碟片。</p>
+        {discs.map(d => <div key={d.key} className="mb-2 grid items-end gap-2 rounded-lg border border-border p-3 sm:grid-cols-3">
+          <p>分组 {d.key}</p><Field label="规范碟号"><Input value={d.number} onChange={e => updateDisc(d.key, { number: e.target.value })} /></Field><Field label="原始编号"><Input value={d.raw} onChange={e => updateDisc(d.key, { raw: e.target.value })} /></Field>
+        </div>)}
+        <Button type="button" variant="outline" disabled={discs.length >= 50} onClick={() => { setDiscs(old => [...old, { key: old.length + 1, number: "", raw: "" }]); setAck(false); }}>新增审核分组</Button>
+      </Card>
+      {tracks.map((t, i) => <Card key={t.tag.source.archive_member_id} title={"曲目来源 " + t.tag.source.archive_member_id + " / 版本 " + t.tag.source.content_version_id}>
+        <p className="break-all text-sm">{paths.find(p => p.archive_member_id === t.tag.source.archive_member_id)?.path}</p>
+        <p className="text-sm">登记观察：{t.tag.observation_state}{t.tag.duplicate_position ? " · 原始碟轨位置重复，需审核" : ""}</p>
+        <details className="my-2"><summary>查看原始标签与冲突</summary><Tags fields={t.tag.fields} /></details>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={t.include} onChange={e => updateTrack(i, { include: e.target.checked })} />录入该曲目</label>
+        {t.include && <div className="mt-3 space-y-2">
+          <Field label="目标碟片分组"><select className="w-full rounded-md border border-border p-2" value={t.discKey} onChange={e => updateTrack(i, { discKey: Number(e.target.value) })}>{discs.map(d => <option key={d.key} value={d.key}>分组 {d.key} · 碟号 {d.number || "未知"}</option>)}</select></Field>
+          <div className="grid gap-2 sm:grid-cols-2"><Field label="规范轨号"><Input value={t.number} onChange={e => updateTrack(i, { number: e.target.value })} /></Field><Field label="原始轨号"><Input value={t.raw} onChange={e => updateTrack(i, { raw: e.target.value })} /></Field></div>
+          <Field label="曲目标题"><Input value={t.title} onChange={e => updateTrack(i, { title: e.target.value })} /></Field>
+          <CreditFields rows={t.credits} setRows={rows => updateTrack(i, { credits: rows })} busy={busy} initialNames={t.tag.fields.ARTIST?.values} label="曲目署名" />
+        </div>}
+      </Card>)}
+      <label className="flex items-start gap-2"><input type="checkbox" checked={ack} onChange={e => setAck(e.target.checked)} />我已审核标题、署名、碟轨、未知值及来源；只创建独立发行资料，不自动确认档案或音频归属。</label>
+      <Status error={localError || error} loading={false} />
+      <Button type="submit" disabled={!ack || busy}>{busy ? "提交中…" : "确认录入独立发行版"}</Button>
+    </fieldset>
+  </form>;
+}
+
+export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: number; openRelease: (id: number) => void }) {
+  const [member, setMember] = useState<Member | null>(null);
+  const [selected, setSelected] = useState<Selected[]>([]);
+  const [preview, setPreview] = useState<TagPreview>();
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const [error, setError] = useState("");
+  const [receipt, setReceipt] = useState<TagReceipt>();
+  const storageKey = "discavium:tag-confirm:" + archiveID;
+  const [pending, setPending] = useState<ReviewedTagRelease | null>(() => {
+    try { const raw = sessionStorage.getItem(storageKey); return raw ? JSON.parse(raw) as ReviewedTagRelease : null; } catch { return null; }
+  });
+  function choose(file: FileEntry) {
+    if (!member || member.ended_at || member.original_file_id !== file.original_file_id || file.format !== "flac" || file.parse_state !== "metadata_parsed") return;
+    setSelected(old => {
+      const next = old.filter(v => v.archive_member_id !== member.id);
+      if (next.length >= 50) return old;
+      return [...next, { archive_member_id: member.id, content_version_id: file.version_id, original_file_id: file.original_file_id, path: file.relative_path }];
+    });
+    setPreview(undefined);
+    setError("");
+  }
+  async function loadPreview() {
+    if (inFlight.current || pending || !selected.length) return;
+    inFlight.current = true; setBusy(true); setError(""); setPreview(undefined);
+    try {
+      const sources = selected.map(({ archive_member_id, content_version_id }) => ({ archive_member_id, content_version_id }));
+      setPreview(await api<TagPreview>("/archives/" + archiveID + "/tag-preview", "POST", { sources }));
+    } catch (e) { setError(String(e)); } finally { inFlight.current = false; setBusy(false); }
+  }
+  async function send(payload: ReviewedTagRelease) {
+    if (inFlight.current || receipt) return;
+    inFlight.current = true; setBusy(true); setError("");
+    let confirmed = false;
+    const retrying = pending !== null;
+    try {
+      // 发送前固化请求；网络/服务端结果不确定时只能重试同一份内容。
+      sessionStorage.setItem(storageKey, JSON.stringify(payload));
+      setPending(payload);
+      const result = await api<{ release_id: number }>("/archives/" + archiveID + "/tag-confirm", "POST", payload);
+      confirmed = true;
+      const value = await api<TagReceipt>("/releases/" + result.release_id + "/tag-import");
+      if (value.archive_id !== archiveID || value.release_id !== result.release_id || value.request_key !== payload.request_key) throw new Error("来源凭据不匹配，保留原请求重试");
+      setReceipt(value);
+      sessionStorage.removeItem(storageKey);
+      setPending(null);
+      setPreview(undefined);
+    } catch (e) {
+      // 只有首次提交明确拒绝才可重新审核；重试被拒绝不证明此前未成功。
+      if (!retrying && !confirmed && e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) {
+        sessionStorage.removeItem(storageKey);
+        setPending(null);
+      }
+      setError(String(e));
+    } finally { inFlight.current = false; setBusy(false); }
+  }
+  return <div className="space-y-4">
+    <Card title={"档案成员 #" + archiveID}>
+      <Paged<Member> path={"/archives/" + archiveID + "/members"} id={v => v.id} headers={["成员 ID", "文件 ID", "状态", "操作"]} cells={v => [v.id, v.original_file_id, v.ended_at ? "已解除" : "已确认", <Button disabled={!!pending || busy || !!v.ended_at || !!receipt} variant="outline" onClick={() => setMember(v)}>{member?.id === v.id ? "已选择" : "选择成员"}</Button>]} />
+    </Card>
+    {!receipt && !pending && <Card title="选择登记文件版本">
+      <p className="mb-2 text-sm">{member ? "当前选择成员 #" + member.id + "，文件 #" + member.original_file_id + "。仅可选择同一登记文件的版本。" : "先选择档案成员，再从登记文件中明确选择 FLAC 版本。"}</p>
+      <Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察", "操作"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button variant="outline" disabled={busy || member?.original_file_id !== v.original_file_id || v.format !== "flac" || v.parse_state !== "metadata_parsed" || (selected.length >= 50 && !selected.some(s => s.archive_member_id === member?.id))} onClick={() => choose(v)}>选择版本</Button>]} />
+      <h3 className="mt-3 font-medium">已选来源（{selected.length}/50）</h3>
+      <Table headers={["成员", "版本", "路径", "操作"]} rows={selected.map(v => [v.archive_member_id, v.content_version_id, v.path, <Button variant="outline" disabled={busy} onClick={() => { setSelected(old => old.filter(s => s.archive_member_id !== v.archive_member_id)); setPreview(undefined); }}>移除</Button>])} />
+      <Button className="mt-3" disabled={busy || !selected.length} onClick={() => void loadPreview()}>预览原始标签</Button>
+    </Card>}
+    {preview && !receipt && <div hidden={!!pending}><ReviewForm preview={preview} paths={selected} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
+    {pending && !receipt && <Card title="已冻结录入请求">
+      <p>请求键：{pending.request_key}</p><p>发行标题：{pending.release.title}；曲目：{pending.discs.reduce((n, d) => n + d.tracks.length, 0)} 条。</p>
+      <p className="my-2 text-sm text-muted-foreground">请求已保存在当前浏览器标签页会话。结果未知时不得改变内容或另建请求；可安全重试。关闭标签页可能丢失待重试记录。</p>
+      <Button disabled={busy} onClick={() => void send(pending)}>重试同一请求</Button>
+      <Status error={error} loading={busy} />
+    </Card>}
+    {receipt && <Card title="人工录入成功">
+      <p role="status">已创建独立发行版 #{receipt.release_id}，未自动建立归属。</p>
+      <Table headers={["曲目", "成员", "内容版本"]} rows={receipt.sources.map(s => [s.track_id, s.archive_member_id, s.content_version_id])} />
+      <Button onClick={() => openRelease(receipt.release_id)}>查看已创建发行版</Button>
+    </Card>}
+    {!pending && !preview && !receipt && <Status error={error} loading={busy} />}
+  </div>;
+}

@@ -49,19 +49,24 @@ function GroupEditor({ release, done }: { release: Release; done: () => void }) 
   </Card>;
 }
 
-type CreditDraft = { key: number; artist: string; name: string; role: string; join: string };
-function CreditsForm({ path, initial, done }: { path: string; initial: ArtistCredit[]; done: () => void }) {
-  const [rows, setRows] = useState<CreditDraft[]>(() => initial.map((v, i) => ({ key: i, artist: String(v.artist_id), name: v.credited_name, role: v.role ?? "", join: v.join_phrase })));
-  const [nextKey, setNextKey] = useState(initial.length);
-  const mutation = useMutation(done);
+export type CreditDraft = { key: number; artist: string; name: string; role: string; join: string };
+export function creditPayload(rows: CreditDraft[]): ArtistCredit[] {
+  return rows.map(row => ({ artist_id: positiveID(row.artist), credited_name: row.name, role: optionalText(row.role), join_phrase: row.join }));
+}
+export function CreditFields({ rows, setRows, busy, initialNames = [], label }: { rows: CreditDraft[]; setRows: (rows: CreditDraft[]) => void; busy: boolean; initialNames?: string[]; label?: string }) {
   function change(key: number, field: "artist" | "name" | "role" | "join", value: string) {
-    setRows(old => old.map(row => row.key === key ? { ...row, [field]: value } : row));
+    setRows(rows.map(row => row.key === key ? { ...row, [field]: value } : row));
   }
   function move(i: number, step: number) {
-    setRows(old => { const next = [...old]; [next[i], next[i + step]] = [next[i + step], next[i]]; return next; });
+    const next = [...rows]; [next[i], next[i + step]] = [next[i + step], next[i]]; setRows(next);
   }
-  return <form className="space-y-3" onSubmit={e => { e.preventDefault(); void mutation.run(() => api(path, "PUT", rows.map(row => ({ artist_id: positiveID(row.artist), credited_name: row.name, role: optionalText(row.role), join_phrase: row.join })))); }}>
-    <p className="text-sm text-muted-foreground">明确选择既有 Artist ID，按实际顺序维护署名。保存空列表将解除现有署名。</p>
+  function add(name = "") {
+    const key = rows.reduce((max, row) => Math.max(max, row.key), -1) + 1;
+    setRows([...rows, { key, artist: "", name, role: "", join: "" }]);
+  }
+  return <div className="space-y-2">
+    {label && <h4 className="font-medium">{label}</h4>}
+    <p className="text-sm text-muted-foreground">明确选择既有 Artist ID，按实际顺序维护署名；空列表表示不登记署名。</p>
     {rows.map((row, i) => <div key={row.key} className="space-y-2 rounded-lg border border-border p-3">
       <div className="grid gap-2 sm:grid-cols-2">
         <Field label="艺术家 ID"><Input required value={row.artist} onChange={e => change(row.key, "artist", e.target.value)} /></Field>
@@ -69,9 +74,21 @@ function CreditsForm({ path, initial, done }: { path: string; initial: ArtistCre
         <Field label="角色（可未知）"><Input value={row.role} onChange={e => change(row.key, "role", e.target.value)} /></Field>
         <Field label="连接语"><Input value={row.join} onChange={e => change(row.key, "join", e.target.value)} /></Field>
       </div>
-      <div className="flex gap-2"><Button type="button" variant="outline" disabled={i === 0 || mutation.busy} onClick={() => move(i, -1)}>上移</Button><Button type="button" variant="outline" disabled={i === rows.length - 1 || mutation.busy} onClick={() => move(i, 1)}>下移</Button><Button type="button" variant="outline" disabled={mutation.busy} onClick={() => setRows(old => old.filter(v => v.key !== row.key))}>移除</Button></div>
+      <div className="flex gap-2"><Button type="button" variant="outline" disabled={i === 0 || busy} onClick={() => move(i, -1)}>上移</Button><Button type="button" variant="outline" disabled={i === rows.length - 1 || busy} onClick={() => move(i, 1)}>下移</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setRows(rows.filter(v => v.key !== row.key))}>移除</Button></div>
     </div>)}
-    <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={mutation.busy} onClick={() => { setRows(old => [...old, { key: nextKey, artist: "", name: "", role: "", join: "" }]); setNextKey(k => k + 1); }}>添加署名</Button><Submit busy={mutation.busy} error={mutation.error}>确认保存署名</Submit></div>
+    <div className="flex flex-wrap gap-2">
+      {initialNames.filter(v => v.trim()).map((name, i) => <Button key={i} type="button" variant="outline" disabled={busy} onClick={() => add(name)}>采用署名：{name}</Button>)}
+      <Button type="button" variant="outline" disabled={busy} onClick={() => add()}>添加署名</Button>
+    </div>
+  </div>;
+}
+function CreditsForm({ path, initial, done }: { path: string; initial: ArtistCredit[]; done: () => void }) {
+  const [rows, setRows] = useState<CreditDraft[]>(() => initial.map((v, i) => ({ key: i, artist: String(v.artist_id), name: v.credited_name, role: v.role ?? "", join: v.join_phrase })));
+  const mutation = useMutation(done);
+  return <form className="space-y-3" onSubmit={e => { e.preventDefault(); void mutation.run(() => api(path, "PUT", creditPayload(rows))); }}>
+    <CreditFields rows={rows} setRows={setRows} busy={mutation.busy} />
+    <p className="text-sm text-muted-foreground">保存空列表将解除现有署名。</p>
+    <Submit busy={mutation.busy} error={mutation.error}>确认保存署名</Submit>
   </form>;
 }
 function Credits({ path, title }: { path: string; title: string }) {
