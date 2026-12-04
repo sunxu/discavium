@@ -65,6 +65,37 @@ func registerMetadataRoutes(mux *http.ServeMux, s *archive.Store) {
 			}
 			writeJSON(w, v)
 		})
+		mux.HandleFunc("POST "+target.path+"/adopt", func(w http.ResponseWriter, r *http.Request) {
+			id, ok := managementID(w, r)
+			if !ok {
+				return
+			}
+			var v *archive.MetadataAdoption
+			if !decodeManagementJSON(w, r, &v) {
+				return
+			}
+			if v == nil {
+				managementError(w, archive.ErrInvalidReleaseData)
+				return
+			}
+			if err := s.AdoptMetadata(r.Context(), target.kind, id, *v); err != nil {
+				managementError(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+		mux.HandleFunc("GET "+target.path+"/sources", func(w http.ResponseWriter, r *http.Request) {
+			id, ok := managementID(w, r)
+			if !ok {
+				return
+			}
+			v, err := s.MetadataCurrentChanges(r.Context(), target.kind, id)
+			if err != nil {
+				managementError(w, err)
+				return
+			}
+			writeJSON(w, v)
+		})
 		registerChildList(mux, target.path+"/history", func(ctx context.Context, id, after int64, limit int) ([]archive.MetadataChange, error) {
 			return s.MetadataChanges(ctx, target.kind, id, after, limit)
 		})
