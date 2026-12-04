@@ -260,6 +260,44 @@ func TestMetadataRawScope(t *testing.T) {
 	if len(trackHistory) != 1 || !reflect.DeepEqual(trackHistory[0].Source, &trackCredit.Source) || trackHistory[0].ArtistID != another.ID {
 		t.Fatal("重启丢失独立曲目署名来源", trackHistory)
 	}
+	// 固定历史记录恢复不要求旧来源仍在线；同时验证顺序、同值异源、跨对象及幂等。
+	input := CreditRestoreRequest{HistoryIDs: []int64{persisted[2].ID, persisted[0].ID}}
+	if err = s.RestoreCredits(ctx, "release", other.ID, input); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("跨发行恢复署名", err)
+	}
+	check(t, s.SetMetadataMode(ctx, "release", id, MetadataModeRequest{Field: "credits", Mode: "cleared"}))
+	check(t, s.RestoreCredits(ctx, "release", id, input))
+	check(t, s.RestoreCredits(ctx, "release", id, input))
+	afterRestore, err := s.CreditHistory(ctx, "release", id, 0, 100)
+	check(t, err)
+	if len(afterRestore) != len(persisted)+2 || afterRestore[len(persisted)].RestoredFromID == nil || *afterRestore[len(persisted)].RestoredFromID != persisted[2].ID || !reflect.DeepEqual(afterRestore[len(persisted)+1].Source, persisted[0].Source) {
+		t.Fatal("完整顺序恢复或来源错误", afterRestore)
+	}
+	view, err := s.EffectiveMetadata(ctx, "release", id)
+	check(t, err)
+	effective := effectiveByField(t, view, "album_credits")
+	if effective.Mode != "default" || len(effective.CreditEvidence) != 2 || effective.CreditEvidence[0].ArtistID != another.ID || effective.CreditEvidence[1].ArtistID != artist.ID {
+		t.Fatal("恢复未恢复默认投影或顺序", effective)
+	}
+	invalidRestore := CreditRestoreRequest{HistoryIDs: []int64{persisted[0].ID, persisted[0].ID}}
+	if err = s.RestoreCredits(ctx, "release", id, invalidRestore); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("重复历史 ID", err)
+	}
+	check(t, s.RestoreCredits(ctx, "track", trackID, CreditRestoreRequest{HistoryIDs: []int64{}}))
+	check(t, s.RestoreCredits(ctx, "track", trackID, CreditRestoreRequest{HistoryIDs: []int64{trackHistory[0].ID}}))
+	trackAfter, err := s.CreditHistory(ctx, "track", trackID, 0, 100)
+	check(t, err)
+	if len(trackAfter) != 2 || trackAfter[0].EndedAt == nil || trackAfter[1].RestoredFromID == nil || *trackAfter[1].RestoredFromID != trackHistory[0].ID || !reflect.DeepEqual(trackAfter[1].Source, trackHistory[0].Source) {
+		t.Fatal("空列表解除及离线恢复失败", trackAfter)
+	}
+	check(t, s.Close())
+	s, err = Open(ctx, data)
+	check(t, err)
+	reopened, err := s.CreditHistory(ctx, "release", id, 0, 100)
+	check(t, err)
+	if !reflect.DeepEqual(reopened, afterRestore) {
+		t.Fatal("重启丢失恢复记录", reopened)
+	}
 }
 
 func TestMetadataAdoptNumber(t *testing.T) {

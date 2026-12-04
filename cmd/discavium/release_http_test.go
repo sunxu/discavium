@@ -110,6 +110,9 @@ func TestReleaseManagementHTTP(t *testing.T) {
 	request("POST", metadataPath+"/adopt-credit", "null", host, "http://evil.test", "1", media, 403)
 	request("POST", metadataPath+"/adopt-credit", "null", host, "", "1", media, 400)
 	request("GET", metadataPath+"/credit-history", "", host, "", "", "", 200)
+	request("POST", metadataPath+"/restore-credits", "null", host, "", "", media, 403)
+	request("POST", metadataPath+"/restore-credits", "null", host, "", "1", media, 400)
+	request("POST", metadataPath+"/restore-credits", `{"history_ids":[999999]}`, host, "", "1", media, 409)
 }
 
 func TestAssociationHTTP(t *testing.T) {

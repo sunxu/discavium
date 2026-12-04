@@ -17,9 +17,10 @@ type CreditHistory struct {
 	ID       int64 `json:"id"`
 	Position int   `json:"position"`
 	ArtistCredit
-	ConfirmedAt string                  `json:"confirmed_at"`
-	EndedAt     *string                 `json:"ended_at"`
-	Source      *MetadataAdoptionSource `json:"source"`
+	ConfirmedAt    string                  `json:"confirmed_at"`
+	EndedAt        *string                 `json:"ended_at"`
+	Source         *MetadataAdoptionSource `json:"source"`
+	RestoredFromID *int64                  `json:"restored_from_id"`
 }
 
 func creditTarget(kind string) (parent, table, key string, err error) {
@@ -126,7 +127,7 @@ func (s *Store) CreditHistory(ctx context.Context, kind string, id, after int64,
 }
 
 func queryCreditHistory(ctx context.Context, db metadataQuerier, table, key, suffix string, args ...any) ([]CreditHistory, error) {
-	rows, err := db.QueryContext(ctx, "SELECT id,position,artist_id,credited_name,role,join_phrase,confirmed_at,ended_at,source_track_id,source_member_id,source_version_id,source_selections_json FROM "+table+" WHERE "+key+"=?"+suffix, args...)
+	rows, err := db.QueryContext(ctx, "SELECT id,position,artist_id,credited_name,role,join_phrase,confirmed_at,ended_at,source_track_id,source_member_id,source_version_id,source_selections_json,restored_from_id FROM "+table+" WHERE "+key+"=?"+suffix, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +137,7 @@ func queryCreditHistory(ctx context.Context, db metadataQuerier, table, key, suf
 		var v CreditHistory
 		var track, member, version *int64
 		var selections *string
-		if err = rows.Scan(&v.ID, &v.Position, &v.ArtistID, &v.CreditedName, &v.Role, &v.JoinPhrase, &v.ConfirmedAt, &v.EndedAt, &track, &member, &version, &selections); err != nil {
+		if err = rows.Scan(&v.ID, &v.Position, &v.ArtistID, &v.CreditedName, &v.Role, &v.JoinPhrase, &v.ConfirmedAt, &v.EndedAt, &track, &member, &version, &selections, &v.RestoredFromID); err != nil {
 			return nil, err
 		}
 		v.Source, err = decodeAdoptionSource(track, member, version, selections)
