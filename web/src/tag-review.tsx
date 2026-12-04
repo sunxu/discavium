@@ -153,6 +153,7 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
     if (inFlight.current || receipt) return;
     inFlight.current = true; setBusy(true); setError("");
     let confirmed = false;
+    const retrying = pending !== null;
     try {
       // 发送前固化请求；网络/服务端结果不确定时只能重试同一份内容。
       sessionStorage.setItem(storageKey, JSON.stringify(payload));
@@ -160,14 +161,14 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       const result = await api<{ release_id: number }>("/archives/" + archiveID + "/tag-confirm", "POST", payload);
       confirmed = true;
       const value = await api<TagReceipt>("/releases/" + result.release_id + "/tag-import");
-      if (value.release_id !== result.release_id || value.request_key !== payload.request_key) throw new Error("来源凭据不匹配，保留原请求重试");
+      if (value.archive_id !== archiveID || value.release_id !== result.release_id || value.request_key !== payload.request_key) throw new Error("来源凭据不匹配，保留原请求重试");
       setReceipt(value);
       sessionStorage.removeItem(storageKey);
       setPending(null);
       setPreview(undefined);
     } catch (e) {
-      // 这些响应是明确拒绝，允许重新审核；不确定结果保留已冻结请求。
-      if (!confirmed && e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) {
+      // 只有首次提交明确拒绝才可重新审核；重试被拒绝不证明此前未成功。
+      if (!retrying && !confirmed && e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) {
         sessionStorage.removeItem(storageKey);
         setPending(null);
       }
@@ -185,7 +186,7 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       <Table headers={["成员", "版本", "路径", "操作"]} rows={selected.map(v => [v.archive_member_id, v.content_version_id, v.path, <Button variant="outline" disabled={busy} onClick={() => { setSelected(old => old.filter(s => s.archive_member_id !== v.archive_member_id)); setPreview(undefined); }}>移除</Button>])} />
       <Button className="mt-3" disabled={busy || !selected.length} onClick={() => void loadPreview()}>预览原始标签</Button>
     </Card>}
-    {preview && !pending && !receipt && <ReviewForm preview={preview} paths={selected} submit={payload => void send(payload)} busy={busy} error={error} />}
+    {preview && !receipt && <div hidden={!!pending}><ReviewForm preview={preview} paths={selected} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
     {pending && !receipt && <Card title="已冻结录入请求">
       <p>请求键：{pending.request_key}</p><p>发行标题：{pending.release.title}；曲目：{pending.discs.reduce((n, d) => n + d.tracks.length, 0)} 条。</p>
       <p className="my-2 text-sm text-muted-foreground">请求已保存在当前浏览器标签页会话。结果未知时不得改变内容或另建请求；可安全重试。关闭标签页可能丢失待重试记录。</p>
