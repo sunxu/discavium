@@ -38,7 +38,7 @@ func TestReleaseCoreMigration(t *testing.T) {
 	}
 	var version int
 	check(t, s.db.QueryRow("SELECT max(version) FROM schema_migrations").Scan(&version))
-	if version != 15 {
+	if version != 16 {
 		t.Fatal("迁移版本错误", version)
 	}
 }
