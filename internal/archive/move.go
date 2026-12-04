@@ -28,7 +28,10 @@ type FileMove struct {
 // 而不是因为权限失败、掉线、链接或旧扫描而被当作已移动。
 func (s *Store) checkMovePath(x verifySource, missing bool) error {
 	canonical, err := CanonicalDir(x.root)
-	if err != nil || canonical != x.root || Overlap(canonical, s.dataDir) || !fs.ValidPath(x.path) || x.path == "." {
+	if err != nil {
+		return err
+	}
+	if canonical != x.root || Overlap(canonical, s.dataDir) || !fs.ValidPath(x.path) || x.path == "." {
 		return errors.New("登记根或相对路径已变化")
 	}
 	root, err := os.OpenRoot(canonical)
