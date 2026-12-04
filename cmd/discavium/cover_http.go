@@ -47,6 +47,26 @@ func registerCoverRoutes(mux *http.ServeMux, s *archive.Store) {
 			}
 			writeJSON(w, out)
 		})
+		mux.HandleFunc("POST "+target.path+"/adopt", func(w http.ResponseWriter, r *http.Request) {
+			id, ok := managementID(w, r)
+			if !ok {
+				return
+			}
+			var v *archive.CoverAdoption
+			if !decodeManagementJSON(w, r, &v) {
+				return
+			}
+			if v == nil {
+				managementError(w, archive.ErrInvalidReleaseData)
+				return
+			}
+			out, err := s.AdoptCover(r.Context(), target.kind, id, *v)
+			if err != nil {
+				managementError(w, err)
+				return
+			}
+			writeJSON(w, out)
+		})
 		mux.HandleFunc("POST "+target.path+"/upload", func(w http.ResponseWriter, r *http.Request) {
 			id, ok := managementID(w, r)
 			if !ok {
