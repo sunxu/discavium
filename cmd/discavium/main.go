@@ -246,23 +246,16 @@ func run(ctx context.Context, args []string) error {
 		}
 		servePage(w, r, s.List)
 	})
+	registerReleaseRoutes(mux, s)
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
-	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 本切片无 HTTP 写操作；拒绝非本机 Host，防止 DNS rebinding 访问本地资料。
-		if r.Host != addr && r.Host != net.JoinHostPort("localhost", strconv.Itoa(*port)) {
-			http.Error(w, "Host 无效", 403)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		mux.ServeHTTP(w, r)
-	})}
+	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: localAPIHandler(mux, addr, net.JoinHostPort("localhost", strconv.Itoa(*port)))}
 	l, e := net.Listen("tcp", addr)
 	if e != nil {
 		return e
 	}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(l) }()
-	slog.Info("本机只读 API 已启动", "address", addr)
+	slog.Info("本机管理 API 已启动", "address", addr)
 	select {
 	case e = <-done:
 		if errors.Is(e, http.ErrServerClosed) {
