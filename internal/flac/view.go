@@ -217,7 +217,7 @@ func (v *View) ReadAt(p []byte, off int64) (int, error) {
 		off += int64(n)
 	}
 	if n < want {
-		m, err := v.src.ReadAt(p[n:want], v.frameOffset+off-h)
+		m, err := v.src.ReadAt(p[n:want], v.frameOffset+(off-h))
 		n += m
 		if err != nil || n != want {
 			if err == nil || err == io.EOF {
