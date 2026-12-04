@@ -153,6 +153,18 @@ func equalCredits(a, b []ArtistCredit) bool {
 // 全量有序署名由用户明确提交；空数组解除当前署名，保留历史。
 // 任意艺术家 ID 无效时事务回滚，不会留下半完成的编辑。
 func (s *Store) setCredits(ctx context.Context, id int64, credits []ArtistCredit, parent, table, key string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = setCreditsTx(ctx, tx, id, credits, parent, table, key); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func setCreditsTx(ctx context.Context, tx *sql.Tx, id int64, credits []ArtistCredit, parent, table, key string) error {
 	if id <= 0 || credits == nil || len(credits) > 100 {
 		return ErrInvalidReleaseData
 	}
@@ -161,17 +173,12 @@ func (s *Store) setCredits(ctx context.Context, id int64, credits []ArtistCredit
 			return ErrInvalidReleaseData
 		}
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	current, err := readCredits(ctx, tx, id, parent, table, key)
 	if err != nil {
 		return err
 	}
 	if equalCredits(current, credits) {
-		return tx.Commit()
+		return nil
 	}
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err = tx.ExecContext(ctx, "UPDATE "+table+" SET ended_at=? WHERE "+key+"=? AND ended_at IS NULL", stamp, id); err != nil {
@@ -183,5 +190,5 @@ func (s *Store) setCredits(ctx context.Context, id int64, credits []ArtistCredit
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }

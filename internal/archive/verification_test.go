@@ -100,7 +100,7 @@ func TestVerificationMigrationFromV1(t *testing.T) {
 	}
 	var count int
 	check(t, s.db.QueryRow("SELECT count(*) FROM schema_migrations").Scan(&count))
-	if count != 7 {
+	if count != 8 {
 		t.Fatal(count)
 	}
 	check(t, s.db.QueryRow("SELECT count(*) FROM file_verification").Scan(&count))

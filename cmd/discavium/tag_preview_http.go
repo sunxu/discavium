@@ -25,4 +25,32 @@ func registerTagPreviewRoutes(mux *http.ServeMux, s *archive.Store) {
 		}
 		writeJSON(w, preview)
 	})
+	mux.HandleFunc("POST /api/archives/{id}/tag-confirm", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var input archive.ReviewedTagRelease
+		if !decodeManagementJSON(w, r, &input) {
+			return
+		}
+		releaseID, err := s.ConfirmTagRelease(r.Context(), id, input)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, map[string]int64{"release_id": releaseID})
+	})
+	mux.HandleFunc("GET /api/releases/{id}/tag-import", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		receipt, err := s.TagImportReceipt(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, receipt)
+	})
 }
