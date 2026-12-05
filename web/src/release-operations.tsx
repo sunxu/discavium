@@ -1,3 +1,4 @@
+import type { LocalMatchReceipt } from "./local-candidates";
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { api } from "./api";
@@ -124,15 +125,34 @@ function EndLink({ path, done }: { path: string; done: () => void }) {
   const mutation = useMutation(done);
   return <div><Button type="button" variant="outline" disabled={mutation.busy} onClick={() => { if (window.confirm("确认解除此关系？保留历史，不删除原件或实体。")) void mutation.run(() => api(path, "DELETE")); }}>解除</Button><Status error={mutation.error} loading={false} /></div>;
 }
+type LocalMatchHistoryEntry = { id: number; request_key: string; confirmed_at: string };
+function LocalMatchHistory({ linkID }: { linkID: number }) {
+  const [key, setKey] = useState("");
+  return <div className="my-2 space-y-2">
+    <Paged<LocalMatchHistoryEntry> path={"/archive-release-links/" + linkID + "/local-match-history"} id={v => v.id} headers={["确认时间", "凭据", "操作"]} cells={v => [v.confirmed_at, v.request_key, <Button variant="outline" onClick={() => setKey(v.request_key)}>查看确认时证据</Button>]} />
+    {key && <LocalMatchHistoryDetail key={key} requestKey={key} />}
+  </div>;
+}
+function LocalMatchHistoryDetail({ requestKey }: { requestKey: string }) {
+  const result = useLoad<LocalMatchReceipt>("/local-match-receipts/" + encodeURIComponent(requestKey));
+  const value = result.data;
+  return <div className="space-y-2"><Status error={result.error} loading={!value && !result.error} />{value && <>
+    <p className="text-sm">确认时发行版 #{value.release_id} · {value.evidence.release.title}；档案 #{value.archive_id}；范围 {value.coverage}。不是当前活动状态。</p>
+    <Table headers={["字段", "原始标签", "确认时目标", "状态"]} rows={value.evidence.fields.map(v => [v.field, JSON.stringify(v.source.values), JSON.stringify(v.target), v.state])} />
+    <Table headers={["曲目", "成员", "版本", "关联"]} rows={value.mappings.map(v => [v.track_id, v.archive_member_id, v.content_version_id, v.track_asset_link_id])} />
+  </>}</div>;
+}
 function ArchiveLinks({ releaseID, done }: { releaseID: number; done: () => void }) {
   const [archive, setArchive] = useState("");
+  const [historyLink, setHistoryLink] = useState<number | null>(null);
   const [coverage, setCoverage] = useState("unknown");
   const [revision, setRevision] = useState(0);
   const refresh = () => { setRevision(v => v + 1); done(); };
   const mutation = useMutation(refresh);
   const receipt = useLoad<TagReceipt>("/releases/" + releaseID + "/tag-import");
   return <Card title="档案归属（人工确认）">
-    <Paged<ArchiveLink> key={revision} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["关联 ID", "档案 ID", "声明范围", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.archive_id, v.coverage, v.confirmed_at, v.ended_at ?? "—", v.ended_at ? "历史" : <EndLink path={"/archive-release-links/" + v.id} done={refresh} />]} />
+    <Paged<ArchiveLink> key={revision} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["关联 ID", "档案 ID", "声明范围", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.archive_id, v.coverage, v.confirmed_at, v.ended_at ?? "—", <div>{v.ended_at ? <span>历史</span> : <EndLink path={"/archive-release-links/" + v.id} done={refresh} />}<Button variant="outline" onClick={() => setHistoryLink(v.id)}>审核凭据 #{v.id}</Button></div>]} />
+    {historyLink !== null && <LocalMatchHistory key={historyLink + ":" + revision} linkID={historyLink} />}
     {receipt.data && <Button type="button" variant="outline" disabled={mutation.busy} onClick={() => setArchive(String(receipt.data!.archive_id))}>选择已审核录入档案 #{receipt.data.archive_id}</Button>}
     <details className="my-2"><summary>从登记档案选择</summary><Paged<Archive> path="/archives" id={v => v.id} headers={["档案", "名称", "操作"]} cells={v => [v.id, v.name, <Button variant="outline" disabled={mutation.busy} onClick={() => setArchive(String(v.id))}>选择档案</Button>]} /></details>
     <form className="mt-3 space-y-2" onSubmit={e => { e.preventDefault(); void mutation.run(() => api("/releases/" + releaseID + "/archive-links", "POST", { archive_id: positiveID(archive), coverage })); }}>

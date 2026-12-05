@@ -62,6 +62,27 @@ func TestLocalReleaseCandidates(t *testing.T) {
 	if b.StructureState != "partial_or_unknown" || b.KnownTracks != 2 || b.Tracks[0].Title != "different" || b.Fields[4].State != "different" {
 		t.Fatal(b)
 	}
+	if len(a.EvidenceKey) != 64 || len(b.EvidenceKey) != 64 || a.EvidenceKey == b.EvidenceKey {
+		t.Fatal("证据摘要未区分发行版", a.EvidenceKey, b.EvidenceKey)
+	}
+	same, err := s.LocalReleaseCandidates(ctx, g.ID, sources, "同名专辑")
+	check(t, err)
+	if same.Candidates[0].EvidenceKey != a.EvidenceKey || same.Candidates[1].EvidenceKey != b.EvidenceKey {
+		t.Fatal("同一证据重读不一致", same)
+	}
+	// 未匹配的未知轨号曲目变化也必须使该候选过期。
+	discs, err := s.Discs(ctx, wrong.ID, 0, 10)
+	check(t, err)
+	tracks, err := s.ReleaseTracks(ctx, discs[0].ID, 0, 10)
+	check(t, err)
+	updated := tracks[1]
+	updated.Title = &rightTitle
+	check(t, s.UpdateReleaseTrack(ctx, updated))
+	changed, err := s.LocalReleaseCandidates(ctx, g.ID, sources, "同名专辑")
+	check(t, err)
+	if changed.Candidates[0].EvidenceKey != a.EvidenceKey || changed.Candidates[1].EvidenceKey == b.EvidenceKey {
+		t.Fatal("未匹配结构变更未正确隔离", changed)
+	}
 	empty, err := s.LocalReleaseCandidates(ctx, g.ID, sources, "not found")
 	check(t, err)
 	if len(empty.Candidates) != 0 {

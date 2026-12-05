@@ -2,6 +2,10 @@ package archive
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"sort"
 	"strings"
 )
@@ -32,7 +36,11 @@ type LocalReleaseCandidate struct {
 	KnownTracks    int                  `json:"known_tracks"`
 	MatchedTracks  int                  `json:"matched_tracks"`
 	StructureState string               `json:"structure_state"`
+	EvidenceKey    string               `json:"evidence_key"`
+	TargetDiscs    []localDiscEvidence  `json:"target_discs,omitempty"`
 }
+
+const maxLocalEvidenceBytes = 8 << 20
 
 type LocalCandidatePreview struct {
 	Query      string                  `json:"query"`
@@ -68,39 +76,39 @@ func (s *Store) LocalReleaseCandidates(ctx context.Context, archiveID int64, sou
 	if query == "" {
 		return out, ErrInvalidReleaseData
 	}
-	preview, err := s.ArchiveTagSuggestions(ctx, archiveID, sources)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return out, err
 	}
-	releases, err := s.SearchReleases(ctx, query, 0, 51)
+	defer tx.Rollback()
+	preview, err := readArchiveTagSuggestions(ctx, tx, archiveID, sources)
+	if err != nil {
+		return out, err
+	}
+	sourceDigest, err := localSourceDigest(preview)
+	if err != nil {
+		return out, err
+	}
+	releases, err := readSearchReleases(ctx, tx, query, 0, 51)
 	if err != nil {
 		return out, err
 	}
 	if len(releases) > 50 {
 		return out, ErrInvalidReleaseData
 	}
+	size := 0
 	for _, release := range releases {
-		credits, err := s.ReleaseCredits(ctx, release.ID)
+		candidate, err := readLocalCandidate(ctx, tx, preview, sourceDigest, release)
 		if err != nil {
 			return out, err
 		}
-		names := []string{}
-		for _, credit := range credits {
-			names = append(names, credit.CreditedName)
-		}
-		candidate := LocalReleaseCandidate{
-			Release: release,
-			Fields: []LocalFieldEvidence{
-				localField("ALBUM", preview.Fields["ALBUM"], []string{release.Title}),
-				localField("ALBUMARTIST", preview.Fields["ALBUMARTIST"], names),
-				localField("DATE", preview.Fields["DATE"], localOptional(release.Date)),
-				localField("LABEL", preview.Fields["LABEL"], localOptional(release.Label)),
-				localField("CATALOGNUMBER", preview.Fields["CATALOGNUMBER"], localOptional(release.CatalogNumber)),
-			},
-			Tracks: []LocalTrackEvidence{},
-		}
-		if err := s.compareLocalStructure(ctx, preview, &candidate); err != nil {
+		raw, err := json.Marshal(candidate)
+		if err != nil {
 			return out, err
+		}
+		size += len(raw)
+		if size > maxLocalEvidenceBytes {
+			return LocalCandidatePreview{}, ErrInvalidReleaseData
 		}
 		out.Candidates = append(out.Candidates, candidate)
 	}
@@ -116,7 +124,67 @@ func (s *Store) LocalReleaseCandidates(ctx context.Context, archiveID int64, sou
 		}
 		return a.Release.ID < b.Release.ID
 	})
-	return out, nil
+	return out, tx.Commit()
+}
+
+// 完整有界结构参与摘要；包括未匹配曲目，避免遗漏审核后的目标变动。
+type localDiscEvidence struct {
+	Disc   Disc           `json:"disc"`
+	Tracks []ReleaseTrack `json:"tracks"`
+}
+
+// 源标签摘要只计算一次，限制高基数候选重复编码的成本。
+func localSourceDigest(preview ArchiveTagPreview) (string, error) {
+	raw, err := json.Marshal(preview)
+	if err != nil {
+		return "", err
+	}
+	if len(raw) > maxLocalEvidenceBytes {
+		return "", ErrInvalidReleaseData
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func readLocalCandidate(ctx context.Context, tx *sql.Tx, preview ArchiveTagPreview, sourceDigest string, release Release) (LocalReleaseCandidate, error) {
+	var candidate LocalReleaseCandidate
+	credits, err := readCredits(ctx, tx, release.ID, "release", "release_artist_credit", "release_id")
+	if err != nil {
+		return candidate, err
+	}
+	names := []string{}
+	for _, credit := range credits {
+		names = append(names, credit.CreditedName)
+	}
+	candidate = LocalReleaseCandidate{
+		Release: release,
+		Fields: []LocalFieldEvidence{
+			localField("ALBUM", preview.Fields["ALBUM"], []string{release.Title}),
+			localField("ALBUMARTIST", preview.Fields["ALBUMARTIST"], names),
+			localField("DATE", preview.Fields["DATE"], localOptional(release.Date)),
+			localField("LABEL", preview.Fields["LABEL"], localOptional(release.Label)),
+			localField("CATALOGNUMBER", preview.Fields["CATALOGNUMBER"], localOptional(release.CatalogNumber)),
+		},
+		Tracks: []LocalTrackEvidence{},
+	}
+	structure, err := compareLocalStructure(ctx, tx, preview, &candidate)
+	if err != nil || candidate.StructureState == "over_limit" {
+		return candidate, err
+	}
+	// 摘要只标识证据，不是授权或相似度；确认必须同事务重算。
+	raw, err := json.Marshal(struct {
+		Source    string              `json:"source"`
+		Target    Release             `json:"target"`
+		Credits   []ArtistCredit      `json:"credits"`
+		Structure []localDiscEvidence `json:"structure"`
+	}{sourceDigest, release, credits, structure})
+	if err != nil {
+		return candidate, err
+	}
+	sum := sha256.Sum256(raw)
+	candidate.EvidenceKey = hex.EncodeToString(sum[:])
+	candidate.TargetDiscs = structure
+	return candidate, nil
 }
 
 func localEvidenceCounts(c LocalReleaseCandidate) (equal, different int) {
@@ -137,16 +205,17 @@ func localEvidenceCounts(c LocalReleaseCandidate) (equal, different int) {
 	return
 }
 
-func (s *Store) compareLocalStructure(ctx context.Context, preview ArchiveTagPreview, candidate *LocalReleaseCandidate) error {
+func compareLocalStructure(ctx context.Context, db metadataQuerier, preview ArchiveTagPreview, candidate *LocalReleaseCandidate) ([]localDiscEvidence, error) {
 	// 候选结构最多50碟/100轨；超限明确保留未知，不使用部分数据推断缺轨。
-	discs, err := s.Discs(ctx, candidate.Release.ID, 0, 51)
+	discs, err := readDiscs(ctx, db, candidate.Release.ID, 0, 51)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(discs) > 50 {
 		candidate.StructureState = "over_limit"
-		return nil
+		return nil, nil
 	}
+	structure := []localDiscEvidence{}
 	positions := make(map[[2]int64][]ReleaseTrack)
 	discCounts := make(map[int64]int)
 	unknownTarget := false
@@ -156,16 +225,17 @@ func (s *Store) compareLocalStructure(ctx context.Context, preview ArchiveTagPre
 		} else {
 			discCounts[*disc.Number]++
 		}
-		tracks, err := s.ReleaseTracks(ctx, disc.ID, 0, 101)
+		tracks, err := readReleaseTracks(ctx, db, disc.ID, 0, 101)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		candidate.KnownTracks += len(tracks)
 		if candidate.KnownTracks > 100 {
 			candidate.KnownTracks = 0
 			candidate.StructureState = "over_limit"
-			return nil
+			return nil, nil
 		}
+		structure = append(structure, localDiscEvidence{Disc: disc, Tracks: tracks})
 		for _, track := range tracks {
 			if disc.Number == nil || track.Number == nil {
 				unknownTarget = true
@@ -200,5 +270,5 @@ func (s *Store) compareLocalStructure(ctx context.Context, preview ArchiveTagPre
 	if !unknownTarget && candidate.KnownTracks > 0 && candidate.MatchedTracks == candidate.KnownTracks && candidate.MatchedTracks == len(preview.Tracks) {
 		candidate.StructureState = "positions_equal"
 	}
-	return nil
+	return structure, nil
 }
