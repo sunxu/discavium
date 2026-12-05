@@ -26,6 +26,22 @@ func registerTagPreviewRoutes(mux *http.ServeMux, s *archive.Store) {
 		}
 		writeJSON(w, preview)
 	})
+	mux.HandleFunc("POST /api/archives/{id}/local-match-confirm", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var input archive.ReviewedLocalMatch
+		if !decodeManagementJSON(w, r, &input) {
+			return
+		}
+		receipt, err := s.ConfirmLocalMatch(r.Context(), id, input)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, receipt)
+	})
 	mux.HandleFunc("POST /api/archives/{id}/tag-preview", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {
