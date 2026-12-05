@@ -99,6 +99,19 @@ func (m *Manager) reconcile() {
 func (m *Manager) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.statusLocked()
+}
+
+// TryStatus 供管理 HTTP 查询使用，准备或刷新期间不阻塞普通请求。
+func (m *Manager) TryStatus() (Status, error) {
+	if !m.mu.TryLock() {
+		return Status{}, ErrBusy
+	}
+	defer m.mu.Unlock()
+	return m.statusLocked(), nil
+}
+
+func (m *Manager) statusLocked() Status {
 	m.reconcile()
 	out := m.status
 	out.ReleaseIDs = slices.Clone(out.ReleaseIDs)

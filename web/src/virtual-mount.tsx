@@ -39,7 +39,7 @@ export function VirtualMountPage() {
   return <div className="space-y-4">
     <Card title="虚拟曲库挂载"><Status error={error || result.error} loading={!state || busy} />
       {state && <div className="space-y-2"><p>状态：{states[state.state] ?? state.state}；活跃句柄及操作：{state.active}</p>{state.closing && <p>服务正在等待安全卸载。</p>}
-        <p>挂载点：{state.path || "—"}</p><p>已选发行版：{state.release_ids?.join(", ") || "—"}</p>
+        <p>挂载点：{state.path || "—"}</p><p>已选发行版：{state.release_ids?.length ?? 0} 个</p>
         <p className="break-all">已发布快照：{state.published_snapshot || "—"}</p>
         {state.state !== "idle" && <p>{state.check_needed ? "管理资料已操作，需检查是否待刷新" : state.pending ? "待刷新" : "上次检查无待刷新；外部变化须主动检查"}</p>}
         {state.last_error && <p role="alert">{state.last_error}</p>}

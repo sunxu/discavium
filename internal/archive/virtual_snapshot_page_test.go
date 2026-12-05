@@ -28,3 +28,46 @@ func TestVirtualSnapshotPagesUseTrackIDCursor(t *testing.T) {
 		t.Fatal("尾页或空页错误")
 	}
 }
+
+func TestVirtualSnapshotPagesAtCapacity(t *testing.T) {
+	const count = 100000
+	v := &VirtualSnapshot{}
+	for i := count; i > 0; i-- {
+		if i%5 == 0 {
+			v.issues = append(v.issues, VirtualIssue{TrackID: int64(i)})
+		} else {
+			v.files = append(v.files, VirtualFile{TrackID: int64(i)})
+		}
+	}
+	v.buildPageIndexes()
+	seen := make(map[int64]bool, count)
+	for after := int64(0); ; {
+		page := v.FilesPage(after, 500)
+		if len(page) == 0 {
+			break
+		}
+		for _, row := range page {
+			if row.TrackID <= after || seen[row.TrackID] || row.TrackID%5 == 0 {
+				t.Fatal("文件页顺序或集合错误", row.TrackID)
+			}
+			seen[row.TrackID] = true
+			after = row.TrackID
+		}
+	}
+	for after := int64(0); ; {
+		page := v.IssuesPage(after, 500)
+		if len(page) == 0 {
+			break
+		}
+		for _, row := range page {
+			if row.TrackID <= after || seen[row.TrackID] || row.TrackID%5 != 0 {
+				t.Fatal("问题页顺序或集合错误", row.TrackID)
+			}
+			seen[row.TrackID] = true
+			after = row.TrackID
+		}
+	}
+	if len(seen) != count {
+		t.Fatal("分页遗漏", len(seen))
+	}
+}

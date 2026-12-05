@@ -41,7 +41,10 @@ func TestVirtualMountHTTP(t *testing.T) {
 		}
 		return w
 	}
-	request("GET", mountAPI, "", "", 200)
+	status := request("GET", mountAPI, "", "", 200)
+	if strings.Contains(status.Body.String(), "\"files\"") || strings.Contains(status.Body.String(), "\"issues\"") {
+		t.Fatal("状态仍返回完整清单")
+	}
 	request("POST", mountAPI+"/preview", `{"release_ids":[1]}`, "", 403)
 	request("POST", mountAPI+"/preview", "null", "1", 400)
 	request("POST", mountAPI+"/preview", `{"release_ids":[1,1]}`, "1", 400)
@@ -60,7 +63,15 @@ func TestVirtualMountHTTP(t *testing.T) {
 	request("GET", page+"/issues?limit=501", "", "", 400)
 	request("GET", page+"/issues?after=-1", "", "", 400)
 	request("GET", mountAPI+"/published/unknown/files", "", "", 409)
+	old := previews.get(body.SnapshotID)
+	if old == nil {
+		t.Fatal("预览未保留")
+	}
+	generation := previews.clear()
 	previews.clear()
+	if previews.store(generation, old) {
+		t.Fatal("失效中的旧准备结果重新进入缓存")
+	}
 	request("GET", page+"/issues", "", "", 404)
 	request("POST", mountAPI+"/mount", `{"release_ids":[1],"path":""}`, "1", 400)
 	request("POST", mountAPI+"/mount", `{"release_ids":[1],"path":"relative"}`, "1", 409)

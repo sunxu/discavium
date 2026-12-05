@@ -13,12 +13,14 @@ type virtualPreviewCache struct {
 	mu         sync.Mutex
 	generation uint64
 	snapshot   *archive.VirtualSnapshot
+	expires    time.Time
 	timer      *time.Timer
 }
 
 func (p *virtualPreviewCache) clearLocked() {
 	p.generation++
 	p.snapshot = nil
+	p.expires = time.Time{}
 	if p.timer != nil {
 		p.timer.Stop()
 		p.timer = nil
@@ -39,6 +41,7 @@ func (p *virtualPreviewCache) store(generation uint64, v *archive.VirtualSnapsho
 		return false
 	}
 	p.snapshot = v
+	p.expires = time.Now().Add(virtualPreviewRetention)
 	p.timer = time.AfterFunc(virtualPreviewRetention, func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -52,6 +55,9 @@ func (p *virtualPreviewCache) store(generation uint64, v *archive.VirtualSnapsho
 func (p *virtualPreviewCache) get(id string) *archive.VirtualSnapshot {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.snapshot != nil && !time.Now().Before(p.expires) {
+		p.clearLocked()
+	}
 	if p.snapshot != nil && p.snapshot.ID() == id {
 		return p.snapshot
 	}

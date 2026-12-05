@@ -48,7 +48,12 @@ func mountContext(w http.ResponseWriter, r *http.Request) (context.Context, cont
 
 func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *virtualmount.Manager, previews *virtualPreviewCache) {
 	mux.HandleFunc("GET "+mountAPI, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, mount.Status())
+		status, err := mount.TryStatus()
+		if err != nil {
+			virtualMountError(w, err)
+			return
+		}
+		writeJSON(w, status)
 	})
 	mux.HandleFunc("GET "+mountAPI+"/published/{id}/files", func(w http.ResponseWriter, r *http.Request) {
 		servePageWithError(w, r, func(_ context.Context, after int64, limit int) ([]archive.VirtualFile, error) {
@@ -95,6 +100,15 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 		ctx, cancel := mountContext(w, r)
 		defer cancel()
 		generation := previews.clear()
+		status, err := mount.TryStatus()
+		if err != nil {
+			virtualMountError(w, err)
+			return
+		}
+		if status.State != "idle" || status.Closing {
+			virtualMountError(w, virtualmount.ErrState)
+			return
+		}
 		v, err := s.PrepareVirtualSnapshot(ctx, req.ReleaseIDs)
 		if err != nil {
 			virtualMountError(w, err)
