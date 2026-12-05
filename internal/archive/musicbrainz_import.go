@@ -276,6 +276,13 @@ func (s *Store) ConfirmMusicBrainzImport(ctx context.Context, input ReviewedMusi
 	if preview.EvidenceKey != input.EvidenceKey || preview.Source.ID != input.ReleaseMBID {
 		return out, ErrReleaseConflict
 	}
+	var bound bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM musicbrainz_release_binding WHERE external_release_id=? AND ended_at IS NULL)", input.ReleaseMBID).Scan(&bound); err != nil {
+		return out, err
+	}
+	if bound {
+		return out, ErrReleaseConflict
+	}
 	b := musicBrainzImportTx{tx: tx, identities: []ImportedMusicBrainzIdentity{}, seen: make(map[[2]string]int64)}
 	if _, err := b.existing(ctx, "release", input.ReleaseMBID); !errors.Is(err, sql.ErrNoRows) {
 		if err == nil {
