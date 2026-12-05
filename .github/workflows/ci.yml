@@ -94,6 +94,14 @@ jobs:
           cache-dependency-path: |
             go.mod
             go.sum
+      - name: 检查代码格式与依赖锁定
+        run: |
+          set -eu
+          unformatted="$(gofmt -l cmd internal)"
+          if [ -n "$unformatted" ]; then printf '%s\n' "$unformatted"; exit 1; fi
+          go mod verify
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -117,14 +125,6 @@ jobs:
       - name: 独立 FLAC 工具
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y flac
-      - name: 检查代码格式与依赖锁定
-        run: |
-          set -eu
-          unformatted="$(gofmt -l cmd internal)"
-          if [ -n "$unformatted" ]; then printf '%s\n' "$unformatted"; exit 1; fi
-          go mod verify
-          go mod tidy
-          git diff --exit-code -- go.mod go.sum
       - name: 编译与测试
         run: |
           set -euxo pipefail
@@ -144,12 +144,20 @@ jobs:
             }
             trap finish_tools EXIT
           fi
+          # Bash SECONDS 单调区间足以区分秒级成本；失败也记录退出码，不吞掉原命令结果。
+          timed() {
+            local phase="$1" start=$SECONDS rc=0
+            shift
+            "$@" || rc=$?
+            echo "CI_PHASE phase=$phase elapsed_seconds=$((SECONDS-start)) exit=$rc"
+            return "$rc"
+          }
           go env GOOS GOARCH CGO_ENABLED
-          go test -mod=readonly -count=1 -v ./...
-          go vet -mod=readonly ./...
+          timed go_test go test -mod=readonly -count=1 -v ./...
+          timed go_vet go vet -mod=readonly ./...
           git status --short --untracked-files=all
           test -z "$(git status --porcelain --untracked-files=all)"
-          go build -mod=readonly -buildvcs=true -o discavium.exe ./cmd/discavium
+          timed go_build go build -mod=readonly -buildvcs=true -o discavium.exe ./cmd/discavium
           go version -m discavium.exe
       - name: Linux FUSE 实际挂载依赖
         if: runner.os == 'Linux'
