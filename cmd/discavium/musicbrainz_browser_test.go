@@ -17,8 +17,9 @@ import (
 type browserMusicBrainzSource struct {
 	mu      sync.Mutex
 	enabled bool
-	seen    bool
+	seen    map[string]bool
 	detail  musicbrainz.SourceResult[musicbrainz.Release]
+	second  musicbrainz.SourceResult[musicbrainz.Release]
 }
 
 func (s *browserMusicBrainzSource) Status() musicbrainz.ServiceStatus {
@@ -40,7 +41,7 @@ func (s *browserMusicBrainzSource) Enable(version, contact string) error {
 func (s *browserMusicBrainzSource) Disable() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.enabled, s.seen = false, false
+	s.enabled, s.seen = false, nil
 }
 
 func (s *browserMusicBrainzSource) Search(_ context.Context, q musicbrainz.SearchQuery) (musicbrainz.SourceResult[musicbrainz.SearchResult], error) {
@@ -50,12 +51,16 @@ func (s *browserMusicBrainzSource) Search(_ context.Context, q musicbrainz.Searc
 	if !s.enabled {
 		return result, &musicbrainz.Error{Kind: musicbrainz.Disabled}
 	}
-	if q.Title != s.detail.Value.Title || q.Offset != 0 {
+	detail := s.detail
+	if q.Title == s.second.Value.Title {
+		detail = s.second
+	}
+	if q.Title != detail.Value.Title || q.Offset != 0 {
 		return result, &musicbrainz.Error{Kind: musicbrainz.Invalid}
 	}
 	count, offset := 1, 0
-	result.Value = musicbrainz.SearchResult{Count: &count, Offset: &offset, Releases: []musicbrainz.SearchRelease{{Release: s.detail.Value}}}
-	result.FetchedAt = s.detail.FetchedAt
+	result.Value = musicbrainz.SearchResult{Count: &count, Offset: &offset, Releases: []musicbrainz.SearchRelease{{Release: detail.Value}}}
+	result.FetchedAt = detail.FetchedAt
 	return result, nil
 }
 
@@ -65,11 +70,18 @@ func (s *browserMusicBrainzSource) Lookup(_ context.Context, id string) (musicbr
 	if !s.enabled {
 		return musicbrainz.SourceResult[musicbrainz.Release]{}, &musicbrainz.Error{Kind: musicbrainz.Disabled}
 	}
-	if id != s.detail.Value.ID {
+	detail := s.detail
+	if id == s.second.Value.ID {
+		detail = s.second
+	}
+	if id != detail.Value.ID {
 		return musicbrainz.SourceResult[musicbrainz.Release]{}, &musicbrainz.Error{Kind: musicbrainz.Review}
 	}
-	s.seen = true
-	return s.detail, nil
+	if s.seen == nil {
+		s.seen = make(map[string]bool)
+	}
+	s.seen[id] = true
+	return detail, nil
 }
 
 func (s *browserMusicBrainzSource) WithCachedDetail(_ context.Context, id string, use func(musicbrainz.SourceResult[musicbrainz.Release]) error) error {
@@ -78,8 +90,11 @@ func (s *browserMusicBrainzSource) WithCachedDetail(_ context.Context, id string
 	if !s.enabled {
 		return &musicbrainz.Error{Kind: musicbrainz.Disabled}
 	}
-	if !s.seen || id != s.detail.Value.ID {
+	if !s.seen[id] {
 		return &musicbrainz.Error{Kind: musicbrainz.Review}
+	}
+	if id == s.second.Value.ID {
+		return use(s.second)
 	}
 	return use(s.detail)
 }
@@ -105,6 +120,9 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 			}}},
 		},
 	}}
+	source.second = source.detail
+	source.second.Value.ID = "44444444-4444-4444-8444-444444444444"
+	source.second.Value.Title = "Existing Edition External"
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
 	registerReleaseRoutes(mux, s)
@@ -122,7 +140,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	releases, err := s.Releases(ctx, 0, 10)
-	if err != nil || len(releases) != 1 {
+	if err != nil || len(releases) != 2 {
 		t.Fatal(releases, err)
 	}
 	receipt, err := s.MusicBrainzImportReceipt(ctx, releases[0].ID)
@@ -133,5 +151,10 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	if err != nil || len(links) != 0 {
 		t.Fatal(links, err)
 	}
-	t.Log("N03_POSITIVE_BROWSER_STORE_PASS one_release=true receipt=true unauthorized_archive_links=0")
+	t.Log("N03_POSITIVE_BROWSER_STORE_PASS one_imported_release=true receipt=true unauthorized_archive_links=0")
+	bindings, err := s.MusicBrainzBindingHistory(ctx, releases[1].ID, 0, 10)
+	if err != nil || len(bindings) != 1 || bindings[0].EndedAt == nil || releases[1].Title != "Existing Edition External" {
+		t.Fatal(bindings, releases[1], err)
+	}
+	t.Log("N03_BINDING_BROWSER_STORE_PASS existing_release=true history_ended=true metadata_kept=true")
 }
