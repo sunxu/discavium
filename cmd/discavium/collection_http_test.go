@@ -1,0 +1,71 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/sunxu/discavium/internal/archive"
+)
+
+func TestCollectionHTTP(t *testing.T) {
+	ctx := context.Background()
+	s, err := archive.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	g, err := s.CreateGroup(ctx, "fixture")
+	if err != nil || g.ID != 1 {
+		t.Fatal(g, err)
+	}
+	mux := http.NewServeMux()
+	registerReleaseRoutes(mux, s)
+	h := localAPIHandler(mux, "localhost:18590", "localhost:18590")
+	request := func(method, path, body, origin, write string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Host = "localhost:18590"
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		r.Header.Set("X-Discavium-Write", write)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s: %d != %d: %s", method, path, w.Code, want, w.Body.String())
+		}
+		return w
+	}
+	const path = "/api/archives/1/collection"
+	const body = `{"source_kind":"rip","collection_state":"held","expected_revision":0}`
+	request("PUT", path, body, "", "", 403)
+	request("PUT", path, body, "http://evil.test", "1", 403)
+	request("PUT", path, `{"source_kind":"rip","collection_state":"held"}`, "", "1", 400)
+	request("PUT", path, "null", "", "1", 400)
+	w := request("GET", path, "", "", "", 200)
+	var v archive.ArchiveCollection
+	if err = json.Unmarshal(w.Body.Bytes(), &v); err != nil || v.CollectionState != "unknown" {
+		t.Fatal(v, err)
+	}
+	request("PUT", path, body, "", "1", 200)
+	request("PUT", path, body, "", "1", 200)
+	request("PUT", path, `{"source_kind":"digital","collection_state":"held","expected_revision":0}`, "", "1", 409)
+	w = request("GET", path+"-changes", "", "", "", 200)
+	var changes []archive.CollectionChange
+	if err = json.Unmarshal(w.Body.Bytes(), &changes); err != nil || len(changes) != 1 {
+		t.Fatal(changes, err)
+	}
+	request("GET", "/api/collections/summary", "", "", "", 200)
+	request("POST", "/api/releases", `{"title":"same","edition":"CD","catalog_number":"A-01"}`, "", "1", 201)
+	request("POST", "/api/releases", `{"title":"same","edition":"Digital","catalog_number":"B-02"}`, "", "1", 201)
+	w = request("GET", "/api/releases?q=B-02", "", "", "", 200)
+	var releases []archive.Release
+	if err = json.Unmarshal(w.Body.Bytes(), &releases); err != nil || len(releases) != 1 || releases[0].ID != 2 {
+		t.Fatal(releases, err)
+	}
+	request("GET", "/api/releases/1/collection", "", "", "", 200)
+	request("GET", "/api/releases/999/collection", "", "", "", 404)
+}

@@ -192,6 +192,7 @@ func registerReleaseRoutes(mux *http.ServeMux, s *archive.Store) {
 	registerTagPreviewRoutes(mux, s)
 	registerMetadataRoutes(mux, s)
 	registerCoverRoutes(mux, s)
+	registerCollectionRoutes(mux, s)
 	registerEntity(mux, "/api/artists", s.Artists, s.Artist, s.CreateArtist, s.UpdateArtist, func(v *archive.Artist, id int64) bool {
 		if v.ID != 0 && v.ID != id {
 			return false
@@ -206,7 +207,7 @@ func registerReleaseRoutes(mux *http.ServeMux, s *archive.Store) {
 		v.ID = id
 		return true
 	})
-	registerEntity(mux, "/api/releases", s.Releases, s.Release, s.CreateRelease, s.UpdateRelease, func(v *archive.Release, id int64) bool {
+	registerEntity(mux, "/api/releases", nil, s.Release, s.CreateRelease, s.UpdateRelease, func(v *archive.Release, id int64) bool {
 		if v.ID != 0 && v.ID != id {
 			return false
 		}

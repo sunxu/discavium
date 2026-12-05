@@ -89,8 +89,11 @@ var migration23 string
 //go:embed 024.sql
 var migration24 string
 
+//go:embed 025.sql
+var migration25 string
+
 func schemaMigrations() []string {
-	return []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8, migration9, migration10, migration11, migration12, migration13, migration14, migration15, migration16, migration17, migration18, migration19, migration20, migration21, migration22, migration23, migration24}
+	return []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8, migration9, migration10, migration11, migration12, migration13, migration14, migration15, migration16, migration17, migration18, migration19, migration20, migration21, migration22, migration23, migration24, migration25}
 }
 
 type Store struct {
@@ -135,20 +138,28 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	if mode != "wal" {
 		return fail(fmt.Errorf("未启用 WAL: %s", mode))
 	}
+	if err = applyMigrations(ctx, db); err != nil {
+		return fail(err)
+	}
+	return &Store{db: db, dataDir: dir}, nil
+}
+
+// 复用正式迁移事务；恢复仅在已校验的独立暂存副本执行。
+func applyMigrations(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return fail(err)
+		return err
 	}
 	defer tx.Rollback()
 	if _, err = tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)"); err != nil {
 		tx.Rollback()
-		return fail(err)
+		return err
 	}
 	migrations := schemaMigrations()
 	var maxVersion, count int
 	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(version),0),count(*) FROM schema_migrations").Scan(&maxVersion, &count); err != nil || maxVersion < 0 || maxVersion > len(migrations) || count != maxVersion {
 		tx.Rollback()
-		return fail(fmt.Errorf("不支持的数据库迁移历史 %d/%d: %v", maxVersion, count, err))
+		return fmt.Errorf("不支持的数据库迁移历史 %d/%d: %v", maxVersion, count, err)
 	}
 	for index, script := range migrations {
 		version := index + 1
@@ -167,13 +178,13 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		}
 		if err != nil {
 			tx.Rollback()
-			return fail(err)
+			return err
 		}
 	}
 	if err = tx.Commit(); err != nil {
-		return fail(err)
+		return err
 	}
-	return &Store{db: db, dataDir: dir}, nil
+	return nil
 }
 
 // 管理目录必须是可信的独立目录；不承诺抵抗并发恶意替换。

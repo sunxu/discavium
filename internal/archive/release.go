@@ -256,10 +256,17 @@ func updateReleaseTx(ctx context.Context, tx *sql.Tx, v Release) error {
 }
 
 func (s *Store) Releases(ctx context.Context, after int64, limit int) ([]Release, error) {
-	if !validReleasePage(after, limit) {
+	return s.SearchReleases(ctx, "", after, limit)
+}
+
+func (s *Store) SearchReleases(ctx context.Context, query string, after int64, limit int) ([]Release, error) {
+	query = strings.TrimSpace(query)
+	if !validReleasePage(after, limit) || len(query) > 4096 {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,group_id,title,edition,release_date,label,catalog_number FROM release WHERE id>? ORDER BY id LIMIT ?", after, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,group_id,title,edition,release_date,label,catalog_number FROM release WHERE id>?
+ AND (?='' OR instr(lower(title),lower(?))>0 OR instr(lower(coalesce(edition,'')),lower(?))>0 OR instr(lower(coalesce(label,'')),lower(?))>0 OR instr(lower(coalesce(catalog_number,'')),lower(?))>0)
+ ORDER BY id LIMIT ?`, after, query, query, query, query, query, limit)
 	if err != nil {
 		return nil, err
 	}

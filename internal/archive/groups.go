@@ -8,9 +8,10 @@ import (
 )
 
 type Group struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	SourceKind string `json:"source_kind"`
+	ID              int64  `json:"id"`
+	Name            string `json:"name"`
+	SourceKind      string `json:"source_kind"`
+	CollectionState string `json:"collection_state"`
 }
 
 type Member struct {
@@ -22,7 +23,7 @@ type Member struct {
 
 // 档案由用户明确登记；目录名称、标签及字节重复不决定来源身份。
 func (s *Store) CreateGroup(ctx context.Context, name string) (Group, error) {
-	g := Group{Name: strings.TrimSpace(name), SourceKind: "unknown"}
+	g := Group{Name: strings.TrimSpace(name), SourceKind: "unknown", CollectionState: "unknown"}
 	if g.Name == "" || len(g.Name) > 4096 {
 		return g, errors.New("档案名称无效")
 	}
@@ -78,7 +79,7 @@ func (s *Store) Groups(ctx context.Context, after int64, limit int) ([]Group, er
 	if after < 0 || limit < 1 || limit > 500 {
 		return nil, errors.New("分页参数无效")
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,name,source_kind FROM archive WHERE id>? ORDER BY id LIMIT ?", after, limit)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,name,source_kind,collection_state FROM archive WHERE id>? ORDER BY id LIMIT ?", after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +87,7 @@ func (s *Store) Groups(ctx context.Context, after int64, limit int) ([]Group, er
 	out := make([]Group, 0)
 	for rows.Next() {
 		var g Group
-		if err = rows.Scan(&g.ID, &g.Name, &g.SourceKind); err != nil {
+		if err = rows.Scan(&g.ID, &g.Name, &g.SourceKind, &g.CollectionState); err != nil {
 			return nil, err
 		}
 		out = append(out, g)
