@@ -1,6 +1,6 @@
 # 第五阶段 E04 实际使用验收
 
-状态：P2 真实双发行版21轨及基础收藏有限 PASS；P2 真实15轨持续活跃负载有限 PASS；P1 macOS 候选安装及同 Schema 隔离升级回退有限 PASS；真实单碟备份恢复、真实双根登记有限 PASS；macOS 十万首隔离合成源真实 OS 挂载 PASS（§5.1）；E04 整体 HOLD。依据 ROADMAP 已批准 E04，复用既有验收，不重新裁剪 V01–V09。工程基线 dfe810679dea28da8ad7e4d15b0d5d0d2a62894f（E03 收口）；验收准备 PR #93（main e560d70e62be，CI 47479784046 三平台通过）只扩展测试证据和文档，不增加生产功能、依赖或迁移。实测必须记录实际部署 HEAD、Go/平台及挂载驱动版本；未获得证据的断言不标 PASS。
+状态：P3 21轨真实管理库有限异盘恢复及重建 PASS；P2 真实双发行版21轨及基础收藏有限 PASS；P2 真实15轨持续活跃负载有限 PASS；P1 macOS 候选安装及同 Schema 隔离升级回退有限 PASS；真实单碟备份恢复、真实双根登记有限 PASS；macOS 十万首隔离合成源真实 OS 挂载 PASS（§5.1）；E04 整体 HOLD。依据 ROADMAP 已批准 E04，复用既有验收，不重新裁剪 V01–V09。工程基线 dfe810679dea28da8ad7e4d15b0d5d0d2a62894f（E03 收口）；验收准备 PR #93（main e560d70e62be，CI 47479784046 三平台通过）只扩展测试证据和文档，不增加生产功能、依赖或迁移。实测必须记录实际部署 HEAD、Go/平台及挂载驱动版本；未获得证据的断言不标 PASS。
 
 ## 1. 已有证据与剩余差距
 
@@ -77,7 +77,7 @@ Owner 回传 15 首全部挂载、Navidrome 识别虚拟标题与 15 首、59:21
 
 ## 4. 实际备份与资源
 
-实际验收管理库已完成上述有限恢复验证，不再重复；独立生产规模库尚无现场证据。后续生产验收时 Owner 先明确实际管理目录、独立备份存储及恢复父目录，确认可用磁盘空间；以不覆盖现有库和挂载为硬约束。使用已实现 -backup / -verify-backup / -restore-backup，不复制原始音频，不从运行中单独复制 .db。恢复到新目录；旧挂载安全状态不明则拒绝恢复，绝不强制卸载。使用不同端口和独立挂载点启动恢复副本，核对发行/收藏/关联/标签/封面及实际虚拟字节，对源库不编辑、不替换。CLI 启动配置另行记录（未自动持久化），恢复对照使用同一命名模式。
+实际验收管理库已完成上述有限恢复及 §5.2 P3 真实21轨异盘恢复验证，不再重复；独立生产规模库尚无现场证据，Owner 已批准留待正式使用后。后续生产验收时 Owner 先明确实际管理目录、独立备份存储及恢复父目录，确认可用磁盘空间；以不覆盖现有库和挂载为硬约束。使用已实现 -backup / -verify-backup / -restore-backup，不复制原始音频，不从运行中单独复制 .db。恢复到新目录；旧挂载安全状态不明则拒绝恢复，绝不强制卸载。使用不同端口和独立挂载点启动恢复副本，核对发行/收藏/关联/标签/封面及实际虚拟字节，对源库不编辑、不替换。CLI 启动配置另行记录（未自动持久化），恢复对照使用同一命名模式。
 
 资源观察：实际规模、活动任务、扫描与播放器操作、BT 状态明确后再确定观察时段；记录实际进程 RSS/CPU、句柄数及 /api/system/diagnostics 的 Go heap、图片/头部逻辑字节、活跃句柄、goroutine；比较空闲基线、持续使用、关闭句柄后和正常卸载后。Go Sys/逻辑资源不是 RSS。不要在观察过程中自动调高上限或增加后台轮询服务；用真实数据决定阈值。失败、挂载不明、源变化或资源持续异常均保留 HOLD。
 
@@ -281,7 +281,7 @@ UI-F #123 最终 HEAD ce970d31c588448d6afb4ca1c6f32dcf568e5371，CI 47524522804 
 | V04/V06 | 正式分轨 FLAC 原帧/独立 PCM、精确属性、安全重挂、FSKit 修复；C1/C2、macOS 100000 发行版/100000 曲目独立合成源实挂及 Linux/Windows 32轨 smoke | 真实15轨30分钟活跃负载有限 PASS；生产曲库性能、Linux/Windows 完整规模（按 Owner 正式支持范围决定），未证明生产 SLA；不再微优化或重跑已通过 macOS 十万首 |
 | V05 | E02 事实/历史/分类/离线/重复位置统计合成回归，真实单碟收藏历史恢复 | 真实双发行版抓轨/数字及持有事实独立统计有限 PASS；未知分类、真实副本不重复计及离线不丢事实现场 NOT_RUN（既有合成回归保留） |
 | V07 | 三平台实挂、Navidrome 0.58.0 darwin arm64 真实15轨扫描/标签/封面/播放/跳转/刷新/卸载有限 PASS；BT_SOURCE_UNCHANGED_PASS，Owner 确认原件保护专项 CLOSED | macFUSE 5.5.0 已补录（P1 环境，不反推历史运行）；15轨持续活跃虚拟读取有限 PASS（非持续播放器验收）；其他支持环境仍待核验，不要求 BT 实际上传窗口或客户端版本，不宣称上传性能已验 |
-| V08 | UI-A–F 最小闭环，Linux 实际 Chromium，三平台候选二进制、独立库重启/备份；真实15轨恢复有限 PASS；121次约30分钟低负载观察有限 PASS | P1 macOS 实际候选安装及同 Schema 隔离升级/回退有限 PASS；15轨持续活跃负载/正常卸载后资源有限 PASS；生产规模恢复及异盘证据、其他实际支持环境及跨 Schema 迁移现场证据仍待核验；不得用低负载观察或 CI smoke 替代。HOLD |
+| V08 | UI-A–F 最小闭环，Linux 实际 Chromium，三平台候选二进制、独立库重启/备份；真实15轨恢复有限 PASS；121次约30分钟低负载观察有限 PASS | P1 macOS 实际候选安装及同 Schema 隔离升级/回退有限 PASS；15轨持续活跃负载/正常卸载后资源有限 PASS；21轨有限异盘恢复及36张业务表一致、虚拟重建 PASS；实际生产规模恢复延至正式使用后，其他实际支持环境及跨 Schema 迁移现场证据仍待核验；不得用低负载观察或 CI smoke 替代。HOLD |
 | V09 | 明确暂缓 | 不启动，不将其他未验项改为 V09 |
 
 **当前未发现必须先新增产品功能才能开展下一轮现场验收的确定阻塞。** 不把未知证据当新功能缺口；实际出现可复现缺陷再最小修复。保留原有未完成写入识别限制、同设备别名/硬链接观察局限、跨设备重绑安全拒绝、忙碌拒绝时间观察及实际支持矩阵未确定。普通操作不要求手填内部 ID；同身份路径重绑、外部备份路径及明确升级仍保留 CLI 安全入口。
@@ -322,7 +322,11 @@ cat manifest.json
 
 2026-12-05 Owner P2 双发行版有限现场验收，沿用 macOS ARM64 固定候选 5f8e0f74e4511debe52e152fdc0f83bbc73455d4。两根明确授权完成写入的真实同专辑发行版本；首次 Owner 确认发行归属、碟轨、固定来源和收藏事实，P2_EDITION_ASSOCIATION_PASS independent=true cross_edition_rejected=true history=true rescan_identity=true collection_counts=true。A 封面采用跳过，B 采用实际目录封面。首次挂载后脚本读取 published 而正式 API 字段为 published_snapshot，KeyError 中断，P2_EDITION_PROCESS_EXIT normal=true；不据此认定产品挂载缺陷。续验经 Owner 明确选择原独立工作库和两授权根，复用首次关联 PASS 与已保存的映射，复核收藏统计；基线 files=23 bytes=818715272（首次哈希基线未持久化）。A tracks=10 discs=1 source_kind=rip holding=held；B tracks=11 discs=1 source_kind=digital holding=held，均为 Owner 确认事实，非标签推断。最终 P2_EDITION_EVIDENCE roots=2 archives=2 releases=2 tracks_a=10 tracks_b=11 discs_a=1 discs_b=1 held=2 collection_counts=true edit_isolated=true restored_virtual_sha256=true frames_equal=true cover_b_restored=true cover_a_unchanged=true source_unchanged_resume=true normal_unmount=true；P2_EDITION_PROCESS_EXIT normal=true。仅依据 Owner 回传终端证据，不独立远程核验；真实双发行版、固定来源、编辑隔离、收藏及 B 封面恢复专项有限 PASS/CLOSED，不重跑同一样本。原件哈希保护仅自续验基线起；A 封面采用未验、真实多碟（均单碟）、真实重复副本不误计、离线/移动、生产规模及持续播放器未证，保留 NOT_RUN/按需现场验证，不将合成回归冒充实测，不降低既有首版验收要求。P2 已执行双版本及持续活跃两项有限验收，不自动裁决完整 P2/V01–V08/E04。下一步为 P3 范围授权及剩余真实场景取舍由 Owner 确认。仅保留聚合证据，不提交私人路径、文件名、标签及完整日志。
 
-下一步按 P3 既有范围确定生产规模恢复及支持矩阵；真实多碟、重复副本、离线及移动等保留未验，按 Owner 确认的实际样本和范围核验。不重复 P1、已通过的双版本/资源观察或容量专项。不操作现有 BT/生产服务。
+#### P3 有限异盘恢复及重建（CLOSED，有限证据）
+
+2026-12-05 Owner 批准 P3 有限异盘恢复方案，实际生产规模恢复留待正式使用后，不人为构建大库。复用已正常退出的 P2 双发行版21轨独立库及固定候选 5f8e0f74e4511debe52e152fdc0f83bbc73455d4（darwin/arm64、Go 1.25.14、CGO=0、embedded_web=true、modified=false）。现场 diskutil 物理映射确认原管理库 disk0（APFS，Physical Store disk0s2）、异盘备份及恢复 disk6（HFS+ disk6s1）、两原件根 disk7（APFS，Physical Store disk7s2）；盘号仅为本次观察。脚本首轮过严依赖 diskutil 可选属性而停止，第二轮 Python SQLite 连接未显式关闭导致占用检查停止；修正物理清单/Physical Store 映射、显式关闭连接，不放松占用和异盘保护，不修改产品。v3 P3_BACKUP_PASS schema=25 database_bytes=692224 logical_tables=36 separate_physical_disk=true backup_s=0.024 copy_s=0.002 verify_s=0.011 external_verify_s=0.010；P3_RESTORE_PASS logical_tables=36 integrity=true foreign_keys=true restored_s=0.019。HFS+ 挂载点 HTTP 500，服务端 MFMount mount(8) returned 69、error_type=fskit.mfMountError，正常进程退出；不能仅据此断言 HFS+ 不支持。续验复用原/异盘已验证备份对及同一 HFS+ 恢复库，复核36张业务表，改用新建独立 APFS 挂载点，P3_VIRTUAL_PASS tracks=21 frames_equal=true exact_size=true collection=true cover_bytes=1 mount_s=0.25 virtual_bytes=817574959 normal_unmount=true；P3_PROCESS_EXIT normal=true。P3_EVIDENCE files=23 source_bytes=818715272 archives=2 releases=2 tracks=21 logical_tables=36 separate_physical_disk=true source_db_unchanged_resume=true backup_unchanged_resume=true restored_management_equal=true source_unchanged_resume=true normal_unmount=true。原库/备份/原件字节保护以续验基线为准，首次备份与恢复 PASS 复用 Owner 回传证据。证明有限真实管理库异盘备份/恢复及虚拟重建，非原音频容灾、生产规模、断电、真实在线中断或 HFS+ 挂载通过证据；耗时不可外推。保留 HFS+ 挂载失败及 APFS 成功对照，建议 macOS 优先使用已验证的 APFS 挂载点，不未经专项诊断修改后端。两原服务未被控制。P3 有限异盘专项 PASS/CLOSED，生产规模恢复按 Owner 批准延至正式使用后。E04 整体及正式发布仍需 Owner 裁决；不归档私人目录或原始日志。
+
+下一步由 Owner 确认剩余真实场景、支持矩阵、首版收口与正式交付条件；不重复已通过 P1/P2/P3 有限验收或容量专项，不操作现有 BT/生产服务。
 
 #### 并行工程终审收口（有限证据）
 
@@ -330,4 +334,4 @@ cat manifest.json
 
 ## 6. 停止条件
 
-§2、§3.1–4.1 取得有限现场证据，C0–C2 及 UI-A–F 工程已收口。§5.2 P1 已取得有限现场 PASS 并收口；BT 原件保护专项有限 CLOSED；P2 持续活跃负载专项有限 CLOSED；P2 双发行版及基础收藏专项有限 CLOSED；等待 Owner 确认尚未覆盖的真实场景及 P3 实际范围。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。第五阶段及完整首版正式收口由 Owner 裁决。
+§2、§3.1–4.1 取得有限现场证据，C0–C2 及 UI-A–F 工程已收口。§5.2 P1 已取得有限现场 PASS 并收口；BT 原件保护专项有限 CLOSED；P2 持续活跃负载专项有限 CLOSED；P2 双发行版及基础收藏专项有限 CLOSED；P3 有限异盘恢复专项 CLOSED，生产规模恢复按 Owner 批准延后；等待 Owner 确认尚未覆盖的真实场景、正式支持范围及交付裁决。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。第五阶段及完整首版正式收口由 Owner 裁决。
