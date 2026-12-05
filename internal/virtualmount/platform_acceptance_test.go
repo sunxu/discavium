@@ -134,6 +134,26 @@ func TestRealMountAcceptance(t *testing.T) {
 	if len(seen) != 1 || seen[0] != path {
 		t.Fatal("目录输出不一致", seen)
 	}
+	// 模拟媒体库反复枚举根目录及子目录；关闭后应释放所有活动引用。
+	// 保留正常卸载保护，不用清零计数或强制卸载掩盖平台问题。
+	for i := 0; i < 20; i++ {
+		for _, directory := range []string{point, filepath.Dir(filepath.Dir(path)), filepath.Dir(path)} {
+			_, err = os.ReadDir(directory)
+			must(err)
+		}
+	}
+	until := time.Now().Add(5 * time.Second)
+	for {
+		diag := m.Diagnostics()
+		if diag.Available && diag.Active == 0 && diag.Activity == (GateActivity{}) {
+			t.Log("E04_DIRECTORY_LIFECYCLE_PASS repeated_walks=20 active=0")
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatalf("E04_DIRECTORY_LIFECYCLE_HOLD active=%d activity=%+v", diag.Active, diag.Activity)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	info, err := os.Stat(path)
 	must(err)
 	if info.Size() != entry.Size {
@@ -219,6 +239,9 @@ func TestRealMountAcceptance(t *testing.T) {
 	defer dir.Close()
 	if _, err = dir.Readdirnames(1); err != nil {
 		t.Fatal(err)
+	}
+	if got := m.Diagnostics(); got.Activity.DirectoryHandles < 1 {
+		t.Fatalf("目录句柄分类缺失: %+v", got.Activity)
 	}
 	if err = m.Refresh(ctx); !errors.Is(err, ErrBusy) {
 		t.Fatal("目录句柄没有阻止刷新", err)

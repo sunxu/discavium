@@ -53,6 +53,9 @@ func TestReadonlyTree(t *testing.T) {
 		t.Fatal(errno)
 	}
 	d := h.(*dirHandle)
+	if got := gate.Activity(); got != (GateActivity{DirectoryHandles: 1}) {
+		t.Fatal("目录句柄分类不正确", got)
+	}
 	if gate.drain() {
 		t.Fatal("directory handle did not block drain")
 	}
@@ -69,6 +72,9 @@ func TestReadonlyTree(t *testing.T) {
 	}
 	d.Releasedir(ctx, 0)
 	d.Releasedir(ctx, 0)
+	if got := gate.Activity(); got != (GateActivity{}) {
+		t.Fatal("目录释放后分类计数不为零", got)
+	}
 	if !gate.drain() {
 		t.Fatal("directory handle leaked")
 	}
@@ -82,5 +88,34 @@ func TestMountTreeRejectsInvalidPaths(t *testing.T) {
 		if _, err := buildTree(treeFixture{files: []archive.VirtualFile{{Path: path, Size: 1}}}, new(Gate)); err == nil {
 			t.Fatal("invalid path accepted", path)
 		}
+	}
+}
+
+func TestGateActivity(t *testing.T) {
+	g := new(Gate)
+	op, ok := g.Acquire()
+	if !ok {
+		t.Fatal("操作获取失败")
+	}
+	file, ok := g.acquire(gateFile)
+	if !ok {
+		t.Fatal("文件句柄获取失败")
+	}
+	dir, ok := g.acquire(gateDirectory)
+	if !ok {
+		t.Fatal("目录句柄获取失败")
+	}
+	if got := g.Activity(); got != (GateActivity{Operations: 1, FileHandles: 1, DirectoryHandles: 1}) || g.Active() != 3 || g.drain() {
+		t.Fatal("分类或排空保护异常", got)
+	}
+	op()
+	op()
+	file()
+	if got := g.Activity(); got != (GateActivity{DirectoryHandles: 1}) || g.drain() {
+		t.Fatal("目录句柄保护失效", got)
+	}
+	dir()
+	if got := g.Activity(); got != (GateActivity{}) || !g.drain() {
+		t.Fatal("释放后无法排空", got)
 	}
 }

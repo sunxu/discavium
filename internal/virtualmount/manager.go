@@ -289,6 +289,7 @@ type Diagnostics struct {
 	Available         bool                          `json:"available"`
 	State             string                        `json:"state"`
 	Active            int                           `json:"active"`
+	Activity          GateActivity                  `json:"activity"`
 	Closing           bool                          `json:"closing"`
 	Pending           bool                          `json:"pending"`
 	HasError          bool                          `json:"has_error"`
@@ -303,7 +304,8 @@ func (m *Manager) Diagnostics() Diagnostics {
 	m.reconcile()
 	out := Diagnostics{Available: true, State: m.status.State, Closing: m.closing, Pending: m.status.Pending || m.status.CheckNeeded, HasError: m.status.LastError != ""}
 	if m.gate != nil {
-		out.Active = m.gate.Active()
+		out.Activity = m.gate.Activity()
+		out.Active = out.Activity.total()
 	}
 	if snapshot, ok := m.previous.(interface {
 		ResourceStats() archive.VirtualResourceStats

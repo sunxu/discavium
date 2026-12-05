@@ -134,7 +134,7 @@ func (n *node) Open(ctx context.Context, flags uint32) (gofs.FileHandle, uint32,
 	if n.file == nil {
 		return nil, 0, syscall.EISDIR
 	}
-	release, ok := n.tree.gate.Acquire()
+	release, ok := n.tree.gate.acquire(gateFile)
 	if !ok {
 		return nil, 0, syscall.EBUSY
 	}
@@ -210,7 +210,7 @@ func (n *node) OpendirHandle(_ context.Context, flags uint32) (gofs.FileHandle, 
 	if n.file != nil {
 		return nil, 0, syscall.ENOTDIR
 	}
-	release, ok := n.tree.gate.Acquire()
+	release, ok := n.tree.gate.acquire(gateDirectory)
 	if !ok {
 		return nil, 0, syscall.EBUSY
 	}
