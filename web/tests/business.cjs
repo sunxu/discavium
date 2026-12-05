@@ -472,18 +472,70 @@ async function run() {
   assert.equal((await api("/release-tracks/" + tracks[1][0].id + "/metadata")).comment, null);
   await button(trackMetadata, "收起曲目元数据").click();
   const assets = card(page, "音频资产关联（固定内容版本）");
-  await assets.getByLabel("档案关联 ID").fill(String(link.id));
+  await button(assets, "选择档案关联 #" + link.id).click();
+  assert.equal(await assets.getByLabel("档案关联 ID").inputValue(), String(link.id));
+  assert.equal(await assets.getByLabel("档案关联 ID").getAttribute("readonly"), "");
+  const coverMember = members.find(v => v.original_file_id === coverFile.original_file_id);
+  await button(assets, "选择音频成员 #" + coverMember.id).click();
+  const coverVersion = button(assets, "选择音频版本 #" + coverFile.version_id);
+  await coverVersion.waitFor();
+  assert.equal(await coverVersion.isDisabled(), true, "非FLAC版本不可选作音频");
+  await button(assets, "选择音频成员 #" + source.archive_member_id).click();
+  const sourceFile = files.find(v => v.version_id === source.content_version_id);
+  const candidates = await api("/files?original_file_id=" + sourceFile.original_file_id);
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].version_id, source.content_version_id);
+  const invalidFilter = await fetch(origin + "/api/files?original_file_id=0");
+  assert.equal(invalidFilter.status, 400);
+  await button(assets, "选择音频版本 #" + source.content_version_id).click();
+  assert.equal(await assets.getByLabel("内容版本 ID").inputValue(), String(source.content_version_id));
+  await button(assets, "选择音频成员 #" + coverMember.id).click();
+  assert.equal(await assets.getByLabel("内容版本 ID").inputValue(), "", "切换成员清除版本");
+  assert.equal(await button(assets, "确认音频来源").isDisabled(), true);
+  await button(assets, "选择档案关联 #" + link.id).click();
+  assert.equal(await assets.getByLabel("档案成员 ID").inputValue(), "", "重新选择关系清除成员");
+  await button(assets, "选择音频成员 #" + source.archive_member_id).click();
+  await button(assets, "选择音频版本 #" + source.content_version_id).click();
+  const assetPath = "/release-tracks/" + track.id + "/asset-links";
+  const originalLinks = await api(assetPath);
+  assert.equal(originalLinks.length, 1, "已审核批次建立唯一关系");
+  const expectedAssetID = originalLinks[0].id;
+  async function confirmFixedSource() {
+    const pending = page.waitForResponse(response => new URL(response.url()).pathname === "/api" + assetPath && response.request().method() === "POST");
+    await button(assets, "确认音频来源").click();
+    const response = await pending;
+    assert.deepEqual(response.request().postDataJSON(), {
+      archive_release_link_id: link.id,
+      archive_member_id: source.archive_member_id,
+      content_version_id: source.content_version_id,
+    });
+    assert.equal(response.status(), 200, "固定音频确认实际成功");
+    assert.equal((await response.json()).id, expectedAssetID, "重复确认返回原关系身份");
+    await button(assets, "确认音频来源").waitFor();
+    const rows = await api(assetPath);
+    assert.equal(rows.length, 1, "重复明确确认幂等");
+    assert.equal(rows[0].id, expectedAssetID);
+    return rows[0];
+  }
+  await confirmFixedSource();
+  // 登记版本候选也显示相同观察状态，必须限定到实际资产关系行。
+  const assetTable = assets.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "采样范围", exact: true }) });
+  const assetRow = assetTable.getByRole("row").filter({ has: page.locator("td:first-child").getByText(String(expectedAssetID), { exact: true }) });
+  await assetRow.getByRole("cell", { name: "observed_unverified", exact: true }).waitFor();
+  assert.equal(await assetRow.count(), 1);
   await button(assets, "选择本曲目已审核固定来源").click();
   assert.equal(await assets.getByLabel("档案成员 ID").inputValue(), String(source.archive_member_id));
   assert.equal(await assets.getByLabel("内容版本 ID").inputValue(), String(source.content_version_id));
-  await button(assets, "确认音频来源").click();
-  await assets.getByText("observed_unverified", { exact: true }).waitFor();
-  const assetLinks = await api("/release-tracks/" + track.id + "/asset-links");
-  assert.equal(assetLinks.length, 1, "重复明确确认幂等");
-  const asset = assetLinks[0];
+  const asset = await confirmFixedSource();
+  await assetRow.getByRole("cell", { name: "observed_unverified", exact: true }).waitFor();
+  assert.equal(asset.track_id, track.id);
+  assert.equal(asset.archive_release_link_id, link.id);
+  assert.equal(asset.archive_member_id, source.archive_member_id);
+  assert.equal(asset.observation_state, "observed_unverified");
   assert.equal(asset.content_version_id, source.content_version_id);
   assert.equal(asset.start_frame, 0);
   assert.equal(asset.end_frame, 4410);
+  console.log("V08_BROWSER_FIXED_SOURCE_PASS explicit_link=true member=true version=true reset=true nonflac_rejected=true receipt=true");
 
   page.once("dialog", dialog => dialog.accept());
   await button(archiveLinks, "解除").click();

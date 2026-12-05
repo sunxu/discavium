@@ -281,6 +281,14 @@ func (s *Store) ListDirectory(ctx context.Context, storageID int64, dir string, 
 	return s.listEntries(ctx, after, limit, " AND l.storage_id=? AND substr(l.relative_path,1,length(?))=?", storageID, prefix, prefix)
 }
 
+// ListOriginalFile 仅列出指定原始文件的当前登记位置及固定版本，不改变任何关联。
+func (s *Store) ListOriginalFile(ctx context.Context, originalFileID, after int64, limit int) ([]Entry, error) {
+	if originalFileID <= 0 {
+		return nil, errors.New("原始文件 ID 无效")
+	}
+	return s.listEntries(ctx, after, limit, " AND b.original_file_id=?", originalFileID)
+}
+
 func (s *Store) List(ctx context.Context, after int64, limit int) ([]Entry, error) {
 	return s.listEntries(ctx, after, limit, "")
 }

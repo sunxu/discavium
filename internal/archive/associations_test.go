@@ -33,6 +33,24 @@ func TestManualAssociations(t *testing.T) {
 		t.Fatal(scan, files)
 	}
 	f := files[0]
+	selected, err := s.ListOriginalFile(ctx, f.OriginalFileID, 0, 1)
+	check(t, err)
+	if len(selected) != 1 || selected[0] != f {
+		t.Fatal("原始文件候选错误", selected)
+	}
+	selected, err = s.ListOriginalFile(ctx, f.OriginalFileID, f.ID, 1)
+	check(t, err)
+	if len(selected) != 0 {
+		t.Fatal("候选分页未遵守游标", selected)
+	}
+	selected, err = s.ListOriginalFile(ctx, f.OriginalFileID+1, 0, 50)
+	check(t, err)
+	if len(selected) != 0 {
+		t.Fatal("候选混入其他文件", selected)
+	}
+	if _, err := s.ListOriginalFile(ctx, 0, 0, 50); err == nil {
+		t.Fatal("接受无效文件ID")
+	}
 	g, err := s.CreateGroup(ctx, "archive")
 	check(t, err)
 	check(t, s.AddMember(ctx, g.ID, f.OriginalFileID))
@@ -133,6 +151,16 @@ func TestManualAssociations(t *testing.T) {
 		t.Fatal("替换后身份未分离", files)
 	}
 	replacement := files[0]
+	selected, err = s.ListOriginalFile(ctx, f.OriginalFileID, 0, 50)
+	check(t, err)
+	if len(selected) != 0 {
+		t.Fatal("替换后旧身份候选指向新版本", selected)
+	}
+	selected, err = s.ListOriginalFile(ctx, replacement.OriginalFileID, 0, 50)
+	check(t, err)
+	if len(selected) != 1 || selected[0] != replacement {
+		t.Fatal("替换后新身份候选错误", selected)
+	}
 	check(t, s.AddMember(ctx, g.ID, replacement.OriginalFileID))
 	members, err = s.Members(ctx, g.ID, 0, 100)
 	check(t, err)

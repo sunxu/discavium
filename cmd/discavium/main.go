@@ -272,6 +272,17 @@ func run(ctx context.Context, args []string) error {
 	})
 	mux.HandleFunc("GET /api/files", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		if q.Has("original_file_id") {
+			id, err := strconv.ParseInt(q.Get("original_file_id"), 10, 64)
+			if err != nil || id <= 0 || q.Has("storage_id") || q.Has("dir") {
+				http.Error(w, "original_file_id 无效或混用筛选条件", 400)
+				return
+			}
+			servePage(w, r, func(ctx context.Context, after int64, limit int) ([]archive.Entry, error) {
+				return s.ListOriginalFile(ctx, id, after, limit)
+			})
+			return
+		}
 		if q.Has("storage_id") || q.Has("dir") {
 			id, err := strconv.ParseInt(q.Get("storage_id"), 10, 64)
 			if err != nil || id <= 0 || !fs.ValidPath(q.Get("dir")) {
