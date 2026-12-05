@@ -4,7 +4,8 @@ import { api, APIError } from "./api";
 import type { FileEntry, Member, ReviewedTagRelease, TagField, TagPreview, TagReceipt, TagSource, TagTrack } from "./api";
 import { Field, Paged, Status, Table, optionalNumber, optionalText, useLoad } from "./common";
 import { Button, Card, Input } from "./ui";
-import { LocalCandidates } from "./local-candidates";
+import { LocalCandidates, localMatchStorageKey, readLocalMatch } from "./local-candidates";
+import type { LocalMatchReceipt, ReviewedLocalMatch } from "./local-candidates";
 import { CreditFields, creditPayload } from "./release-operations";
 import type { CreditDraft } from "./release-operations";
 
@@ -171,8 +172,34 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
   const [pending, setPending] = useState<ReviewedTagRelease | null>(() => {
     try { const raw = sessionStorage.getItem(storageKey); return raw ? JSON.parse(raw) as ReviewedTagRelease : null; } catch { return null; }
   });
+  const [localPending, setLocalPending] = useState<ReviewedLocalMatch | null>(() => readLocalMatch(archiveID));
+  const [localReceipt, setLocalReceipt] = useState<LocalMatchReceipt>();
+  const localLocked = !!localPending || !!localReceipt;
+  async function sendLocal(payload: ReviewedLocalMatch) {
+    if (inFlight.current || pending || receipt || localReceipt) return;
+    inFlight.current = true; setBusy(true); setError("");
+    const retrying = localPending !== null;
+    let received = false;
+    const key = localMatchStorageKey(archiveID);
+    try {
+      sessionStorage.setItem(key, JSON.stringify(payload));
+      setLocalPending(payload);
+      const value = await api<LocalMatchReceipt>("/archives/" + archiveID + "/local-match-confirm", "POST", payload);
+      received = true;
+      if (value.request_key !== payload.request_key || value.archive_id !== archiveID || value.release_id !== payload.release_id || value.evidence.evidence_key !== payload.evidence_key || value.coverage !== payload.coverage || !Number.isSafeInteger(value.archive_release_link_id) || value.archive_release_link_id <= 0 || value.mappings.length !== payload.mappings.length || value.mappings.some((v, i) => v.archive_member_id !== payload.mappings[i].archive_member_id || v.content_version_id !== payload.mappings[i].content_version_id || v.track_id !== payload.mappings[i].track_id || !Number.isSafeInteger(v.track_asset_link_id) || v.track_asset_link_id <= 0)) throw new Error("归属凭据不匹配，保留原请求重试");
+      setLocalReceipt(value);
+      sessionStorage.removeItem(key);
+      setLocalPending(null);
+      setPreview(undefined);
+    } catch (e) {
+      if (!retrying && !received && e instanceof APIError && [400, 403, 404, 409, 413, 415].includes(e.status)) {
+        sessionStorage.removeItem(key); setLocalPending(null); setPreview(undefined);
+      }
+      setError(String(e));
+    } finally { inFlight.current = false; setBusy(false); }
+  }
   async function editMembers(path: string, body: unknown): Promise<boolean> {
-    if (inFlight.current || pending || selected.length || receipt) return false;
+    if (inFlight.current || pending || localLocked || selected.length || receipt) return false;
     inFlight.current = true; setBusy(true); setError("");
     try { await api(path, "POST", body); return true; }
     catch (e) { setError(String(e) + "；请核查成员状态后再操作。"); return false; }
@@ -181,9 +208,9 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       inFlight.current = false; setBusy(false);
     }
   }
-  const memberEditLocked = busy || !!pending || selected.length > 0 || !!receipt;
+  const memberEditLocked = busy || !!pending || localLocked || selected.length > 0 || !!receipt;
   function choose(file: FileEntry) {
-    if (!member || member.ended_at || member.original_file_id !== file.original_file_id || file.format !== "flac" || file.parse_state !== "metadata_parsed") return;
+    if (localLocked || !member || member.ended_at || member.original_file_id !== file.original_file_id || file.format !== "flac" || file.parse_state !== "metadata_parsed") return;
     setSelected(old => {
       const next = old.filter(v => v.archive_member_id !== member.id);
       if (next.length >= 50) return old;
@@ -193,7 +220,7 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
     setError("");
   }
   async function loadPreview() {
-    if (inFlight.current || pending || !selected.length) return;
+    if (inFlight.current || pending || localLocked || !selected.length) return;
     inFlight.current = true; setBusy(true); setError(""); setPreview(undefined);
     try {
       const sources = selected.map(({ archive_member_id, content_version_id }) => ({ archive_member_id, content_version_id }));
@@ -201,7 +228,7 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
     } catch (e) { setError(String(e)); } finally { inFlight.current = false; setBusy(false); }
   }
   async function send(payload: ReviewedTagRelease) {
-    if (inFlight.current || receipt) return;
+    if (inFlight.current || receipt || localLocked) return;
     inFlight.current = true; setBusy(true); setError("");
     let confirmed = false;
     const retrying = pending !== null;
@@ -227,19 +254,31 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
     } finally { inFlight.current = false; setBusy(false); }
   }
   return <div className="space-y-4">
-    {!pending && !receipt && <ArchiveMemberPicker archiveID={archiveID} disabled={memberEditLocked} onSubmit={ids => editMembers("/archives/" + archiveID + "/members", { original_file_ids: ids })} />}
+    {!pending && !receipt && !localLocked && <ArchiveMemberPicker archiveID={archiveID} disabled={memberEditLocked} onSubmit={ids => editMembers("/archives/" + archiveID + "/members", { original_file_ids: ids })} />}
     <Card title={"档案成员 #" + archiveID}>
-      <Paged<Member> key={memberRevision} path={"/archives/" + archiveID + "/members"} id={v => v.id} headers={["成员 ID", "文件 ID", "状态", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.original_file_id, v.ended_at ? "已解除" : "已确认", v.confirmed_at, v.ended_at ?? "—", <div className="flex flex-wrap gap-2"><Button disabled={!!pending || busy || !!v.ended_at || !!receipt} variant="outline" onClick={() => setMember(v)}>{member?.id === v.id ? "已选择" : "选择成员"}</Button>{!v.ended_at && <Button variant="outline" disabled={memberEditLocked} onClick={() => { if (window.confirm("确认解除成员 #" + v.id + "？保留历史，不删除原件。")) void editMembers("/archives/" + archiveID + "/members/" + v.id + "/end", {}); }}>解除成员</Button>}</div>]} />
+      <Paged<Member> key={memberRevision} path={"/archives/" + archiveID + "/members"} id={v => v.id} headers={["成员 ID", "文件 ID", "状态", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.original_file_id, v.ended_at ? "已解除" : "已确认", v.confirmed_at, v.ended_at ?? "—", <div className="flex flex-wrap gap-2"><Button disabled={!!pending || localLocked || busy || !!v.ended_at || !!receipt} variant="outline" onClick={() => setMember(v)}>{member?.id === v.id ? "已选择" : "选择成员"}</Button>{!v.ended_at && <Button variant="outline" disabled={memberEditLocked} onClick={() => { if (window.confirm("确认解除成员 #" + v.id + "？保留历史，不删除原件。")) void editMembers("/archives/" + archiveID + "/members/" + v.id + "/end", {}); }}>解除成员</Button>}</div>]} />
       <p className="text-sm text-muted-foreground">标签审核已选来源时暂停成员编辑；解除只结束指定关系，保留历史，已有固定来源不会自动改绑。</p>
     </Card>
-    {!receipt && !pending && <Card title="选择登记文件版本">
+    {!receipt && !pending && !localLocked && <Card title="选择登记文件版本">
       <p className="mb-2 text-sm">{member ? "当前选择成员 #" + member.id + "，文件 #" + member.original_file_id + "。仅可选择同一登记文件的版本。" : "先选择档案成员，再从登记文件中明确选择 FLAC 版本。"}</p>
       <Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察", "操作"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button variant="outline" disabled={busy || member?.original_file_id !== v.original_file_id || v.format !== "flac" || v.parse_state !== "metadata_parsed" || (selected.length >= 50 && !selected.some(s => s.archive_member_id === member?.id))} onClick={() => choose(v)}>选择版本</Button>]} />
       <h3 className="mt-3 font-medium">已选来源（{selected.length}/50）</h3>
       <Table headers={["成员", "版本", "路径", "操作"]} rows={selected.map(v => [v.archive_member_id, v.content_version_id, v.path, <Button variant="outline" disabled={busy} onClick={() => { setSelected(old => old.filter(s => s.archive_member_id !== v.archive_member_id)); setPreview(undefined); }}>移除</Button>])} />
       <Button className="mt-3" disabled={busy || !selected.length} onClick={() => void loadPreview()}>预览原始标签</Button>
     </Card>}
-    {preview && !receipt && <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} /><ReviewForm preview={preview} paths={selected} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
+    {preview && !receipt && !localLocked && <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} submit={payload => void sendLocal(payload)} /><ReviewForm preview={preview} paths={selected} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
+    {localPending && !localReceipt && <Card title="已冻结归属请求">
+      <p>请求键：{localPending.request_key}；发行版 #{localPending.release_id}；固定关系 {localPending.mappings.length} 条。</p>
+      <p className="text-sm text-muted-foreground">结果未知时只重试同一请求；同标签页刷新可恢复。已解除的关系不会被原请求重新激活。</p>
+      <Button disabled={busy} onClick={() => void sendLocal(localPending)}>重试同一归属请求</Button>
+      <Status error={error} loading={busy} />
+    </Card>}
+    {localReceipt && <Card title="已确认归属及固定音频">
+      <p role="status">档案归属 #{localReceipt.archive_release_link_id}；发行版 #{localReceipt.release_id}；固定关系 {localReceipt.mappings.length} 条。</p>
+      <p className="break-all text-sm">历史凭据：{localReceipt.request_key}；证据：{localReceipt.evidence.evidence_key}。凭据记录确认时事实，不代表当前关系仍活动。</p>
+      <Table headers={["曲目", "成员", "版本", "关系 ID"]} rows={localReceipt.mappings.map(v => [v.track_id, v.archive_member_id, v.content_version_id, v.track_asset_link_id])} />
+      <Button onClick={() => openRelease(localReceipt.release_id)}>查看已确认发行版</Button>
+    </Card>}
     {pending && !receipt && <Card title="已冻结录入请求">
       <p>请求键：{pending.request_key}</p><p>发行标题：{pending.release.title}；曲目：{pending.discs.reduce((n, d) => n + d.tracks.length, 0)} 条。</p>
       <p className="my-2 text-sm text-muted-foreground">请求已保存在当前浏览器标签页会话。结果未知时不得改变内容或另建请求；可安全重试。关闭标签页可能丢失待重试记录。</p>
@@ -251,6 +290,6 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       <Table headers={["曲目", "成员", "内容版本"]} rows={receipt.sources.map(s => [s.track_id, s.archive_member_id, s.content_version_id])} />
       <Button onClick={() => openRelease(receipt.release_id)}>查看已创建发行版</Button>
     </Card>}
-    {!pending && !preview && !receipt && <Status error={error} loading={busy} />}
+    {!pending && !preview && !receipt && !localLocked && <Status error={error} loading={busy} />}
   </div>;
 }
