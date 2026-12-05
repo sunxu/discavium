@@ -773,12 +773,12 @@ async function run() {
   page.once("dialog", dialog => dialog.accept());
   await button(atomicStoragePanel, "授权登记并扫描").click();
   await atomicStoragePanel.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
-  const candidates = await api("/archives/ungrouped-files");
-  assert.equal(candidates.length, 2);
+  const atomicCandidates = await api("/archives/ungrouped-files");
+  assert.equal(atomicCandidates.length, 2);
   await button(page, "原始档案").click();
   await button(page, "查看未归组文件").click();
   const atomicPanel = card(page, "未归组文件预览");
-  for (const file of candidates) await atomicPanel.getByLabel("候选原始文件 #" + file.original_file_id, { exact: true }).check();
+  for (const file of atomicCandidates) await atomicPanel.getByLabel("候选原始文件 #" + file.original_file_id, { exact: true }).check();
   await button(atomicPanel, "比较候选标签与碟轨").click();
   await atomicPanel.getByLabel("审核后档案名称").fill("Atomic Fixture");
   let atomicPayload, atomicReceipt;
