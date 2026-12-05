@@ -1057,6 +1057,73 @@ async function run() {
   assert.deepEqual(incrementalSnapshot(), incrementalBefore);
   assert.deepEqual(snapshot(), before);
   console.log("N01_INCREMENTAL_SCAN_BROWSER_PASS observed=3 unchanged=1 new_observations=2 repeat_unchanged=3 repeat_new=0 source_unchanged=true");
+  // 使用先前独立原件副本和已有发行资料，明确选择固定关系；不改写历史路径。
+  await button(page, "原始档案").click();
+  await button(page, "Atomic Fixture").click();
+  const reviewedMemberPanel = card(page, "档案成员 #" + atomicReceipt.archive.id);
+  const reviewedSourcePanel = card(page, "选择登记文件版本");
+  const reviewedFile = atomicCandidates.find(v => v.format === "flac");
+  const reviewedMember = atomicMembers.find(v => v.original_file_id === reviewedFile.original_file_id);
+  assert.ok(reviewedMember);
+  const reviewedMemberRow = reviewedMemberPanel.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(String(reviewedMember.id), { exact: true }) });
+  await button(reviewedMemberRow, "选择成员").click();
+  const reviewedFileRow = reviewedSourcePanel.getByRole("row").filter({ hasText: reviewedFile.relative_path }).filter({ has: page.locator("td:first-child").getByText(String(reviewedFile.location_id), { exact: true }) });
+  await button(reviewedFileRow, "选择版本").click();
+  await button(page, "预览原始标签").click();
+  const reviewedMatchCard = card(page, "本地已有发行版候选");
+  await reviewedMatchCard.getByLabel("本地候选搜索").fill("Fixture Reviewed");
+  await button(reviewedMatchCard, "比较本地候选").click();
+  const reviewedDetail = reviewedMatchCard.locator("details").filter({ hasText: "发行版 #" + firstID + " · Fixture Reviewed" });
+  await reviewedDetail.locator("summary").click();
+  const reviewedChoice = reviewedDetail.getByLabel("关联目标曲目，成员 #" + reviewedMember.id, { exact: true });
+  assert.equal(await reviewedChoice.inputValue(), "");
+  await reviewedDetail.getByLabel("声明归属范围").selectOption("partial");
+  await reviewedChoice.selectOption(String(track.id));
+  const oldArchiveLinks = await api("/releases/" + firstID + "/archive-links");
+  const oldAssetLinks = await api("/release-tracks/" + track.id + "/asset-links");
+  page.once("dialog", dialog => dialog.dismiss());
+  await button(reviewedDetail, "确认归属及所选固定音频").click();
+  assert.deepEqual(await api("/releases/" + firstID + "/archive-links"), oldArchiveLinks);
+  assert.deepEqual(await api("/release-tracks/" + track.id + "/asset-links"), oldAssetLinks);
+  const localConfirmURL = "**/api/archives/*/local-match-confirm";
+  let reviewedPayload, reviewedReceipt;
+  await page.route(localConfirmURL, async route => {
+    reviewedPayload = route.request().postDataJSON();
+    const res = await route.fetch();
+    assert.equal(res.status(), 200);
+    reviewedReceipt = await res.json();
+    await route.abort();
+  }, { times: 1 });
+  page.once("dialog", dialog => dialog.accept());
+  await button(reviewedDetail, "确认归属及所选固定音频").click();
+  const frozenMatch = card(page, "已冻结归属请求");
+  await frozenMatch.getByRole("alert").waitFor();
+  assert.ok(reviewedReceipt);
+  assert.equal(reviewedReceipt.mappings.length, 1);
+  assert.equal(reviewedReceipt.mappings[0].content_version_id, reviewedFile.version_id);
+  await page.reload();
+  await button(page, "原始档案").click();
+  await button(page, "Atomic Fixture").click();
+  const matchReplay = page.waitForRequest(req => req.url().endsWith("/local-match-confirm") && req.method() === "POST");
+  await button(card(page, "已冻结归属请求"), "重试同一归属请求").click();
+  assert.deepEqual((await matchReplay).postDataJSON(), reviewedPayload);
+  await card(page, "已确认归属及固定音频").getByText(/固定关系 1 条/).waitFor();
+  assert.equal((await api("/releases/" + firstID + "/archive-links")).length, oldArchiveLinks.length + 1);
+  assert.equal((await api("/release-tracks/" + track.id + "/asset-links")).length, oldAssetLinks.length + 1);
+  // 复用原解除入口，证明原请求不会重新激活已解除的历史。
+  for (const [resource, id] of [["track-asset-links", reviewedReceipt.mappings[0].track_asset_link_id], ["archive-release-links", reviewedReceipt.archive_release_link_id]]) {
+    const res = await page.request.delete(origin + "/api/" + resource + "/" + id, { headers: { "X-Discavium-Write": "1" } });
+    assert.equal(res.status(), 204);
+  }
+  const replayedMatch = await page.request.post(origin + "/api/archives/" + atomicReceipt.archive.id + "/local-match-confirm", { headers: { "X-Discavium-Write": "1" }, data: reviewedPayload });
+  assert.equal(replayedMatch.status(), 200);
+  assert.deepEqual(await replayedMatch.json(), reviewedReceipt);
+  assert.ok((await api("/releases/" + firstID + "/archive-links")).find(v => v.id === reviewedReceipt.archive_release_link_id).ended_at);
+  assert.ok((await api("/release-tracks/" + track.id + "/asset-links")).find(v => v.id === reviewedReceipt.mappings[0].track_asset_link_id).ended_at);
+  assert.deepEqual(atomicSnapshot(), atomicBefore);
+  assert.deepEqual(snapshot(), before);
+  console.log("N02_REVIEWED_LOCAL_MATCH_BROWSER_PASS no_default_mapping=true explicit_confirmation=true lost_ack_replay=true history_preserved=true source_unchanged=true");
+
 
 
 
