@@ -4,7 +4,7 @@
 
 ## 1. 当前阶段
 
-**最新状态（2026-12-05，覆盖下方历史阶段快照）：** 第一至第四阶段基础切片、E01–E03、C0–C2 及 UI-A–F 最小工程闭环均已收口；C3 macOS 十万首合成独立来源实挂 PASS，Linux/Windows 32 首 smoke PASS。UI-F #123 已合并，工程基线 5f8e0f74e4511debe52e152fdc0f83bbc73455d4。P1 macOS 安装与同 Schema 隔离升级/回退有限 PASS、CLOSED；下一步为 [E04 §5.2 P2/P3 现场验收](E04_ACCEPTANCE.md#52-首版最终差距复核与现场验收计划)，BT 原件保护专项按 Owner 裁决有限 CLOSED；后续需明确实际多版本/收藏样本、持续活跃负载、生产恢复及正式支持范围。未获现场证据不标 PASS，不部署、不启动 V09 或正式发布。
+**最新状态（2026-12-05，覆盖下方历史阶段快照）：** 第一至第四阶段基础切片、E01–E03、C0–C2 及 UI-A–F 最小工程闭环均已收口；C3 macOS 十万首合成独立来源实挂 PASS，Linux/Windows 32 首 smoke PASS。UI-F #123 已合并，工程基线 5f8e0f74e4511debe52e152fdc0f83bbc73455d4。P1 macOS 安装与同 Schema 隔离升级/回退有限 PASS、CLOSED；并行工程终审发现的 Windows 命名缺陷 #127 已修复合并，定向终审有限 CLOSED；下一步为 [E04 §5.2 P2/P3 现场验收](E04_ACCEPTANCE.md#52-首版最终差距复核与现场验收计划)，BT 原件保护专项按 Owner 裁决有限 CLOSED；后续需明确实际多版本/收藏样本、持续活跃负载、生产恢复及正式支持范围。未获现场证据不标 PASS，不部署、不启动 V09 或正式发布。
 
 ### 历史阶段记录
 
@@ -310,3 +310,7 @@ Owner 于 2026-12-04 指示按剩余工程选型及领域模型细化建议推�
 ### 首版工程终审（2026-12-05，P2现场观察并行）
 
 固定 main `0e3a5669d5f86eb611ab49bd83b7c79447fcb6b4`，只读定向审查 scan/verification/virtual_track/virtual_snapshot/virtual_resources、Store 与备份恢复、Manager、HTTP 同源保护、association/collection/release 更新及相关 Web 选择；复用现有 CI 与现场验收，不在 Owner 本机增加负载。本轮非全仓逐行安全审计，未独立执行新测试；不将缺少证据当成已验证。已检查的原件路径为只读打开，固定来源关系按发行归属/成员/版本联结核对；快照保留旧数据、拒绝源观察变化；原件保护、事务及手工恢复约束保持。未发现这些已检查路径中必须重写模块的证据。初步发现 V06 最终命名缺口：Windows 保留设备名后接扩展名仍不合法（[Microsoft 文件命名规则](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file)）；例如 NUL.demo 的 ID 后缀不足以规避，title-only 或未知轨号的 COM¹.song 同理。候选仅转义最终保留设备名组件、保留 ID 和标签原值，不改原件、Schema、依赖、正常命名模式或缓存引擎。增加两种命名模式单测及既有32轨真实挂载 smoke 中单个边界样本，十万轨夹具不改；待CI。历史已知边界（可信独立管理目录、同设备别名/预分配识别、有限样本）不作扩大承诺。P2/P3现场仍HOLD；正式许可证、分发与支持矩阵未决。
+
+#127 最终 HEAD 80e00954f8eddc0d66bcf3cc9db0aa6811497cf5，CI 47530120217 三平台成功，合并 main 2b594f3611236fc9233cc70d575e0905d8bacd23。首轮 CI 47529796292 的 C3 新样本未含旧搜索条件，挂载前选择集合断言失败；补版本说明保留原搜索集合断言。最终 TestVirtualPathWindowsDeviceNames 三平台 PASS；Linux/Windows C3_REAL_MOUNT_PASS mode=smoke tracks=32 releases=32 independent_sources=32 sampled_pcm=32 exact_size=true unique=true old_session=true local_edit=true read_only=true scan_guard=true source_unchanged=true normal_unmount=true active=0，覆盖新增设备名目录与文件。macOS 普通 CI PASS，不宣称本次 CI 实挂。三平台 TestBackupV24CompatibleRestore PASS：既有24→25隔离恢复迁移、旧库及备份字节不变、旧档案收藏未知值保护；P1 现场仅25→25，不外推生产跨版本迁移。命名缺陷 CLOSED，不重跑十万首或 P1；P2 固定原候选 5f8e0f74e451，证据注明版本。
+
+并行定向工程终审收口：进一步检查重绑身份与事务、离线观察、元数据采用及历史、批量预览、封面及派生属性校验，未发现需立即新增修复的明确证据。不新增验收编号，不重复全套回归，不宣称全仓逐行审计、独立漏洞扫描或生产验证。交付预检：go.mod 2个直接、10个间接依赖；Web lockfile v3 含162个非根 package 记录（含可选平台包），声明许可 MIT 137、0BSD 1、Apache-2.0 4、CC-BY-4.0 1、ISC 5、BlueOak-1.0.0 1、MPL-2.0 12、BSD-3-Clause 1；caniuse-lite、graceful-fs、lightningcss 系列标 dev，不等于发行物实际包含或排除相应代码。仅为锁文件元数据清点，未逐项核查上游许可正文、实际打包清单或漏洞数据库；仓库根 LICENSE/LICENSE.md 未见。正式分发前由 Owner 确定项目许可、平台支持及分发策略，再按实际产物核查第三方许可与漏洞。工程终审本轮有限 CLOSED；P2 活跃负载/多版本收藏、P3 生产恢复及正式发行仍 HOLD，不放宽现有保护和待验差距。
