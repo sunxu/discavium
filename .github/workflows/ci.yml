@@ -1,12 +1,70 @@
 name: Go CI
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [main, feat/archive-registration]
 permissions:
   contents: read
 jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.classify.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 判断实际变更范围（未知时执行完整 CI）
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          full() {
+            echo "full=true" >> "$GITHUB_OUTPUT"
+            echo "CI_SCOPE full=true reason=$1"
+            exit 0
+          }
+          case "$EVENT" in
+            workflow_dispatch) full manual-candidate ;;
+            pull_request)
+              [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]] || full missing-pr-sha
+              base="$(git merge-base "$PR_BASE" "$PR_HEAD")" || full missing-merge-base
+              head="$PR_HEAD"
+              ;;
+            push)
+              base="$PUSH_BEFORE"
+              head="$PUSH_AFTER"
+              ;;
+            *) full unknown-event ;;
+          esac
+          [[ "$base" =~ ^[0-9a-f]{40}$ && "$head" =~ ^[0-9a-f]{40}$ ]] || full invalid-sha
+          git cat-file -e "$base^{commit}" && git cat-file -e "$head^{commit}" || full missing-commit
+          # 禁用重命名合并，旧路径和新路径均参与判定；NUL 分隔保留特殊文件名。
+          changes="$(mktemp)"
+          trap 'rm -f "$changes"' EXIT
+          git diff --no-renames --name-only -z "$base" "$head" -- > "$changes" || full diff-failed
+          [[ -s "$changes" ]] || full empty-diff
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              README.md|AGENTS.md|LICENSE|LICENSE.md|docs/*.md) ;;
+              *) full non-documentation ;;
+            esac
+          done < "$changes"
+          # 文档快通道仍有实际差异检查；不读取/执行文档内的命令。
+          git diff --check "$base" "$head" --
+          echo "full=false" >> "$GITHUB_OUTPUT"
+          echo "CI_SCOPE full=false reason=documentation-only"
   test:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -103,7 +161,8 @@ jobs:
           set -euxo pipefail
           node scripts/package-candidate.cjs ./discavium.exe "$RUNNER_TEMP/discavium-candidate"
           echo "candidate_name=discavium-candidate-$(go env GOOS)-$(go env GOARCH)-$GITHUB_SHA" >> "$GITHUB_ENV"
-      - name: 保存候选验收产物（不发布 Release）
+      - name: 保存手动交付候选产物（不发布 Release）
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.candidate_name }}
