@@ -1,12 +1,12 @@
 # 第五阶段 E04 实际使用验收
 
-状态：真实单碟备份恢复与 macOS 最新实挂回归有限 PASS；E04 整体 HOLD。依据 ROADMAP 已批准 E04，复用既有验收，不重新裁剪 V01–V09。工程基线 dfe810679dea28da8ad7e4d15b0d5d0d2a62894f（E03 收口）；验收准备 PR #93（main e560d70e62be，CI 47479784046 三平台通过）只扩展测试证据和文档，不增加生产功能、依赖或迁移。实测必须记录实际部署 HEAD、Go/平台及挂载驱动版本；未获得证据的断言不标 PASS。
+状态：真实单碟备份恢复、macOS 最新实挂回归、真实双根登记有限 PASS；E04 整体 HOLD。依据 ROADMAP 已批准 E04，复用既有验收，不重新裁剪 V01–V09。工程基线 dfe810679dea28da8ad7e4d15b0d5d0d2a62894f（E03 收口）；验收准备 PR #93（main e560d70e62be，CI 47479784046 三平台通过）只扩展测试证据和文档，不增加生产功能、依赖或迁移。实测必须记录实际部署 HEAD、Go/平台及挂载驱动版本；未获得证据的断言不标 PASS。
 
 ## 1. 已有证据与剩余差距
 
 | 范围 | 可复用的有限证据 | 仍待验证 |
 | --- | --- | --- |
-| V01 | 16 文件、10 FLAC 的真实单碟前后 SHA-256 / 路径一致；CI 重复扫描、离线/缺失、任务栅栏 | 明确授权的双根/较大样本，磁盘覆盖；未完成写入在真实环境的观察边界 |
+| V01 | 16 文件、10 FLAC 的真实单碟及 34 文件、2 设备观察值的真实双根前后 SHA-256 / 路径一致；CI 重复扫描、离线/缺失、任务栅栏 | 生产规模样本、未完成写入在真实环境的观察边界 |
 | V02/V03 | 已有独立双核心、标签、封面、来源历史、批次恢复 CI 和真实样本；Owner 曾确认实际页面 | E02 连续确认流程的真实使用成本，实际多发行版本，不能以单碟代表所有业务 |
 | V04/V06 | 独立 FLAC 解码、原帧/PCM、随机/EOF、属性、只读及安全重挂载；已有实际三平台挂载 | 真实更大曲库与持续资源、实际故障恢复边界；已有工程上限不是生产容量 |
 | V05 | E02 明确分类/持有/历史、离线、部分原抓覆盖及统计，合成 fixture 回归 | 用户实际收藏分类与独立档案确认、避免副本误计；真实样本不自动认定来源 |
@@ -38,9 +38,9 @@ DISCAVIUM_TEST_MOUNT=1 CGO_ENABLED=0 go test -mod=readonly -count=1 -v ./interna
 - TestLocalBackupAcceptance：PASS，5.33 s（包测试 5.984 s）。16 文件、271061102 B、10 曲目；manifest、schema、history、collection_history、cover_bytes、links、virtual_rebuilt、source_sha256_unchanged 全 true。元数据及虚拟音频子专项全部通过；原始/虚拟音频逻辑字节 270733287/271741675。
 - LOCAL_VIRTUAL_SNAPSHOT_ACCEPTANCE_PASS：冷/暖快照 16/12 ms，原始/虚拟帧读取 102/150 ms，属性复用、共享封面、句柄释放均 true。此前同样本 14/11/100/148 ms；单次观察无明显退化，不外推生产吞吐或资源 SLA。
 - TestRealMountAcceptance：PASS，0.52 s（包测试 0.973 s）。os=darwin；E03_SCAN_READ_REGRESSION_PASS（scan_retry_identity、published_read_bytes 全 true）；D03_REAL_MOUNT_ACCEPTANCE_PASS 全部断言 true。
-- 证据来自 Owner 终端回传，未附实际 HEAD、Go/FLAC/macOS、驱动版本。仍需补版本信息，不要求重新运行已通过专项。临时管理库恢复与现有生产库恢复分别验收。
+- 证据来自 Owner 终端回传，首次输出未附版本；后续双根验收同时补录 HEAD、Go、Darwin、FLAC（见 §3.1），驱动版本仍缺。未独立核验前两项执行瞬间版本，不要求重新运行已通过专项。临时管理库恢复与现有生产库恢复分别验收。
 
-## 3. 新授权样本与实际服务（需要 Owner）
+## 3. 新授权样本与实际服务
 
 双根测试只接收两个明确授权的独立、已写入完成的小样本根，合计不超过 200 个普通文件和 4 GiB；不自动扩大到全盘。优先不同物理卷；设备观察数量仅作现场观测，不证明物理设备全局身份。macOS/Linux 使用冒号分隔（路径本身不能含冒号），Windows 使用分号。初始样本可与原单碟相同，第二根须额外授权。
 
@@ -49,6 +49,13 @@ DISCAVIUM_ACCEPT_ROOTS="$DISCAVIUM_ACCEPT_ROOT:/absolute/authorized/second/album
 ```
 
 要求 MULTI_ROOT_ACCEPTANCE_PASS，核对实际 files/bytes/observed_devices，重复扫描、跨根临时归组、重启、原件字节及路径一致。真实更大范围和更长时间仍需事前确认，不用扩大现有测试限制替代授权。
+
+### 3.1 2026-12-05 Owner 双根现场证据（有限 PASS）
+
+- TestLocalMultiRootAcceptance：PASS，1.56 s（包测试 2.196 s）。roots=2，observed_devices=2，files=34，bytes=667490669，repeat_scans=true，group_members=2，restart=true，source_sha256_unchanged=true。两个明确授权根均通过；设备观察值不能证明物理设备全局身份，不归档私人路径，不代表全库或跨根虚拟播放。
+- HEAD e560d70e62be7c376e8f98398b9ac76f2071a91b；Go 1.27.0 darwin/arm64；Darwin 25.6.0 arm64；FLAC 1.5.0。Owner 终端回传，驱动具体版本未提供。已有专项无需重复。
+
+### 3.2 实际音乐服务与 BT（待 Owner）
 
 实际音乐服务需要明确软件与版本、平台、已部署/可测试情况；已有播放器名称及版本也补录，不重做既有全部播放验证。在独立挂载点及明确选定的少量真实发行版，记录库扫描、标签、封面、时长、完整播放、跳转、再扫描结果，管理编辑只在测试库；忙碌时不强制刷新。BT 仅在已经完成且正常做种的明确样本观察并行：记录客户端版本、任务实际状态和上传是否继续、Discavium 重新扫描/管理编辑/虚拟读取及原件前后哈希、失败和资源曲线。不得控制 BT 客户端，不主动重新校验或暂停任务，不扫描未授权下载根；瞬时稳定的预分配文件仍不能证明下载完成，发现未完成写入保留 HOLD。
 
@@ -60,4 +67,4 @@ Owner 先明确实际管理目录、独立备份存储及恢复父目录，确�
 
 ## 5. 停止条件
 
-§2 已取得 Owner 有限 PASS；下一步由 Owner 明确 §3–4 的新增样本、实际软件及备份目标，补录版本信息。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。记录证据及未验差距后，由 Owner 决定是否收口第五阶段。
+§2 与 §3.1 已取得 Owner 有限 PASS；下一步由 Owner 明确 §3.2–4 的实际软件、BT 环境及备份目标，补录驱动版本。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。记录证据及未验差距后，由 Owner 决定是否收口第五阶段。
