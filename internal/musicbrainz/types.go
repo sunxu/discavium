@@ -104,6 +104,9 @@ func positive(v *int) bool    { return v == nil || *v > 0 }
 func nonnegative(v *int) bool { return v == nil || *v >= 0 }
 func duration(v *int64) bool  { return v == nil || *v >= 0 }
 
+// ValidCore 校验可信客户端解析后的核心字段；持久化入口复用同一边界。
+func (r Release) ValidCore() bool { return validRelease(r) }
+
 func validRelease(r Release) bool {
 	if !validID(r.ID) || !validText(r.Title, 4096) || !validCredits(r.ArtistCredit) || len(r.Media) > 50 || len(r.LabelInfo) > 100 {
 		return false
