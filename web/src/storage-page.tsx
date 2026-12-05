@@ -38,7 +38,7 @@ export function StoragePage() {
       registered.push({ storageID: id, path: storage.root_path });
     }
     const paths = newRoots.split(/\r?\n/).filter(v => v.trim() !== "");
-    const targets = [...registered, ...paths.map(path => ({ path }))];
+    const targets: ScanTarget[] = [...registered, ...paths.map(path => ({ path }))];
     if (!targets.length || targets.length > maxScanRoots || new Set(targets.map(v => v.path)).size !== targets.length || paths.some(path => storages.data!.some(v => v.root_path === path))) {
       setError("明确选择1至10个不重复的根；已登记根请从列表选择。"); return;
     }
