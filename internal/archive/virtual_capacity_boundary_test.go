@@ -1,0 +1,72 @@
+package archive
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"slices"
+	"testing"
+)
+
+// 轻量真实数据库边界：不重复完整独立 FLAC Store 基线，也不声称实挂。
+func TestPublicVirtualCapacityBoundary(t *testing.T) {
+	if MaxVirtualSnapshotReleases != 100000 || MaxVirtualSnapshotTracks != 100000 {
+		t.Fatal("首版容量上限不一致")
+	}
+	ctx := context.Background()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	tx, err := s.db.BeginTx(ctx, nil)
+	check(t, err)
+	defer tx.Rollback()
+	// 仅建立发行版、碟片、曲目关系；真实表、索引与约束，未建立音频关联。
+	for _, query := range []string{
+		"WITH RECURSIVE n(id) AS (SELECT 1 UNION ALL SELECT id+1 FROM n WHERE id<100000) INSERT INTO release(id,title) SELECT id,'capacity boundary' FROM n",
+		"INSERT INTO disc(id,release_id) SELECT id,id FROM release",
+		"INSERT INTO release_track(id,disc_id) SELECT id,id FROM disc",
+	} {
+		_, err = tx.ExecContext(ctx, query)
+		check(t, err)
+	}
+	check(t, tx.Commit())
+	ids, err := s.MountReleaseSelection(ctx, "capacity boundary")
+	check(t, err)
+	if len(ids) != MaxVirtualSnapshotReleases {
+		t.Fatal("明确选择遗漏", len(ids))
+	}
+	for i, id := range ids {
+		if id != int64(i+1) {
+			t.Fatal("明确选择不完整或乱序", i, id)
+		}
+	}
+	normalized, err := normalizeVirtualReleases(ids, MaxVirtualSnapshotReleases)
+	check(t, err)
+	if !slices.Equal(normalized, ids) {
+		t.Fatal("十万发行版正规化改变集合")
+	}
+	overflow := append(slices.Clone(ids), int64(MaxVirtualSnapshotReleases+1))
+	if _, err := s.PrepareVirtualSnapshot(ctx, overflow); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("公开准备未拒绝超限发行版", err)
+	}
+	read, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	check(t, err)
+	defer read.Rollback()
+	tracks, err := readVirtualSnapshotIDs(ctx, read, ids, MaxVirtualSnapshotTracks)
+	check(t, err)
+	check(t, read.Commit())
+	if !slices.Equal(tracks, ids) {
+		t.Fatal("十万独立发行版曲目集合不完整", len(tracks))
+	}
+	// 追加独立曲目而不增加选择发行版；触发真正的公开曲目上限。
+	_, err = s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: ids[len(ids)-1]})
+	check(t, err)
+	if _, err := s.PrepareVirtualSnapshot(ctx, ids); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("公开准备未拒绝超限曲目", err)
+	}
+	_, err = s.CreateRelease(ctx, Release{Title: "capacity boundary"})
+	check(t, err)
+	if got, err := s.MountReleaseSelection(ctx, "capacity boundary"); !errors.Is(err, ErrInvalidReleaseData) || got != nil {
+		t.Fatal("超限批量选择被截断或接受", len(got), err)
+	}
+}

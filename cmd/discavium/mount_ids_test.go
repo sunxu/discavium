@@ -31,12 +31,17 @@ func TestParseMountReleaseIDs(t *testing.T) {
 		t.Fatal("测试未覆盖大请求体", len(body))
 	}
 	write(body)
-	got, err := parseMountReleaseIDs("", path, 100000)
+	got, err := parseMountReleaseIDs("", path, archive.MaxVirtualSnapshotReleases)
 	if err != nil || !slices.Equal(got, ids) {
 		t.Fatal("十万 ID 文件解析失败", len(got), err)
 	}
+	overflow, err := json.Marshal(append(ids, ids[len(ids)-1]+1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(overflow)
 	if _, err := parseMountReleaseIDs("", path, archive.MaxVirtualSnapshotReleases); err == nil {
-		t.Fatal("未保持当前生产限制")
+		t.Fatal("接受超过十万发行版的文件")
 	}
 	for _, bad := range []string{"null", "[]", "[1,1]", "[0]", "[-1]", "[1.5]", "[1] trailing", "[9223372036854775808]"} {
 		write([]byte(bad))

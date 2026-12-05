@@ -18,10 +18,10 @@ import (
 	"github.com/sunxu/discavium/internal/flac"
 )
 
-// 首轮有界一致性准备；不是已验收的产品曲库容量或性能 SLA。
+// 首版单挂载点硬上限；完整 OS 实挂与性能 SLA 仍需 C3 验收。
 const (
-	MaxVirtualSnapshotReleases = 100
-	MaxVirtualSnapshotTracks   = 1000
+	MaxVirtualSnapshotReleases = 100_000
+	MaxVirtualSnapshotTracks   = 100_000
 )
 
 type VirtualFile struct {
@@ -340,7 +340,7 @@ func (s *Store) PrepareVirtualSnapshot(ctx context.Context, releaseIDs []int64) 
 	return s.prepareVirtualSnapshot(ctx, releaseIDs, MaxVirtualSnapshotReleases, MaxVirtualSnapshotTracks)
 }
 
-// 内部有界实现供隔离容量测试复用；公开入口的限制不变，非运行时配置。
+// 内部有界实现供正式入口及边界测试复用；上限不是运行时配置。
 func (s *Store) prepareVirtualSnapshot(ctx context.Context, releaseIDs []int64, maxReleases, maxTracks int) (*VirtualSnapshot, error) {
 	if maxReleases <= 0 || maxTracks <= 0 {
 		return nil, ErrInvalidReleaseData

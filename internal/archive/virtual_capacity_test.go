@@ -17,7 +17,7 @@ import (
 	"github.com/sunxu/discavium/internal/flac"
 )
 
-// 默认测生产上限内的 Store；显式规模模式使用同一内部有界实现和独立短合成源。
+// 默认测较小 Store；显式规模模式使用公开入口和独立短合成源。
 // 不代表真实挂载、独立 PCM 解码或真实生产曲库容量验收。
 func TestVirtualCapacityBaseline(t *testing.T) {
 	if os.Getenv("DISCAVIUM_TEST_CAPACITY") != "1" {
@@ -142,11 +142,8 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 			}
 			prepare := s.PrepareVirtualSnapshot
 			if scale != "" {
-				if _, err := s.PrepareVirtualSnapshot(ctx, ids); !errors.Is(err, ErrInvalidReleaseData) {
-					t.Fatal("公开入口生产限制意外变化", err)
-				}
-				prepare = func(ctx context.Context, ids []int64) (*VirtualSnapshot, error) {
-					return s.prepareVirtualSnapshot(ctx, ids, scenario.releases, count)
+				if len(ids) > MaxVirtualSnapshotReleases || count > MaxVirtualSnapshotTracks {
+					t.Fatal("规模夹具超出公开容量")
 				}
 				t.Logf("CAPACITY_SCALE_FIXTURE tracks=%d releases=%d sources=%d tracks_per_release=%d setup_ms=%d", count, len(ids), scenario.sources, scenario.tracksPerRelease, time.Since(setupStart).Milliseconds())
 			}
