@@ -1,6 +1,6 @@
 # Windows CI 耗时优化计划
 
-状态：CANDIDATE，2026-12-06。独立于 v0.2.0 业务主线，按实测收益逐项推进；不新增产品需求，不替换完整验收。
+状态：已完成五项有限优化验证及取舍，稳定提速仍待正常样本积累，2026-12-06。独立于 v0.2.0 业务主线，按实测收益逐项推进；不新增产品需求，不替换完整验收。
 
 ## 1. 实测基线
 
@@ -37,3 +37,19 @@ W01–W04 每次只改变一个主要变量；仅在收益证据支持时合并�
 - 记录固定 HEAD、runner、缓存命中/大小、各阶段耗时、测试数量/marker、是否与安装重叠；冷启动/失败样本另列，不混入暖成功样本。
 - 每个变更必须完整三平台 CI 通过，Windows D03、C3、原生包隔离验证、govulncheck、旧数据库恢复及业务测试仍执行；人工 workflow_dispatch 冷交付不降级。
 - 若收益不稳定（正常样本中位未改善至少10%或明显增加资源争用/失败），回滚该优化，保留可复用测量；不要为了跑分无限重试。保留业务主线优先级；本计划不触及生产部署、私人档案或挂载。
+
+## 4. 五项优化实际执行与裁决
+
+Owner 已授权日常 PR 公共逻辑去重、FLAC 固定发布包缓存、WinFsp 安装包缓存、安装调度及 Go 缓存优化。逐项留证，不强制采用无净收益的改动。
+
+| 项目 | 证据 | 裁决 |
+| --- | --- | --- |
+| 公共 SQLite 逻辑 | #165 首个工作流字符串截断、无实际测试Job，修复HEAD 808bac0b40fa0b0e07cbc24693728586c4818dcf，CI 47564566339 Linux85s/macOS41s/Windows110s；Linux 四项实际 PASS，Windows Go test34s、备份/导入/D03/C3/漏洞仍通过 | MERGED b06bb499f9387a9129155f7857eeacff9a0d5818。仅PR非Linux明确排除 TestMetadataBatchList、TestMetadataBatchNumbers、TestMountReleaseSelection、TestPublicVirtualCapacityBoundary，Linux及main push/手动交付全量；新增测试默认全平台 |
+| FLAC 固定二进制 | #164 CI47563925763 首轮冷下载3.975s、解压及执行校验6.499s；#165、#168和#166第二轮实际缓存命中，ZIP校验3–7ms | MERGED cad1423e3fb3f5bd87b54d10ede9460c011d6060；仅缓存原版ZIP，每次验证SHA256并重新解压、检查flac --version和metaflac，不信任任意解压缓存。 |
+| WinFsp MSI | #164 冷下载6.012s/MSI4.148s；#166第二轮暖校验0.551/0.640s，MSI4.121/4.184s，实挂全通过 | 同#164；每次校验官方原MSI SHA256，按原参数真实安装，拒绝需重启，绝不复用安装状态。 |
+| 工具调度 | #160 旧Go重叠162s/串行170s；#166旧Go重叠121s/前端重叠236s；#166新固定包同HEAD 5d48cc243968077f8c360d96d68cd00b4bae39be / CI47564733290 双暖包命中，Go重叠152s/前端重叠168s，Go test58/62s、archive52.960/57.841s，完整Windows验收通过 | KEEP 现有Go重叠，实验#160/#166关闭不合并；没有净收益支持切换。 |
+| Go 缓存 | #167 固定HEAD ffeaa32ca1d1372a71ea9ac19d57f710e51d2dc2，CI47564186778 联合暖142s、分离冷199s（建立缓存，非可比暖样本），同HEAD第2次分离双命中146s。联合setup-go25s；分离setup-go5s+模块恢复18s（137179065B）+编译恢复3s（62306549B）=26s，联合包198770794B。Go test51/47s，完整Windows验收通过 | KEEP 现有联合Go缓存，不合并分离配置，实验#167关闭；暖运行无净收益。 |
+
+W01 #158 先检查及独立计时已合并。W03 #161 迁移夹具、#162 备份夹具事务化通过三平台，#162 Windows141s，V24备份测试0.27s（#161 11.57s），archive37.200s；真实旧版升级、恢复、原件哈希及断言不变。#164 冷Windows147s、main冷174s（不同cache scope，main独立建立缓存），缓存原始发布包总约3.46MB。#165 Windows110s、两个包实际cache_hit=True，较原七样本中位190s少80s（42.1%），单次观测而非稳定收益或归因。#168 未应用#165分层的分支完整Windows171s，再次证明runner波动。
+
+上游发布校验依据：[WinFsp v2.2](https://github.com/winfsp/winfsp/releases/tag/v2.2)、[FLAC releases](https://github.com/xiph/flac/releases)，对应Chocolatey 2.2.26323/1.3.4 同版本校验值。手动交付禁用Go与原始包缓存，保留完整测试、原生挂载、候选包验证及漏洞扫描。五项优化工作均已执行、验证并形成裁决（3项采用，2项不采用），不意味着已经达到稳定150s/120s门槛。#165合并后main全量CI47564830623及业务#168合并整合CI47565001391需独立核查。W05过期CI取消不属于Owner本次指定五项，暂不改变。
