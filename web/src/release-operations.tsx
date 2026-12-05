@@ -151,7 +151,7 @@ function ArchiveLinks({ releaseID, done }: { releaseID: number; done: () => void
   const mutation = useMutation(refresh);
   const receipt = useLoad<TagReceipt>("/releases/" + releaseID + "/tag-import");
   return <Card title="档案归属（人工确认）">
-    <Paged<ArchiveLink> key={revision} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["关联 ID", "档案 ID", "声明范围", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.archive_id, v.coverage, v.confirmed_at, v.ended_at ?? "—", <div>{v.ended_at ? "历史" : <EndLink path={"/archive-release-links/" + v.id} done={refresh} />}<Button variant="outline" onClick={() => setHistoryLink(v.id)}>审核凭据 #{v.id}</Button></div>]} />
+    <Paged<ArchiveLink> key={revision} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["关联 ID", "档案 ID", "声明范围", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.archive_id, v.coverage, v.confirmed_at, v.ended_at ?? "—", <div>{v.ended_at ? <span>历史</span> : <EndLink path={"/archive-release-links/" + v.id} done={refresh} />}<Button variant="outline" onClick={() => setHistoryLink(v.id)}>审核凭据 #{v.id}</Button></div>]} />
     {historyLink !== null && <LocalMatchHistory key={historyLink + ":" + revision} linkID={historyLink} />}
     {receipt.data && <Button type="button" variant="outline" disabled={mutation.busy} onClick={() => setArchive(String(receipt.data!.archive_id))}>选择已审核录入档案 #{receipt.data.archive_id}</Button>}
     <details className="my-2"><summary>从登记档案选择</summary><Paged<Archive> path="/archives" id={v => v.id} headers={["档案", "名称", "操作"]} cells={v => [v.id, v.name, <Button variant="outline" disabled={mutation.busy} onClick={() => setArchive(String(v.id))}>选择档案</Button>]} /></details>
