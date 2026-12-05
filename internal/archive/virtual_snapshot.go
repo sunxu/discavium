@@ -65,6 +65,7 @@ type VirtualSnapshot struct {
 	id         string
 	store      *Store
 	releaseIDs []int64
+	maxTracks  int
 	states     []virtualSnapshotState
 	files      []VirtualFile
 	issues     []VirtualIssue
@@ -111,8 +112,8 @@ func virtualReason(err error) string {
 	}
 }
 
-func normalizeVirtualReleases(ids []int64) ([]int64, error) {
-	if len(ids) == 0 || len(ids) > MaxVirtualSnapshotReleases {
+func normalizeVirtualReleases(ids []int64, maxReleases int) ([]int64, error) {
+	if len(ids) == 0 || len(ids) > maxReleases {
 		return nil, ErrInvalidReleaseData
 	}
 	out := slices.Clone(ids)
@@ -125,14 +126,14 @@ func normalizeVirtualReleases(ids []int64) ([]int64, error) {
 	return out, nil
 }
 
-func readVirtualSnapshotIDs(ctx context.Context, tx *sql.Tx, releases []int64) ([]int64, error) {
+func readVirtualSnapshotIDs(ctx context.Context, tx *sql.Tx, releases []int64, maxTracks int) ([]int64, error) {
 	ids := make([]int64, 0)
 	for _, releaseID := range releases {
 		var found int64
 		if err := tx.QueryRowContext(ctx, "SELECT id FROM release WHERE id=?", releaseID).Scan(&found); err != nil {
 			return nil, err
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT t.id FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE d.release_id=? ORDER BY t.id LIMIT ?", releaseID, MaxVirtualSnapshotTracks-len(ids)+1)
+		rows, err := tx.QueryContext(ctx, "SELECT t.id FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE d.release_id=? ORDER BY t.id LIMIT ?", releaseID, maxTracks-len(ids)+1)
 		if err != nil {
 			return nil, err
 		}
@@ -143,7 +144,7 @@ func readVirtualSnapshotIDs(ctx context.Context, tx *sql.Tx, releases []int64) (
 				return nil, err
 			}
 			ids = append(ids, id)
-			if len(ids) > MaxVirtualSnapshotTracks {
+			if len(ids) > maxTracks {
 				rows.Close()
 				return nil, ErrInvalidReleaseData
 			}
@@ -286,6 +287,14 @@ func (s *Store) virtualPlanBatch(ctx context.Context, ids []int64) ([]virtualPla
 // 不生成空文件或错误音频。逐轨短读/准备，最后一次有界一致性核对，
 // 不持有跨挂载生命周期的数据库事务。
 func (s *Store) PrepareVirtualSnapshot(ctx context.Context, releaseIDs []int64) (*VirtualSnapshot, error) {
+	return s.prepareVirtualSnapshot(ctx, releaseIDs, MaxVirtualSnapshotReleases, MaxVirtualSnapshotTracks)
+}
+
+// 内部有界实现供隔离容量测试复用；公开入口的限制不变，非运行时配置。
+func (s *Store) prepareVirtualSnapshot(ctx context.Context, releaseIDs []int64, maxReleases, maxTracks int) (*VirtualSnapshot, error) {
+	if maxReleases <= 0 || maxTracks <= 0 {
+		return nil, ErrInvalidReleaseData
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -295,7 +304,7 @@ func (s *Store) PrepareVirtualSnapshot(ctx context.Context, releaseIDs []int64) 
 	default:
 		return nil, ErrVirtualPreparationBusy
 	}
-	releases, err := normalizeVirtualReleases(releaseIDs)
+	releases, err := normalizeVirtualReleases(releaseIDs, maxReleases)
 	if err != nil {
 		return nil, err
 	}
@@ -303,13 +312,13 @@ func (s *Store) PrepareVirtualSnapshot(ctx context.Context, releaseIDs []int64) 
 	if err != nil {
 		return nil, err
 	}
-	ids, err := readVirtualSnapshotIDs(ctx, tx, releases)
+	ids, err := readVirtualSnapshotIDs(ctx, tx, releases, maxTracks)
 	tx.Rollback()
 	if err != nil {
 		return nil, err
 	}
 	v := &VirtualSnapshot{
-		store: s, releaseIDs: releases, states: make([]virtualSnapshotState, 0, len(ids)),
+		store: s, releaseIDs: releases, maxTracks: maxTracks, states: make([]virtualSnapshotState, 0, len(ids)),
 		files: make([]VirtualFile, 0), issues: make([]VirtualIssue, 0),
 		entries: make(map[string]frozenVirtualTrack), resources: newVirtualResources(s.virtualConfig),
 	}
@@ -390,7 +399,7 @@ func (v *VirtualSnapshot) Validate(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	ids, err := readVirtualSnapshotIDs(ctx, tx, v.releaseIDs)
+	ids, err := readVirtualSnapshotIDs(ctx, tx, v.releaseIDs, v.maxTracks)
 	if err != nil {
 		return err
 	}

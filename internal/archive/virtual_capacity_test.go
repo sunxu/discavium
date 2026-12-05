@@ -1,19 +1,24 @@
 package archive
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/sunxu/discavium/internal/flac"
 )
 
-// 仅测当前生产上限内的真实 Store 路径；复用一个合成音频源，
-// 不代表独立源文件、真实挂载或 100000 首容量验收。
+// 默认测生产上限内的 Store；显式规模模式使用同一内部有界实现和独立短合成源。
+// 不代表真实挂载、独立解码或 100000 首容量验收。
 func TestVirtualCapacityBaseline(t *testing.T) {
 	if os.Getenv("DISCAVIUM_TEST_CAPACITY") != "1" {
 		t.Skip("显式启用容量基线")
@@ -28,9 +33,17 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 	if detail {
 		cases = []scenario{{"shared", 1000, 1}, {"independent", 1000, 1000}}
 	}
+	scale := os.Getenv("DISCAVIUM_TEST_CAPACITY_SCALE")
+	if scale != "" {
+		if scale != "10000" || detail {
+			t.Fatal("规模模式仅允许10000且不能与详细探针同时启用")
+		}
+		cases = []scenario{{"scale10000", 10000, 10000}}
+	}
 	for _, scenario := range cases {
 		t.Run(scenario.name, func(t *testing.T) {
 			count := scenario.count
+			setupStart := time.Now()
 			ctx := context.Background()
 			root, data := t.TempDir(), t.TempDir()
 			raw := tagFixture(t, []string{"TITLE=baseline", "ALBUM=source"})
@@ -97,15 +110,25 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 					check(t, err)
 				}
 			}
+			prepare := s.PrepareVirtualSnapshot
+			if scale != "" {
+				if _, err := s.PrepareVirtualSnapshot(ctx, ids); !errors.Is(err, ErrInvalidReleaseData) {
+					t.Fatal("公开入口生产限制意外变化", err)
+				}
+				prepare = func(ctx context.Context, ids []int64) (*VirtualSnapshot, error) {
+					return s.prepareVirtualSnapshot(ctx, ids, 1000, 10000)
+				}
+				t.Logf("CAPACITY_SCALE_FIXTURE tracks=%d releases=%d sources=%d setup_ms=%d", count, len(ids), scenario.sources, time.Since(setupStart).Milliseconds())
+			}
 			runtime.GC()
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 			start := time.Now()
-			cold, err := s.PrepareVirtualSnapshot(ctx, ids)
+			cold, err := prepare(ctx, ids)
 			check(t, err)
 			coldTime := time.Since(start)
 			start = time.Now()
-			warm, err := s.PrepareVirtualSnapshot(ctx, ids)
+			warm, err := prepare(ctx, ids)
 			check(t, err)
 			warmTime := time.Since(start)
 			if cold.Stats().Ready != count || cold.Stats().Recomputed != count || warm.Stats().Ready != count || warm.Stats().Reused != count || cold.ID() != warm.ID() {
@@ -135,6 +158,9 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 			}
 			if warm.ResourceStats().ActiveHandles != 0 {
 				t.Fatal("句柄未释放")
+			}
+			if scale != "" {
+				measureCapacityScale(t, ctx, s, prepare, warm, ids, files, root, raw)
 			}
 			if detail {
 				measureCapacityPhases(t, ctx, s, warm, scenario.sources)
@@ -192,4 +218,101 @@ func measureCapacityPhases(t *testing.T, ctx context.Context, s *Store, snap *Vi
 	}
 	check(t, tx.Commit())
 	t.Logf("CAPACITY_PHASE_PROFILE tracks=%d sources=%d plan_ms=%d projection_ms=%d warm_attr_ms=%d site_probe_ms=%d metadata_probe_ms=%d cover_probe_ms=%d", len(files), sources, planTime.Milliseconds(), projectionTime.Milliseconds(), attrTime.Milliseconds(), siteTime.Milliseconds(), metadataTime.Milliseconds(), coverTime.Milliseconds())
+}
+
+// 规模断言沿用同一快照与属性路径；原件为短合成 FLAC 结构，
+// 比较压缩帧原字节而非声称独立解码通过。
+func measureCapacityScale(t *testing.T, ctx context.Context, s *Store, prepare func(context.Context, []int64) (*VirtualSnapshot, error), warm *VirtualSnapshot, ids []int64, sources []Entry, root string, raw []byte) {
+	t.Helper()
+	list := warm.Files()
+	if len(list) != len(sources) || len(warm.Issues()) != 0 {
+		t.Fatal("规模快照数量异常")
+	}
+	seen := make(map[int64]bool, len(list))
+	locations := make(map[int64]bool, len(list))
+	for i, f := range list {
+		if seen[f.TrackID] || locations[f.Source.LocationID] || i > 0 && list[i-1].Path >= f.Path {
+			t.Fatal("规模快照重复曲目、来源或路径")
+		}
+		seen[f.TrackID], locations[f.Source.LocationID] = true, true
+		got, ok := warm.Lookup(f.Path)
+		if !ok || got != f {
+			t.Fatal("规模快照索引不符")
+		}
+	}
+	for _, f := range sources {
+		if !locations[f.ID] {
+			t.Fatal("规模快照遗漏独立源")
+		}
+	}
+	sourceMeta, err := flac.Parse(bytes.NewReader(raw), int64(len(raw)))
+	check(t, err)
+	read := func(snapshot *VirtualSnapshot, f VirtualFile) []byte {
+		t.Helper()
+		v, err := snapshot.Open(ctx, f.Path)
+		check(t, err)
+		defer v.Close()
+		body, err := io.ReadAll(io.NewSectionReader(v, 0, v.Size()))
+		check(t, err)
+		m, err := flac.Parse(bytes.NewReader(body), int64(len(body)))
+		check(t, err)
+		if int64(len(body)) != f.Size || !bytes.Equal(body[m.FrameOffset:], raw[sourceMeta.FrameOffset:]) {
+			t.Fatal("规模抽样虚拟文件大小或压缩帧不符")
+		}
+		return body
+	}
+	start := time.Now()
+	for i := 0; i < 32; i++ {
+		read(warm, list[i*(len(list)-1)/31])
+	}
+	readTime := time.Since(start)
+	first := list[0]
+	before := read(warm, first)
+	release, err := s.Release(ctx, ids[0])
+	check(t, err)
+	release.Title += " changed"
+	check(t, s.UpdateRelease(ctx, release))
+	if err := warm.Validate(ctx); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("父级修改后旧快照仍可发布", err)
+	}
+	start = time.Now()
+	next, err := prepare(ctx, ids)
+	check(t, err)
+	refreshTime := time.Since(start)
+	if next.ID() == warm.ID() || next.Stats().Ready != len(list) || next.Stats().Recomputed != 10 || next.Stats().Reused != len(list)-10 {
+		t.Fatal("规模局部失效异常", next.Stats())
+	}
+	if !bytes.Equal(before, read(warm, first)) {
+		t.Fatal("旧快照内容受管理修改污染")
+	}
+	for _, f := range next.Files() {
+		if f.TrackID == first.TrackID {
+			if f.Path == first.Path || bytes.Equal(before, read(next, f)) {
+				t.Fatal("新快照未投影父级修改")
+			}
+			break
+		}
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := prepare(canceled, ids); !errors.Is(err, context.Canceled) {
+		t.Fatal("规模取消未生效", err)
+	}
+	if _, err := s.prepareVirtualSnapshot(ctx, ids, len(ids), len(list)-1); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("规模超限未拒绝", err)
+	}
+	for _, f := range sources {
+		body, err := os.ReadFile(filepath.Join(root, f.Path))
+		check(t, err)
+		if !bytes.Equal(body, raw) {
+			t.Fatal("原件内容变化")
+		}
+	}
+	for _, snapshot := range []*VirtualSnapshot{warm, next} {
+		stats := snapshot.ResourceStats()
+		if stats.ActiveHandles != 0 || stats.HeaderBytes != 0 {
+			t.Fatal("规模抽样句柄未归还", stats)
+		}
+	}
+	t.Logf("CAPACITY_SCALE_PASS tracks=%d releases=%d independent_sources=%d sampled_reads=32 sampled_ms=%d refresh_ms=%d recomputed=%d reused=%d old_snapshot=true source_bytes_unchanged=true limit_rejected=true canceled=true active=0", len(list), len(ids), len(sources), readTime.Milliseconds(), refreshTime.Milliseconds(), next.Stats().Recomputed, next.Stats().Reused)
 }
