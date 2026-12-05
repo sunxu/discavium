@@ -49,17 +49,17 @@ type Session interface {
 }
 
 type Status struct {
-	State       string                 `json:"state"`
-	Path        string                 `json:"path"`
-	ReleaseIDs  []int64                `json:"release_ids"`
-	Published   string                 `json:"published_snapshot"`
-	Pending     bool                   `json:"pending"`
-	Active      int                    `json:"active"`
-	LastError   string                 `json:"last_error,omitempty"`
-	CheckNeeded bool                   `json:"check_needed"`
-	Closing     bool                   `json:"closing"`
-	FileCount   int                    `json:"file_count"`
-	IssueCount  int                    `json:"issue_count"`
+	State       string  `json:"state"`
+	Path        string  `json:"path"`
+	ReleaseIDs  []int64 `json:"release_ids"`
+	Published   string  `json:"published_snapshot"`
+	Pending     bool    `json:"pending"`
+	Active      int     `json:"active"`
+	LastError   string  `json:"last_error,omitempty"`
+	CheckNeeded bool    `json:"check_needed"`
+	Closing     bool    `json:"closing"`
+	FileCount   int     `json:"file_count"`
+	IssueCount  int     `json:"issue_count"`
 }
 
 type Manager struct {
@@ -113,16 +113,31 @@ func (m *Manager) Status() Status {
 	return out
 }
 
-func (m *Manager) FilesPage(after int64, limit int) ([]archive.VirtualFile, error) {
-	m.mu.Lock(); defer m.mu.Unlock(); m.reconcile()
-	if m.status.State != "mounted" || m.previous == nil { return nil, ErrState }
+// 分页绑定已发布快照 ID；刷新期间立即拒绝，不等待长时间准备。
+func (m *Manager) FilesPage(snapshotID string, after int64, limit int) ([]archive.VirtualFile, error) {
+	if !m.mu.TryLock() {
+		return nil, ErrBusy
+	}
+	defer m.mu.Unlock()
+	m.reconcile()
+	if m.status.State != "mounted" || m.previous == nil || m.status.Published != snapshotID {
+		return nil, ErrState
+	}
 	return m.previous.FilesPage(after, limit), nil
 }
-func (m *Manager) IssuesPage(after int64, limit int) ([]archive.VirtualIssue, error) {
-	m.mu.Lock(); defer m.mu.Unlock(); m.reconcile()
-	if m.status.State != "mounted" || m.previous == nil { return nil, ErrState }
+
+func (m *Manager) IssuesPage(snapshotID string, after int64, limit int) ([]archive.VirtualIssue, error) {
+	if !m.mu.TryLock() {
+		return nil, ErrBusy
+	}
+	defer m.mu.Unlock()
+	m.reconcile()
+	if m.status.State != "mounted" || m.previous == nil || m.status.Published != snapshotID {
+		return nil, ErrState
+	}
 	return m.previous.IssuesPage(after, limit), nil
 }
+
 func (m *Manager) fail(err error) error {
 	m.status.LastError = err.Error()
 	return err
