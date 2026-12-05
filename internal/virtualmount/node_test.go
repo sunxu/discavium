@@ -119,3 +119,37 @@ func TestGateActivity(t *testing.T) {
 		t.Fatal("释放后无法排空", got)
 	}
 }
+
+func TestDirectoryDrainRejectsOperations(t *testing.T) {
+	ctx := context.Background()
+	g := new(Gate)
+	root, err := buildTree(treeFixture{files: []archive.VirtualFile{{Path: "album/track.flac", Size: 1}}}, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _, errno := root.OpendirHandle(ctx, 0)
+	if errno != 0 {
+		t.Fatal(errno)
+	}
+	d := h.(*dirHandle)
+	defer d.Releasedir(ctx, 0)
+	if g.drain() || !g.drainForUnmount(true) {
+		t.Fatal("目录排空策略异常")
+	}
+	if _, errno := d.Readdirent(ctx); errno != syscall.EBUSY {
+		t.Fatal("排空时接受目录读取", errno)
+	}
+	if errno := d.Seekdir(ctx, 0); errno != syscall.EBUSY {
+		t.Fatal("排空时接受目录定位", errno)
+	}
+	if _, _, errno := root.OpendirHandle(ctx, 0); errno != syscall.EBUSY {
+		t.Fatal("排空时接受目录打开", errno)
+	}
+	g.resume()
+	if _, errno := d.Readdirent(ctx); errno != 0 {
+		t.Fatal("恢复后目录不可读", errno)
+	}
+	if errno := d.Seekdir(ctx, 0); errno != 0 {
+		t.Fatal("恢复后目录不可定位", errno)
+	}
+}

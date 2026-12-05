@@ -214,16 +214,22 @@ func (n *node) OpendirHandle(_ context.Context, flags uint32) (gofs.FileHandle, 
 	if !ok {
 		return nil, 0, syscall.EBUSY
 	}
-	return &dirHandle{entries: n.entries, release: release}, 0, 0
+	return &dirHandle{entries: n.entries, gate: n.tree.gate, release: release}, 0, 0
 }
 
 type dirHandle struct {
 	entries []fuse.DirEntry
 	offset  uint64
+	gate    *Gate
 	release func()
 }
 
 func (d *dirHandle) Readdirent(context.Context) (*fuse.DirEntry, syscall.Errno) {
+	release, ok := d.gate.Acquire()
+	if !ok {
+		return nil, syscall.EBUSY
+	}
+	defer release()
 	if d.offset >= uint64(len(d.entries)) {
 		return nil, 0
 	}
@@ -234,6 +240,11 @@ func (d *dirHandle) Readdirent(context.Context) (*fuse.DirEntry, syscall.Errno) 
 }
 
 func (d *dirHandle) Seekdir(_ context.Context, off uint64) syscall.Errno {
+	release, ok := d.gate.Acquire()
+	if !ok {
+		return syscall.EBUSY
+	}
+	defer release()
 	if off > uint64(len(d.entries)) {
 		return syscall.EINVAL
 	}

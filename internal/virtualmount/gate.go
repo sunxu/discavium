@@ -59,9 +59,15 @@ func (g *Gate) activityLocked() GateActivity {
 }
 
 func (g *Gate) drain() bool {
+	return g.drainForUnmount(false)
+}
+
+// 仅由明确支持系统目录占用判定的会话启用；不减少或清零任何计数。
+func (g *Gate) drainForUnmount(directoryByOS bool) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.draining || g.activityLocked().total() != 0 {
+	a := g.activityLocked()
+	if g.draining || a.Operations != 0 || a.FileHandles != 0 || (!directoryByOS && a.DirectoryHandles != 0) {
 		return false
 	}
 	g.draining = true

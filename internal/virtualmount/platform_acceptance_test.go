@@ -243,11 +243,31 @@ func TestRealMountAcceptance(t *testing.T) {
 	if got := m.Diagnostics(); got.Activity.DirectoryHandles < 1 {
 		t.Fatalf("目录句柄分类缺失: %+v", got.Activity)
 	}
-	if err = m.Refresh(ctx); !errors.Is(err, ErrBusy) {
-		t.Fatal("目录句柄没有阻止刷新", err)
+	if err = m.Refresh(ctx); !errors.Is(err, ErrBusy) || m.Status().Published != snapshot.ID() {
+		t.Fatal("真实目录句柄没有阻止刷新或旧会话未保留", err)
+	}
+	if !bytes.Equal(read(), expected) {
+		t.Fatal("目录忙碌后旧会话不可读")
 	}
 	must(dir.Close())
-	must(waitDrain(m.Refresh))
+	if runtime.GOOS == "darwin" {
+		// 模拟已关闭真实 FD 但未到达 Releasedir 的目录引用。
+		// 保留计数，真实调用正常系统卸载；不注入假卸载成功。
+		oldGate := m.gate
+		release, ok := oldGate.acquire(gateDirectory)
+		if !ok {
+			t.Fatal("无法模拟残留目录引用")
+		}
+		defer release()
+		must(waitDrain(m.Refresh))
+		if oldGate.Activity().DirectoryHandles < 1 {
+			t.Fatal("旧目录引用被提前清零")
+		}
+		release()
+		t.Log("E04_FSKIT_DIRECTORY_DRAIN_PASS real_fd_busy=true old_snapshot_preserved=true residual_directory_refresh=true")
+	} else {
+		must(waitDrain(m.Refresh))
+	}
 	newStatus := m.Status()
 	if newStatus.State != "mounted" || newStatus.Published == snapshot.ID() || newStatus.Pending {
 		t.Fatal(newStatus)

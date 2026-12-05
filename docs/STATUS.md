@@ -237,3 +237,5 @@ Owner 于 2026-12-04 指示按剩余工程选型及领域模型细化建议推�
 
 - PR #95 最终提交 d42ec28058c8，CI 47483136322 成功，已合并（f6ddcb317ef6）。Owner 另明确授权一张已完成做种的 15 轨 FLAC 样本，独立管理库通过 CLI 批量归组及 HTTP 录入、固定版本关联、标题编辑、快照与真实挂载；tracks=15 ready=15 unavailable=0。Navidrome 本机原生服务截图显示管理标题、15 首、59:21、344.78 MB；Owner 确认播放/跳转/切歌正常、BT 做种未出现异常。未附 Navidrome 版本及独立实例实际配置、实际上传、原件最终哈希、完整播放时长证据；封面及标签清理后刷新未通过。
 - E04 真实使用阻塞：刷新返回 409，挂载层 active=1，retained_snapshot_resources.active_handles=0、header/image bytes=0、running_scans=0、snapshot_preparing=false，Owner 回传 lsof 无输出、Navidrome 停止后仍 active=1，pending=true。疑似目录生命周期或短操作未释放；未证明根因，禁止清零计数、绕过栅栏、强制卸载。本增量只区分音频/目录/临时操作计数并新增有界反复目录枚举真实回归，保持原 drain 语义，待 CI 与 macOS 本机专项证据；现存旧实例不具备新增诊断字段。E04 安全刷新 HOLD，整体 HOLD。
+
+- PR #96 分类诊断版 d4edea854579：Owner 本机真实目录枚举 20 轮 PASS（active=0）、E03/D03 PASS（0.79 s）；复用原验收管理库与真实 Navidrome 后，停止播放及退出均为 operations=0/file_handles=0/directory_handles=1，音频资源为零。Finder 曾正常推出；Owner 后续非强制系统调用对照：持有真实目录 FD 返回 EBUSY=16，关闭 FD 后仍有 1 个目录引用却正常卸载成功。直接阻塞已定位为 FSKit 目录引用作为最终判据的误判，未证明具体上游回调缺陷。最小平台修复与回归见 E04 §3.3；Linux/Windows 保护不变，待新提交 CI、真实 macOS 实挂及同一 Navidrome 场景复验。此前 Windows CI 两次依赖下载 HTTP 503，不计为代码测试失败也不视为通过。

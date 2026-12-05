@@ -63,7 +63,9 @@ DISCAVIUM_ACCEPT_ROOTS="$DISCAVIUM_ACCEPT_ROOT:/absolute/authorized/second/album
 
 Owner 回传 15 首全部挂载、Navidrome 识别虚拟标题与 15 首、59:21、344.78 MB，播放/跳转/切歌正常，BT 任务无异常。版本、实际实例隔离配置、上传流量与最终 SHA-256 尚未取证。管理标签修改后正常刷新返回 409；Navidrome 退出后 active=1 不释放，音频资源为零，lsof 无输出。不能据此认定 FSKit 泄漏或外部引用不存在。
 
-保持旧会话与预约，不清零、不强制卸载。新增 diagnostics.mount.activity 分类计数（operations、file_handles、directory_handles），总 active 为同锁分类之和；任何非零仍拒绝排空。先用独立临时 fixture 执行真实挂载测试，重复枚举目录后检查 E04_DIRECTORY_LIFECYCLE_PASS 或 HOLD 分类输出；旧实例不能热更新诊断。仅在可安全正常卸载及明确现场授权后才换用新版本；若未复现，保持 HOLD，并使用独立测试环境重现 Navidrome 访问，不重复导入原有管理库。
+分类诊断版在本机真实目录枚举 20 轮、D03/E03 通过；复用原验收管理库与 Navidrome 后，停止播放及退出实例均复现 operations=0、file_handles=0、directory_handles=1。Owner 进一步在同一隔离挂载上调用非强制 unmount(path, 0)：真实目录 FD 持有时 errno=16 EBUSY；关闭 FD 后仍残留 1 个目录引用，但系统正常卸载成功。证明本次目录计数不足以区分实际占用；未证明 FSKit 或 go-fuse 的底层通知缺陷。
+
+最小修复限定 macOS FSKit 平台会话：排空仍原子拒绝新打开与临时操作；文件句柄或临时操作非零仍拒绝；仅剩目录引用时交给非强制系统卸载判定，EBUSY 保留旧会话并恢复访问，成功且旧服务确认停止后才发布新快照/释放预约；超时仍 uncertain。目录枚举及定位也受临时操作栅栏。Linux/Windows 仍拒绝全部活动引用。不清零、不强制卸载、不新增依赖或管理接口。真实回归需核实 E04_FSKIT_DIRECTORY_DRAIN_PASS、D03/E03 及实际 Navidrome 停止后刷新与原件 SHA-256；现阶段修复未验收，E04 HOLD。
 
 ## 4. 实际备份与资源
 
