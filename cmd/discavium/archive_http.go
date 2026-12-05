@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -10,6 +12,22 @@ import (
 )
 
 func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
+	mux.HandleFunc("GET /api/archives/ungrouped-files", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		var storageID int64
+		dir := q.Get("dir")
+		if q.Has("storage_id") || q.Has("dir") {
+			id, err := strconv.ParseInt(q.Get("storage_id"), 10, 64)
+			if err != nil || id <= 0 || !fs.ValidPath(dir) {
+				http.Error(w, "storage_id 或 dir 无效", http.StatusBadRequest)
+				return
+			}
+			storageID = id
+		}
+		servePage(w, r, func(ctx context.Context, after int64, limit int) ([]archive.Entry, error) {
+			return s.ListUngrouped(ctx, storageID, dir, after, limit)
+		})
+	})
 	mux.HandleFunc("POST /api/archives", func(w http.ResponseWriter, r *http.Request) {
 		var req *struct {
 			Name string `json:"name"`
