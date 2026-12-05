@@ -76,6 +76,12 @@ jobs:
           DISCAVIUM_TEST_MOUNT: '1'
         run: go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestRealMountAcceptance$'
 
+      - name: C3 真实挂载容量有限回归（32首）
+        if: runner.os != 'macOS'
+        env:
+          DISCAVIUM_TEST_REAL_CAPACITY: smoke
+        run: go test -mod=readonly -count=1 -v -timeout 5m ./cmd/discavium -run '^TestRealMountCapacity$'
+
       - name: 第二阶段真实浏览器回归
         if: runner.os == 'Linux'
         run: |
