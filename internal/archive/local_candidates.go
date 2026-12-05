@@ -14,13 +14,15 @@ type LocalFieldEvidence struct {
 }
 
 type LocalTrackEvidence struct {
-	Source   TagSource `json:"source"`
-	Disc     *int64    `json:"disc"`
-	Track    *int64    `json:"track"`
-	TrackID  *int64    `json:"track_id"`
-	Title    string    `json:"title_state"`
-	State    string    `json:"state"`
-	Observed string    `json:"observation_state"`
+	Source      TagSource `json:"source"`
+	Disc        *int64    `json:"disc"`
+	Track       *int64    `json:"track"`
+	TrackID     *int64    `json:"track_id"`
+	Title       string    `json:"title_state"`
+	SourceTitle TagField  `json:"source_title"`
+	TargetTitle *string   `json:"target_title"`
+	State       string    `json:"state"`
+	Observed    string    `json:"observation_state"`
 }
 
 type LocalReleaseCandidate struct {
@@ -174,7 +176,7 @@ func (s *Store) compareLocalStructure(ctx context.Context, preview ArchiveTagPre
 		}
 	}
 	for _, source := range preview.Tracks {
-		row := LocalTrackEvidence{Source: source.Source, Disc: source.Disc.Number, Track: source.Track.Number, State: "unknown", Title: "unknown", Observed: source.Observation}
+		row := LocalTrackEvidence{Source: source.Source, Disc: source.Disc.Number, Track: source.Track.Number, State: "unknown", Title: "unknown", SourceTitle: source.Fields["TITLE"], Observed: source.Observation}
 		if source.Duplicate {
 			row.State = "ambiguous"
 		} else if source.Disc.Number != nil && source.Track.Number != nil {
@@ -185,6 +187,7 @@ func (s *Store) compareLocalStructure(ctx context.Context, preview ArchiveTagPre
 			case len(tracks) == 1:
 				row.State = "position_equal"
 				row.TrackID = &tracks[0].ID
+				row.TargetTitle = tracks[0].Title
 				row.Title = localField("TITLE", source.Fields["TITLE"], localOptional(tracks[0].Title)).State
 				candidate.MatchedTracks++
 			case !unknownTarget && candidate.KnownTracks > 0:
