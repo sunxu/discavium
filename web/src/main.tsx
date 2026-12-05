@@ -2,9 +2,9 @@ import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
-import type { Archive, FileEntry, Release } from "./api";
+import type { Archive, FileEntry, Release, TagField, TagNumber } from "./api";
 import { Button, Card, Input } from "./ui";
-import { Field, Paged, Status, useLoad } from "./common";
+import { Field, Paged, Status, Table, useLoad } from "./common";
 import { ReleaseOperations, IdentityManagement } from "./release-operations";
 import { TagReviewWorkflow } from "./tag-review";
 import { MetadataPanel } from "./metadata-panel";
@@ -20,11 +20,39 @@ function Overview() {
   const health = useLoad<{ status: string }>("/health");
   return <div className="space-y-4"><Card title="管理服务"><Status error={health.error} loading={!health.data} />{health.data && <p>服务状态：{health.data.status}</p>}<p className="mt-3 text-sm text-muted-foreground">原始档案与发行资料独立管理。关联和标签录入必须由用户确认；登记观察不保证现场可播放。</p></Card><CollectionOverview /></div>;
 }
+type UngroupedEvidence = { file: FileEntry; fields: Record<string, TagField> | null; disc: TagNumber; track: TagNumber; duplicate_position: boolean; tag_state: string };
+function evidenceField(field?: TagField) {
+  return !field || field.state === "missing" ? "未知" : field.state + " " + JSON.stringify(field.values);
+}
 function UngroupedPreview() {
   const storages = useLoad<{ id: number; root_path: string }[]>("/storages");
   const [storage, setStorage] = useState("");
   const [dir, setDir] = useState(".");
   const [filter, setFilter] = useState("");
+  const [chosen, setChosen] = useState<Map<number, FileEntry>>(() => new Map());
+  const [evidence, setEvidence] = useState<UngroupedEvidence[]>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef(false);
+  function toggle(file: FileEntry) {
+    if (pending.current) return;
+    setEvidence(undefined); setError("");
+    setChosen(old => {
+      const next = new Map(old);
+      if (next.has(file.original_file_id)) next.delete(file.original_file_id);
+      else if (next.size < 50) next.set(file.original_file_id, file);
+      return next;
+    });
+  }
+  async function inspect() {
+    if (pending.current || !chosen.size) return;
+    pending.current = true; setBusy(true); setError(""); setEvidence(undefined);
+    try {
+      const sources = Array.from(chosen.values(), v => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id }));
+      setEvidence(await api<UngroupedEvidence[]>("/archives/ungrouped-preview", "POST", { sources }));
+    } catch (e) { setError(String(e) + "；请刷新登记记录并重新选择。"); }
+    finally { pending.current = false; setBusy(false); }
+  }
   function preview(storageID: string, relativeDir: string) {
     setStorage(storageID);
     setDir(relativeDir);
@@ -38,7 +66,12 @@ function UngroupedPreview() {
       <Field label="候选相对目录"><Input value={dir} disabled={!storage} onChange={e => setDir(e.target.value)} /></Field>
       <Button type="submit" variant="outline" disabled={!!storage && !dir}>预览未归组文件</Button>
     </form>
-    <Paged<FileEntry> key={filter} path={"/archives/ungrouped-files" + filter} id={v => v.location_id} headers={["存储", "文件", "版本", "路径", "观察", "候选范围"]} cells={v => [v.storage_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button type="button" variant="outline" onClick={() => preview(String(v.storage_id), v.relative_path.slice(0, Math.max(0, v.relative_path.lastIndexOf("/"))) || ".")}>预览所在目录</Button>]} />
+    <Paged<FileEntry> key={filter} path={"/archives/ungrouped-files" + filter} id={v => v.location_id} headers={["存储", "文件", "版本", "路径", "观察", "候选范围", "选择"]} cells={v => [v.storage_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button type="button" variant="outline" onClick={() => preview(String(v.storage_id), v.relative_path.slice(0, Math.max(0, v.relative_path.lastIndexOf("/"))) || ".")}>预览所在目录</Button>, <input type="checkbox" aria-label={"候选原始文件 #" + v.original_file_id} checked={chosen.has(v.original_file_id)} disabled={busy || (!chosen.has(v.original_file_id) && chosen.size >= 50)} onChange={() => toggle(v)} />]} />
+    <h3 className="my-2 font-medium">待审核候选成员（{chosen.size}/50）</h3>
+    <Table headers={["文件", "版本", "存储", "路径", "操作"]} rows={Array.from(chosen.values(), v => [v.original_file_id, v.version_id, v.storage_id, v.relative_path, <Button variant="outline" disabled={busy} onClick={() => toggle(v)}>移除候选</Button>])} />
+    <div className="mt-3 flex gap-2"><Button disabled={busy || !chosen.size} onClick={() => void inspect()}>比较候选标签与碟轨</Button><Button variant="outline" disabled={busy || !chosen.size} onClick={() => { setChosen(new Map()); setEvidence(undefined); setError(""); }}>清空候选</Button></div>
+    <Status error={error} loading={busy} />
+    {evidence && <><h3 className="my-2 font-medium">候选证据（仅登记版本）</h3><p className="text-sm text-muted-foreground">逐项比较原始标签，缺失不补猜；重复碟轨位置只是冲突提示，非自动拆分或归属。候选集合不证明完整档案或现场可读。</p><Table headers={["路径", "观察", "专辑", "专辑艺术家", "标题", "碟号", "轨号", "提示"]} rows={evidence.map(v => [v.file.relative_path, v.file.observation_state, evidenceField(v.fields?.ALBUM), evidenceField(v.fields?.ALBUMARTIST), evidenceField(v.fields?.TITLE), evidenceField(v.fields?.DISCNUMBER), evidenceField(v.fields?.TRACKNUMBER), v.tag_state !== "parsed" ? "无可用 FLAC 标签" : v.duplicate_position ? "重复碟轨位置" : v.disc.number === null || v.track.number === null ? "碟轨位置未知" : "有明确碟轨编号"])} /></>}
   </Card>;
 }
 
