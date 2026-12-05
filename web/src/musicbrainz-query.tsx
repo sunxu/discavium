@@ -50,7 +50,7 @@ function credits(r: Release) {
   return r["artist-credit"]?.map(v => (v.name ?? v.artist.name) + (v.joinphrase ?? "")).join("") || "未知";
 }
 
-export function MusicBrainzQuery({ openRelease }: { openRelease: (id: number) => void }) {
+export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void }) {
   const status = useLoad<SourceStatus>("/musicbrainz/status");
   const [contact, setContact] = useState("");
   const [query, setQuery] = useState<Query>({ title: "", artist: "", catalog: "", barcode: "", offset: 0 });
@@ -144,6 +144,7 @@ export function MusicBrainzQuery({ openRelease }: { openRelease: (id: number) =>
       <Table headers={["字段", "来源值"]} rows={[["发行 MBID", detail.value.id], ["发行组", detail.value["release-group"] ? detail.value["release-group"].title + " / " + detail.value["release-group"].id : "未知"], ["艺术家", credits(detail.value)], ["日期/地区", (detail.value.date ?? "未知") + " / " + (detail.value.country ?? "未知")], ["条码", detail.value.barcode ?? "未知"], ["厂牌/目录号", detail.value["label-info"]?.map(v => (v.label?.name ?? "未知") + " / " + (v["catalog-number"] ?? "未知")).join("；") || "未知"]]} />
       <p className="text-sm">仅展示返回的结构，缺失或部分数据不证明缺轨、完整性或本地持有。</p>
       {(detail.value.media ?? []).map((m, i) => <div key={i}><h4 className="font-medium">碟 {m.position ?? "未知"} · {m.format ?? "未知"} · 返回 {(m.tracks ?? []).length} / {m["track-count"] ?? "未知"}</h4><Table headers={["位置/原始轨号", "标题", "时长(ms)", "Track MBID", "Recording MBID"]} rows={(m.tracks ?? []).map(t => [(t.position ?? "未知") + " / " + (t.number ?? "未知"), t.title ?? "未知", t.length ?? "未知", t.id, t.recording?.id ?? "未知"])} /></div>)}
+      {selectedReleaseID !== null && <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => selectBinding(detail.value.id)}>将此 MBID 送入本地发行 #{selectedReleaseID} 身份审核</Button>}
       <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setPreview(undefined); void perform<ImportPreview>("import-preview", { id: detail.value.id }, v => { if (v.source.id !== detail.value.id) { setError("来源预览不匹配"); return; } setPreview(v); }); }}>预览新发行资料导入</Button>
       {preview && <div className="space-y-2 border border-border p-3">
         <h4 className="font-medium">待审核的新发行资料</h4>
