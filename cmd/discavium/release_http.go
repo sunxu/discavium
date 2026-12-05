@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/sunxu/discavium/internal/archive"
 	"modernc.org/sqlite"
@@ -149,6 +150,19 @@ func registerEntity[T any](mux *http.ServeMux, path string, list func(context.Co
 	})
 }
 
+func registerNamedSearch[T any](mux *http.ServeMux, path string, search func(context.Context, string, int64, int) ([]T, error)) {
+	mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		if len(q) > 4096 {
+			http.Error(w, "搜索条件过长", http.StatusBadRequest)
+			return
+		}
+		servePage(w, r, func(ctx context.Context, after int64, limit int) ([]T, error) {
+			return search(ctx, q, after, limit)
+		})
+	})
+}
+
 func registerChildList[T any](mux *http.ServeMux, path string, list func(context.Context, int64, int64, int) ([]T, error)) {
 	mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
@@ -197,14 +211,16 @@ func registerReleaseRoutes(mux *http.ServeMux, s *archive.Store) {
 	registerMetadataRoutes(mux, s)
 	registerCoverRoutes(mux, s)
 	registerCollectionRoutes(mux, s)
-	registerEntity(mux, "/api/artists", s.Artists, s.Artist, s.CreateArtist, s.UpdateArtist, func(v *archive.Artist, id int64) bool {
+	registerNamedSearch(mux, "/api/artists", s.SearchArtists)
+	registerEntity(mux, "/api/artists", nil, s.Artist, s.CreateArtist, s.UpdateArtist, func(v *archive.Artist, id int64) bool {
 		if v.ID != 0 && v.ID != id {
 			return false
 		}
 		v.ID = id
 		return true
 	})
-	registerEntity(mux, "/api/release-groups", s.ReleaseGroups, s.ReleaseGroup, s.CreateReleaseGroup, s.UpdateReleaseGroup, func(v *archive.ReleaseGroup, id int64) bool {
+	registerNamedSearch(mux, "/api/release-groups", s.SearchReleaseGroups)
+	registerEntity(mux, "/api/release-groups", nil, s.ReleaseGroup, s.CreateReleaseGroup, s.UpdateReleaseGroup, func(v *archive.ReleaseGroup, id int64) bool {
 		if v.ID != 0 && v.ID != id {
 			return false
 		}
@@ -232,7 +248,8 @@ func registerReleaseRoutes(mux *http.ServeMux, s *archive.Store) {
 		v.ID = id
 		return true
 	})
-	registerEntity(mux, "/api/recordings", s.Recordings, s.Recording, s.CreateRecording, s.UpdateRecording, func(v *archive.Recording, id int64) bool {
+	registerNamedSearch(mux, "/api/recordings", s.SearchRecordings)
+	registerEntity(mux, "/api/recordings", nil, s.Recording, s.CreateRecording, s.UpdateRecording, func(v *archive.Recording, id int64) bool {
 		if v.ID != 0 && v.ID != id {
 			return false
 		}

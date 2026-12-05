@@ -279,3 +279,62 @@ func TestAssociationHTTP(t *testing.T) {
 		t.Fatal("管理请求修改原件", err)
 	}
 }
+
+func TestNamedIdentitySearchHTTP(t *testing.T) {
+	s, err := archive.Open(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	mux := http.NewServeMux()
+	registerReleaseRoutes(mux, s)
+	h := localAPIHandler(mux, "localhost:18590", "localhost:18590")
+	req := func(method, path, body string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Host = "localhost:18590"
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Discavium-Write", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s: %d != %d: %s", path, w.Code, want, w.Body.String())
+		}
+		return w
+	}
+	for _, v := range []struct{ path, field string }{
+		{"/api/artists", "name"},
+		{"/api/release-groups", "title"},
+		{"/api/recordings", "title"},
+	} {
+		for _, name := range []string{"Other", "Same % Name", "Same % Name", "Same X Name"} {
+			req("POST", v.path, fmt.Sprintf("{%q:%q}", v.field, name), 201)
+		}
+		read := func(query string) []struct {
+			ID int64 `json:"id"`
+		} {
+			t.Helper()
+			w := req("GET", v.path+query, "", 200)
+			var rows []struct {
+				ID int64 `json:"id"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil {
+				t.Fatal(err)
+			}
+			return rows
+		}
+		all := read("")
+		first := read("?q=same%20%25&limit=1")
+		if len(all) != 4 || len(first) != 1 || first[0].ID != all[1].ID {
+			t.Fatal("搜索或兼容列表错误", all, first)
+		}
+		next := read(fmt.Sprintf("?q=same%%20%%25&after=%d", first[0].ID))
+		if len(next) != 1 || next[0].ID != all[2].ID {
+			t.Fatal("同名身份合并、通配符误匹配或分页错误", next)
+		}
+		if len(read("?q=absent")) != 0 {
+			t.Fatal("无匹配未返回空数组")
+		}
+		req("GET", v.path+"?q="+strings.Repeat("x", 4097), "", 400)
+	}
+}

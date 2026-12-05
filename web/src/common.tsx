@@ -26,7 +26,7 @@ export function Paged<T>({ path, id, headers, cells }: { path: string; id: (v: T
   const [history, setHistory] = useState([0]);
   const after = history[history.length - 1];
   const result = useLoad<T[]>(path + (path.includes("?") ? "&" : "?") + "limit=50&after=" + after);
-  return <><Status error={result.error} loading={!result.data} />{result.data && <Table headers={headers} rows={result.data.map(cells)} />}<div className="mt-3 flex gap-2"><Button variant="outline" disabled={history.length === 1 || !result.data} onClick={() => setHistory(v => v.slice(0, -1))}>上一页</Button><Button variant="outline" disabled={!result.data || result.data.length < 50} onClick={() => { const list = result.data; if (list?.length) setHistory(v => [...v, id(list[list.length - 1])]); }}>下一页</Button><Button variant="outline" onClick={result.reload}>刷新</Button></div></>;
+  return <><Status error={result.error} loading={!result.data} />{result.data && <Table headers={headers} rows={result.data.map(cells)} />}<div className="mt-3 flex gap-2"><Button type="button" variant="outline" disabled={history.length === 1 || !result.data} onClick={() => setHistory(v => v.slice(0, -1))}>上一页</Button><Button type="button" variant="outline" disabled={!result.data || result.data.length < 50} onClick={() => { const list = result.data; if (list?.length) setHistory(v => [...v, id(list[list.length - 1])]); }}>下一页</Button><Button type="button" variant="outline" onClick={result.reload}>刷新</Button></div></>;
 }
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="block space-y-1 text-sm font-medium"><span>{label}</span>{children}</label>;
