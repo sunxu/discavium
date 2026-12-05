@@ -62,6 +62,69 @@ func registerMusicBrainzImportRoutes(mux *http.ServeMux, source cachedMusicBrain
 		}
 		writeJSON(w, out)
 	})
+	// 只读比较与明确采用复用同一受控会话；不接受浏览器自报来源值。
+	mux.HandleFunc("POST /api/musicbrainz/field-preview", func(w http.ResponseWriter, r *http.Request) {
+		var input *struct {
+			ReleaseID   int64  `json:"release_id"`
+			ReleaseMBID string `json:"release_mbid"`
+		}
+		if !decodeManagementJSONLimit(w, r, &input, 1024) {
+			return
+		}
+		if input == nil || input.ReleaseID <= 0 {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		var out archive.MusicBrainzFieldPreview
+		err := source.WithCachedDetail(r.Context(), input.ReleaseMBID, func(detail musicbrainz.SourceResult[musicbrainz.Release]) error {
+			var e error
+			out, e = s.PreviewMusicBrainzFields(r.Context(), input.ReleaseID, detail)
+			return e
+		})
+		if err != nil {
+			musicBrainzImportError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("POST /api/musicbrainz/field-confirm", func(w http.ResponseWriter, r *http.Request) {
+		var input *struct {
+			ReleaseID int64 `json:"release_id"`
+			archive.ReviewedMusicBrainzFields
+		}
+		if !decodeManagementJSONLimit(w, r, &input, 4096) {
+			return
+		}
+		if input == nil || input.ReleaseID <= 0 {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		out, err := s.ConfirmMusicBrainzFields(r.Context(), input.ReleaseID, input.ReviewedMusicBrainzFields, nil)
+		if errors.Is(err, archive.ErrReleaseConflict) {
+			err = source.WithCachedDetail(r.Context(), input.ReleaseMBID, func(detail musicbrainz.SourceResult[musicbrainz.Release]) error {
+				var e error
+				out, e = s.ConfirmMusicBrainzFields(r.Context(), input.ReleaseID, input.ReviewedMusicBrainzFields, &detail)
+				return e
+			})
+		}
+		if err != nil {
+			musicBrainzImportError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("GET /api/releases/{id}/musicbrainz-fields/{key}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		out, err := s.MusicBrainzFieldAdoptionReceipt(r.Context(), id, r.PathValue("key"))
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
 	mux.HandleFunc("GET /api/releases/{id}/musicbrainz-import", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {
