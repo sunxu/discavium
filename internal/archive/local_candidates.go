@@ -37,6 +37,7 @@ type LocalReleaseCandidate struct {
 	MatchedTracks  int                  `json:"matched_tracks"`
 	StructureState string               `json:"structure_state"`
 	EvidenceKey    string               `json:"evidence_key"`
+	TargetDiscs    []localDiscEvidence  `json:"target_discs,omitempty"`
 }
 
 type LocalCandidatePreview struct {
@@ -154,6 +155,7 @@ func readLocalCandidate(ctx context.Context, tx *sql.Tx, preview ArchiveTagPrevi
 	}
 	sum := sha256.Sum256(raw)
 	candidate.EvidenceKey = hex.EncodeToString(sum[:])
+	candidate.TargetDiscs = structure
 	return candidate, nil
 }
 
