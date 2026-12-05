@@ -811,6 +811,76 @@ async function run() {
   assert.deepEqual(atomicSnapshot(), atomicBefore);
   assert.deepEqual(snapshot(), before);
   console.log("N01_ATOMIC_ARCHIVE_BROWSER_PASS explicit_confirmation=true lost_ack_replay=true page_reload=true one_archive=true source_unchanged=true");
+  // 使用独立合成目录，逐项审核：成功、明确拒绝、成功但响应丢失。
+  const batchRoot = path.join(tmp, "batch-original");
+  fs.mkdirSync(batchRoot);
+  for (const name of ["a.log", "b.log", "c.log"]) fs.writeFileSync(path.join(batchRoot, name), name);
+  const batchSourceSnapshot = () => fs.readdirSync(batchRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(batchRoot, name))).digest("hex")]);
+  const batchBefore = batchSourceSnapshot();
+  await button(page, "存储管理").click();
+  const batchStoragePanel = card(page, "存储状态");
+  await batchStoragePanel.getByLabel("授权根绝对路径").fill(batchRoot);
+  page.once("dialog", dialog => dialog.accept());
+  await button(batchStoragePanel, "授权登记并扫描").click();
+  await batchStoragePanel.getByText(/扫描完成：观察 3，未变化 0，新观察 3/).waitFor();
+  const batchFiles = await api("/archives/ungrouped-files");
+  assert.equal(batchFiles.length, 3);
+  await button(page, "原始档案").click();
+  await button(page, "查看未归组文件").click();
+  const archiveQueuePanel = card(page, "未归组文件预览");
+  for (const [i, name] of ["Batch First", "Batch Stale", "Batch Last"].entries()) {
+    const file = batchFiles[i];
+    const choice = archiveQueuePanel.getByLabel("候选原始文件 #" + file.original_file_id, { exact: true });
+    await choice.check();
+    await button(archiveQueuePanel, "比较候选标签与碟轨").click();
+    await archiveQueuePanel.getByLabel("审核后档案名称").fill(name);
+    await button(archiveQueuePanel, "加入多档案审核队列").click();
+    assert.equal(await choice.isDisabled(), true);
+  }
+  const beforeBatchArchives = (await api("/archives")).length;
+  // 另一明确管理操作先确认第二个文件，使其候选陈旧。既有接口不改写。
+  const staleResponse = await page.request.post(origin + "/api/archives/" + atomicReceipt.archive.id + "/members", { headers: { "X-Discavium-Write": "1" }, data: { original_file_ids: [batchFiles[1].original_file_id] } });
+  assert.equal(staleResponse.status(), 204);
+  let batchLastPayload, batchLastReceipt;
+  const batchRequests = [];
+  await page.route(atomicURL, async route => {
+    const payload = route.request().postDataJSON();
+    batchRequests.push(payload.name);
+    if (payload.name !== "Batch Last") { await route.continue(); return; }
+    batchLastPayload = payload;
+    const res = await route.fetch();
+    assert.equal(res.status(), 200);
+    batchLastReceipt = await res.json();
+    await route.abort();
+  });
+  page.once("dialog", dialog => dialog.dismiss());
+  await button(archiveQueuePanel, "确认整批建档").click();
+  assert.equal((await api("/archives")).length, beforeBatchArchives);
+  page.once("dialog", dialog => dialog.accept());
+  await button(archiveQueuePanel, "确认整批建档").click();
+  await archiveQueuePanel.getByRole("row").filter({ hasText: "Batch First" }).getByText("成功", { exact: true }).waitFor();
+  await archiveQueuePanel.getByRole("row").filter({ hasText: "Batch Stale" }).getByText("明确拒绝", { exact: true }).waitFor();
+  await eventually(async () => batchLastReceipt && (await api("/archives")).some(v => v.id === batchLastReceipt.archive.id), "批次末项丢失 ACK");
+  await eventually(async () => !(await button(archiveQueuePanel, "继续同一建档批次").isDisabled()), "批次暂停");
+  assert.deepEqual(batchRequests, ["Batch First", "Batch Stale", "Batch Last"]);
+  assert.equal((await api("/archives")).length, beforeBatchArchives + 2);
+  await page.unroute(atomicURL);
+  await page.reload();
+  await button(page, "原始档案").click();
+  const resumedQueue = card(page, "未归组文件预览");
+  await resumedQueue.getByRole("row").filter({ hasText: "Batch Last" }).getByText("结果未知", { exact: true }).waitFor();
+  const batchReplay = [];
+  await page.route(atomicURL, async route => { batchReplay.push(route.request().postDataJSON()); await route.continue(); });
+  await button(resumedQueue, "继续同一建档批次").click();
+  await resumedQueue.getByRole("row").filter({ hasText: "Batch Last" }).getByText("成功", { exact: true }).waitFor();
+  assert.deepEqual(batchReplay, [batchLastPayload]);
+  await page.unroute(atomicURL);
+  assert.equal((await api("/archives")).length, beforeBatchArchives + 2);
+  assert.equal((await api("/archives/ungrouped-files")).length, 0);
+  await button(resumedQueue, "结束批次并重新审核").click();
+  assert.deepEqual(batchSourceSnapshot(), batchBefore);
+  assert.deepEqual(snapshot(), before);
+  console.log("N01_MULTI_ARCHIVE_BROWSER_PASS explicit_queue=true duplicate_excluded=true partial_rejection=true lost_ack_replay=true successful_items_skipped=true source_unchanged=true");
   assert.deepEqual(pageErrors, []);
   await browser.close();
   browser = undefined;
