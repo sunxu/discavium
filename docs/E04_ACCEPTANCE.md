@@ -20,7 +20,7 @@
 从项目仓库根目录执行。确认工作区无未提交变更后使用 main 最新提交，记录 `git rev-parse HEAD`、`go version`、`uname -srm`、`flac --version`、实际 FSKit/平台驱动版本。不要强制切换或覆盖本机工作区。沿用已授权 `DISCAVIUM_ACCEPT_ROOT`（原单碟样本）；不扩展扫描范围。
 
 ```bash
-git status --short
+test "$(git branch --show-current)" = main && test -z "$(git status --porcelain)" || { echo "请先确认 main 分支及干净工作区"; exit 1; }
 git pull --ff-only origin main
 git rev-parse HEAD
 go version

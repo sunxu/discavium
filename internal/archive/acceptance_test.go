@@ -21,6 +21,10 @@ const (
 // 使用明确授权的小型真实目录。默认 CI 不读取用户文件。
 // 不跟随符号链接；全文件前后哈希仅用于有限验收，不改变默认扫描策略。
 func sampleSnapshot(root string) (map[string][32]byte, int64, error) {
+	return sampleSnapshotBounded(root, sampleFiles, sampleBytes)
+}
+
+func sampleSnapshotBounded(root string, maxFiles int, maxBytes int64) (map[string][32]byte, int64, error) {
 	out := make(map[string][32]byte)
 	var total int64
 	err := filepath.WalkDir(root, func(path string, de fs.DirEntry, err error) error {
@@ -37,7 +41,7 @@ func sampleSnapshot(root string) (map[string][32]byte, int64, error) {
 		if !info.Mode().IsRegular() {
 			return nil
 		}
-		if len(out) >= sampleFiles || info.Size() > sampleBytes-total {
+		if len(out) >= maxFiles || info.Size() > maxBytes-total {
 			return errors.New("样本超出 200 文件或 4 GiB 上限")
 		}
 		f, err := os.Open(path)

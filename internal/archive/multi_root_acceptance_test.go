@@ -39,7 +39,7 @@ func acceptMultiRoots(t *testing.T, paths []string) {
 		check(t, err)
 		// 不在授权根内创建管理目录，也不接纳整个临时父目录。
 		// 临时样本根可以位于临时父目录的不同子目录。
-		inside, err := filepath.Rel(roots[i], temp)
+		inside, err := filepath.Rel(strings.ToLower(roots[i]), strings.ToLower(temp))
 		if err == nil && (inside == "." || inside != ".." && !strings.HasPrefix(inside, ".."+string(filepath.Separator))) {
 			t.Fatal("临时目录位于样本范围内")
 		}
@@ -56,7 +56,7 @@ func acceptMultiRoots(t *testing.T, paths []string) {
 		check(t, err)
 		volumes[deviceKey(key)] = true
 		var size int64
-		before[i], size, err = sampleSnapshot(root)
+		before[i], size, err = sampleSnapshotBounded(root, sampleFiles-count, sampleBytes-bytes)
 		check(t, err)
 		count += len(before[i])
 		bytes += size
@@ -133,10 +133,12 @@ func acceptMultiRoots(t *testing.T, paths []string) {
 		t.Fatal("双根重启身份或成员变化")
 	}
 	var afterBytes int64
+	afterCount := 0
 	for i, root := range roots {
-		after, size, err := sampleSnapshot(root)
+		after, size, err := sampleSnapshotBounded(root, sampleFiles-afterCount, sampleBytes-afterBytes)
 		check(t, err)
 		afterBytes += size
+		afterCount += len(after)
 		if !reflect.DeepEqual(before[i], after) {
 			t.Fatal("原件路径或字节变化")
 		}
