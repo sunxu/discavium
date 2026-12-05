@@ -44,10 +44,14 @@ type Artist struct {
 }
 
 func (s *Store) CreateArtist(ctx context.Context, v Artist) (Artist, error) {
+	return createArtist(ctx, s.db, v)
+}
+
+func createArtist(ctx context.Context, db releaseWriter, v Artist) (Artist, error) {
 	if v.ID != 0 || !validReleaseText(v.Name) {
 		return Artist{}, ErrInvalidReleaseData
 	}
-	res, err := s.db.ExecContext(ctx, "INSERT INTO artist(name) VALUES(?)", v.Name)
+	res, err := db.ExecContext(ctx, "INSERT INTO artist(name) VALUES(?)", v.Name)
 	if err != nil {
 		return Artist{}, err
 	}
@@ -106,10 +110,14 @@ type ReleaseGroup struct {
 }
 
 func (s *Store) CreateReleaseGroup(ctx context.Context, v ReleaseGroup) (ReleaseGroup, error) {
+	return createReleaseGroup(ctx, s.db, v)
+}
+
+func createReleaseGroup(ctx context.Context, db releaseWriter, v ReleaseGroup) (ReleaseGroup, error) {
 	if v.ID != 0 || !validReleaseText(v.Title) {
 		return ReleaseGroup{}, ErrInvalidReleaseData
 	}
-	res, err := s.db.ExecContext(ctx, "INSERT INTO release_group(title) VALUES(?)", v.Title)
+	res, err := db.ExecContext(ctx, "INSERT INTO release_group(title) VALUES(?)", v.Title)
 	if err != nil {
 		return ReleaseGroup{}, err
 	}
@@ -531,10 +539,14 @@ type Recording struct {
 }
 
 func (s *Store) CreateRecording(ctx context.Context, v Recording) (Recording, error) {
+	return createRecording(ctx, s.db, v)
+}
+
+func createRecording(ctx context.Context, db releaseWriter, v Recording) (Recording, error) {
 	if v.ID != 0 || !validReleaseText(v.Title) {
 		return Recording{}, ErrInvalidReleaseData
 	}
-	res, err := s.db.ExecContext(ctx, "INSERT INTO recording(title) VALUES(?)", v.Title)
+	res, err := db.ExecContext(ctx, "INSERT INTO recording(title) VALUES(?)", v.Title)
 	if err != nil {
 		return Recording{}, err
 	}
