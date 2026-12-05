@@ -4,6 +4,10 @@
 
 ## 1. 当前阶段
 
+**N01.1 已收口（#143）：** 最终 HEAD `2b23565e578d0de2bf26e2eb8d9393c9c3405461`，CI 47549462387 三平台成功，合并 main `1052762ee2c92ede4b692c5b0bff4183fabfbadd`。实际日志核查三平台 TestListUngrouped / TestUngroupedPreviewHTTP PASS，Linux N01_UNGROUPED_BROWSER_PASS（read_only/directory/active_members_excluded/ended_member_visible=true），Linux/Windows D03 与 C3 实挂回归及原生候选、二进制漏洞扫描均通过。N01.1 CLOSED，下一增量为 N01.2 标签/碟轨结构候选，不自动确认。
+
+**CI 性能优化（候选，待实测）：** #143 同一 CI 的 test Job 耗时 Linux 137s、macOS 96s、Windows 203s；Windows 无前端构建 50s、Go 编译测试 53s，日志证实 Go 缓存被禁用且反复下载依赖。仅调整现有 setup-go@v5 的日常缓存，按平台/Go 版本/go.mod+go.sum 区分；workflow_dispatch 保留禁用 Go 缓存及完整候选构建。所有测试、-count=1、锁定依赖校验、实挂、Chromium、隔离包运行及实时二进制漏洞扫描不变；不缓存发布产物或跳过完整验证。首轮冷缓存与后续暖缓存分别记录，比较含恢复/保存的 Job 总耗时；未测得净收益前不承诺提速幅度。缓存服务清单连接器不可读，不预先假设已有可复用缓存。
+
 **v0.2.0 阶段 1 N01 首个增量（候选，待 CI）：** #142 已合并（main `d2b627b25bf16b6016c602603a6b10189106633f`，最终 HEAD `587b1d97fde6f41c1076ae47822d30d70028b0ff`，CI 47549120649 scope PASS/test skipped），阶段 0 CLOSED。N01 首先复用 listEntries、成员活动关系和 Paged：新增只读未归组文件查询、明确登记存储及目录预览、Web 入口和现有浏览器工作流断言。原始文件身份有任一活动成员关系即排除；解除最后一条活动关系后重新可见，历史不删除。目录及观察不证明同一来源，不自动创建档案或关联。无迁移、依赖、新任务引擎或原件写入。本增量不完成 N01 整体，后续仍需标签/碟轨证据、明确集合的原子建档及重试恢复。未执行实际新 CI 前不标 PASS。
 
 **v0.2.0 接手（2026-12-06，战略及细化范围 APPROVED）：** Owner 已批准规模化收藏管理方向、N01–N09 规划框架和 MusicBrainz 首个来源；要求阶段 0 自主有限差距核查，减少 Owner 介入，Owner 随后明确批准 PR #142 最小范围、MusicBrainz 核心文字资料接入、候选验收标准及阶段 1–5 自主开发/审核/合格合并授权。固定 main `b15ed78bbd18debccad8c11ca1a9210a5a59ada2`，开放 PR 初始为 0，#141 已合并、公开预览未变化。已定向核查权威文档、目录树、25 个迁移、Store/HTTP/Web/CLI、测试及锁文件，结论及唯一细化范围见 [ROADMAP：v0.2.0](ROADMAP.md#v020-规模化音乐收藏管理approved)。已有单档案多成员事务、标签辅助多碟曲目录入、人工固定关系、专辑内元数据批量恢复、收藏统计及虚拟筛选/待刷新，均复用；N03 MusicBrainz 核心文字资料接入为新增，优先 CC0 白名单，补充数据暂缓，CAA 图片权利 HOLD。当前 main CI 47543971605 scope PASS/test skipped；冻结发行候选 CI 47542171601 三平台 PASS。直接联网和本地运行基线因隔离 DNS 无法解析 GitHub/MusicBrainz 标 NOT_RUN；官方文档/结构示例核查完成，未把历史 CI 或源码步骤算作新测试或真实人工耗时。阶段 0 仅规划文档，无业务代码、迁移、依赖、生产或原件操作；候选验收阈值已获批准作为建设目标，条件项仍按实际价值及证据取舍。PR #142 原 HEAD 57e1da58c2dd 的 CI 47548663458 成功；本次授权更新须核查新 HEAD 的适用 CI。合并后阶段 0 CLOSED、阶段 1 NEXT；不要求真实全库、外部账号或重复首版测试。历史发布及支持边界继续有效。
