@@ -4,6 +4,7 @@ import type { MetadataKind, MetadataFields, MetadataRawSource, MetadataRaw, Meta
 import { Field, Paged, Status, Table, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
 import { NamedPicker } from "./named-picker";
 import { ConfirmedSourcePicker } from "./confirmed-source-picker";
+import { MusicBrainzFieldEvidence } from "./musicbrainz-fields";
 import { Button, Card, Input } from "./ui";
 
 const title: Record<MetadataKind, string> = { release: "发行版元数据", disc: "碟片元数据", track: "曲目元数据" };
@@ -109,7 +110,7 @@ function EffectivePreview({ path, kind }: { path: string; kind: MetadataKind }) 
   // A projection-only change does not change managed values. Refresh only the
   // projection and its history, without unmounting other editors or their drafts.
   const mutation = useMutation(() => { result.reload(); setHistoryRevision(v => v + 1); });
-  const origins: Record<string, string> = { registered: "既有登记", manual: "人工编辑", raw_tag: "明确采用原始标签", unknown: "未知", credit_history: "有序署名", suppressed: "明确清除" };
+  const origins: Record<string, string> = { registered: "既有登记", manual: "人工编辑", raw_tag: "明确采用原始标签", musicbrainz: "明确采用 MusicBrainz", unknown: "未知", credit_history: "有序署名", suppressed: "明确清除" };
   function change(field: string, mode: string) {
     if (window.confirm("确认调整 " + (labels[field] ?? field) + " 的生效状态为：" + modeNames[mode] + "？保留原管理值及历史。")) void mutation.run(() => api(path + "/mode", "PUT", { field, mode }));
   }
@@ -121,7 +122,7 @@ function EffectivePreview({ path, kind }: { path: string; kind: MetadataKind }) 
       const flexible = kind === "track" && ["genres", "composers", "track_credits"].includes(v.field);
       const editable = v.owner_kind === kind || flexible;
       const field = v.field === "track_credits" ? "credits" : v.owner_field;
-      return [effectiveLabels[v.field] ?? v.field, v.inherited && !flexible ? "—（上级投影）" : valueText(v.managed), valueText(v.value), <div className="space-y-1"><p>{title[v.owner_kind]} #{v.owner_id} · {v.inherited ? "上级 · " : ""}{origins[v.origin] ?? v.origin}</p>{v.source && sourceText(v.source)}{v.credit_evidence?.map(c => <div key={c.id}><p>{c.credited_name}</p>{sourceText(c.source)}</div>)}</div>, <div className="space-y-1"><p>{modeNames[v.mode] ?? v.mode}{v.inherited && v.owner_mode === "cleared" ? "（上级已清除）" : ""}</p>{editable && <div className="flex flex-wrap gap-1"><Button variant="outline" disabled={mutation.busy || v.mode === "cleared"} onClick={() => change(field, "cleared")}>明确清除</Button>{flexible && <Button variant="outline" disabled={mutation.busy || v.mode === "inherit"} onClick={() => change(field, "inherit")}>显式继承</Button>}<Button variant="outline" disabled={mutation.busy || v.mode === "default"} onClick={() => change(field, "default")}>恢复默认规则</Button></div>}</div>];
+      return [effectiveLabels[v.field] ?? v.field, v.inherited && !flexible ? "—（上级投影）" : valueText(v.managed), valueText(v.value), <div className="space-y-1"><p>{title[v.owner_kind]} #{v.owner_id} · {v.inherited ? "上级 · " : ""}{origins[v.origin] ?? v.origin}</p>{v.source && sourceText(v.source)}{v.musicbrainz_request_key && <MusicBrainzFieldEvidence releaseID={v.owner_id} requestKey={v.musicbrainz_request_key} />}{v.credit_evidence?.map(c => <div key={c.id}><p>{c.credited_name}</p>{sourceText(c.source)}</div>)}</div>, <div className="space-y-1"><p>{modeNames[v.mode] ?? v.mode}{v.inherited && v.owner_mode === "cleared" ? "（上级已清除）" : ""}</p>{editable && <div className="flex flex-wrap gap-1"><Button variant="outline" disabled={mutation.busy || v.mode === "cleared"} onClick={() => change(field, "cleared")}>明确清除</Button>{flexible && <Button variant="outline" disabled={mutation.busy || v.mode === "inherit"} onClick={() => change(field, "inherit")}>显式继承</Button>}<Button variant="outline" disabled={mutation.busy || v.mode === "default"} onClick={() => change(field, "default")}>恢复默认规则</Button></div>}</div>];
     })} />}
     <Button variant="outline" onClick={result.reload}>刷新生效预览</Button>
     <details><summary className="cursor-pointer text-sm font-medium">投影状态历史</summary><Paged<MetadataModeChange> key={historyRevision} path={path + "/mode-history"} id={v => v.id} headers={["ID", "字段", "原状态", "新状态", "时间"]} cells={v => [v.id, labels[v.field] ?? v.field, modeNames[v.previous_mode] ?? v.previous_mode, modeNames[v.mode] ?? v.mode, v.changed_at]} /></details>
@@ -160,8 +161,8 @@ function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id
     {fields.data && <FieldsForm kind={kind} path={path} initial={fields.data} done={() => done(false)} />}
     <EffectivePreview path={path} kind={kind} />
     <RawSourceForm kind={kind} id={id} releaseID={releaseID} path={path} done={done} />
-    <div><h3 className="mb-2 font-medium">当前字段来源</h3><p className="text-sm text-muted-foreground">未列出的字段是已有登记资料或未知值，不补造历史来源。</p><Status error={current.error} loading={!current.data} />{current.data && <Table headers={["字段", "当前登记值", "来源"]} rows={current.data.map(v => [labels[v.field] ?? v.field, valueText(v.value), sourceText(v.source)])} />}</div>
-    <div><h3 className="mb-2 font-medium">字段修改历史</h3><Status error={restore.error} loading={false} /><Paged<MetadataChange> path={path + "/history"} id={v => v.id} headers={["ID", "字段", "原值", "新值", "来源", "时间", "恢复"]} cells={v => [v.id, labels[v.field] ?? v.field, valueText(v.previous), valueText(v.value), <div>{sourceText(v.source)}{v.restored_from_id != null && <p>恢复历史 #{v.restored_from_id}（{v.restore_side === "baseline" ? "登记基线" : "历史新值"}）</p>}</div>, v.changed_at, <div className="flex flex-wrap gap-1"><Button variant="outline" disabled={restore.busy} onClick={() => restoreValue(v, "value")}>恢复此值</Button><Button variant="outline" disabled={restore.busy} onClick={() => restoreValue(v, "baseline")}>恢复首次编辑前</Button></div>]} /></div>
+    <div><h3 className="mb-2 font-medium">当前字段来源</h3><p className="text-sm text-muted-foreground">未列出的字段是已有登记资料或未知值，不补造历史来源。</p><Status error={current.error} loading={!current.data} />{current.data && <Table headers={["字段", "当前登记值", "来源"]} rows={current.data.map(v => [labels[v.field] ?? v.field, valueText(v.value), v.musicbrainz_request_key ? <MusicBrainzFieldEvidence releaseID={releaseID} requestKey={v.musicbrainz_request_key} /> : sourceText(v.source)])} />}</div>
+    <div><h3 className="mb-2 font-medium">字段修改历史</h3><Status error={restore.error} loading={false} /><Paged<MetadataChange> path={path + "/history"} id={v => v.id} headers={["ID", "字段", "原值", "新值", "来源", "时间", "恢复"]} cells={v => [v.id, labels[v.field] ?? v.field, valueText(v.previous), valueText(v.value), <div>{v.musicbrainz_request_key ? <MusicBrainzFieldEvidence releaseID={releaseID} requestKey={v.musicbrainz_request_key} /> : sourceText(v.source)}{v.restored_from_id != null && <p>恢复历史 #{v.restored_from_id}（{v.restore_side === "baseline" ? "登记基线" : "历史新值"}）</p>}</div>, v.changed_at, <div className="flex flex-wrap gap-1"><Button variant="outline" disabled={restore.busy} onClick={() => restoreValue(v, "value")}>恢复此值</Button><Button variant="outline" disabled={restore.busy} onClick={() => restoreValue(v, "baseline")}>恢复首次编辑前</Button></div>]} /></div>
     {kind !== "disc" && <CreditRestorePanel path={path} done={() => done(true)} />}
   </div>;
 }
