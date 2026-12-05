@@ -959,6 +959,77 @@ async function run() {
   assert.equal(fs.readFileSync(path.join(scanRecoveryRoot, "pending.log"), "utf8"), "pending");
   assert.deepEqual(snapshot(), before);
   console.log("N01_MULTI_ROOT_RECOVERY_BROWSER_PASS lost_ack_pauses=true persistent_task=true remaining_explicit=true source_unchanged=true");
+  // 固定合成目录：同级前缀不得混入，子目录可选；超限拒绝而非截断。
+  const directoryRoot = path.join(tmp, "directory-review-original");
+  fs.mkdirSync(path.join(directoryRoot, "album", "disc2"), { recursive: true });
+  fs.mkdirSync(path.join(directoryRoot, "album-other"));
+  fs.mkdirSync(path.join(directoryRoot, "oversized"));
+  for (const name of ["album/a.log", "album/disc2/b.log", "album-other/c.log"]) fs.writeFileSync(path.join(directoryRoot, name), name);
+  for (let i = 0; i < 51; i++) fs.writeFileSync(path.join(directoryRoot, "oversized", i + ".log"), String(i));
+  const directorySnapshot = () => {
+    const collect = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(v => v.isDirectory() ? collect(path.join(dir, v.name)) : [[path.relative(directoryRoot, path.join(dir, v.name)), createHash("sha256").update(fs.readFileSync(path.join(dir, v.name))).digest("hex")]]);
+    return collect(directoryRoot).sort((a, b) => a[0].localeCompare(b[0]));
+  };
+  const directoryBefore = directorySnapshot();
+  const directoryStoragePanel = card(page, "存储状态");
+  await directoryStoragePanel.getByLabel("授权根绝对路径").fill(directoryRoot);
+  page.once("dialog", dialog => dialog.accept());
+  await button(directoryStoragePanel, "授权登记并扫描").click();
+  await directoryStoragePanel.getByText(/扫描完成：观察 54，未变化 0，新观察 54/).waitFor();
+  const directoryStorage = (await api("/storages")).find(v => v.root_path === directoryRoot);
+  assert.ok(directoryStorage);
+  await button(page, "原始档案").click();
+  await button(page, "查看未归组文件").click();
+  const directoryPanel = card(page, "未归组文件预览");
+  await directoryPanel.getByLabel("候选存储").selectOption(String(directoryStorage.id));
+  await directoryPanel.getByLabel("候选相对目录").fill("oversized");
+  await button(directoryPanel, "预览未归组文件").click();
+  await button(directoryPanel, "选择已预览目录并比较标签").click();
+  await directoryPanel.getByText(/目录超过50个登记位置/).waitFor();
+  await directoryPanel.getByRole("heading", { name: "待审核候选成员（0/50）" }).waitFor();
+  await directoryPanel.getByLabel("候选相对目录").fill("album");
+  await button(directoryPanel, "预览未归组文件").click();
+  const beforeDirectoryGroups = (await api("/archives")).length;
+  await button(directoryPanel, "选择已预览目录并比较标签").click();
+  await directoryPanel.getByRole("heading", { name: "待审核候选成员（2/50）" }).waitFor();
+  await directoryPanel.getByRole("heading", { name: "候选证据（仅登记版本）" }).waitFor();
+  assert.equal(await directoryPanel.getByRole("row").filter({ hasText: "album-other/c.log" }).count(), 0);
+  assert.equal((await api("/archives")).length, beforeDirectoryGroups);
+  await directoryPanel.getByLabel("审核后档案名称").fill("Directory Fixture");
+  page.once("dialog", dialog => dialog.accept());
+  await button(directoryPanel, "确认原子建档").click();
+  const directoryArchive = await eventually(async () => (await api("/archives")).find(v => v.name === "Directory Fixture"), "目录候选明确建档");
+  assert.ok(directoryArchive.id > 0);
+  assert.equal((await api("/archives/" + directoryArchive.id + "/members")).length, 2);
+  assert.deepEqual(directorySnapshot(), directoryBefore);
+  console.log("N01_DIRECTORY_REVIEW_BROWSER_PASS bounded=true overflow_rejected=true exact_prefix=true nested=true read_only_preview=true explicit_confirmation=true source_unchanged=true");
+  // 增量扫描使用独立合成根；外部测试夹具模拟一个新增、一个变化文件。
+  const incrementalRoot = path.join(tmp, "incremental-original");
+  fs.mkdirSync(incrementalRoot);
+  for (const name of ["stable.log", "changed.log"]) fs.writeFileSync(path.join(incrementalRoot, name), name);
+  await button(page, "存储管理").click();
+  const incrementalPanel = card(page, "存储状态");
+  await incrementalPanel.getByLabel("授权根绝对路径").fill(incrementalRoot);
+  page.once("dialog", dialog => dialog.accept());
+  await button(incrementalPanel, "授权登记并扫描").click();
+  await incrementalPanel.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+  const incrementalStorage = (await api("/storages")).find(v => v.root_path === incrementalRoot);
+  assert.ok(incrementalStorage);
+  fs.writeFileSync(path.join(incrementalRoot, "changed.log"), "changed fixture with new size");
+  fs.writeFileSync(path.join(incrementalRoot, "added.log"), "new fixture");
+  const incrementalSnapshot = () => fs.readdirSync(incrementalRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(incrementalRoot, name))).digest("hex")]);
+  const incrementalBefore = incrementalSnapshot();
+  page.once("dialog", dialog => dialog.accept());
+  await button(incrementalPanel, "重新扫描 #" + incrementalStorage.id).click();
+  await incrementalPanel.getByText(/扫描完成：观察 3，未变化 1，新观察 2/).waitFor();
+  assert.deepEqual(incrementalSnapshot(), incrementalBefore);
+  page.once("dialog", dialog => dialog.accept());
+  await button(incrementalPanel, "重新扫描 #" + incrementalStorage.id).click();
+  await incrementalPanel.getByText(/扫描完成：观察 3，未变化 3，新观察 0/).waitFor();
+  assert.deepEqual(incrementalSnapshot(), incrementalBefore);
+  assert.deepEqual(snapshot(), before);
+  console.log("N01_INCREMENTAL_SCAN_BROWSER_PASS observed=3 unchanged=1 new_observations=2 repeat_unchanged=3 repeat_new=0 source_unchanged=true");
+
 
 
   assert.deepEqual(pageErrors, []);
