@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, APIError } from "./api";
 import type { FileEntry, Member, ReviewedTagRelease, TagField, TagPreview, TagReceipt, TagSource, TagTrack } from "./api";
-import { Field, Paged, Status, Table, optionalNumber, optionalText } from "./common";
+import { Field, Paged, Status, Table, optionalNumber, optionalText, useLoad } from "./common";
 import { Button, Card, Input } from "./ui";
 import { CreditFields, creditPayload } from "./release-operations";
 import type { CreditDraft } from "./release-operations";
@@ -119,8 +119,47 @@ function ReviewForm({ preview, paths, submit, busy, error }: { preview: TagPrevi
   </form>;
 }
 
+function ArchiveMemberPicker({ archiveID, disabled, onSubmit }: { archiveID: number; disabled: boolean; onSubmit: (ids: number[]) => Promise<boolean> }) {
+  const storages = useLoad<{ id: number; root_path: string }[]>("/storages");
+  const [storage, setStorage] = useState("");
+  const [dir, setDir] = useState(".");
+  const [filter, setFilter] = useState("");
+  const [chosen, setChosen] = useState<Map<number, FileEntry>>(() => new Map());
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  function toggle(file: FileEntry) {
+    setChosen(old => {
+      const next = new Map(old);
+      if (next.has(file.original_file_id)) next.delete(file.original_file_id);
+      else if (next.size < 500) next.set(file.original_file_id, file);
+      return next;
+    });
+  }
+  async function submit() {
+    if (disabled || inFlight.current || !chosen.size || !window.confirm("确认将选中的 " + chosen.size + " 个登记文件加入档案 #" + archiveID + "？仅添加管理关系，不修改原件。")) return;
+    inFlight.current = true; setBusy(true);
+    try { if (await onSubmit(Array.from(chosen.keys()))) setChosen(new Map()); }
+    finally { inFlight.current = false; setBusy(false); }
+  }
+  const locked = disabled || busy;
+  return <Card title="添加档案成员">
+    <p className="mb-2 text-sm text-muted-foreground">可按已登记存储及相对目录筛选；目录只用于预览，不自动归组。逐项确认原始文件身份，可跨页选择。</p>
+    <Status error={storages.error} loading={!storages.data} />
+    <form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); setFilter(storage ? "storage_id=" + encodeURIComponent(storage) + "&dir=" + encodeURIComponent(dir) : ""); }}>
+      <Field label="登记存储"><select className="max-w-full rounded-md border border-border p-2" value={storage} disabled={locked} onChange={e => setStorage(e.target.value)}><option value="">全部登记存储</option>{storages.data?.map(v => <option key={v.id} value={v.id}>{v.root_path}</option>)}</select></Field>
+      <Field label="相对目录（. 表示根）"><Input value={dir} disabled={locked || !storage} onChange={e => setDir(e.target.value)} /></Field>
+      <Button type="submit" variant="outline" disabled={locked || (!!storage && !dir)}>筛选登记文件</Button>
+    </form>
+    <Paged<FileEntry> key={filter} path={"/files" + (filter ? "?" + filter : "")} id={v => v.location_id} headers={["存储", "文件", "版本", "路径", "观察", "选择"]} cells={v => [v.storage_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <input type="checkbox" aria-label={"选择原始文件 #" + v.original_file_id} checked={chosen.has(v.original_file_id)} disabled={locked || !Number.isSafeInteger(v.original_file_id) || v.original_file_id <= 0 || (!chosen.has(v.original_file_id) && chosen.size >= 500)} onChange={() => toggle(v)} />]} />
+    <h3 className="my-2 font-medium">待确认成员（{chosen.size}/500）</h3>
+    <Table headers={["文件", "存储", "路径", "操作"]} rows={Array.from(chosen.values()).map(v => [v.original_file_id, v.storage_id, v.relative_path, <Button variant="outline" disabled={locked} onClick={() => toggle(v)}>取消选择</Button>])} />
+    <div className="mt-3 flex gap-2"><Button disabled={locked || !chosen.size} onClick={() => void submit()}>确认添加成员</Button><Button variant="outline" disabled={locked || !chosen.size} onClick={() => setChosen(new Map())}>清空成员选择</Button></div>
+  </Card>;
+}
+
 export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: number; openRelease: (id: number) => void }) {
   const [member, setMember] = useState<Member | null>(null);
+  const [memberRevision, setMemberRevision] = useState(0);
   const [selected, setSelected] = useState<Selected[]>([]);
   const [preview, setPreview] = useState<TagPreview>();
   const [busy, setBusy] = useState(false);
@@ -131,6 +170,17 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
   const [pending, setPending] = useState<ReviewedTagRelease | null>(() => {
     try { const raw = sessionStorage.getItem(storageKey); return raw ? JSON.parse(raw) as ReviewedTagRelease : null; } catch { return null; }
   });
+  async function editMembers(path: string, body: unknown): Promise<boolean> {
+    if (inFlight.current || pending || selected.length || receipt) return false;
+    inFlight.current = true; setBusy(true); setError("");
+    try { await api(path, "POST", body); return true; }
+    catch (e) { setError(String(e) + "；请核查成员状态后再操作。"); return false; }
+    finally {
+      setMember(null); setPreview(undefined); setMemberRevision(v => v + 1);
+      inFlight.current = false; setBusy(false);
+    }
+  }
+  const memberEditLocked = busy || !!pending || selected.length > 0 || !!receipt;
   function choose(file: FileEntry) {
     if (!member || member.ended_at || member.original_file_id !== file.original_file_id || file.format !== "flac" || file.parse_state !== "metadata_parsed") return;
     setSelected(old => {
@@ -176,8 +226,10 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
     } finally { inFlight.current = false; setBusy(false); }
   }
   return <div className="space-y-4">
+    {!pending && !receipt && <ArchiveMemberPicker archiveID={archiveID} disabled={memberEditLocked} onSubmit={ids => editMembers("/archives/" + archiveID + "/members", { original_file_ids: ids })} />}
     <Card title={"档案成员 #" + archiveID}>
-      <Paged<Member> path={"/archives/" + archiveID + "/members"} id={v => v.id} headers={["成员 ID", "文件 ID", "状态", "操作"]} cells={v => [v.id, v.original_file_id, v.ended_at ? "已解除" : "已确认", <Button disabled={!!pending || busy || !!v.ended_at || !!receipt} variant="outline" onClick={() => setMember(v)}>{member?.id === v.id ? "已选择" : "选择成员"}</Button>]} />
+      <Paged<Member> key={memberRevision} path={"/archives/" + archiveID + "/members"} id={v => v.id} headers={["成员 ID", "文件 ID", "状态", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.original_file_id, v.ended_at ? "已解除" : "已确认", v.confirmed_at, v.ended_at ?? "—", <div className="flex flex-wrap gap-2"><Button disabled={!!pending || busy || !!v.ended_at || !!receipt} variant="outline" onClick={() => setMember(v)}>{member?.id === v.id ? "已选择" : "选择成员"}</Button>{!v.ended_at && <Button variant="outline" disabled={memberEditLocked} onClick={() => { if (window.confirm("确认解除成员 #" + v.id + "？保留历史，不删除原件。")) void editMembers("/archives/" + archiveID + "/members/" + v.id + "/end", {}); }}>解除成员</Button>}</div>]} />
+      <p className="text-sm text-muted-foreground">标签审核已选来源时暂停成员编辑；解除只结束指定关系，保留历史，已有固定来源不会自动改绑。</p>
     </Card>
     {!receipt && !pending && <Card title="选择登记文件版本">
       <p className="mb-2 text-sm">{member ? "当前选择成员 #" + member.id + "，文件 #" + member.original_file_id + "。仅可选择同一登记文件的版本。" : "先选择档案成员，再从登记文件中明确选择 FLAC 版本。"}</p>

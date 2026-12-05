@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
@@ -23,8 +23,22 @@ function Overview() {
 function ArchivePage({ openRelease }: { openRelease: (id: number) => void }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
+  const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState("");
+  const creatingRef = useRef(false);
+  async function createArchive(e: FormEvent) {
+    e.preventDefault();
+    if (creatingRef.current || !name.trim()) return;
+    creatingRef.current = true; setCreating(true); setError("");
+    try {
+      const out = await api<Archive>("/archives", "POST", { name });
+      setSelected(out.id); setName("");
+    } catch (e) { setError(String(e) + "；请先检查档案列表，勿盲目重复新建。"); }
+    finally { creatingRef.current = false; setCreating(false); setRevision(v => v + 1); }
+  }
   return <div className="space-y-4">
-    <Card title="原始档案"><Paged<Archive> key={revision} path="/archives" id={v => v.id} headers={["ID", "名称", "来源", "持有事实"]} cells={v => [v.id, <Button variant="outline" onClick={() => setSelected(v.id)}>{v.name}</Button>, sourceLabel(v.source_kind), holdingLabel(v.collection_state)]} /></Card>
+    <Card title="原始档案"><form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={createArchive}><Field label="新档案名称"><Input required value={name} disabled={creating} onChange={e => setName(e.target.value)} /></Field><Button type="submit" disabled={creating || !name.trim()}>创建独立档案</Button></form><Status error={error} loading={creating} /><p className="mb-3 text-sm text-muted-foreground">仅创建逻辑档案；来源与持有事实保持未知，不移动文件、不自动关联发行版。</p><Paged<Archive> key={revision} path="/archives" id={v => v.id} headers={["ID", "名称", "来源", "持有事实"]} cells={v => [v.id, <Button variant="outline" disabled={creating} onClick={() => setSelected(v.id)}>{v.name}</Button>, sourceLabel(v.source_kind), holdingLabel(v.collection_state)]} /></Card>
     {selected !== null ? <><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={() => setRevision(v => v + 1)} /><TagReviewWorkflow key={selected} archiveID={selected} openRelease={openRelease} /></> : <Card title="登记文件"><Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state]} /></Card>}
   </div>;
 }
