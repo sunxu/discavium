@@ -73,10 +73,10 @@ func (l *limiter) wait(ctx context.Context) error {
 var sharedLimiter limiter
 
 type Client struct {
-	http      *http.Client
-	agent     string
-	wait      func(context.Context) error
-	pause     func(context.Context, time.Duration) error
+	http  *http.Client
+	agent string
+	wait  func(context.Context) error
+	pause func(context.Context, time.Duration) error
 }
 
 // NewClient 仅在操作人主动启用时构建；联系入口须为明确 HTTPS URL。
@@ -91,9 +91,10 @@ func NewClient(enabled bool, version, contact string) (*Client, error) {
 		return nil, &Error{Kind: Invalid}
 	}
 	return &Client{
-		http: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		http:  &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		agent: "Discavium/" + version + " (" + contact + ")",
-		wait: sharedLimiter.wait, pause: sleep,
+		wait:  sharedLimiter.wait,
+		pause: sleep,
 	}, nil
 }
 
