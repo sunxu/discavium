@@ -41,7 +41,11 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 | [验收标准](docs/ACCEPTANCE.md) | 验证原则与候选验收项 |
 | [ADR 0002](docs/decisions/0002-go-fuse-v3.md)、[ADR 0003](docs/decisions/0003-sqlite-and-derived-attributes.md) | FUSE、数据库及派生属性；[ADR 0001](docs/decisions/0001-go-and-cgofuse.md) 保留历史 |
 
-项目采用独立分支开发，经 PR 审核及验证后合并至 main。开源许可证尚待 Owner 确认。
+项目采用独立分支开发，经 PR 审核及验证后合并至 main。
+
+## 许可证
+
+Discavium 项目自身代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（SPDX: `PolyForm-Noncommercial-1.0.0`），为源码公开的非商业软件，而非 OSI 定义的开源软件。个人非商业使用、修改及按许可证分发适用标准许可条款；商业用途须另获授权，标准条款规定的特别许可及法定权利不受本说明缩减。第三方组件保留各自许可证及通知义务；本许可不覆盖第三方原有权利。正式分发仍待独立授权与第三方许可核查。
 
 ## 第一阶段登记基础切片
 
