@@ -1120,6 +1120,16 @@ async function run() {
   assert.deepEqual(await replayedMatch.json(), reviewedReceipt);
   assert.ok((await api("/releases/" + firstID + "/archive-links")).find(v => v.id === reviewedReceipt.archive_release_link_id).ended_at);
   assert.ok((await api("/release-tracks/" + track.id + "/asset-links")).find(v => v.id === reviewedReceipt.mappings[0].track_asset_link_id).ended_at);
+  // 已解除关系的凭据仍可从原发行版页面只读追溯。
+  const matchHistory = await api("/archive-release-links/" + reviewedReceipt.archive_release_link_id + "/local-match-history");
+  assert.equal(matchHistory.length, 1);
+  assert.equal(matchHistory[0].request_key, reviewedPayload.request_key);
+  assert.deepEqual(await api("/local-match-receipts/" + encodeURIComponent(reviewedPayload.request_key)), reviewedReceipt);
+  await button(page, "查看已确认发行版").click();
+  const reviewedHistoryPanel = card(page, "档案归属（人工确认）");
+  await button(reviewedHistoryPanel, "审核凭据 #" + reviewedReceipt.archive_release_link_id).click();
+  await button(reviewedHistoryPanel, "查看确认时证据").click();
+  await reviewedHistoryPanel.getByText(/确认时发行版 #.*不是当前活动状态/).waitFor();
   assert.deepEqual(atomicSnapshot(), atomicBefore);
   assert.deepEqual(snapshot(), before);
   console.log("N02_REVIEWED_LOCAL_MATCH_BROWSER_PASS no_default_mapping=true explicit_confirmation=true lost_ack_replay=true history_preserved=true source_unchanged=true");
