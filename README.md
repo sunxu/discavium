@@ -13,7 +13,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 
 已确认 Go、Go-FUSE v3、SQLite（modernc.org/sqlite）及统一重挂载设计。核心选型和验证边界以 ADR 0002/0003 及项目文档为准。
 
-当前完整产品业务需求基线 v1.0 已收口（36 项需求、203 项业务决策），[首版建设范围 V01–V09](docs/ROADMAP.md#首版建设范围-v01v09approved) 已批准，Owner 已授权开发。第一至第四阶段基础切片已收口，第五阶段 E01–E03 基础工程与 UI-A–F 最小 Web/交付工程闭环已完成，E04 剩余实际使用验收待 Owner 确认；完整 V01–V08 仍 HOLD。最新证据与剩余事项见 [当前状态](docs/STATUS.md) 和 [E04 验收安排](docs/E04_ACCEPTANCE.md)。本项目尚未正式发布。
+当前完整产品业务需求基线 v1.0 已收口（36 项需求、203 项业务决策），[首版建设范围 V01–V09](docs/ROADMAP.md#首版建设范围-v01v09approved) 已批准，Owner 已授权开发。第一至第四阶段基础切片已收口，第五阶段 E01–E03 基础工程与 UI-A–F 最小 Web/交付工程闭环已完成，Owner 已批准首版工程有限收口，macOS ARM64 有限实际使用、Linux/Windows 工程预览，剩余实际场景在使用中补验；完整验收未证项及正式发布仍 HOLD。交付准备见 [首版交付终审](docs/FIRST_EDITION_REVIEW.md)。最新证据与剩余事项见 [当前状态](docs/STATUS.md) 和 [E04 验收安排](docs/E04_ACCEPTANCE.md)。本项目尚未正式发布。
 
 ## 项目文档
 
