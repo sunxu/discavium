@@ -43,19 +43,32 @@ func backupURI(path, mode string) string {
 // 不读取原始音频，不接收任意输出路径，不覆盖已有备份。
 // 备份含管理数据及原始运行状态记录，尚不能直接作为活动管理库打开。
 func (s *Store) CreateBackup(ctx context.Context) (string, BackupManifest, error) {
+	dir, err := CanonicalDir(s.dataDir)
+	if err != nil || dir != s.dataDir {
+		return "", BackupManifest{}, errors.Join(errors.New("管理目录身份不明"), err)
+	}
+	return BackupDirectory(ctx, dir)
+}
+
+// BackupDirectory 不调用 Open，不创建或升级源管理库；仅接受已存在的当前版本。
+func BackupDirectory(ctx context.Context, dataDir string) (string, BackupManifest, error) {
 	var manifest BackupManifest
 	if err := ctx.Err(); err != nil {
 		return "", manifest, err
 	}
-	dir, err := CanonicalDir(s.dataDir)
-	if err != nil || dir != s.dataDir {
-		return "", manifest, errors.Join(errors.New("管理目录身份不明"), err)
+	dir, err := CanonicalDir(dataDir)
+	if err != nil {
+		return "", manifest, err
 	}
 	source := filepath.Join(dir, "discavium.db")
 	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
 		if err = checkManagementFile(source + suffix); err != nil {
 			return "", manifest, err
 		}
+	}
+	// 先只读核对源管理库，避免路径错误或旧版本时写入备份目录。
+	if err = checkBackupSource(ctx, source, dir); err != nil {
+		return "", manifest, err
 	}
 	stage, err := os.MkdirTemp(dir, "backup-")
 	if err != nil {
@@ -81,7 +94,7 @@ func (s *Store) CreateBackup(ctx context.Context) (string, BackupManifest, error
 		return "", manifest, err
 	}
 	h := sha256.New()
-	n, err := io.Copy(h, f)
+	n, err := io.Copy(h, backupReader{ctx, f})
 	err = errors.Join(err, f.Sync(), f.Close())
 	if err != nil {
 		return "", manifest, err
@@ -179,4 +192,18 @@ func validateBackupDatabase(ctx context.Context, path string) (int, error) {
 		}
 	}
 	return version, nil
+}
+
+func checkBackupSource(ctx context.Context, source, dir string) error {
+	db, err := sql.Open("sqlite", backupURI(source, "ro"))
+	if err != nil {
+		return err
+	}
+	db.SetMaxOpenConns(1)
+	defer db.Close()
+	if _, err = checkMigrationRecords(ctx, db); err != nil {
+		return err
+	}
+	// 原件离线不阻止管理数据备份；保留已登记路径和观察身份保护。
+	return checkRegisteredRootBoundary(ctx, db, dir, false)
 }

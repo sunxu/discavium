@@ -41,11 +41,18 @@ func run(ctx context.Context, args []string) error {
 	port := flags.Int("port", 18590, "本机 HTTP 端口")
 	mountPath := flags.String("mount-path", "", "启动服务时明确挂载到指定绝对路径")
 	mountIDs := flags.String("mount-release-ids", "", "挂载发行版 ID 清单，逗号分隔")
+	backup := flags.Bool("backup", false, "为已存在的管理库生成一致性备份")
+	verifyBackup := flags.String("verify-backup", "", "只读验证已完成的备份目录")
+	restoreBackup := flags.String("restore-backup", "", "恢复可信备份至独立新管理目录")
+	restoreParent := flags.String("restore-parent", "", "显式授权的独立恢复父目录")
 	if e := flags.Parse(args); e != nil {
 		return e
 	}
 	if flags.NArg() != 0 {
 		return errors.New("未知参数")
+	}
+	if *backup || *verifyBackup != "" || *restoreBackup != "" || *restoreParent != "" {
+		return runBackupAction(ctx, flags, *backup, *data, *verifyBackup, *restoreBackup, *restoreParent)
 	}
 	if *storageID < 0 || (*storageID != 0 && *root != "") {
 		return errors.New("scan 与 storage-id 互斥，ID 必须为正")

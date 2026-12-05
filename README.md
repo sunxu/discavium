@@ -137,3 +137,28 @@ DISCAVIUM_ACCEPT_ROOT="/Volumes/Music/某张专辑" CGO_ENABLED=0 go test -mod=r
 ```
 
 仅成功执行后输出 LOCAL_RELEASE_ACCEPTANCE_PASS 及计数。请提供成功标记或错误信息，不需要上传真实曲库。
+
+## 第五阶段 E01：一致性备份与隔离恢复
+
+仅备份管理数据库（含独立管理图片、身份、关系、来源及历史），不读取或复制原始音频。使用与管理库迁移版本一致的程序，在独立可信管理目录内执行一次性命令；在线备份使用独立 SQLite 读连接，正常管理服务可以保持运行。创建备份不会调用数据库升级或创建空源库。
+
+```bash
+CGO_ENABLED=0 go run -mod=readonly ./cmd/discavium -data-dir "$HOME/.discavium" -backup
+```
+
+成功输出 JSON 中的 `directory` 为新建的 backup-* 目录；仅 `manifest.json` 和 `discavium.db` 都存在且验证通过的备份才可使用。清单保存格式/迁移版本、生成时间、文件字节数及 SHA-256。为防止同盘故障，请在命令成功后将整个备份目录复制至另一独立可信存储，再验证副本；不要单独复制运行中的源 .db 或 WAL。
+
+```bash
+CGO_ENABLED=0 go run -mod=readonly ./cmd/discavium -verify-backup "/path/to/backup-123"
+CGO_ENABLED=0 go run -mod=readonly ./cmd/discavium -restore-backup "/path/to/backup-123" -restore-parent "/path/to/independent-existing-parent"
+```
+
+恢复仅在明确授权、与原件和备份均不重叠的既有父目录中新建 restore-* 管理目录，绝不覆盖已有管理库；返回 `restored_data_dir`。命令成功后才使用这个新目录启动独立服务（若原服务仍运行，请使用其他端口及不同挂载点）。历史进行中扫描改为已中断，不判缺失；派生属性清除后按实际固定来源重建。旧挂载栅栏只有现场已确认正常空目录/未创建路径且身份一致时才能从恢复副本移除，否则拒绝恢复；不执行卸载、不改变原库栅栏。不要同时复用旧挂载点。磁盘路径不自动重绑。
+
+当前仅支持可信同平台、当前完整迁移版本的备份；校验值用于检测损坏，不验证陌生第三方备份的真实性。后续 Schema 变更必须补足已生成版本的兼容恢复验证。跨设备重绑、原位覆盖、自动定时/保留策略、跨平台迁移、生产规模资源与故障恢复仍未验收；不要将生成成功当成灾难恢复已验证。
+
+真实样本专项（在 E04 按需执行）：复用已授权 `DISCAVIUM_ACCEPT_ROOT`、最多 200 文件/4 GiB 的限制及独立临时库。要求 `LOCAL_BACKUP_ACCEPTANCE_PASS`，同时记录前后原件字节一致、真实发行及关系历史、独立管理图片、恢复后虚拟文件实际字节和精确属性重建；不要求上传私有文件。
+
+```bash
+CGO_ENABLED=0 go test -mod=readonly -count=1 -v ./internal/archive -run '^TestLocalBackupAcceptance$'
+```
