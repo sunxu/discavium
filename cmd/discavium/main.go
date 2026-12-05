@@ -303,6 +303,7 @@ func run(ctx context.Context, args []string) error {
 	defer previews.clear()
 	registerVirtualMountRoutes(mux, s, mount, previews)
 	registerSystemRoutes(mux, s, mount, *port)
+	registerBackupRoutes(mux, s, ctx)
 	registerScanRoutes(mux, s, ctx)
 	registerWebRoutes(mux)
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
