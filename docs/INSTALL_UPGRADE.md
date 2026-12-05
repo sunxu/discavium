@@ -1,10 +1,10 @@
 # Discavium 候选程序安装、升级与回退
 
-本说明只针对待验收候选程序，不表示正式发布、签名、公证、支持版本矩阵或分发许可证已确定。不要用候选产物覆盖生产实例。正式 Release/tag 与许可证仍由 Owner 决定。
+本说明只针对待验收候选程序，不表示正式发布、签名或公证。项目许可为 PolyForm Noncommercial 1.0.0；正式 Release/tag 与分发范围仍由 Owner 决定。不要用候选产物覆盖生产实例。
 
 ## 1. 识别候选产物
 
-从已通过的 Go CI 对应运行下载 `discavium-candidate-<os>-<arch>-<sha>` artifact。候选包包括单个原生可执行文件、`manifest.json` 及本说明。CI 的实际 checkout 可能是 PR 合并测试提交而非 PR HEAD；以 manifest.revision、二进制 `-version` 和对应 CI 日志核对。只接受自己信任的仓库与运行；SHA-256 证明字节一致，不证明签名或作者身份。
+从可信仓库 Go CI 手动 Run workflow 的成功运行下载 `discavium-candidate-<os>-<arch>-<sha>` artifact。候选包包括单个原生可执行文件、`manifest.json`、本说明、`LICENSE`、`THIRD_PARTY_NOTICES.md` 和 `third-party-licenses/` 原许可与清单；旧候选包不一定含后者。日常纯文档变更仅轻量检查，其他变更保留完整 CI 但不上传交付包；手动构建强制完整 CI 和漏洞扫描。CI 的实际 checkout 可能是 PR 合并测试提交而非 PR HEAD；以 manifest.revision、二进制 `-version` 和对应 CI 日志核对。只接受自己信任的仓库与运行；SHA-256 证明字节一致，不证明签名或作者身份。
 
 - macOS / Linux：`shasum -a 256 discavium`（Linux 也可用 `sha256sum discavium`）；解压后若无执行权限，`chmod u+x discavium`；执行 `./discavium -version`。
 - Windows PowerShell：`Get-FileHash .\discavium.exe -Algorithm SHA256`，执行 `.\discavium.exe -version`。
