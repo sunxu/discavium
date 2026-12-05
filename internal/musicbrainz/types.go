@@ -97,7 +97,7 @@ func validCredits(v []Credit) bool {
 
 func positive(v *int) bool    { return v == nil || *v > 0 }
 func nonnegative(v *int) bool { return v == nil || *v >= 0 }
-func duration(v *int64) bool { return v == nil || *v >= 0 }
+func duration(v *int64) bool  { return v == nil || *v >= 0 }
 
 func validRelease(r Release) bool {
 	if !validID(r.ID) || !validText(r.Title, 4096) || !validCredits(r.ArtistCredit) || len(r.Media) > 50 || len(r.LabelInfo) > 100 {
