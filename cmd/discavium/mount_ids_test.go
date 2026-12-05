@@ -57,7 +57,7 @@ func TestParseMountReleaseIDs(t *testing.T) {
 	if _, err := parseMountReleaseIDs("1,1", "", 100000); err == nil {
 		t.Fatal("接受重复 ID")
 	}
-	write([]byte("[1]"+strings.Repeat(" ", maxMountSelectionBytes)))
+	write([]byte("[1]" + strings.Repeat(" ", maxMountSelectionBytes)))
 	if _, err := parseMountReleaseIDs("", path, 100000); err == nil {
 		t.Fatal("接受超限文件")
 	}
