@@ -7,6 +7,15 @@ import (
 )
 
 func registerAssociationRoutes(mux *http.ServeMux, s *archive.Store) {
+	registerChildList(mux, "/api/archive-release-links/{id}/local-match-history", s.LocalMatchHistory)
+	mux.HandleFunc("GET /api/local-match-receipts/{key}", func(w http.ResponseWriter, r *http.Request) {
+		receipt, err := s.LocalMatchReceipt(r.Context(), r.PathValue("key"))
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, receipt)
+	})
 	registerChildList(mux, "/api/releases/{id}/archive-links", s.ArchiveReleaseLinks)
 	registerChildList(mux, "/api/release-tracks/{id}/asset-links", s.TrackAssetLinks)
 	registerChildList(mux, "/api/release-tracks/{id}/recording-links", s.TrackRecordingLinks)
