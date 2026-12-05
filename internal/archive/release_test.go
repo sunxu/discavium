@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -196,5 +198,40 @@ func TestIndependentReleaseCore(t *testing.T) {
 	check(t, err)
 	if got.DiscID != d1.ID || got.Number == nil || *got.Number != two || got.RawNumber == nil || *got.RawNumber != raw {
 		t.Fatal("重开后曲目身份或原始编号变化", got)
+	}
+}
+
+func TestMountReleaseSelection(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	edition, label, catalog := "needle edition", "needle label", "needle catalog"
+	for _, v := range []Release{
+		{Title: "needle title"}, {Title: "other", Edition: &edition},
+		{Title: "other", Label: &label}, {Title: "other", CatalogNumber: &catalog},
+		{Title: "unmatched"},
+	} {
+		_, err := s.CreateRelease(ctx, v)
+		check(t, err)
+	}
+	releases, err := s.SearchReleases(ctx, " NEEDLE ", 0, 500)
+	check(t, err)
+	ids, err := s.mountReleaseSelection(ctx, " NEEDLE ", 4)
+	check(t, err)
+	want := make([]int64, 0, len(releases))
+	for _, v := range releases {
+		want = append(want, v.ID)
+	}
+	if len(want) != 4 || !slices.Equal(ids, want) {
+		t.Fatal("批量选择与列表搜索语义不一致", ids, want)
+	}
+	if ids, err := s.mountReleaseSelection(ctx, "needle", 3); !errors.Is(err, ErrInvalidReleaseData) || ids != nil {
+		t.Fatal("超限选择未整体拒绝", ids, err)
+	}
+	ids, err = s.MountReleaseSelection(ctx, "no match")
+	check(t, err)
+	if ids == nil || len(ids) != 0 {
+		t.Fatal("无匹配应返回空数组", ids)
 	}
 }

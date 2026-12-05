@@ -49,17 +49,18 @@ type Session interface {
 }
 
 type Status struct {
-	State       string  `json:"state"`
-	Path        string  `json:"path"`
-	ReleaseIDs  []int64 `json:"release_ids"`
-	Published   string  `json:"published_snapshot"`
-	Pending     bool    `json:"pending"`
-	Active      int     `json:"active"`
-	LastError   string  `json:"last_error,omitempty"`
-	CheckNeeded bool    `json:"check_needed"`
-	Closing     bool    `json:"closing"`
-	FileCount   int     `json:"file_count"`
-	IssueCount  int     `json:"issue_count"`
+	State        string  `json:"state"`
+	Path         string  `json:"path"`
+	ReleaseIDs   []int64 `json:"release_ids"`
+	ReleaseLimit int     `json:"release_limit"`
+	Published    string  `json:"published_snapshot"`
+	Pending      bool    `json:"pending"`
+	Active       int     `json:"active"`
+	LastError    string  `json:"last_error,omitempty"`
+	CheckNeeded  bool    `json:"check_needed"`
+	Closing      bool    `json:"closing"`
+	FileCount    int     `json:"file_count"`
+	IssueCount   int     `json:"issue_count"`
 }
 
 type Manager struct {
@@ -115,6 +116,7 @@ func (m *Manager) statusLocked() Status {
 	m.reconcile()
 	out := m.status
 	out.ReleaseIDs = slices.Clone(out.ReleaseIDs)
+	out.ReleaseLimit = archive.MaxVirtualSnapshotReleases
 	out.Closing = m.closing
 	if out.State == "mounted" && m.previous != nil {
 		stats := m.previous.Stats()

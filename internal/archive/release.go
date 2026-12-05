@@ -259,14 +259,17 @@ func (s *Store) Releases(ctx context.Context, after int64, limit int) ([]Release
 	return s.SearchReleases(ctx, "", after, limit)
 }
 
+// 普通发行版列表和挂载范围选择共享完全相同的搜索语义。
+const releaseSearchSQL = ` FROM release WHERE id>?
+ AND (?='' OR instr(lower(title),lower(?))>0 OR instr(lower(coalesce(edition,'')),lower(?))>0 OR instr(lower(coalesce(label,'')),lower(?))>0 OR instr(lower(coalesce(catalog_number,'')),lower(?))>0)
+ ORDER BY id LIMIT ?`
+
 func (s *Store) SearchReleases(ctx context.Context, query string, after int64, limit int) ([]Release, error) {
 	query = strings.TrimSpace(query)
 	if !validReleasePage(after, limit) || len(query) > 4096 {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,group_id,title,edition,release_date,label,catalog_number FROM release WHERE id>?
- AND (?='' OR instr(lower(title),lower(?))>0 OR instr(lower(coalesce(edition,'')),lower(?))>0 OR instr(lower(coalesce(label,'')),lower(?))>0 OR instr(lower(coalesce(catalog_number,'')),lower(?))>0)
- ORDER BY id LIMIT ?`, after, query, query, query, query, query, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,group_id,title,edition,release_date,label,catalog_number`+releaseSearchSQL, after, query, query, query, query, query, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -280,6 +283,36 @@ func (s *Store) SearchReleases(ctx context.Context, query string, after int64, l
 		out = append(out, v)
 	}
 	return out, rows.Err()
+}
+
+// MountReleaseSelection 一次读取明确的发行版 ID 集合；超限时拒绝整个选择，
+// 不静默截断，不改变发布状态。挂载仍重新核验曲目及固定来源。
+func (s *Store) MountReleaseSelection(ctx context.Context, query string) ([]int64, error) {
+	return s.mountReleaseSelection(ctx, query, MaxVirtualSnapshotReleases)
+}
+
+func (s *Store) mountReleaseSelection(ctx context.Context, query string, limit int) ([]int64, error) {
+	query = strings.TrimSpace(query)
+	if len(query) > 4096 || limit <= 0 {
+		return nil, ErrInvalidReleaseData
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT id"+releaseSearchSQL, 0, query, query, query, query, query, limit+1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make([]int64, 0)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		if len(ids) == limit {
+			return nil, ErrInvalidReleaseData
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 type Disc struct {

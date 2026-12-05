@@ -14,6 +14,10 @@ import (
 
 const mountAPI = "/api/virtual-mount"
 
+// 十万正 int64 ID 最多约 2 MB；4 MiB 留出 JSON 空白和路径空间。
+// 仅挂载选择入口使用，普通管理请求仍为 1 MiB。
+const maxMountSelectionBytes = 4 << 20
+
 func markMountChanges(next http.Handler, mount *virtualmount.Manager, previews *virtualPreviewCache) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, mountAPI) && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
@@ -85,12 +89,24 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 			return v.IssuesPage(after, limit), nil
 		})
 	})
+	mux.HandleFunc("GET "+mountAPI+"/selection", func(w http.ResponseWriter, r *http.Request) {
+		ids, err := s.MountReleaseSelection(r.Context(), r.URL.Query().Get("q"))
+		if errors.Is(err, archive.ErrInvalidReleaseData) {
+			http.Error(w, "搜索结果超过当前挂载选择上限或搜索条件无效；请缩小范围", http.StatusBadRequest)
+			return
+		}
+		if err != nil {
+			virtualMountError(w, err)
+			return
+		}
+		writeJSON(w, ids)
+	})
 	type selection struct {
 		ReleaseIDs []int64 `json:"release_ids"`
 	}
 	mux.HandleFunc("POST "+mountAPI+"/preview", func(w http.ResponseWriter, r *http.Request) {
 		var req *selection
-		if !decodeManagementJSON(w, r, &req) {
+		if !decodeManagementJSONLimit(w, r, &req, maxMountSelectionBytes) {
 			return
 		}
 		if req == nil {
@@ -129,7 +145,7 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 			selection
 			Path string `json:"path"`
 		}
-		if !decodeManagementJSON(w, r, &req) {
+		if !decodeManagementJSONLimit(w, r, &req, maxMountSelectionBytes) {
 			return
 		}
 		if req == nil || req.Path == "" {

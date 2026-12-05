@@ -36,12 +36,16 @@ func localAPIHandler(next http.Handler, addr, localhost string) http.Handler {
 }
 
 func decodeManagementJSON(w http.ResponseWriter, r *http.Request, value any) bool {
+	return decodeManagementJSONLimit(w, r, value, 1<<20)
+}
+
+func decodeManagementJSONLimit(w http.ResponseWriter, r *http.Request, value any, maxBytes int64) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		http.Error(w, "仅接受 application/json", http.StatusUnsupportedMediaType)
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 	defer r.Body.Close()
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
