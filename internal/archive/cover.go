@@ -181,6 +181,11 @@ func readCoverView(ctx context.Context, tx *sql.Tx, kind string, id int64) (Cove
 	if err != nil {
 		return CoverView{}, err
 	}
+	return readCoverViewForRelease(ctx, tx, kind, key, id, releaseID)
+}
+
+// 归属已在同一事务内核对时复用；封面选择和继承规则保持唯一实现。
+func readCoverViewForRelease(ctx context.Context, tx *sql.Tx, kind, key string, id, releaseID int64) (CoverView, error) {
 	current, err := currentCover(ctx, tx, key, id)
 	if err != nil {
 		return CoverView{}, err

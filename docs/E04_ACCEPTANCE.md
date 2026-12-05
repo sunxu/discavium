@@ -140,6 +140,15 @@ C1 首个诊断增量：复用 C0 的 TestVirtualCapacityBaseline，增加 DISCA
 DISCAVIUM_TEST_CAPACITY=1 DISCAVIUM_TEST_CAPACITY_DETAIL=1 CGO_ENABLED=0 go test -mod=readonly -count=1 -v -timeout 30m ./internal/archive -run '^TestVirtualCapacityBaseline$'
 ```
 
+2026-12-05 Owner 固定 HEAD 869f26fe4cd63da1053cbf4f11cffb8a08ba7d8a 详细基线 PASS（8.18 s，包 8.673 s）。1000 轨/100 发行版：
+
+| 来源 | cold/warm/validate ms | plan/projection/warm_attr ms | site/metadata/cover 探针 ms | JSON bytes |
+| --- | --- | --- | --- | ---: |
+| 共享单源 | 1132/1128/328 | 336/7/466 | 96/159/40 | 268413 |
+| 1000 独立普通文件 | 1167/1156/330 | 337/7/469 | 96/159/40 | 274092 |
+
+同一环境独立源暖准备约慢 2.5%，不能外推真实磁盘分布；主阶段及探针为独立测量，不直接相加作总耗时。第一处最小优化仅复用同一事务已读 Track/Disc 及发行归属，沿用唯一生效元数据和封面继承投影函数，消除每次计划的重复曲目读取和封面归属 JOIN；完整计划复核、最终 Validate、现场检查、属性缓存语义均不变。回归补完整 EffectiveMetadata/CoverView 与管理 API 对照（继承/明确清除）；继续复用详细基线，实测收益后再判断下一处瓶颈，不新增跨事务缓存、迁移、线程或依赖。
+
 C2：必要时复用现有分页约定为大目录清单提供有界查询和汇总、批量选择明确发行集合，避免全量 DOM；调整 CLI 挂载选择输入及请求大小/期限需依据测量、保持授权和错误恢复。不为规模另建通用任务平台；只有同步接口经测量确实不足才提出有限异步方案。C3：正式实挂 100000 个可用文件，完整枚举唯一性和数量、边界/随机采样实际字节及独立 PCM、资源、忙碌拒绝/旧快照/正常刷新卸载；记录 Linux/macOS/Windows 适用实挂结果及实际服务扫描。小规模真实用户曲库继续复用已有 PASS，大规模真实使用需另外授权；不复制用户全库，不将模拟目录树或共享一源基线当完整实挂。验收参数按测量及 Owner 决策确定；容量 100000 是硬目标，资源/时延阈值尚未确定。
 
 ## 6. 停止条件

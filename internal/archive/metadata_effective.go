@@ -211,6 +211,12 @@ func readEffectiveMetadata(ctx context.Context, tx *sql.Tx, kind string, id int6
 	default:
 		return out, ErrInvalidReleaseData
 	}
+	return projectEffectiveMetadata(ctx, tx, out, track, disc, releaseID)
+}
+
+// 调用者在同一事务中已读取目标及父级关系；共享生效投影规则，不重复查曲目。
+func projectEffectiveMetadata(ctx context.Context, tx *sql.Tx, out EffectiveMetadata, track ReleaseTrack, disc Disc, releaseID int64) (EffectiveMetadata, error) {
+	kind := out.Kind
 	release, err := readRelease(ctx, tx, releaseID)
 	if err != nil {
 		return out, err

@@ -47,7 +47,8 @@ type virtualTrackPlan struct {
 func readVirtualTrackPlan(ctx context.Context, tx *sql.Tx, trackID int64) (virtualTrackPlan, error) {
 	var p virtualTrackPlan
 	p.ref.TrackID = trackID
-	if _, err := readReleaseTrack(ctx, tx, trackID); err != nil {
+	track, err := readReleaseTrack(ctx, tx, trackID)
+	if err != nil {
 		return p, err
 	}
 	const links = `SELECT l.id,l.asset_id,a.content_version_id,a.start_frame,a.end_frame
@@ -133,11 +134,15 @@ func readVirtualTrackPlan(ctx context.Context, tx *sql.Tx, trackID int64) (virtu
 	if p.observed.version != p.ref.VersionID || p.observed.size != p.detail.Size {
 		return p, ErrReleaseConflict
 	}
-	p.metadata, err = readEffectiveMetadata(ctx, tx, "track", trackID)
+	disc, err := readDisc(ctx, tx, track.DiscID)
 	if err != nil {
 		return p, err
 	}
-	p.cover, err = readCoverView(ctx, tx, "track", trackID)
+	p.metadata, err = projectEffectiveMetadata(ctx, tx, EffectiveMetadata{Kind: "track", ID: trackID, Fields: make([]EffectiveField, 0)}, track, disc, disc.ReleaseID)
+	if err != nil {
+		return p, err
+	}
+	p.cover, err = readCoverViewForRelease(ctx, tx, "track", "track_id", trackID, disc.ReleaseID)
 	return p, err
 }
 

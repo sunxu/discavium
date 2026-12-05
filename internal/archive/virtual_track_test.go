@@ -75,6 +75,19 @@ func TestVirtualTrackSource(t *testing.T) {
 	cover := coverFixture(t, "jpeg")
 	_, err = s.UploadCover(ctx, "release", r, cover)
 	check(t, err)
+	assertPlanProjection := func() {
+		t.Helper()
+		p, err := s.virtualPlan(ctx, id)
+		check(t, err)
+		effective, err := s.EffectiveMetadata(ctx, "track", id)
+		check(t, err)
+		image, err := s.Cover(ctx, "track", id)
+		check(t, err)
+		if !reflect.DeepEqual(p.metadata, effective) || !reflect.DeepEqual(p.cover, image) {
+			t.Fatal("复用事务内归属后，完整元数据或封面投影与管理 API 不一致")
+		}
+	}
+	assertPlanProjection()
 	v, err := s.OpenVirtualTrack(ctx, id)
 	check(t, err)
 	defer v.Close()
@@ -105,6 +118,7 @@ func TestVirtualTrackSource(t *testing.T) {
 	check(t, s.SetMetadataMode(ctx, "track", id, MetadataModeRequest{Field: "credits", Mode: "cleared"}))
 	_, err = s.SetCover(ctx, "track", id, CoverRequest{Mode: "cleared"})
 	check(t, err)
+	assertPlanProjection()
 	again, err := io.ReadAll(io.NewSectionReader(v, 0, v.Size()))
 	check(t, err)
 	if !bytes.Equal(body, again) {
