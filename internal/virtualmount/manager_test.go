@@ -23,9 +23,9 @@ func (s fixtureSnapshot) Open(context.Context, string) (*archive.VirtualTrack, e
 }
 
 type fixtureSession struct {
-	done    chan struct{}
-	stopErr error
-	delay   bool
+	done          chan struct{}
+	stopErr       error
+	delay         bool
 	stops         int
 	directoryByOS bool
 }
