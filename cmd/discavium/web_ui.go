@@ -9,7 +9,9 @@ import (
 
 // 源码构建允许无前端产物；正式构建必须先执行 Vite build。
 //
-//go:embed web/placeholder.txt all:web/dist
+// 整个 web 目录由占位文件保证可内嵌，dist 允许不存在。
+//
+//go:embed web
 var webAssets embed.FS
 
 func registerWebRoutes(mux *http.ServeMux) {
