@@ -285,6 +285,7 @@ func run(ctx context.Context, args []string) error {
 		}
 		servePage(w, r, s.List)
 	})
+	registerArchiveRoutes(mux, s)
 	registerReleaseRoutes(mux, s)
 	mount := virtualmount.NewManager(s)
 	previews := new(virtualPreviewCache)

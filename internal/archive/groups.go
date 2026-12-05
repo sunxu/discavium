@@ -75,6 +75,15 @@ func (s *Store) RemoveMember(ctx context.Context, groupID, fileID int64) error {
 	return exactlyOne(res)
 }
 
+// EndMember 解除明确选中的关系记录，而非该文件后来重建的关系。
+func (s *Store) EndMember(ctx context.Context, groupID, memberID int64) error {
+	res, err := s.db.ExecContext(ctx, "UPDATE archive_member SET ended_at=? WHERE archive_id=? AND id=? AND ended_at IS NULL", time.Now().UTC().Format(time.RFC3339Nano), groupID, memberID)
+	if err != nil {
+		return err
+	}
+	return exactlyOne(res)
+}
+
 func (s *Store) Groups(ctx context.Context, after int64, limit int) ([]Group, error) {
 	if after < 0 || limit < 1 || limit > 500 {
 		return nil, errors.New("分页参数无效")
