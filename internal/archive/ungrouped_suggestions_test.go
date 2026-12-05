@@ -13,10 +13,10 @@ func TestUngroupedSuggestions(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	original := map[string][]byte{
-		"a.flac": tagFixture(t, []string{"ALBUM=Album A", "DISCNUMBER=1/2", "TRACKNUMBER=01/8"}),
-		"b.flac": tagFixture(t, []string{"ALBUM=Album B", "DISCNUMBER=1", "TRACKNUMBER=1"}),
-		"c.flac": tagFixture(t, []string{"ALBUM=Album A", "DISCNUMBER=2", "TRACKNUMBER=1"}),
-		"d.flac": tagFixture(t, []string{"TRACKNUMBER=A1"}),
+		"a.flac":  tagFixture(t, []string{"ALBUM=Album A", "DISCNUMBER=1/2", "TRACKNUMBER=01/8"}),
+		"b.flac":  tagFixture(t, []string{"ALBUM=Album B", "DISCNUMBER=1", "TRACKNUMBER=1"}),
+		"c.flac":  tagFixture(t, []string{"ALBUM=Album A", "DISCNUMBER=2", "TRACKNUMBER=1"}),
+		"d.flac":  tagFixture(t, []string{"TRACKNUMBER=A1"}),
 		"rip.log": []byte("log"),
 	}
 	for name, data := range original {
