@@ -51,7 +51,9 @@ func registerSystemRoutes(mux *http.ServeMux, s *archive.Store, mount *virtualmo
 		}
 		var mem runtime.MemStats
 		runtime.ReadMemStats(&mem)
+		build := currentBuildVersion()
 		writeJSON(w, map[string]any{
+			"build":    build,
 			"service":  map[string]any{"status": "ok", "port": port, "loopback_only": true, "uptime_seconds": int64(time.Since(started).Seconds()), "go_version": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH},
 			"database": database, "database_available": err == nil,
 			"mount": mount.Diagnostics(), "virtual_config": s.VirtualConfig(),
