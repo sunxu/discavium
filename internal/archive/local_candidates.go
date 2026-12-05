@@ -14,13 +14,13 @@ type LocalFieldEvidence struct {
 }
 
 type LocalTrackEvidence struct {
-	Source    TagSource `json:"source"`
-	Disc      *int64    `json:"disc"`
-	Track     *int64    `json:"track"`
-	TrackID   *int64    `json:"track_id"`
-	Title     string    `json:"title_state"`
-	State     string    `json:"state"`
-	Observed  string    `json:"observation_state"`
+	Source   TagSource `json:"source"`
+	Disc     *int64    `json:"disc"`
+	Track    *int64    `json:"track"`
+	TrackID  *int64    `json:"track_id"`
+	Title    string    `json:"title_state"`
+	State    string    `json:"state"`
+	Observed string    `json:"observation_state"`
 }
 
 type LocalReleaseCandidate struct {
