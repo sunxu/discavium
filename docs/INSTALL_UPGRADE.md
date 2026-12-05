@@ -1,0 +1,50 @@
+# Discavium 候选程序安装、升级与回退
+
+本说明只针对待验收候选程序，不表示正式发布、签名、公证、支持版本矩阵或分发许可证已确定。不要用候选产物覆盖生产实例。正式 Release/tag 与许可证仍由 Owner 决定。
+
+## 1. 识别候选产物
+
+从已通过的 Go CI 对应运行下载 `discavium-candidate-<os>-<arch>-<sha>` artifact。候选包包括单个原生可执行文件、`manifest.json` 及本说明。CI 的实际 checkout 可能是 PR 合并测试提交而非 PR HEAD；以 manifest.revision、二进制 `-version` 和对应 CI 日志核对。只接受自己信任的仓库与运行；SHA-256 证明字节一致，不证明签名或作者身份。
+
+- macOS / Linux：`shasum -a 256 discavium`（Linux 也可用 `sha256sum discavium`）；解压后若无执行权限，`chmod u+x discavium`；执行 `./discavium -version`。
+- Windows PowerShell：`Get-FileHash .\discavium.exe -Algorithm SHA256`，执行 `.\discavium.exe -version`。
+
+核对 manifest 中的 sha256、bytes、os、arch、revision、CGO=0、embedded_web=true、modified=false。仅从可信 CI 取得候选包。不要为绕过系统安全告警禁用 Gatekeeper 或签名验证。Go、Node 和 FLAC 测试工具不是运行单文件管理服务的依赖；实际挂载仍需要对应系统驱动。
+
+CI 当前仅验证 Ubuntu 24.04、macOS 15、Windows Server 2025 runner 的原生架构；实际架构以 manifest 为准。Linux 使用 FUSE3（fuse3、/dev/fuse、普通用户访问权限）；macOS 使用兼容 FSKit 的 macFUSE、已授权扩展和系统权限；Windows 使用 WinFsp（CI 2.2.26323）。先确认现有驱动及版本，不自动安装或升级系统驱动，不在管理员/root 权限下默认运行管理服务。macOS CI 不证明 FSKit 实挂；当前真实挂载证据见 E04。
+
+## 2. 首次启动（独立测试库）
+
+解压到原件目录之外的新程序目录，另建独立空管理目录（不要在原始音乐、BT 或虚拟挂载点中创建）。默认端口 18590；若已有实例，使用其他未占用端口，例如 18591。只监听 loopback。
+
+macOS / Linux 示例：
+
+```sh
+mkdir -p "$HOME/.discavium-candidate"
+./discavium -data-dir "$HOME/.discavium-candidate" -port 18591
+```
+
+Windows PowerShell 示例：
+
+```powershell
+New-Item -ItemType Directory -Path "$HOME\.discavium-candidate"
+.\discavium.exe -data-dir "$HOME\.discavium-candidate" -port 18591
+```
+
+打开 http://127.0.0.1:18591/ 。系统设置中核对构建提交、迁移版本、启动配置、服务状态及内嵌 Web。由 Owner 明确授权根后再扫描；无自动挂载、自动导入或自动重绑。测试完正常卸载（如有）后 Ctrl+C 停止，确认进程退出；不强制卸载或杀死使用中的服务。
+
+## 3. 升级前保护（必须先确认）
+
+1. 记录当前二进制 `-version`（旧程序无该参数时记录实际已知提交及哈希）、独立管理目录、启动参数、端口、挂载点、驱动及当前库迁移版本。保留旧二进制及配置。
+2. 暂停管理写入、等待扫描和备份结束；停止实际播放器/音乐服务使用，正常卸载。确认状态为未挂载、无忙碌或 uncertain；失败则停止升级，不强制卸载。BT 原件保持不变。
+3. 正常停止旧服务，确认进程已退出。用兼容当前库的旧程序执行 `-data-dir <当前管理目录> -backup`，再 `-verify-backup <返回的备份目录>`。复制整个已验证目录到独立可信存储，重新验证。禁止单独复制运行库的 .db 或删除 WAL。
+4. 用旧程序将升级前备份 `-restore-backup <已验证备份> -restore-parent <独立已存在父目录>`；保留此可供旧程序启动的独立回退库。父目录不得与原件或备份重叠；旧挂载状态不明拒绝。不要覆盖任何现有管理库。
+5. 用候选程序启动另一独立恢复副本（新端口、独立挂载点），验证迁移、发行/收藏/关系/元数据/封面历史、必要虚拟文件和原件字节。失败则保留证据，旧库不启动新程序、不自动替换。确认候选及回退验证都通过后，才由 Owner 决定真实切换；未授权时保持原实例不变。
+
+## 4. 失败回退
+
+正常卸载并停止候选实例，保持原始库、新库、备份及证据；用旧程序及其兼容的升级前独立恢复库，在明确独立端口/挂载点核对后人工切换。不要将旧二进制直接打开已迁移的新库，也不要将备份原地覆盖现有库；升级后产生的管理写入不会自动进入旧备份，须由 Owner 决定后续处置。原件不移动、不删除、不重编码。
+
+## 5. 证据边界
+
+CI 候选包检查只证明该原生二进制、内嵌 Web、临时管理库启动及重启、版本和字节核对；现有 Store/CLI/真实挂载回归另行保留。实际设备安装、升级、回退、许可证、签名、公证及完整支持矩阵未获批准或未验收，不据此发布正式版本。
