@@ -182,6 +182,61 @@ func (s *Store) EffectiveMetadata(ctx context.Context, kind string, id int64) (E
 }
 
 func readEffectiveMetadata(ctx context.Context, tx *sql.Tx, kind string, id int64) (EffectiveMetadata, error) {
+	return readEffectiveMetadataWithParents(ctx, tx, kind, id, nil)
+}
+
+// 仅在一个明确的只读事务内使用，一次保留一个发行版和碟片。
+// 不跨事务缓存，不缓存曲目本地字段，也不保留在虚拟快照中。
+type effectiveParents struct {
+	releaseID      int64
+	release        Release
+	releaseOwner   effectiveOwner
+	releaseFields  MetadataFields
+	releaseCredits []CreditHistory
+	discID         int64
+	disc           Disc
+	discOwner      effectiveOwner
+	discFields     MetadataFields
+}
+
+func (p *effectiveParents) readDisc(ctx context.Context, tx *sql.Tx, id int64) (Disc, error) {
+	if p != nil && p.discID == id {
+		return p.disc, nil
+	}
+	return readDisc(ctx, tx, id)
+}
+
+func (p *effectiveParents) readRelease(ctx context.Context, tx *sql.Tx, id int64) (Release, effectiveOwner, MetadataFields, []CreditHistory, error) {
+	if p != nil && p.releaseID == id {
+		return p.release, p.releaseOwner, p.releaseFields, p.releaseCredits, nil
+	}
+	r, err := readRelease(ctx, tx, id)
+	if err != nil {
+		return r, effectiveOwner{}, MetadataFields{}, nil, err
+	}
+	owner, fields, err := readEffectiveOwner(ctx, tx, "release", id)
+	if err != nil {
+		return r, owner, fields, nil, err
+	}
+	credits, err := queryCreditHistory(ctx, tx, "release_artist_credit", "release_id", " AND ended_at IS NULL ORDER BY position", id)
+	if err == nil && p != nil {
+		p.releaseID, p.release, p.releaseOwner, p.releaseFields, p.releaseCredits = id, r, owner, fields, credits
+	}
+	return r, owner, fields, credits, err
+}
+
+func (p *effectiveParents) readDiscOwner(ctx context.Context, tx *sql.Tx, disc Disc) (effectiveOwner, MetadataFields, error) {
+	if p != nil && p.discID == disc.ID {
+		return p.discOwner, p.discFields, nil
+	}
+	owner, fields, err := readEffectiveOwner(ctx, tx, "disc", disc.ID)
+	if err == nil && p != nil {
+		p.discID, p.disc, p.discOwner, p.discFields = disc.ID, disc, owner, fields
+	}
+	return owner, fields, err
+}
+
+func readEffectiveMetadataWithParents(ctx context.Context, tx *sql.Tx, kind string, id int64, parents *effectiveParents) (EffectiveMetadata, error) {
 	out := EffectiveMetadata{Kind: kind, ID: id, Fields: make([]EffectiveField, 0)}
 	if id <= 0 {
 		return out, ErrInvalidReleaseData
@@ -196,13 +251,13 @@ func readEffectiveMetadata(ctx context.Context, tx *sql.Tx, kind string, id int6
 		if err != nil {
 			return out, err
 		}
-		disc, err = readDisc(ctx, tx, track.DiscID)
+		disc, err = parents.readDisc(ctx, tx, track.DiscID)
 		if err != nil {
 			return out, err
 		}
 		releaseID = disc.ReleaseID
 	case "disc":
-		disc, err = readDisc(ctx, tx, id)
+		disc, err = parents.readDisc(ctx, tx, id)
 		if err != nil {
 			return out, err
 		}
@@ -211,11 +266,7 @@ func readEffectiveMetadata(ctx context.Context, tx *sql.Tx, kind string, id int6
 	default:
 		return out, ErrInvalidReleaseData
 	}
-	release, err := readRelease(ctx, tx, releaseID)
-	if err != nil {
-		return out, err
-	}
-	ro, rf, err := readEffectiveOwner(ctx, tx, "release", releaseID)
+	release, ro, rf, releaseCredits, err := parents.readRelease(ctx, tx, releaseID)
 	if err != nil {
 		return out, err
 	}
@@ -229,9 +280,11 @@ func readEffectiveMetadata(ctx context.Context, tx *sql.Tx, kind string, id int6
 	); err != nil {
 		return out, err
 	}
-	if err = appendEffectiveCredits(ctx, tx, &out, ro, "album_credits", kind != "release"); err != nil {
+	albumCredits, err := effectiveCreditField(ro, "album_credits", releaseCredits, kind != "release")
+	if err != nil {
 		return out, err
 	}
+	out.Fields = append(out.Fields, albumCredits)
 	if kind == "release" {
 		err = appendEffective(&out, ro, false,
 			projectedValue{"genres", "genres", rf.Genres},
@@ -240,7 +293,7 @@ func readEffectiveMetadata(ctx context.Context, tx *sql.Tx, kind string, id int6
 		)
 		return out, err
 	}
-	do, df, err := readEffectiveOwner(ctx, tx, "disc", disc.ID)
+	do, df, err := parents.readDiscOwner(ctx, tx, disc)
 	if err != nil {
 		return out, err
 	}
@@ -283,10 +336,7 @@ func readEffectiveMetadata(ctx context.Context, tx *sql.Tx, kind string, id int6
 	}
 	var parentCredits []CreditHistory
 	if to.mode("credits") == "inherit" {
-		parentCredits, err = queryCreditHistory(ctx, tx, "release_artist_credit", "release_id", " AND ended_at IS NULL ORDER BY position", releaseID)
-		if err != nil {
-			return out, err
-		}
+		parentCredits = releaseCredits
 	}
 	creditField, err := projectTrackCredits(to, ro, localCredits, parentCredits)
 	if err != nil {

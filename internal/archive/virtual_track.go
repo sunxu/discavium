@@ -45,6 +45,10 @@ type virtualTrackPlan struct {
 // 先完整核对有效人工关联，再核对当前固定版本。即使另一候选离线，
 // 也不擅自择优；首轮也不允许多位置的自动切换。
 func readVirtualTrackPlan(ctx context.Context, tx *sql.Tx, trackID int64) (virtualTrackPlan, error) {
+	return readVirtualTrackPlanWithParents(ctx, tx, trackID, nil)
+}
+
+func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID int64, parents *effectiveParents) (virtualTrackPlan, error) {
 	var p virtualTrackPlan
 	p.ref.TrackID = trackID
 	if _, err := readReleaseTrack(ctx, tx, trackID); err != nil {
@@ -133,7 +137,7 @@ func readVirtualTrackPlan(ctx context.Context, tx *sql.Tx, trackID int64) (virtu
 	if p.observed.version != p.ref.VersionID || p.observed.size != p.detail.Size {
 		return p, ErrReleaseConflict
 	}
-	p.metadata, err = readEffectiveMetadata(ctx, tx, "track", trackID)
+	p.metadata, err = readEffectiveMetadataWithParents(ctx, tx, "track", trackID, parents)
 	if err != nil {
 		return p, err
 	}
