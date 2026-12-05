@@ -30,9 +30,9 @@ func registerSystemRoutes(mux *http.ServeMux, s *archive.Store, mount *virtualmo
 		writeJSON(w, map[string]any{
 			"service":  map[string]any{"status": "ok", "port": port, "loopback_only": true, "uptime_seconds": int64(time.Since(started).Seconds()), "go_version": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH},
 			"database": database, "database_available": err == nil,
-			"mount":    mount.Diagnostics(), "virtual_config": s.VirtualConfig(),
-			"limits":   map[string]int{"snapshot_releases": archive.MaxVirtualSnapshotReleases, "snapshot_tracks": archive.MaxVirtualSnapshotTracks, "snapshot_preparations": 1},
-			"runtime":  map[string]any{"heap_alloc_bytes": mem.HeapAlloc, "go_sys_bytes": mem.Sys, "goroutines": runtime.NumGoroutine(), "gomaxprocs": runtime.GOMAXPROCS(0)},
+			"mount": mount.Diagnostics(), "virtual_config": s.VirtualConfig(),
+			"limits":  map[string]int{"snapshot_releases": archive.MaxVirtualSnapshotReleases, "snapshot_tracks": archive.MaxVirtualSnapshotTracks, "snapshot_preparations": 1},
+			"runtime": map[string]any{"heap_alloc_bytes": mem.HeapAlloc, "go_sys_bytes": mem.Sys, "goroutines": runtime.NumGoroutine(), "gomaxprocs": runtime.GOMAXPROCS(0)},
 		})
 	})
 }

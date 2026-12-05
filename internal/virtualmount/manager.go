@@ -305,7 +305,9 @@ func (m *Manager) Diagnostics() Diagnostics {
 	if m.gate != nil {
 		out.Active = m.gate.Active()
 	}
-	if snapshot, ok := m.previous.(interface{ ResourceStats() archive.VirtualResourceStats }); ok {
+	if snapshot, ok := m.previous.(interface {
+		ResourceStats() archive.VirtualResourceStats
+	}); ok {
 		stats := snapshot.ResourceStats()
 		out.RetainedResources = &stats
 	}
