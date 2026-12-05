@@ -15,8 +15,9 @@ type CoverSource struct {
 }
 
 type CoverAdoption struct {
-	Kind   string      `json:"kind"`
-	Source CoverSource `json:"source"`
+	Kind           string      `json:"kind"`
+	Source         CoverSource `json:"source"`
+	ExpectedSHA256 string      `json:"expected_sha256,omitempty"`
 }
 
 func checkCoverScope(ctx context.Context, tx *sql.Tx, kind string, id int64, input CoverAdoption) error {
@@ -54,48 +55,44 @@ func checkCoverScope(ctx context.Context, tx *sql.Tx, kind string, id int64, inp
 	}
 }
 
-// 先核对范围，再在事务外读取及验证有限图片，提交前复核登记及现场。
+// 先核对范围，再在事务外读取及验证有限图片，提交或预览前复核登记及现场。
 // 不读取任意路径，不声称观察等同完整音频 SHA-256 校验。
-func (s *Store) AdoptCover(ctx context.Context, kind string, id int64, input CoverAdoption) (CoverView, error) {
-	key, err := coverTarget(kind)
-	if err != nil {
-		return CoverView{}, err
-	}
+func (s *Store) withCoverSource(ctx context.Context, kind string, id int64, input CoverAdoption, write bool, use func(*sql.Tx, []byte, CoverImage) error) error {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return CoverView{}, err
+		return err
 	}
 	err = checkCoverScope(ctx, tx, kind, id, input)
 	tx.Rollback()
 	if err != nil {
-		return CoverView{}, err
+		return err
 	}
 	source := input.Source
 	v, err := s.openVerifiedObservation(ctx, source.LocationID)
 	if err != nil {
-		return CoverView{}, ErrReleaseConflict
+		return ErrReleaseConflict
 	}
 	defer v.close()
 	if v.source.version != source.VersionID {
-		return CoverView{}, ErrReleaseConflict
+		return ErrReleaseConflict
 	}
 	detail, err := s.VersionDetail(ctx, source.VersionID)
 	if err != nil {
-		return CoverView{}, err
+		return err
 	}
 	var offset, length int64
 	var expectedMIME string
 	if input.Kind == "embedded" {
 		pictures, err := readObservedPictures(ctx, v, detail)
 		if err != nil {
-			return CoverView{}, ErrReleaseConflict
+			return ErrReleaseConflict
 		}
 		if *source.PictureIndex >= len(pictures.Pictures) {
-			return CoverView{}, ErrInvalidReleaseData
+			return ErrInvalidReleaseData
 		}
 		p := pictures.Pictures[*source.PictureIndex]
 		if p.Type != 3 || (p.MIME != "image/jpeg" && p.MIME != "image/png") {
-			return CoverView{}, ErrInvalidReleaseData
+			return ErrInvalidReleaseData
 		}
 		offset, length, expectedMIME = p.DataOffset, p.DataLength, p.MIME
 	} else {
@@ -105,38 +102,69 @@ func (s *Store) AdoptCover(ctx context.Context, kind string, id int64, input Cov
 		case "jpg", "jpeg":
 			expectedMIME = "image/jpeg"
 		default:
-			return CoverView{}, ErrInvalidReleaseData
+			return ErrInvalidReleaseData
 		}
 		length = v.source.size
 	}
 	if length <= 0 || length > MaxCoverBytes || offset < 0 || offset > v.source.size || length > v.source.size-offset {
-		return CoverView{}, ErrInvalidReleaseData
+		return ErrInvalidReleaseData
 	}
 	body := make([]byte, int(length))
 	if _, err = io.ReadFull(io.NewSectionReader(v.file, offset, length), body); err != nil {
-		return CoverView{}, ErrReleaseConflict
+		return ErrReleaseConflict
 	}
 	image, err := validateCover(ctx, body)
 	if err != nil {
-		return CoverView{}, err
+		return err
 	}
 	if image.MIME != expectedMIME {
-		return CoverView{}, ErrInvalidReleaseData
+		return ErrInvalidReleaseData
 	}
-	tx, err = s.db.BeginTx(ctx, nil)
+	if input.ExpectedSHA256 != "" && input.ExpectedSHA256 != image.SHA256 {
+		return ErrReleaseConflict
+	}
+	options := &sql.TxOptions{ReadOnly: !write}
+	tx, err = s.db.BeginTx(ctx, options)
 	if err != nil {
-		return CoverView{}, err
+		return err
 	}
 	defer tx.Rollback()
 	if err = checkCoverScope(ctx, tx, kind, id, input); err != nil {
-		return CoverView{}, err
+		return err
 	}
 	if err = s.checkVerifiedObservation(ctx, tx, source.LocationID, v); err != nil {
+		return err
+	}
+	if err = use(tx, body, image); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// PreviewCover 不保存图片或选择历史，采用时仍须重新核查来源。
+func (s *Store) PreviewCover(ctx context.Context, kind string, id int64, input CoverAdoption) (CoverImage, []byte, error) {
+	var image CoverImage
+	var body []byte
+	err := s.withCoverSource(ctx, kind, id, input, false, func(_ *sql.Tx, data []byte, v CoverImage) error {
+		image, body = v, data
+		return nil
+	})
+	if err != nil {
+		return CoverImage{}, nil, err
+	}
+	return image, body, nil
+}
+
+func (s *Store) AdoptCover(ctx context.Context, kind string, id int64, input CoverAdoption) (CoverView, error) {
+	key, err := coverTarget(kind)
+	if err != nil {
 		return CoverView{}, err
 	}
-	out, err := saveCoverTx(ctx, tx, kind, key, id, body, image, input.Kind, &source)
-	if err != nil {
-		return out, err
-	}
-	return out, tx.Commit()
+	var out CoverView
+	err = s.withCoverSource(ctx, kind, id, input, true, func(tx *sql.Tx, body []byte, image CoverImage) error {
+		var err error
+		out, err = saveCoverTx(ctx, tx, kind, key, id, body, image, input.Kind, &input.Source)
+		return err
+	})
+	return out, err
 }
