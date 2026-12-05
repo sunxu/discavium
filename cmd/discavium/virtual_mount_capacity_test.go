@@ -457,7 +457,13 @@ func capacityMountFixture(t *testing.T, ctx context.Context, s *archive.Store, r
 		if count == 32 && i == 0 {
 			album = "NUL.demo"
 		}
-		r, err := s.CreateRelease(ctx, archive.Release{Title: album})
+		// 保留 C3 搜索范围，同时让实际标题以设备名开头。
+		release := archive.Release{Title: album}
+		if count == 32 && i == 0 {
+			edition := "C3 smoke"
+			release.Edition = &edition
+		}
+		r, err := s.CreateRelease(ctx, release)
 		must(err)
 		ids = append(ids, r.ID)
 		d, err := s.CreateDisc(ctx, archive.Disc{ReleaseID: r.ID})
