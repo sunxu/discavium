@@ -104,7 +104,11 @@ func (s *Store) ConfirmLocalMatch(ctx context.Context, archiveID int64, input Re
 	if err != nil {
 		return out, err
 	}
-	candidate, err := readLocalCandidate(ctx, tx, preview, release)
+	sourceDigest, err := localSourceDigest(preview)
+	if err != nil {
+		return out, err
+	}
+	candidate, err := readLocalCandidate(ctx, tx, preview, sourceDigest, release)
 	if err != nil {
 		return out, err
 	}
@@ -138,6 +142,9 @@ func (s *Store) ConfirmLocalMatch(ctx context.Context, archiveID int64, input Re
 	raw, err = json.Marshal(out)
 	if err != nil {
 		return LocalMatchReceipt{}, err
+	}
+	if len(raw) > maxLocalEvidenceBytes {
+		return LocalMatchReceipt{}, ErrInvalidReleaseData
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO local_match_confirmation(request_key,request_hash,archive_release_link_id,receipt_json,confirmed_at) VALUES(?,?,?,?,?)", input.RequestKey, digest, link, string(raw), out.ConfirmedAt); err != nil {
 		return LocalMatchReceipt{}, err
