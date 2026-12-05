@@ -28,6 +28,24 @@ func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
 			return s.ListUngrouped(ctx, storageID, dir, after, limit)
 		})
 	})
+	mux.HandleFunc("POST /api/archives/ungrouped-preview", func(w http.ResponseWriter, r *http.Request) {
+		var req *struct {
+			Sources []archive.UngroupedSource `json:"sources"`
+		}
+		if !decodeManagementJSON(w, r, &req) {
+			return
+		}
+		if req == nil {
+			http.Error(w, "预览参数无效", http.StatusBadRequest)
+			return
+		}
+		rows, err := s.UngroupedSuggestions(r.Context(), req.Sources)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, rows)
+	})
 	mux.HandleFunc("POST /api/archives", func(w http.ResponseWriter, r *http.Request) {
 		var req *struct {
 			Name string `json:"name"`
