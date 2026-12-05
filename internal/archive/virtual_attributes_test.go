@@ -120,6 +120,32 @@ func TestVirtualAttributeCache(t *testing.T) {
 		check(t, tx.Commit())
 	}
 	assertCachedPlans()
+	assertBatchPlans := func() {
+		t.Helper()
+		ids := []int64{a.ID, b.ID, a.ID}
+		plans, err := s.virtualPlanBatch(ctx, ids)
+		check(t, err)
+		if len(plans) != len(ids) {
+			t.Fatal("计划批次长度不符")
+		}
+		for i, id := range ids {
+			want, err := s.virtualPlan(ctx, id)
+			check(t, err)
+			check(t, plans[i].err)
+			if !reflect.DeepEqual(plans[i].plan, want) {
+				t.Fatal("批量计划改变完整单轨计划")
+			}
+		}
+	}
+	assertBatchPlans()
+	if _, err := s.virtualPlanBatch(ctx, make([]int64, virtualPlanBatchSize+1)); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("未拒绝超限计划批次", err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.virtualPlanBatch(canceled, []int64{a.ID}); !errors.Is(err, context.Canceled) {
+		t.Fatal("取消未停止批量计划", err)
+	}
 	if snap.Stats().Tracks != 2 || snap.Stats().Ready != 2 || snap.Stats().Reused != 1 || snap.Stats().Recomputed != 1 {
 		t.Fatal("快照计数或复用不符", snap.Stats())
 	}
@@ -161,6 +187,7 @@ func TestVirtualAttributeCache(t *testing.T) {
 	snap.resources.maxHandles = virtualHandleBudget
 	check(t, s.SetMetadataFields(ctx, "release", r.ID, MetadataFields{Genres: []string{"Next Genre"}}))
 	assertCachedPlans()
+	assertBatchPlans()
 	if err = snap.Validate(ctx); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("过期快照仍允许发布", err)
 	}

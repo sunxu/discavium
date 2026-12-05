@@ -246,6 +246,42 @@ func metadataHash(m flac.Metadata) ([32]byte, error) {
 	return sha256.Sum256(raw), nil
 }
 
+// 一次仅在短只读事务内准备少量完整计划。事务结束后才检查现场、
+// 逐轨复核并提交派生属性；不把公共父级数据缓存到下一个事务。
+const virtualPlanBatchSize = 16
+
+type virtualPlanResult struct {
+	plan virtualTrackPlan
+	err  error
+}
+
+func (s *Store) virtualPlanBatch(ctx context.Context, ids []int64) ([]virtualPlanResult, error) {
+	if len(ids) == 0 || len(ids) > virtualPlanBatchSize {
+		return nil, ErrInvalidReleaseData
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	results := make([]virtualPlanResult, 0, len(ids))
+	var parents effectiveParents
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		plan, err := readVirtualTrackPlanWithParents(ctx, tx, id, &parents)
+		if err != nil && virtualReason(err) == "" {
+			return nil, err
+		}
+		results = append(results, virtualPlanResult{plan: plan, err: err})
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
 // PrepareVirtualSnapshot 冻结一个明确的发行版集合；不可用轨目有明确清单，
 // 不生成空文件或错误音频。逐轨短读/准备，最后一次有界一致性核对，
 // 不持有跨挂载生命周期的数据库事务。
@@ -278,47 +314,54 @@ func (s *Store) PrepareVirtualSnapshot(ctx context.Context, releaseIDs []int64) 
 		entries: make(map[string]frozenVirtualTrack), resources: newVirtualResources(s.virtualConfig),
 	}
 	v.stats.Tracks = len(ids)
-	for _, id := range ids {
-		if err = ctx.Err(); err != nil {
-			return nil, err
-		}
-		p, planErr := s.virtualPlan(ctx, id)
-		state, comments, err := snapshotStateFor(id, p, planErr, s.virtualConfig.Naming)
+	for start := 0; start < len(ids); start += virtualPlanBatchSize {
+		batch, err := s.virtualPlanBatch(ctx, ids[start:min(start+virtualPlanBatchSize, len(ids))])
 		if err != nil {
 			return nil, err
 		}
-		v.states = append(v.states, state)
-		reason := state.Reason
-		if reason == "" {
-			attr, err := s.prepareVirtualAttribute(ctx, p)
+		for i, result := range batch {
+			if err = ctx.Err(); err != nil {
+				return nil, err
+			}
+			id := ids[start+i]
+			p, planErr := result.plan, result.err
+			state, comments, err := snapshotStateFor(id, p, planErr, s.virtualConfig.Naming)
 			if err != nil {
-				reason = virtualReason(err)
-				if reason == "" {
-					return nil, err
-				}
-			} else {
-				if attr.Dependency != state.Dependency {
-					return nil, ErrReleaseConflict
-				}
-				hash, err := metadataHash(*p.detail.Metadata)
+				return nil, err
+			}
+			v.states = append(v.states, state)
+			reason := state.Reason
+			if reason == "" {
+				attr, err := s.prepareVirtualAttribute(ctx, p)
 				if err != nil {
-					return nil, err
-				}
-				file := VirtualFile{Path: state.Path, TrackID: id, Size: attr.Layout.Size, HeaderSize: attr.Layout.HeaderSize, Source: p.ref, Dependency: state.Dependency}
-				if _, exists := v.entries[file.Path]; exists {
-					return nil, ErrReleaseConflict
-				}
-				v.entries[file.Path] = frozenVirtualTrack{file: file, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image}
-				v.files = append(v.files, file)
-				if attr.Reused {
-					v.stats.Reused++
+					reason = virtualReason(err)
+					if reason == "" {
+						return nil, err
+					}
 				} else {
-					v.stats.Recomputed++
+					if attr.Dependency != state.Dependency {
+						return nil, ErrReleaseConflict
+					}
+					hash, err := metadataHash(*p.detail.Metadata)
+					if err != nil {
+						return nil, err
+					}
+					file := VirtualFile{Path: state.Path, TrackID: id, Size: attr.Layout.Size, HeaderSize: attr.Layout.HeaderSize, Source: p.ref, Dependency: state.Dependency}
+					if _, exists := v.entries[file.Path]; exists {
+						return nil, ErrReleaseConflict
+					}
+					v.entries[file.Path] = frozenVirtualTrack{file: file, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image}
+					v.files = append(v.files, file)
+					if attr.Reused {
+						v.stats.Reused++
+					} else {
+						v.stats.Recomputed++
+					}
 				}
 			}
-		}
-		if reason != "" {
-			v.issues = append(v.issues, VirtualIssue{TrackID: id, Reason: reason})
+			if reason != "" {
+				v.issues = append(v.issues, VirtualIssue{TrackID: id, Reason: reason})
+			}
 		}
 	}
 	v.stats.Ready, v.stats.Unavailable = len(v.files), len(v.issues)
