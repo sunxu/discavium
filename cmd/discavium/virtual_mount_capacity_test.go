@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -68,7 +69,7 @@ func TestRealMountCapacity(t *testing.T) {
 				if err == nil && manager.Status().State == "idle" {
 					break
 				}
-				if time.Now().After(until) {
+				if !errors.Is(err, virtualmount.ErrBusy) || time.Now().After(until) {
 					t.Errorf("C3_HOLD 正常卸载未确认，保留隔离目录 %s: %v", temp, err)
 					return
 				}
@@ -227,6 +228,7 @@ func TestRealMountCapacity(t *testing.T) {
 			t.Fatal("单曲发行版根目录数量异常", len(children))
 		}
 		for _, child := range children {
+			must(ctx.Err())
 			if !child.IsDir() {
 				t.Fatal("发行版根目录包含非目录项")
 			}
@@ -316,7 +318,7 @@ func TestRealMountCapacity(t *testing.T) {
 	release, err := store.Release(ctx, ids[0])
 	must(err)
 	release.Title += " changed"
-	request("PUT", fmt.Sprintf("/api/releases/%d", release.ID), release, 200, nil)
+	request("PUT", fmt.Sprintf("/api/releases/%d", release.ID), release, 204, nil)
 	start = time.Now()
 	t.Log("C3_PHASE busy_refresh")
 	request("POST", mountAPI+"/refresh", struct{}{}, 409, nil)
@@ -373,6 +375,7 @@ func TestRealMountCapacity(t *testing.T) {
 		t.Fatal("卸载后保留挂载资源", d)
 	}
 	for i := 0; i < count; i++ {
+		must(ctx.Err())
 		b, err := os.ReadFile(filepath.Join(root, fmt.Sprintf("track-%05d.flac", i)))
 		must(err)
 		if !bytes.Equal(b, original) {
@@ -398,6 +401,7 @@ func capacityMountFixture(t *testing.T, ctx context.Context, s *archive.Store, r
 		}
 	}
 	for i := 0; i < count; i++ {
+		must(ctx.Err())
 		must(os.WriteFile(filepath.Join(root, fmt.Sprintf("track-%05d.flac", i)), raw, 0600))
 	}
 	_, err := s.Scan(ctx, root, false)
