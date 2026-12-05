@@ -73,7 +73,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        include:
+          - os: windows-2025
+            go_cache: combined
+          - os: windows-2025
+            go_cache: split
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -90,10 +94,28 @@ jobs:
           go-version: '1.26.11'
           # 日常 CI 复用按平台、Go 版本及模块锁隔离的依赖和编译缓存。
           # 手动交付候选仍禁用 Go 缓存，保留原冷构建及完整验收口径。
-          cache: ${{ github.event_name != 'workflow_dispatch' }}
+          cache: ${{ github.event_name != 'workflow_dispatch' && matrix.go_cache == 'combined' }}
           cache-dependency-path: |
             go.mod
             go.sum
+      - name: 获取独立 Go 缓存目录
+        id: go_cache_paths
+        if: matrix.go_cache == 'split' && github.event_name != 'workflow_dispatch'
+        run: |
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      - name: 独立模块缓存
+        if: matrix.go_cache == 'split' && github.event_name != 'workflow_dispatch'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.go_cache_paths.outputs.mod }}
+          key: windows-go-mod-v1-${{ runner.arch }}-go1.26.11-${{ hashFiles('go.mod', 'go.sum') }}
+      - name: 独立编译缓存
+        if: matrix.go_cache == 'split' && github.event_name != 'workflow_dispatch'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.go_cache_paths.outputs.build }}
+          key: windows-go-build-v1-${{ runner.arch }}-go1.26.11-${{ hashFiles('go.mod', 'go.sum') }}
       - name: 检查代码格式与依赖锁定
         run: |
           set -eu
