@@ -926,6 +926,40 @@ async function run() {
   assert.equal(fs.readFileSync(path.join(multiRoot, "extra.log"), "utf8"), "new root");
   assert.deepEqual(snapshot(), before);
   console.log("N01_MULTI_ROOT_SCAN_BROWSER_PASS explicit_authorization=true sequential=true rejected_root_continues=true existing_roots=true new_root=true source_unchanged=true");
+  // 丢失扫描响应后不启动后续根；明确核对既有任务再选剩余根。
+  const scanRecoveryRoot = path.join(tmp, "scan-recovery-original");
+  fs.mkdirSync(scanRecoveryRoot);
+  fs.writeFileSync(path.join(scanRecoveryRoot, "pending.log"), "pending");
+  await multiScanPanel.getByLabel("新增授权根（每行一个绝对路径）").fill(scanRecoveryRoot);
+  const retryStorage = registeredScanRoots[0];
+  await multiScanPanel.getByLabel("批量扫描存储 #" + retryStorage.id, { exact: true }).check();
+  const recoveryRequests = [];
+  let lostScanID;
+  await page.route(scanURL, async route => {
+    recoveryRequests.push(route.request().url());
+    const res = await route.fetch();
+    assert.equal(res.status(), 200);
+    lostScanID = (await res.json()).result.scan_id;
+    await route.abort();
+  });
+  page.once("dialog", dialog => dialog.accept());
+  await button(multiScanPanel, "确认多根顺序扫描").click();
+  await multiScanPanel.getByRole("row").filter({ hasText: retryStorage.root_path }).getByText("结果未知", { exact: true }).waitFor();
+  await eventually(async () => !(await button(multiScanPanel, "确认多根顺序扫描").isDisabled()), "多根未知结果暂停");
+  assert.equal(recoveryRequests.length, 1);
+  assert.ok(lostScanID > 0);
+  assert.ok((await api("/scans")).some(v => v.id === lostScanID && v.state === "complete"));
+  assert.equal((await api("/storages")).some(v => v.root_path === scanRecoveryRoot), false);
+  await multiScanPanel.getByRole("row").filter({ hasText: scanRecoveryRoot }).getByText("待执行", { exact: true }).waitFor();
+  await page.unroute(scanURL);
+  await multiScanPanel.getByLabel("批量扫描存储 #" + retryStorage.id, { exact: true }).uncheck();
+  page.once("dialog", dialog => dialog.accept());
+  await button(multiScanPanel, "确认多根顺序扫描").click();
+  await multiScanPanel.getByRole("row").filter({ hasText: scanRecoveryRoot }).getByText("完成", { exact: true }).waitFor();
+  assert.equal(fs.readFileSync(path.join(scanRecoveryRoot, "pending.log"), "utf8"), "pending");
+  assert.deepEqual(snapshot(), before);
+  console.log("N01_MULTI_ROOT_RECOVERY_BROWSER_PASS lost_ack_pauses=true persistent_task=true remaining_explicit=true source_unchanged=true");
+
 
   assert.deepEqual(pageErrors, []);
   await browser.close();
