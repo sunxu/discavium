@@ -106,6 +106,27 @@ Owner 回传 15 首全部挂载、Navidrome 识别虚拟标题与 15 首、59:21
 
 当前所有优先级为审查建议，不改变 ROADMAP 已批准范围或 A 项候选参数。正式发布仍需 Owner 确认收口与验收差距处理。
 
+### 5.1 单挂载点 100000 首容量核查（目标 APPROVED，方案待测）
+
+当前生产限制仍为 100 release / 1000 track。源码已确认：virtual_snapshot.go 逐 release 枚举及逐 track plan；virtual_attributes.go 对暖属性也打开现场并事务复核；Prepare 内 Validate，Manager.start 再 Validate，Refresh 在停止旧会话前另作 Validate。Store 单连接；node.go 为每个文件/目录构建内存节点及 persistent inode；Refresh 同时保留旧、新快照；JSON 快照摘要全量序列化；HTTP status/preview 全量文件和问题、2 分钟请求期限，普通 status 15 秒写期限；Web Contents 全量渲染、发行选择硬限 100；CLI mount 复用 parseFileIDs 的 500 项限制，不能仅提高两个常量。打开音频仍按需，现有 128 活跃文件、64 MiB 图片/头部预算各自独立于目录规模，不把逻辑预算当总 RSS。
+
+阶段 C0（本增量仅测试）：复用 TestVirtualAttributeCache 的合法 Store/固定来源操作，100/1000 轨（10 轨/发行版）分别测 cold/warm/Validate 及文件清单 JSON 字节、Go heap；同一合成源被明确关联，不能外推独立磁盘文件或独立解码。另复用 buildTree 和 gofs.NewNodeFS 测 1000/10000/100000 条合成目录文件的构建、inode 注册及完整目录枚举、随机分布属性、资源与归还；非 OS 实挂，不是容量通过。两个专项默认跳过，以 DISCAVIUM_TEST_CAPACITY=1 显式启用；不访问用户曲库、现有管理库或挂载，不调整产品限制。不设任意性能 PASS 阈值，记录固定 HEAD、硬件、Go、平台及测量值。
+
+```bash
+DISCAVIUM_TEST_CAPACITY=1 CGO_ENABLED=0 go test -mod=readonly -count=1 -v -timeout 30m ./internal/archive -run '^TestVirtualCapacityBaseline
+
+§2 与 §3.1 已取得 Owner 有限 PASS；下一步由 Owner 明确 §3.2–4 的实际软件、BT 环境及备份目标，补录驱动版本。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。记录证据及未验差距后，由 Owner 决定是否收口第五阶段。
+
+DISCAVIUM_TEST_CAPACITY=1 CGO_ENABLED=0 go test -mod=readonly -count=1 -v -timeout 10m ./internal/virtualmount -run '^TestVirtualTreeCapacity
+
+§2 与 §3.1 已取得 Owner 有限 PASS；下一步由 Owner 明确 §3.2–4 的实际软件、BT 环境及备份目标，补录驱动版本。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。记录证据及未验差距后，由 Owner 决定是否收口第五阶段。
+
+```
+
+C1：根据 C0 找最大耗时；优先复用 SQL/索引与已存在依赖缓存、删除有证明等价的重复工作，或按批次读/写；不能用过期依赖、跨会话长事务、放宽源现场检查换速度。按 1k→10k→100k 分级，固定有界发行选择，独立短 FLAC 源和管理关系夹具，控制样本磁盘开销；测冷/暖/局部修改、超限、取消、故障回滚及刷新时峰值。选择合理发行版数量并保留曲目硬界；100000 个单轨发行版是否需要支持、实际分布待测试，不擅自限制真实目标。
+
+C2：必要时复用现有分页约定为大目录清单提供有界查询和汇总、批量选择明确发行集合，避免全量 DOM；调整 CLI 挂载选择输入及请求大小/期限需依据测量、保持授权和错误恢复。不为规模另建通用任务平台；只有同步接口经测量确实不足才提出有限异步方案。C3：正式实挂 100000 个可用文件，完整枚举唯一性和数量、边界/随机采样实际字节及独立 PCM、资源、忙碌拒绝/旧快照/正常刷新卸载；记录 Linux/macOS/Windows 适用实挂结果及实际服务扫描。小规模真实用户曲库继续复用已有 PASS，大规模真实使用需另外授权；不复制用户全库，不将模拟目录树或共享一源基线当完整实挂。验收参数按测量及 Owner 决策确定；容量 100000 是硬目标，资源/时延阈值尚未确定。
+
 ## 6. 停止条件
 
 §2 与 §3.1 已取得 Owner 有限 PASS；下一步由 Owner 明确 §3.2–4 的实际软件、BT 环境及备份目标，补录驱动版本。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。记录证据及未验差距后，由 Owner 决定是否收口第五阶段。
