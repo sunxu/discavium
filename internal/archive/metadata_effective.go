@@ -8,20 +8,21 @@ import (
 
 // 固定业务字段的生效预览，不是 FLAC 标签合成。Owner 表示当前值的实际业务归属。
 type EffectiveField struct {
-	Field          string                  `json:"field"`
-	OwnerKind      string                  `json:"owner_kind"`
-	OwnerID        int64                   `json:"owner_id"`
-	OwnerField     string                  `json:"owner_field"`
-	State          string                  `json:"state"`
-	Mode           string                  `json:"mode"`
-	OwnerMode      string                  `json:"owner_mode"`
-	Managed        json.RawMessage         `json:"managed"`
-	Value          json.RawMessage         `json:"value"`
-	Inherited      bool                    `json:"inherited"`
-	Origin         string                  `json:"origin"`
-	ChangeID       int64                   `json:"change_id,omitempty"`
-	Source         *MetadataAdoptionSource `json:"source,omitempty"`
-	CreditEvidence []CreditHistory         `json:"credit_evidence,omitempty"`
+	Field                 string                  `json:"field"`
+	OwnerKind             string                  `json:"owner_kind"`
+	OwnerID               int64                   `json:"owner_id"`
+	OwnerField            string                  `json:"owner_field"`
+	State                 string                  `json:"state"`
+	Mode                  string                  `json:"mode"`
+	OwnerMode             string                  `json:"owner_mode"`
+	Managed               json.RawMessage         `json:"managed"`
+	Value                 json.RawMessage         `json:"value"`
+	Inherited             bool                    `json:"inherited"`
+	Origin                string                  `json:"origin"`
+	ChangeID              int64                   `json:"change_id,omitempty"`
+	Source                *MetadataAdoptionSource `json:"source,omitempty"`
+	CreditEvidence        []CreditHistory         `json:"credit_evidence,omitempty"`
+	MusicBrainzRequestKey *string                 `json:"musicbrainz_request_key,omitempty"`
 }
 
 type EffectiveMetadata struct {
@@ -72,10 +73,12 @@ func (owner effectiveOwner) field(name, local string, value any, inherited bool)
 	}
 	v := EffectiveField{Field: name, OwnerKind: owner.kind, OwnerID: owner.id, OwnerField: local, State: "value", Managed: body, Value: body, Inherited: inherited, Origin: "registered"}
 	if change, ok := owner.changes[local]; ok {
-		v.ChangeID, v.Source = change.ID, change.Source
+		v.ChangeID, v.Source, v.MusicBrainzRequestKey = change.ID, change.Source, change.MusicBrainzRequestKey
 		v.Origin = "manual"
 		if v.Source != nil {
 			v.Origin = "raw_tag"
+		} else if v.MusicBrainzRequestKey != nil {
+			v.Origin = "musicbrainz"
 		}
 	}
 	if string(body) == "null" {
@@ -87,7 +90,7 @@ func (owner effectiveOwner) field(name, local string, value any, inherited bool)
 	v.Mode, v.OwnerMode = owner.mode(local), owner.mode(local)
 	if v.OwnerMode == "cleared" {
 		v.State, v.Origin, v.Value = "cleared", "suppressed", json.RawMessage("null")
-		v.Source = nil
+		v.Source, v.MusicBrainzRequestKey = nil, nil
 	}
 	if inherited {
 		v.Mode = "default"
