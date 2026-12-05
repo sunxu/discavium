@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { api } from "./api";
-import type { Archive, ArchiveLink, ArtistCredit, AssetLink, Disc, RecordingLink, Release, TagReceipt, Track } from "./api";
+import type { Archive, ArchiveLink, ArtistCredit, AssetLink, Disc, FileEntry, Member, RecordingLink, Release, TagReceipt, Track } from "./api";
 import { Field, Paged, Status, Table, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
 import { Button, Card, Input } from "./ui";
 import { MetadataPanel } from "./metadata-panel";
@@ -136,7 +136,7 @@ function ArchiveLinks({ releaseID, done }: { releaseID: number; done: () => void
     {receipt.data && <Button type="button" variant="outline" disabled={mutation.busy} onClick={() => setArchive(String(receipt.data!.archive_id))}>选择已审核录入档案 #{receipt.data.archive_id}</Button>}
     <details className="my-2"><summary>从登记档案选择</summary><Paged<Archive> path="/archives" id={v => v.id} headers={["档案", "名称", "操作"]} cells={v => [v.id, v.name, <Button variant="outline" disabled={mutation.busy} onClick={() => setArchive(String(v.id))}>选择档案</Button>]} /></details>
     <form className="mt-3 space-y-2" onSubmit={e => { e.preventDefault(); void mutation.run(() => api("/releases/" + releaseID + "/archive-links", "POST", { archive_id: positiveID(archive), coverage })); }}>
-      <Field label="目标档案 ID（原始档案页可查）"><Input required value={archive} onChange={e => setArchive(e.target.value)} /></Field>
+      <Field label="目标档案 ID（原始档案页可查）"><Input readOnly value={archive} placeholder="请从档案列表选择" /></Field>
       <Field label="人工声明覆盖范围"><select className="w-full rounded-md border border-border p-2" value={coverage} onChange={e => setCoverage(e.target.value)}><option value="unknown">未知</option><option value="partial">部分</option><option value="whole">全部</option></select></Field>
       <p className="text-sm text-muted-foreground">归属不代表完整收藏或音频验证。修正时解除旧关系并重新确认。</p>
       <Submit busy={mutation.busy} error={mutation.error}>确认档案归属</Submit>
@@ -179,9 +179,11 @@ function ReviewedSourceSelection({ receipt, done }: { receipt: TagReceipt; done:
   </Card>;
 }
 function TrackLinks({ trackID, releaseID }: { trackID: number; releaseID: number }) {
-  const [archiveLink, setArchiveLink] = useState("");
+  const [archiveLink, setArchiveLink] = useState<ArchiveLink | null>(null);
   const [member, setMember] = useState("");
+  const [originalFile, setOriginalFile] = useState<number | null>(null);
   const [version, setVersion] = useState("");
+  const [selectedPath, setSelectedPath] = useState("");
   const [recording, setRecording] = useState("");
   const [position, setPosition] = useState("1");
   const [assetRev, setAssetRev] = useState(0);
@@ -192,17 +194,33 @@ function TrackLinks({ trackID, releaseID }: { trackID: number; releaseID: number
   const recMutation = useMutation(refreshRec);
   const receipt = useLoad<TagReceipt>("/releases/" + releaseID + "/tag-import");
   const candidate = receipt.data?.sources.find(v => v.track_id === trackID);
+  function selectLink(link: ArchiveLink) {
+    setArchiveLink(link); setMember(""); setOriginalFile(null); setVersion(""); setSelectedPath("");
+  }
+  function selectMember(row: Member) {
+    setMember(String(row.id)); setOriginalFile(row.original_file_id); setVersion(""); setSelectedPath("");
+  }
+  const sourceReady = !!archiveLink && !!member && !!version;
   return <div className="space-y-3">
     <Card title="音频资产关联（固定内容版本）">
       <Paged<AssetLink> key={assetRev} path={"/release-tracks/" + trackID + "/asset-links"} id={v => v.id} headers={["关系", "档案关系", "成员", "版本", "采样范围", "登记观察", "解除时间", "操作"]} cells={v => [v.id, v.archive_release_link_id, v.archive_member_id, v.content_version_id, v.start_frame + "–" + v.end_frame, v.observation_state, v.ended_at ?? "—", v.ended_at ? "历史" : <EndLink path={"/track-asset-links/" + v.id} done={refreshAsset} />]} />
-      <p className="mt-3 text-sm text-muted-foreground">仅完整分轨 FLAC，须匹配当前发行版的已确认档案关系。下列编号为明确人工选择；登记观察不证明 PCM 或现场可播放。</p>
-      <Paged<ArchiveLink> path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["档案关联 ID", "档案 ID", "状态"]} cells={v => [v.ended_at ? v.id : <Button variant="outline" onClick={() => setArchiveLink(String(v.id))}>{v.id}</Button>, v.archive_id, v.ended_at ? "历史" : v.coverage]} />
-      {candidate && <Button variant="outline" disabled={assetMutation.busy} onClick={() => { setMember(String(candidate.archive_member_id)); setVersion(String(candidate.content_version_id)); }}>选择本曲目已审核固定来源</Button>}
-      <form className="mt-3 space-y-2" onSubmit={e => { e.preventDefault(); void assetMutation.run(() => api("/release-tracks/" + trackID + "/asset-links", "POST", { archive_release_link_id: positiveID(archiveLink), archive_member_id: positiveID(member), content_version_id: positiveID(version) })); }}>
-        <Field label="档案关联 ID"><Input required value={archiveLink} onChange={e => setArchiveLink(e.target.value)} /></Field>
-        <Field label="档案成员 ID"><Input required value={member} onChange={e => setMember(e.target.value)} /></Field>
-        <Field label="内容版本 ID"><Input required value={version} onChange={e => setVersion(e.target.value)} /></Field>
-        <Submit busy={assetMutation.busy} error={assetMutation.error}>确认音频来源</Submit>
+      <p className="mt-3 text-sm text-muted-foreground">依次选择本发行版有效档案关系、已确认成员及当前登记的固定 FLAC 版本。登记观察不证明 PCM 或现场可播放；最终由服务端核查版本和关系。</p>
+      <Paged<ArchiveLink> key={assetRev} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["档案关联 ID", "档案 ID", "状态"]} cells={v => [v.ended_at ? v.id : <Button variant="outline" disabled={assetMutation.busy || !Number.isSafeInteger(v.id) || !Number.isSafeInteger(v.archive_id)} onClick={() => selectLink(v)}>选择档案关联 #{v.id}</Button>, v.archive_id, v.ended_at ? "历史" : v.coverage]} />
+      {archiveLink && <div className="space-y-2">
+        <h4 className="font-medium">档案 #{archiveLink.archive_id} 的成员</h4>
+        <Paged<Member> key={archiveLink.id} path={"/archives/" + archiveLink.archive_id + "/members"} id={v => v.id} headers={["成员", "原始文件", "状态", "操作"]} cells={v => [v.id, v.original_file_id, v.ended_at ? "已解除" : "已确认", <Button variant="outline" disabled={assetMutation.busy || !!v.ended_at || !Number.isSafeInteger(v.id) || !Number.isSafeInteger(v.original_file_id)} onClick={() => selectMember(v)}>选择音频成员 #{v.id}</Button>]} />
+      </div>}
+      {originalFile !== null && <div className="space-y-2">
+        <h4 className="font-medium">原始文件 #{originalFile} 的登记版本</h4>
+        <Paged<FileEntry> key={member + ":" + originalFile} path={"/files?original_file_id=" + originalFile} id={v => v.location_id} headers={["位置", "版本", "路径", "格式", "观察", "操作"]} cells={v => [v.location_id, v.version_id, v.relative_path, v.format, v.observation_state, <Button variant="outline" disabled={assetMutation.busy || v.original_file_id !== originalFile || v.format !== "flac" || v.parse_state !== "metadata_parsed" || !Number.isSafeInteger(v.version_id) || v.version_id <= 0} onClick={() => { setVersion(String(v.version_id)); setSelectedPath(v.relative_path); }}>选择音频版本 #{v.version_id}</Button>]} />
+      </div>}
+      {candidate && <Button variant="outline" disabled={assetMutation.busy || !archiveLink || archiveLink.archive_id !== receipt.data?.archive_id} onClick={() => { setMember(String(candidate.archive_member_id)); setOriginalFile(null); setVersion(String(candidate.content_version_id)); setSelectedPath("已审核固定来源"); }}>选择本曲目已审核固定来源</Button>}
+      <form className="mt-3 space-y-2" onSubmit={e => { e.preventDefault(); if (!archiveLink || !sourceReady) return; void assetMutation.run(() => api("/release-tracks/" + trackID + "/asset-links", "POST", { archive_release_link_id: positiveID(String(archiveLink.id)), archive_member_id: positiveID(member), content_version_id: positiveID(version) })); }}>
+        <Field label="档案关联 ID"><Input readOnly value={archiveLink ? String(archiveLink.id) : ""} /></Field>
+        <Field label="档案成员 ID"><Input readOnly value={member} /></Field>
+        <Field label="内容版本 ID"><Input readOnly value={version} /></Field>
+        {selectedPath && <p className="text-sm">已选来源：{selectedPath}</p>}
+        <Status error={assetMutation.error} loading={false} /><Button type="submit" disabled={assetMutation.busy || !sourceReady}>{assetMutation.busy ? "提交中…" : "确认音频来源"}</Button>
       </form>
     </Card>
     <Card title="录音关系">
