@@ -42,6 +42,9 @@ func TestSystemDiagnosticsPrivacy(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(body, `"database_available":true`) || !strings.Contains(body, `"storages":1`) {
 		t.Fatal(w.Code, body)
 	}
+	if !strings.Contains(body, `"snapshot_releases":100000`) || !strings.Contains(body, `"snapshot_tracks":100000`) {
+		t.Fatal("诊断容量未统一", body)
+	}
 	for _, secret := range []string{private, root, data} {
 		if strings.Contains(body, secret) {
 			t.Fatal("诊断泄露私有资料")

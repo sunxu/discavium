@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -45,6 +44,9 @@ func TestVirtualMountHTTP(t *testing.T) {
 		return w
 	}
 	status := request("GET", mountAPI, "", "", 200)
+	if !strings.Contains(status.Body.String(), `"release_limit":100000`) {
+		t.Fatal("Web 容量未与 Store 上限统一", status.Body.String())
+	}
 	ids := request("GET", mountAPI+"/selection?q=preview", "", "", 200)
 	if strings.TrimSpace(ids.Body.String()) != "[1]" {
 		t.Fatal("明确选择结果错误", ids.Body.String())
@@ -54,8 +56,8 @@ func TestVirtualMountHTTP(t *testing.T) {
 	request("POST", mountAPI+"/preview", `{"release_ids":[1]}`+strings.Repeat(" ", 1<<20), "1", 200)
 	request("POST", mountAPI+"/preview", `{"release_ids":[1]}`+strings.Repeat(" ", maxMountSelectionBytes), "1", 413)
 	request("POST", mountAPI+"/refresh", "{}"+strings.Repeat(" ", 1<<20), "1", 413)
-	// 真实十万长 ID 请求通过传输解码，但仍被当前生产容量拒绝。
-	largeIDs := make([]int64, 100000)
+	// 十万长 ID 请求应进入真实 Store 查找（夹具中没有这些 ID）。
+	largeIDs := make([]int64, archive.MaxVirtualSnapshotReleases)
 	for i := range largeIDs {
 		largeIDs[i] = 9000000000000000000 + int64(i)
 	}
@@ -63,13 +65,14 @@ func TestVirtualMountHTTP(t *testing.T) {
 	if err != nil || len(largeBody) <= 1<<20 || len(largeBody) > maxMountSelectionBytes {
 		t.Fatal("十万 ID 请求体夹具无效", len(largeBody), err)
 	}
-	request("POST", mountAPI+"/preview", string(largeBody), "1", 400)
-	for i := 0; i < archive.MaxVirtualSnapshotReleases; i++ {
-		if _, err := s.CreateRelease(ctx, archive.Release{Title: fmt.Sprintf("overflow %d", i)}); err != nil {
-			t.Fatal(err)
-		}
+	request("POST", mountAPI+"/preview", string(largeBody), "1", 404)
+	largeIDs = append(largeIDs, largeIDs[len(largeIDs)-1]+1)
+	overflow, err := json.Marshal(map[string]any{"release_ids": largeIDs})
+	if err != nil {
+		t.Fatal(err)
 	}
-	request("GET", mountAPI+"/selection", "", "", 400)
+	request("POST", mountAPI+"/preview", string(overflow), "1", 400)
+	// 十万条实际搜索及超限拒绝由 Store 的轻量数据库边界测试覆盖。
 	if strings.Contains(status.Body.String(), "\"files\"") || strings.Contains(status.Body.String(), "\"issues\"") || strings.Contains(status.Body.String(), "\"release_ids\"") {
 		t.Fatal("状态仍返回完整清单")
 	}
