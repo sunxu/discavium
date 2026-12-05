@@ -262,6 +262,12 @@ func TestRealMountCapacity(t *testing.T) {
 	}
 	start = time.Now()
 	list := manifest(published)
+	if mode == "smoke" {
+		parts := strings.Split(list[0].Path, "/")
+		if len(parts) != 3 || parts[0] != fmt.Sprintf("_NUL.demo [r%d]", ids[0]) || parts[2] != fmt.Sprintf("_COM¹.song [t%d].flac", list[0].TrackID) {
+			t.Fatal("Windows 保留设备名未在最终虚拟路径转义", list[0].Path)
+		}
+	}
 	walk(list)
 	walkMS := time.Since(start).Milliseconds()
 	t.Logf("C3_ENUMERATION files=%d unique=true exact_size=true page_and_walk_ms=%d", len(list), walkMS)
@@ -446,7 +452,18 @@ func capacityMountFixture(t *testing.T, ctx context.Context, s *archive.Store, r
 	ids := make([]int64, 0, count)
 	sources := make(map[int64]bool, count)
 	for i, f := range files {
-		r, err := s.CreateRelease(ctx, archive.Release{Title: fmt.Sprintf("C3 Album %05d", i)})
+		album := fmt.Sprintf("C3 Album %05d", i)
+		// 仅在既有32首 smoke 覆盖 Windows 设备名扩展名；不改变十万首容量夹具。
+		if count == 32 && i == 0 {
+			album = "NUL.demo"
+		}
+		// 保留 C3 搜索范围，同时让实际标题以设备名开头。
+		release := archive.Release{Title: album}
+		if count == 32 && i == 0 {
+			edition := "C3 smoke"
+			release.Edition = &edition
+		}
+		r, err := s.CreateRelease(ctx, release)
 		must(err)
 		ids = append(ids, r.ID)
 		d, err := s.CreateDisc(ctx, archive.Disc{ReleaseID: r.ID})
@@ -454,6 +471,9 @@ func capacityMountFixture(t *testing.T, ctx context.Context, s *archive.Store, r
 		ar, err := s.ConfirmArchiveRelease(ctx, g.ID, r.ID, "partial")
 		must(err)
 		title := "managed track"
+		if count == 32 && i == 0 {
+			title = "COM¹.song"
+		}
 		track, err := s.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: d.ID, Title: &title})
 		must(err)
 		_, err = s.ConfirmTrackAsset(ctx, track.ID, ar, memberIDs[f.OriginalFileID], f.VersionID)

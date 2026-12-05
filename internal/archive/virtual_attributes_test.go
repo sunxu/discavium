@@ -295,3 +295,49 @@ func TestVirtualPathComponents(t *testing.T) {
 		t.Fatal("空组件回退", got)
 	}
 }
+
+func TestVirtualPathWindowsDeviceNames(t *testing.T) {
+	for _, v := range []struct {
+		name string
+		want string
+	}{
+		{"NUL.demo [r1]", "_NUL.demo [r1]"},
+		{"con.txt [t2].flac", "_con.txt [t2].flac"},
+		{"AUX.tar.gz [r3]", "_AUX.tar.gz [r3]"},
+		{"PRN .demo [r4]", "_PRN .demo [r4]"},
+		{"COM1.demo [r5]", "_COM1.demo [r5]"},
+		{"lpt9.demo [r6]", "_lpt9.demo [r6]"},
+		{"COM¹.demo [r7]", "_COM¹.demo [r7]"},
+		{"LPT².demo [r8]", "_LPT².demo [r8]"},
+		{"COM³.demo [r9]", "_COM³.demo [r9]"},
+		{"CON [r1]", "CON [r1]"},
+		{"07 - CON.demo [t3].flac", "07 - CON.demo [t3].flac"},
+		{"COM10.demo [r1]", "COM10.demo [r1]"},
+		{"ordinary.album [r1]", "ordinary.album [r1]"},
+	} {
+		if got := portableVirtualComponent(v.name); got != v.want {
+			t.Errorf("虚拟组件 %q: got %q, want %q", v.name, got, v.want)
+		}
+	}
+	p := virtualTrackPlan{
+		ref: VirtualTrackSource{TrackID: 3},
+		metadata: EffectiveMetadata{Fields: []EffectiveField{
+			{Field: "album_title", OwnerID: 1, Value: []byte(`"NUL.demo"`)},
+			{Field: "disc_number", OwnerID: 2, Value: []byte("1")},
+			{Field: "track_title", OwnerID: 3, Value: []byte(`"COM¹.song"`)},
+			{Field: "track_number", OwnerID: 3, Value: []byte("7")},
+		}},
+	}
+	for _, v := range []struct {
+		naming string
+		want   string
+	}{
+		{"title-only", "_NUL.demo [r1]/Disc 01 [d2]/_COM¹.song [t3].flac"},
+		{"number-title", "_NUL.demo [r1]/Disc 01 [d2]/07 - COM¹.song [t3].flac"},
+	} {
+		got, err := virtualPath(p, v.naming)
+		if err != nil || got != v.want {
+			t.Fatalf("命名模式 %s: got %q, want %q, err=%v", v.naming, got, v.want, err)
+		}
+	}
+}
