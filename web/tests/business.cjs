@@ -309,6 +309,34 @@ async function run() {
   assert.equal((await api("/releases?q=Fixture%20Reviewed"))[0].id, firstID);
   assert.equal((await api("/releases?q=NoSuchRelease")).length, 0);
   console.log("V08_BROWSER_IDENTITY_PASS artist_selection=true explicit_identity=true");
+  await button(page, "原始档案").click();
+  await button(page, "Browser Fixture").click();
+  const localMemberCard = card(page, "档案成员 #" + group.id);
+  const localSourceCard = card(page, "选择登记文件版本");
+  for (const file of files) {
+    const member = members.find(v => v.original_file_id === file.original_file_id);
+    const memberRow = localMemberCard.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(String(member.id), { exact: true }) });
+    await button(memberRow, "选择成员").click();
+    await button(localSourceCard.getByRole("row").filter({ hasText: file.relative_path }), "选择版本").click();
+  }
+  await button(page, "预览原始标签").click();
+  const localCandidateCard = card(page, "本地已有发行版候选");
+  await localCandidateCard.getByLabel("本地候选搜索").fill("NoSuchRelease");
+  await button(localCandidateCard, "比较本地候选").click();
+  await localCandidateCard.getByText("未找到本地候选；不表示外部不存在。", { exact: true }).waitFor();
+  await localCandidateCard.getByLabel("本地候选搜索").fill("Fixture Reviewed");
+  await button(localCandidateCard, "比较本地候选").click();
+  const localDetail = localCandidateCard.locator("details").filter({ hasText: "发行版 #" + firstID + " · Fixture Reviewed" });
+  await localDetail.locator("summary").click();
+  await localDetail.getByText("位置相同", { exact: true }).waitFor();
+  await localDetail.getByText("多值或冲突", { exact: true }).waitFor();
+  assert.equal((await api("/releases")).length, 1);
+  assert.equal((await api("/releases/" + firstID + "/archive-links")).length, 0);
+  assert.deepEqual(snapshot(), before);
+  await button(localDetail, "查看已有发行版 #" + firstID).click();
+  await card(page, "发行版收藏证据").getByText("当前持有且归属本版的档案", { exact: true }).waitFor();
+  console.log("N02_LOCAL_CANDIDATE_BROWSER_PASS offline=true explicit_sources=true unknown=true conflict=true read_only=true existing_release_navigation=true source_unchanged=true");
+
   // C01：复用实际录入凭据、同一双碟 fixture 及现有浏览器，不创建测试专用 API。
   const releaseMetadata = card(page, "发行版元数据");
   await button(releaseMetadata, "展开发行版元数据").click();
