@@ -24,6 +24,7 @@ import (
 
 func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("discavium", flag.ContinueOnError)
+	version := flags.Bool("version", false, "输出实际构建信息；不打开数据库")
 	data := flags.String("data-dir", "", "已存在的独立管理目录")
 	root := flags.String("scan", "", "明确授权扫描的目录；指定后仅执行一次扫描")
 	storageID := flags.Int64("storage-id", 0, "扫描已登记存储 ID，记录不可访问状态")
@@ -58,6 +59,18 @@ func run(ctx context.Context, args []string) error {
 	}
 	if flags.NArg() != 0 {
 		return errors.New("未知参数")
+	}
+	if *version {
+		valid := true
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name != "version" {
+				valid = false
+			}
+		})
+		if !valid {
+			return errors.New("version 必须独立执行")
+		}
+		return json.NewEncoder(os.Stdout).Encode(currentBuildVersion())
 	}
 	if *backup || *verifyBackup != "" || *restoreBackup != "" || *restoreParent != "" {
 		return runBackupAction(ctx, flags, *backup, *data, *verifyBackup, *restoreBackup, *restoreParent)
