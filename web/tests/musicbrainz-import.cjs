@@ -154,7 +154,7 @@ async function run() {
     await button(mb, "搜索 MusicBrainz").click();
     await button(mb, "查看外部详情 " + secondMBID).click();
     await button(mb, "将此 MBID 送入本地发行 #" + existing.id + " 身份审核").click();
-    await binding.getByLabel("待审核外部发行 MBID").waitFor();
+    await binding.locator('input[value="' + secondMBID + '"]').waitFor();
     assert.equal(await binding.getByLabel("待审核外部发行 MBID").inputValue(), secondMBID);
     await button(binding, "查询并比较发行身份").click();
     await button(binding, "确认精确发行身份绑定").waitFor();
