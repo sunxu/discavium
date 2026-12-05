@@ -496,16 +496,42 @@ async function run() {
   assert.equal(await assets.getByLabel("档案成员 ID").inputValue(), "", "重新选择关系清除成员");
   await button(assets, "选择音频成员 #" + source.archive_member_id).click();
   await button(assets, "选择音频版本 #" + source.content_version_id).click();
-  await button(assets, "确认音频来源").click();
-  await button(assets, "确认音频来源").waitFor();
+  const assetPath = "/release-tracks/" + track.id + "/asset-links";
+  const originalLinks = await api(assetPath);
+  assert.equal(originalLinks.length, 1, "已审核批次建立唯一关系");
+  const expectedAssetID = originalLinks[0].id;
+  async function confirmFixedSource() {
+    const pending = page.waitForResponse(response => new URL(response.url()).pathname === "/api" + assetPath && response.request().method() === "POST");
+    await button(assets, "确认音频来源").click();
+    const response = await pending;
+    assert.deepEqual(response.request().postDataJSON(), {
+      archive_release_link_id: link.id,
+      archive_member_id: source.archive_member_id,
+      content_version_id: source.content_version_id,
+    });
+    assert.equal(response.status(), 200, "固定音频确认实际成功");
+    assert.equal((await response.json()).id, expectedAssetID, "重复确认返回原关系身份");
+    await button(assets, "确认音频来源").waitFor();
+    const rows = await api(assetPath);
+    assert.equal(rows.length, 1, "重复明确确认幂等");
+    assert.equal(rows[0].id, expectedAssetID);
+    return rows[0];
+  }
+  await confirmFixedSource();
+  // 登记版本候选也显示相同观察状态，必须限定到实际资产关系行。
+  const assetTable = assets.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "采样范围", exact: true }) });
+  const assetRow = assetTable.getByRole("row").filter({ has: page.locator("td:first-child").getByText(String(expectedAssetID), { exact: true }) });
+  await assetRow.getByRole("cell", { name: "observed_unverified", exact: true }).waitFor();
+  assert.equal(await assetRow.count(), 1);
   await button(assets, "选择本曲目已审核固定来源").click();
   assert.equal(await assets.getByLabel("档案成员 ID").inputValue(), String(source.archive_member_id));
   assert.equal(await assets.getByLabel("内容版本 ID").inputValue(), String(source.content_version_id));
-  await button(assets, "确认音频来源").click();
-  await assets.getByText("observed_unverified", { exact: true }).waitFor();
-  const assetLinks = await api("/release-tracks/" + track.id + "/asset-links");
-  assert.equal(assetLinks.length, 1, "重复明确确认幂等");
-  const asset = assetLinks[0];
+  const asset = await confirmFixedSource();
+  await assetRow.getByRole("cell", { name: "observed_unverified", exact: true }).waitFor();
+  assert.equal(asset.track_id, track.id);
+  assert.equal(asset.archive_release_link_id, link.id);
+  assert.equal(asset.archive_member_id, source.archive_member_id);
+  assert.equal(asset.observation_state, "observed_unverified");
   assert.equal(asset.content_version_id, source.content_version_id);
   assert.equal(asset.start_frame, 0);
   assert.equal(asset.end_frame, 4410);
