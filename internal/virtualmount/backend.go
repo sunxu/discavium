@@ -56,7 +56,9 @@ func (b *PlatformBackend) Start(ctx context.Context, path string, snapshot Snaps
 		return nil, errors.Join(ErrUncertain, err)
 	}
 	ttl := time.Second
-	options := &fs.Options{MountOptions: fuse.MountOptions{Name: "discavium", FsName: "Discavium", Options: []string{"ro"}}, EntryTimeout: &ttl, AttrTimeout: &ttl}
+	// FUSE root must expose a nonzero stable inode for the scanner's
+	// mounted-device identity check; do not weaken source-path guards.
+	options := &fs.Options{MountOptions: fuse.MountOptions{Name: "discavium", FsName: "Discavium", Options: []string{"ro"}}, EntryTimeout: &ttl, AttrTimeout: &ttl, RootStableAttr: &fs.StableAttr{Ino: 1}}
 	wait, stop, err := mountPlatform(path, root, options)
 	if err != nil {
 		root.tree.closeHandles()
