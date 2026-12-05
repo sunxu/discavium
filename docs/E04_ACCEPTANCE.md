@@ -1,6 +1,6 @@
 # 第五阶段 E04 实际使用验收
 
-状态：准备中 / 真实环境 HOLD。依据 ROADMAP 已批准 E04，复用既有验收，不重新裁剪 V01–V09。工程基线 dfe810679dea28da8ad7e4d15b0d5d0d2a62894f（E03 收口）；本 PR 只扩展测试证据和文档，不增加生产功能、依赖或迁移。实测必须记录实际部署 HEAD、Go/平台及挂载驱动版本；未获得证据的断言不标 PASS。
+状态：真实单碟备份恢复与 macOS 最新实挂回归有限 PASS；E04 整体 HOLD。依据 ROADMAP 已批准 E04，复用既有验收，不重新裁剪 V01–V09。工程基线 dfe810679dea28da8ad7e4d15b0d5d0d2a62894f（E03 收口）；验收准备 PR #93（main e560d70e62be，CI 47479784046 三平台通过）只扩展测试证据和文档，不增加生产功能、依赖或迁移。实测必须记录实际部署 HEAD、Go/平台及挂载驱动版本；未获得证据的断言不标 PASS。
 
 ## 1. 已有证据与剩余差距
 
@@ -8,14 +8,14 @@
 | --- | --- | --- |
 | V01 | 16 文件、10 FLAC 的真实单碟前后 SHA-256 / 路径一致；CI 重复扫描、离线/缺失、任务栅栏 | 明确授权的双根/较大样本，磁盘覆盖；未完成写入在真实环境的观察边界 |
 | V02/V03 | 已有独立双核心、标签、封面、来源历史、批次恢复 CI 和真实样本；Owner 曾确认实际页面 | E02 连续确认流程的真实使用成本，实际多发行版本，不能以单碟代表所有业务 |
-| V04/V06 | 独立 FLAC 解码、原帧/PCM、随机/EOF、属性、只读及安全重挂载；已有实际三平台挂载 | 最新 macOS 并行扫描回归、真实更大曲库与持续资源、实际故障恢复边界；已有工程上限不是生产容量 |
+| V04/V06 | 独立 FLAC 解码、原帧/PCM、随机/EOF、属性、只读及安全重挂载；已有实际三平台挂载 | 真实更大曲库与持续资源、实际故障恢复边界；已有工程上限不是生产容量 |
 | V05 | E02 明确分类/持有/历史、离线、部分原抓覆盖及统计，合成 fixture 回归 | 用户实际收藏分类与独立档案确认、避免副本误计；真实样本不自动认定来源 |
-| V07 | 既有三平台实际挂载及 Owner Finder/播放器有限确认；最新 Linux/Windows 读取并行扫描 | 实际音乐服务及名称/版本、完整播放/跳转/重新扫描；真实 BT 做种并行 |
-| V08 | E01 备份恢复/旧版本兼容、E02 连续操作、E03 配置诊断及 Web 扫描回归 | 实际管理库独立恢复、长期资源、使用者操作体验；遗留任务状态与实际进程退出区分 |
+| V07 | 既有三平台实际挂载及 Owner Finder/播放器有限确认；最新 Linux/Windows/macOS 读取并行扫描 | 实际音乐服务及名称/版本、完整播放/跳转/重新扫描；真实 BT 做种并行 |
+| V08 | E01 备份恢复/旧版本兼容、Owner 真实单碟临时库恢复（含收藏历史）、E02 连续操作、E03 配置诊断及 Web 扫描回归 | 实际管理库独立恢复、长期资源、使用者操作体验；遗留任务状态与实际进程退出区分 |
 
 不重做 V09 已暂缓的能力；上述有限证据不等于完整长期 A 项或首版 PASS。实际性能阈值、可接受资源曲线及观察时长在得到实际规模、硬件、并行负载后确定，不用合成样本外推生产 SLA。
 
-## 2. Owner 第一次操作（已有授权样本）
+## 2. Owner 第一次操作（有限 PASS，留档，不重复执行）
 
 从项目仓库根目录执行。确认工作区无未提交变更后使用 main 最新提交，记录 `git rev-parse HEAD`、`go version`、`uname -srm`、`flac --version`、实际 FSKit/平台驱动版本。不要强制切换或覆盖本机工作区。沿用已授权 `DISCAVIUM_ACCEPT_ROOT`（原单碟样本）；不扩展扫描范围。
 
@@ -32,6 +32,13 @@ DISCAVIUM_TEST_MOUNT=1 CGO_ENABLED=0 go test -mod=readonly -count=1 -v ./interna
 ```
 
 执行前确认在项目 main 分支且无本地变更；如不是，先自行保留工作再更新，不自动 reset。真实样本专项用独立临时库，包含以前的虚拟/元数据专项及新恢复；要求 LOCAL_BACKUP_ACCEPTANCE_PASS（collection_history、source_sha256_unchanged、virtual_rebuilt 为 true），实挂要求 E03_SCAN_READ_REGRESSION_PASS 和 D03_REAL_MOUNT_ACCEPTANCE_PASS。此处再次实挂是由于根 inode 修复后的适用回归，非机械重跑旧阶段。测试不使用现有服务的挂载点或管理库。若失败，保留错误，不强制卸载、不修改原件。仅回传聚合 PASS/FAIL 与工具版本，错误中私人路径自行脱敏。
+
+### 2.1 2026-12-05 Owner 回传证据
+
+- TestLocalBackupAcceptance：PASS，5.33 s（包测试 5.984 s）。16 文件、271061102 B、10 曲目；manifest、schema、history、collection_history、cover_bytes、links、virtual_rebuilt、source_sha256_unchanged 全 true。元数据及虚拟音频子专项全部通过；原始/虚拟音频逻辑字节 270733287/271741675。
+- LOCAL_VIRTUAL_SNAPSHOT_ACCEPTANCE_PASS：冷/暖快照 16/12 ms，原始/虚拟帧读取 102/150 ms，属性复用、共享封面、句柄释放均 true。此前同样本 14/11/100/148 ms；单次观察无明显退化，不外推生产吞吐或资源 SLA。
+- TestRealMountAcceptance：PASS，0.52 s（包测试 0.973 s）。os=darwin；E03_SCAN_READ_REGRESSION_PASS（scan_retry_identity、published_read_bytes 全 true）；D03_REAL_MOUNT_ACCEPTANCE_PASS 全部断言 true。
+- 证据来自 Owner 终端回传，未附实际 HEAD、Go/FLAC/macOS、驱动版本。仍需补版本信息，不要求重新运行已通过专项。临时管理库恢复与现有生产库恢复分别验收。
 
 ## 3. 新授权样本与实际服务（需要 Owner）
 
@@ -53,4 +60,4 @@ Owner 先明确实际管理目录、独立备份存储及恢复父目录，确�
 
 ## 5. 停止条件
 
-本 PR 合成夹具与三平台 CI 通过后，下一步必须由 Owner 在实际 macOS 环境执行 §2，并明确 §3–4 的新增样本、实际软件及备份目标。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。记录证据及未验差距后，由 Owner 决定是否收口第五阶段。
+§2 已取得 Owner 有限 PASS；下一步由 Owner 明确 §3–4 的新增样本、实际软件及备份目标，补录版本信息。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。记录证据及未验差距后，由 Owner 决定是否收口第五阶段。
