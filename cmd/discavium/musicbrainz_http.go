@@ -125,3 +125,15 @@ func musicBrainzError(w http.ResponseWriter, err error) {
 	}
 	http.Error(w, e.Error(), status)
 }
+
+// 仅明确的只读外部查询及临时会话控制不影响虚拟快照。
+func isMusicBrainzQuery(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	switch r.URL.Path {
+	case "/api/musicbrainz/enable", "/api/musicbrainz/disable", "/api/musicbrainz/search", "/api/musicbrainz/lookup":
+		return true
+	}
+	return false
+}
