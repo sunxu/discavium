@@ -29,6 +29,7 @@ type MusicBrainzFieldPreview struct {
 	Source    musicbrainz.Release          `json:"source"`
 	Fields    []MusicBrainzFieldDifference `json:"fields"`
 	Token     string                       `json:"token"`
+	BindingID int64                        `json:"binding_id,omitempty"`
 }
 
 // 不把不同精度或多值折叠为冲突。源缺失不清除本地值；已清除状态
@@ -61,8 +62,8 @@ func musicBrainzDifference(field string, local, source *string, unavailable stri
 	return row
 }
 
-// 首个更新增量仅覆盖已导入的精确发行身份及四个标量字段。
-// 手工发行版或其他发行 MBID 不因同名、相似结构而具备采用资格。
+// 仅覆盖已导入或明确审核的活动精确发行身份及四个标量字段。
+// 绑定ID参与令牌，解除或重新绑定不能复用旧审核。
 func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int64, snapshot musicbrainz.SourceResult[musicbrainz.Release]) (MusicBrainzFieldPreview, error) {
 	var out MusicBrainzFieldPreview
 	if releaseID <= 0 || !snapshot.Value.ValidCore() {
@@ -75,8 +76,15 @@ func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int6
 	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM musicbrainz_created_identity WHERE namespace='musicbrainz' AND object_type='release' AND external_id=? AND release_id=?)", snapshot.Value.ID, releaseID).Scan(&mapped); err != nil {
 		return out, err
 	}
+	var bindingID int64
 	if !mapped {
-		return out, ErrReleaseConflict
+		err := tx.QueryRowContext(ctx, "SELECT id FROM musicbrainz_release_binding WHERE release_id=? AND external_release_id=? AND ended_at IS NULL", releaseID, snapshot.Value.ID).Scan(&bindingID)
+		if err == sql.ErrNoRows {
+			return out, ErrReleaseConflict
+		}
+		if err != nil {
+			return out, err
+		}
 	}
 	r, err := readRelease(ctx, tx, releaseID)
 	if err != nil {
@@ -95,7 +103,7 @@ func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int6
 		unavailable = "ambiguous"
 	}
 	out = MusicBrainzFieldPreview{
-		ReleaseID: releaseID, FetchedAt: snapshot.FetchedAt, Source: source,
+		ReleaseID: releaseID, FetchedAt: snapshot.FetchedAt, Source: source, BindingID: bindingID,
 		Fields: []MusicBrainzFieldDifference{
 			musicBrainzDifference("title", &r.Title, &source.Title, ""),
 			musicBrainzDifference("release_date", r.Date, source.Date, ""),
