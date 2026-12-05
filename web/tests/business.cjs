@@ -212,7 +212,11 @@ async function run() {
   assert.equal((await api("/releases")).length, 0);
   await review.getByLabel("发行版标题").fill("Fixture Reviewed");
   await button(review, "采用署名：Fixture Artist").click();
-  await review.getByLabel("艺术家 ID").fill(String(artist.id));
+  await button(review, "选择艺术家").click();
+  await review.getByLabel("搜索艺术家").fill("Fixture Artist");
+  await button(review, "搜索艺术家").click();
+  await button(review, "选择艺术家：Fixture Artist (#" + artist.id + ")").click();
+  assert.equal(await review.getByLabel("艺术家 ID").inputValue(), String(artist.id));
 
   const confirmURL = "**/api/archives/*/tag-confirm";
   let firstKey, firstID;
@@ -260,6 +264,7 @@ async function run() {
   assert.equal((await api("/releases/" + firstID + "/collection")).held_archives, 0);
   assert.equal((await api("/releases?q=Fixture%20Reviewed"))[0].id, firstID);
   assert.equal((await api("/releases?q=NoSuchRelease")).length, 0);
+  console.log("V08_BROWSER_IDENTITY_PASS artist_selection=true explicit_identity=true");
   // C01：复用实际录入凭据、同一双碟 fixture 及现有浏览器，不创建测试专用 API。
   const releaseMetadata = card(page, "发行版元数据");
   await button(releaseMetadata, "展开发行版元数据").click();
@@ -286,7 +291,9 @@ async function run() {
   await button(releaseMetadata, "查看来源 #" + track.id).click();
   await releaseMetadata.getByLabel("采用目标字段").selectOption("credit");
   await releaseMetadata.getByRole("checkbox", { name: /选择原始标签 .*ALBUMARTIST=Fixture Artist$/ }).check();
-  await releaseMetadata.getByLabel("署名采用艺术家 ID").fill(String(artist.id));
+  await button(releaseMetadata, "选择艺术家").click();
+  await button(releaseMetadata, "选择艺术家：Fixture Artist (#" + artist.id + ")").click();
+  assert.equal(await releaseMetadata.getByLabel("署名采用艺术家 ID").inputValue(), String(artist.id));
   await releaseMetadata.getByLabel("署名采用位置（从 1 开始）").fill("1");
   await releaseMetadata.getByLabel("我确认将所选原始标签用于当前业务字段").check();
   await button(releaseMetadata, "确认采用原始标签").click();

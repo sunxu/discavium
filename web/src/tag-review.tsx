@@ -91,7 +91,7 @@ function ReviewForm({ preview, paths, submit, busy, error }: { preview: TagPrevi
           <Field label="目录号"><Input value={catalog} onChange={e => setCatalog(e.target.value)} /></Field>
           <Field label="版本说明"><Input value={edition} onChange={e => setEdition(e.target.value)} /></Field>
         </div>
-        <div className="mt-3"><CreditFields rows={credits} setRows={rows => { setCredits(rows); setAck(false); }} busy={busy} initialNames={preview.fields.ALBUMARTIST?.values} label="发行版署名（Artist ID 从发行版页查询）" /></div>
+        <div className="mt-3"><CreditFields rows={credits} setRows={rows => { setCredits(rows); setAck(false); }} busy={busy} initialNames={preview.fields.ALBUMARTIST?.values} label="发行版署名（搜索并选择独立艺术家）" /></div>
       </Card>
       <Card title="碟片分组审核">
         <p className="mb-3 text-sm text-muted-foreground">同编号仅为分组建议，缺少编号不补造。每条曲目可选择实际碟片；不录入没有选中曲目的空碟片。</p>

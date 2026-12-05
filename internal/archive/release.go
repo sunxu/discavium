@@ -76,10 +76,15 @@ func (s *Store) UpdateArtist(ctx context.Context, v Artist) error {
 }
 
 func (s *Store) Artists(ctx context.Context, after int64, limit int) ([]Artist, error) {
-	if !validReleasePage(after, limit) {
+	return s.SearchArtists(ctx, "", after, limit)
+}
+
+func (s *Store) SearchArtists(ctx context.Context, query string, after int64, limit int) ([]Artist, error) {
+	query = strings.TrimSpace(query)
+	if !validReleasePage(after, limit) || len(query) > 4096 {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,name FROM artist WHERE id>? ORDER BY id LIMIT ?", after, limit)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,name FROM artist WHERE id>? AND (?='' OR instr(lower(name),lower(?))>0) ORDER BY id LIMIT ?", after, query, query, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -133,10 +138,15 @@ func (s *Store) UpdateReleaseGroup(ctx context.Context, v ReleaseGroup) error {
 }
 
 func (s *Store) ReleaseGroups(ctx context.Context, after int64, limit int) ([]ReleaseGroup, error) {
-	if !validReleasePage(after, limit) {
+	return s.SearchReleaseGroups(ctx, "", after, limit)
+}
+
+func (s *Store) SearchReleaseGroups(ctx context.Context, query string, after int64, limit int) ([]ReleaseGroup, error) {
+	query = strings.TrimSpace(query)
+	if !validReleasePage(after, limit) || len(query) > 4096 {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,title FROM release_group WHERE id>? ORDER BY id LIMIT ?", after, limit)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,title FROM release_group WHERE id>? AND (?='' OR instr(lower(title),lower(?))>0) ORDER BY id LIMIT ?", after, query, query, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -541,10 +551,15 @@ func (s *Store) UpdateRecording(ctx context.Context, v Recording) error {
 }
 
 func (s *Store) Recordings(ctx context.Context, after int64, limit int) ([]Recording, error) {
-	if !validReleasePage(after, limit) {
+	return s.SearchRecordings(ctx, "", after, limit)
+}
+
+func (s *Store) SearchRecordings(ctx context.Context, query string, after int64, limit int) ([]Recording, error) {
+	query = strings.TrimSpace(query)
+	if !validReleasePage(after, limit) || len(query) > 4096 {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,title FROM recording WHERE id>? ORDER BY id LIMIT ?", after, limit)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,title FROM recording WHERE id>? AND (?='' OR instr(lower(title),lower(?))>0) ORDER BY id LIMIT ?", after, query, query, limit)
 	if err != nil {
 		return nil, err
 	}

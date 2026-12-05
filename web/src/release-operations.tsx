@@ -6,6 +6,7 @@ import { Field, Paged, Status, Table, optionalNumber, optionalText, positiveID, 
 import { Button, Card, Input } from "./ui";
 import { MetadataPanel } from "./metadata-panel";
 import { CoverPanel } from "./cover-panel";
+import { NamedPicker } from "./named-picker";
 
 function Submit({ busy, error, children }: { busy: boolean; error: string; children: ReactNode }) {
   return <><Status error={error} loading={false} /><Button type="submit" disabled={busy}>{busy ? "提交中…" : children}</Button></>;
@@ -42,9 +43,9 @@ function GroupEditor({ release, done }: { release: Release; done: () => void }) 
   const [value, setValue] = useState(release.group_id?.toString() ?? "");
   const mutation = useMutation(done);
   return <Card title="发行组归属">
-    <p className="mb-2 text-sm text-muted-foreground">当前发行组：{release.group_id ?? "未知"}。留空解除，须明确确认。</p>
+    <p className="mb-2 text-sm text-muted-foreground">当前发行组：{release.group_id ?? "未知"}。清除选择后须明确确认解除。</p>
     <form className="space-y-2" onSubmit={e => { e.preventDefault(); void mutation.run(() => api("/releases/" + release.id + "/group", "PUT", { expected_group_id: release.group_id, group_id: optionalNumber(value) })); }}>
-      <Field label="目标发行组 ID"><Input value={value} onChange={e => setValue(e.target.value)} /></Field>
+      <NamedPicker path="/release-groups" kind="发行组" label="目标发行组 ID" value={value} onChange={setValue} disabled={mutation.busy} clearable />
       <Submit busy={mutation.busy} error={mutation.error}>确认归组修正</Submit>
     </form>
     <Paged<{ id: number; previous_group_id: number | null; new_group_id: number | null; confirmed_at: string }> path={"/releases/" + release.id + "/group-changes"} id={v => v.id} headers={["历史", "原归组", "新归组", "确认时间"]} cells={v => [v.id, v.previous_group_id ?? "未知", v.new_group_id ?? "未知", v.confirmed_at]} />
@@ -68,10 +69,10 @@ export function CreditFields({ rows, setRows, busy, initialNames = [], label }: 
   }
   return <div className="space-y-2">
     {label && <h4 className="font-medium">{label}</h4>}
-    <p className="text-sm text-muted-foreground">明确选择既有 Artist ID，按实际顺序维护署名；空列表表示不登记署名。</p>
+    <p className="text-sm text-muted-foreground">按名称搜索并明确选择既有艺术家身份（同名不自动合并），按实际顺序维护署名；空列表表示不登记署名。</p>
     {rows.map((row, i) => <div key={row.key} className="space-y-2 rounded-lg border border-border p-3">
       <div className="grid gap-2 sm:grid-cols-2">
-        <Field label="艺术家 ID"><Input required value={row.artist} onChange={e => change(row.key, "artist", e.target.value)} /></Field>
+        <NamedPicker path="/artists" kind="艺术家" label="艺术家 ID" value={row.artist} onChange={v => change(row.key, "artist", v)} disabled={busy} />
         <Field label="实际署名"><Input required value={row.name} onChange={e => change(row.key, "name", e.target.value)} /></Field>
         <Field label="角色（可未知）"><Input value={row.role} onChange={e => change(row.key, "role", e.target.value)} /></Field>
         <Field label="连接语"><Input value={row.join} onChange={e => change(row.key, "join", e.target.value)} /></Field>
@@ -207,7 +208,7 @@ function TrackLinks({ trackID, releaseID }: { trackID: number; releaseID: number
     <Card title="录音关系">
       <Paged<RecordingLink> key={recRev} path={"/release-tracks/" + trackID + "/recording-links"} id={v => v.id} headers={["关系", "录音 ID", "顺序", "解除时间", "操作"]} cells={v => [v.id, v.recording_id, v.position, v.ended_at ?? "—", v.ended_at ? "历史" : <EndLink path={"/track-recording-links/" + v.id} done={refreshRec} />]} />
       <form className="mt-3 space-y-2" onSubmit={e => { e.preventDefault(); void recMutation.run(() => api("/release-tracks/" + trackID + "/recording-links", "POST", { recording_id: positiveID(recording), position: positiveID(position) })); }}>
-        <Field label="明确录音 ID"><Input required value={recording} onChange={e => setRecording(e.target.value)} /></Field>
+        <NamedPicker path="/recordings" kind="录音" label="明确录音 ID" value={recording} onChange={setRecording} disabled={recMutation.busy} />
         <Field label="录音顺序"><Input required value={position} onChange={e => setPosition(e.target.value)} /></Field>
         <Submit busy={recMutation.busy} error={recMutation.error}>确认录音关系</Submit>
       </form>

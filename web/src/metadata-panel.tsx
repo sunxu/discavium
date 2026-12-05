@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "./api";
 import type { MetadataKind, MetadataFields, MetadataRawSource, MetadataRaw, MetadataAdoptionSource, MetadataChange, CreditHistory, TagReceipt, EffectiveMetadata, MetadataModeChange } from "./api";
 import { Field, Paged, Status, Table, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
+import { NamedPicker } from "./named-picker";
 import { Button, Card, Input } from "./ui";
 
 const title: Record<MetadataKind, string> = { release: "发行版元数据", disc: "碟片元数据", track: "曲目元数据" };
@@ -71,7 +72,7 @@ function RawChoices({ kind, path, raw, done }: { kind: MetadataKind; path: strin
     <p className="text-sm font-medium">已选（采用顺序）：{selected.length ? selected.join(" → ") : "无"}</p>
     {selection.map(v => <div key={v.position} className="flex flex-wrap items-center gap-2"><span className="break-all">[{v.position}] {v.comment}</span><Button variant="outline" disabled={mutation.busy} onClick={() => toggle(v.position)}>取消此项</Button></div>)}
     {field === "credit" && <div className="grid gap-2 sm:grid-cols-2">
-      <Field label="署名采用艺术家 ID"><Input value={artist} disabled={mutation.busy} onChange={e => { setArtist(e.target.value); setConfirmed(false); }} /></Field><Field label="署名采用位置（从 1 开始）"><Input value={position} disabled={mutation.busy} onChange={e => { setPosition(e.target.value); setConfirmed(false); }} /></Field>
+      <NamedPicker path="/artists" kind="艺术家" label="署名采用艺术家 ID" value={artist} disabled={mutation.busy} onChange={v => { setArtist(v); setConfirmed(false); }} /><Field label="署名采用位置（从 1 开始）"><Input value={position} disabled={mutation.busy} onChange={e => { setPosition(e.target.value); setConfirmed(false); }} /></Field>
       <Field label="署名采用角色"><Input value={role} disabled={mutation.busy} onChange={e => { setRole(e.target.value); setConfirmed(false); }} /></Field><Field label="署名采用连接语"><Input value={join} disabled={mutation.busy} onChange={e => { setJoin(e.target.value); setConfirmed(false); }} /></Field>
       <p className="text-sm text-muted-foreground sm:col-span-2">只采用实际署名文字；身份必须为已存在的 Artist，位置将替换对应署名或追加至末尾。</p>
     </div>}
