@@ -153,7 +153,69 @@ jobs:
             return "$rc"
           }
           go env GOOS GOARCH CGO_ENABLED
-          timed go_test go test -mod=readonly -count=1 -v ./...
+          # 仅 PR 的非 Linux job 复用 Linux 已覆盖的确定性业务逻辑验收。
+          # 明确白名单，默认所有新增测试、main push 和手动交付均完整执行。
+          common_logic='^(TestMetadataBatchList|TestMetadataBatchNumbers|TestMountReleaseSelection|TestPublicVirtualCapacityBoundary)
+          timed go_vet go vet -mod=readonly ./...
+          git status --short --untracked-files=all
+          test -z "$(git status --porcelain --untracked-files=all)"
+          timed go_build go build -mod=readonly -buildvcs=true -o discavium.exe ./cmd/discavium
+          go version -m discavium.exe
+      - name: Linux FUSE 实际挂载依赖
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y fuse3
+      - name: Windows WinFsp 与独立解码工具（手动交付冷构建）
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
+        shell: powershell
+        run: ./scripts/ci-windows-tools.ps1
+      - name: 第四阶段实际挂载验收（Linux / Windows）
+        if: runner.os != 'macOS'
+        env:
+          DISCAVIUM_TEST_MOUNT: '1'
+        run: go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestRealMountAcceptance$'
+
+      - name: C3 真实挂载容量有限回归（32首）
+        if: runner.os != 'macOS'
+        env:
+          DISCAVIUM_TEST_REAL_CAPACITY: smoke
+        run: go test -mod=readonly -count=1 -v -timeout 5m ./cmd/discavium -run '^TestRealMountCapacity$'
+
+      - name: 第二阶段真实浏览器回归
+        if: runner.os == 'Linux'
+        run: |
+          set -euxo pipefail
+          npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
+          node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" node web/tests/business.cjs ./discavium.exe
+      - name: 原生候选包与隔离运行验证
+        run: |
+          set -euxo pipefail
+          node scripts/package-candidate.cjs ./discavium.exe "$RUNNER_TEMP/discavium-candidate"
+          echo "candidate_name=discavium-candidate-$(go env GOOS)-$(go env GOARCH)-$GITHUB_SHA" >> "$GITHUB_ENV"
+      - name: 扫描实际原生二进制的已知 Go 漏洞
+        run: |
+          set -euxo pipefail
+          test "$(go env GOVERSION)" = "go1.26.11"
+          # 固定独立审计工具版本，不加入产品模块依赖；有漏洞或扫描失败均不交付。
+          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -mode=binary ./discavium.exe
+          git diff --exit-code -- go.mod go.sum
+          echo "DELIVERY_GO_VULN_SCAN_PASS $(go env GOOS) $(go env GOARCH) $(go env GOVERSION)"
+      - name: 保存手动交付候选产物（不发布 Release）
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.candidate_name }}
+          path: ${{ runner.temp }}/discavium-candidate/
+          if-no-files-found: error
+          retention-days: 7
+
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$RUNNER_OS" != Linux ]; then
+            echo "CI_TEST_TIER platform=$RUNNER_OS mode=native-pr common_logic=linux excluded=$common_logic"
+            timed go_test go test -mod=readonly -count=1 -v -skip "$common_logic" ./...
+          else
+            echo "CI_TEST_TIER platform=$RUNNER_OS mode=full"
+            timed go_test go test -mod=readonly -count=1 -v ./...
+          fi
           timed go_vet go vet -mod=readonly ./...
           git status --short --untracked-files=all
           test -z "$(git status --porcelain --untracked-files=all)"
