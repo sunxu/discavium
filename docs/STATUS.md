@@ -1,8 +1,10 @@
 # 项目当前状态
 
-更新日期：2026-12-05
+更新日期：2026-12-06
 
 ## 1. 当前阶段
+
+**最新发布状态（2026-12-06 北京时间，优先于下方历史记录）：** Owner 已确认 v0.1.0-beta.1 公开预览、分级支持、暂不签名/公证，实际发布成功；[v0.1.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.1.0-beta.1)（Release ID 470481396，UTC 2026-12-05T16:41:59Z）。独立 GitHub API 核实 draft=false、prerelease=true、tag 指向 9238c65c52a2601291ba15ef7063a19131fe8842，四附件 uploaded 且摘要与已验收产物一致。首版有限工程、交付及发布专项 CLOSED，转入实际使用和缺陷维护；完整未验项继续 NOT_RUN/HOLD，V09 暂缓，无生产切换/扫描或重启授权。详见 [首版交付终审](FIRST_EDITION_REVIEW.md) 最终发布记录。此后文档历史中的待发布状态不再代表当前状态。
 
 **最新状态（2026-12-05，覆盖下方历史阶段快照）：** 第一至第四阶段基础切片、E01–E03、C0–C2 及 UI-A–F 最小工程闭环均已收口；C3 macOS 十万首合成独立来源实挂 PASS，Linux/Windows 32 首 smoke PASS。UI-F #123 已合并，工程基线 5f8e0f74e4511debe52e152fdc0f83bbc73455d4。P1 macOS 安装与同 Schema 隔离升级/回退有限 PASS、CLOSED；并行工程终审发现的 Windows 命名缺陷 #127 已修复合并，定向终审有限 CLOSED；下一步为 [E04 §5.2 P2/P3 现场验收](E04_ACCEPTANCE.md#52-首版最终差距复核与现场验收计划)，BT 原件保护专项按 Owner 裁决有限 CLOSED；P2 持续活跃负载有限 PASS、CLOSED；P2 真实双发行版及基础收藏专项有限 PASS、CLOSED；P3 有限异盘恢复及21轨重建 PASS、CLOSED（HFS+ 恢复库/APFS 挂载点）；实际生产规模恢复按 Owner 批准延至正式使用后。真实多碟、实际副本/离线及其他支持环境仍未覆盖；Owner 已批准 [首版交付终审](FIRST_EDITION_REVIEW.md) 的有限收口及分级支持（macOS ARM64 有限实际使用，Linux/Windows 工程预览）；剩余真实场景实际使用中补验，未证仍 NOT_RUN/HOLD。首版工程及第五阶段有限 CLOSED，进入交付准备；#135/#136 文档快通道及 PolyForm Noncommercial 1.0.0 已落实，#137 Go1.26.11 三平台漏洞复验 PASS（0项检出），#138 三平台第三方许可打包工程 PASS、已合并；手动候选 run 47542171601 三平台真实 ZIP 独立核验 PASS/CLOSED（固定 9238c65c52a2）；正式版本、分发、签名及发布裁决待定。完整验收及正式发布仍待证据与授权。未获现场证据不标 PASS，不部署、不启动 V09 或正式发布。
 
