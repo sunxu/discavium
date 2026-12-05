@@ -204,3 +204,30 @@ func (s *Service) Lookup(ctx context.Context, id string) (SourceResult[Release],
 		return r, detailTTL, err
 	})
 }
+
+// WithCachedDetail 只使用当前授权会话中尚未过期的可信详情，不联网。
+// 在短确认事务内保持会话锁，禁用与确认具有明确顺序；不得在回调中发网络请求。
+func (s *Service) WithCachedDetail(ctx context.Context, id string, use func(SourceResult[Release]) error) error {
+	if !validID(id) {
+		return &Error{Kind: Invalid}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ctx.Err() != nil {
+		return &Error{Kind: Canceled}
+	}
+	if s.client == nil {
+		return &Error{Kind: Disabled}
+	}
+	s.prune(s.now())
+	entry, ok := s.entries["detail:"+id]
+	if !ok {
+		return &Error{Kind: Review}
+	}
+	var out SourceResult[Release]
+	if err := json.Unmarshal(entry.raw, &out.Value); err != nil || out.Value.ID != id || !out.Value.ValidCore() {
+		return &Error{Kind: Malformed}
+	}
+	out.FetchedAt, out.Cached = entry.fetched.UTC().Format(time.RFC3339Nano), true
+	return use(out)
+}

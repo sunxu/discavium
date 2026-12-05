@@ -315,6 +315,7 @@ func run(ctx context.Context, args []string) error {
 	externalSource := musicbrainz.NewService()
 	defer externalSource.Disable()
 	registerMusicBrainzRoutes(mux, externalSource)
+	registerMusicBrainzImportRoutes(mux, externalSource, s)
 	mount := virtualmount.NewManager(s)
 	previews := new(virtualPreviewCache)
 	defer previews.clear()

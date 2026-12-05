@@ -1165,6 +1165,13 @@ async function run() {
   await button(mb, "查看外部详情 " + syntheticID).click();
   await mb.getByText("外部发行详情：Synthetic Album", { exact: true }).waitFor();
   await mb.getByText(/仅证据，未采用/).waitFor();
+  // 浏览器拦截的外部响应不在服务端缓存中，不能被冒充为可信导入证据。
+  const rejectedImport = page.waitForResponse(res => res.url().endsWith("/musicbrainz/import-preview") && res.request().method() === "POST");
+  await button(mb, "预览新发行资料导入").click();
+  assert.equal((await rejectedImport).status(), 409);
+  assert.equal(await button(mb, "确认导入新发行版").count(), 0);
+  assert.equal((await api("/releases")).length, 1);
+  console.log("N03_IMPORT_BROWSER_BOUNDARY_PASS untrusted_response_rejected=true no_import=true");
   assert.equal(externalRequests, 2);
   assert.equal((await api("/releases")).length, 1);
   await button(mb, "禁用并清除临时缓存").click();

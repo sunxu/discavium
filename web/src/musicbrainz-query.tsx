@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, APIError } from "./api";
+import type { Release as LocalRelease, Disc as LocalDisc, Track as LocalTrack } from "./api";
 import { Button, Card, Input } from "./ui";
 import { Field, Status, Table, useLoad } from "./common";
 
@@ -12,17 +13,51 @@ type SearchResult = { count: number; offset: number; releases: (Release & { scor
 type SourceResult<T> = { value: T; fetched_at: string; cached: boolean };
 type Query = { title: string; artist: string; catalog: string; barcode: string; offset: number };
 
+type ImportPreview = { evidence_key: string; fetched_at: string; source: Release; release: LocalRelease; warnings: string[] };
+type ImportRequest = { request_key: string; release_mbid: string; evidence_key: string };
+type ImportReceipt = { request_key: string; namespace: string; license: string; confirmed_at: string; preview: ImportPreview; release: LocalRelease; discs: { disc: LocalDisc; tracks: LocalTrack[] }[]; identities: { object_type: string; external_id: string; local_id: number; created: boolean }[] };
+const importKey = "discavium:musicbrainz-import";
+function readPendingImport(): ImportRequest | null {
+  try { const raw = sessionStorage.getItem(importKey); return raw ? JSON.parse(raw) as ImportRequest : null; } catch { return null; }
+}
+
+export function MusicBrainzImportHistory({ releaseID }: { releaseID: number }) {
+  const [value, setValue] = useState<ImportReceipt>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function read() {
+    setBusy(true); setError("");
+    try { setValue(await api<ImportReceipt>("/releases/" + releaseID + "/musicbrainz-import")); }
+    catch (e) { setError(e instanceof APIError && e.status === 404 ? "没有此发行版的 MusicBrainz 导入凭据。" : String(e)); }
+    finally { setBusy(false); }
+  }
+  return <Card title="MusicBrainz 导入凭据">
+    <Button variant="outline" disabled={busy} onClick={() => void read()}>查看导入时证据</Button>
+    <Status error={error} loading={busy} />
+    {value && <div className="space-y-2">
+      <p>历史来源 {value.namespace} · {value.license} · 获取 {value.preview.fetched_at} · 确认 {value.confirmed_at}。不代表当前生效资料或持有事实。</p>
+      <p className="break-all text-sm">发行 MBID：{value.preview.source.id}；证据：{value.preview.evidence_key}</p>
+      <Table headers={["导入时字段", "值"]} rows={[["标题", value.release.title], ["日期", value.release.release_date ?? "未知"], ["厂牌", value.release.label ?? "未知"], ["目录号", value.release.catalog_number ?? "未知"]]} />
+      <p>原始白名单证据（含未采用字段）</p><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(value.preview.source, null, 2)}</pre>
+      <Table headers={["对象类型", "外部 ID", "内部 ID", "确认时操作"]} rows={value.identities.map(v => [v.object_type, v.external_id, v.local_id, v.created ? "创建" : "复用"])} />
+    </div>}
+  </Card>;
+}
+
 function credits(r: Release) {
   return r["artist-credit"]?.map(v => (v.name ?? v.artist.name) + (v.joinphrase ?? "")).join("") || "未知";
 }
 
-export function MusicBrainzQuery() {
+export function MusicBrainzQuery({ openRelease }: { openRelease: (id: number) => void }) {
   const status = useLoad<SourceStatus>("/musicbrainz/status");
   const [contact, setContact] = useState("");
   const [query, setQuery] = useState<Query>({ title: "", artist: "", catalog: "", barcode: "", offset: 0 });
   const [lastQuery, setLastQuery] = useState<Query>();
   const [search, setSearch] = useState<SourceResult<SearchResult>>();
   const [detail, setDetail] = useState<SourceResult<Release>>();
+  const [preview, setPreview] = useState<ImportPreview>();
+  const [pending, setPending] = useState<ImportRequest | null>(readPendingImport);
+  const [receipt, setReceipt] = useState<ImportReceipt>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const controller = useRef<AbortController | null>(null);
@@ -37,41 +72,68 @@ export function MusicBrainzQuery() {
     } catch (e) { if (!c.signal.aborted) setError(String(e)); }
     finally { if (controller.current === c) { controller.current = null; setBusy(false); status.reload(); } }
   }
+  async function sendImport(payload: ImportRequest) {
+    if (controller.current) return;
+    const c = new AbortController();
+    controller.current = c; setBusy(true); setError("");
+    try {
+      sessionStorage.setItem(importKey, JSON.stringify(payload));
+      setPending(payload);
+      const value = await api<ImportReceipt>("/musicbrainz/import-confirm", "POST", payload, c.signal);
+      if (value.request_key !== payload.request_key || value.preview.source.id !== payload.release_mbid || value.preview.evidence_key !== payload.evidence_key || !Number.isSafeInteger(value.release.id) || value.release.id <= 0) throw new Error("导入凭据不匹配，保留原请求重试");
+      setReceipt(value); setPreview(undefined);
+      sessionStorage.removeItem(importKey); setPending(null);
+      openRelease(value.release.id);
+    } catch (e) {
+      // 明确拒绝只发生在未提交该键时；已提交的同键请求先返回历史凭据。
+      if (e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) {
+        sessionStorage.removeItem(importKey); setPending(null); setPreview(undefined);
+      }
+      if (!c.signal.aborted) setError(String(e));
+    } finally { if (controller.current === c) { controller.current = null; setBusy(false); status.reload(); } }
+  }
+  function confirmImport(v: ImportPreview) {
+    if (busy || pending || !status.data?.enabled) return;
+    if (!window.confirm("确认按已审核资料创建独立新发行版？不自动建立档案归属、收藏或固定音频关联，不覆盖已有人工值。")) return;
+    void sendImport({ request_key: crypto.randomUUID(), release_mbid: v.source.id, evidence_key: v.evidence_key });
+  }
   function find(q: Query) {
-    setSearch(undefined); setDetail(undefined); setLastQuery(undefined);
+    setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined);
     void perform<SourceResult<SearchResult>>("search", q, v => { setSearch(v); setLastQuery(q); });
   }
   function change(key: keyof Omit<Query, "offset">, value: string) {
     setQuery(old => ({ ...old, [key]: value }));
-    setSearch(undefined); setDetail(undefined); setLastQuery(undefined);
+    setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined);
   }
   function enable() {
     if (!window.confirm("启用本次服务会话的 MusicBrainz 查询？仅发送明确填写的文字字段、选择的公开 MBID 和应用联系入口，不读取本地文件或自动关联。")) return;
     void perform<SourceStatus>("enable", { authorized: true, contact: contact.trim() }, () => {});
   }
   return <Card title="MusicBrainz 外部文字查询">
-    <p className="text-sm text-muted-foreground">本地发行优先。外部查询默认禁用，启用仅在本次服务进程有效；无自动搜索、无封面下载、无资料采用。请只填写可公开的专辑/艺术家/目录号/条码。</p>
+    <p className="text-sm text-muted-foreground">本地发行优先。外部查询默认禁用，启用仅在本次服务进程有效；无自动搜索、无封面下载；仅明确确认后导入新发行资料。请只填写可公开的专辑/艺术家/目录号/条码。</p>
     <Status error={status.error || error} loading={!status.data || busy} />
     {status.data && <p>当前：{status.data.enabled ? "已启用" : "已禁用"}；临时缓存 {status.data.cache_entries} 项 / {status.data.cache_bytes} B。<Button type="button" variant="outline" disabled={busy} onClick={status.reload}>刷新外部状态</Button></p>}
     {status.data && !status.data.enabled && <div className="space-y-2">
       <Field label="应用公开联系 HTTPS 地址"><Input value={contact} disabled={busy} onChange={e => setContact(e.target.value)} placeholder="由操作者填写有效联系入口" /></Field>
-      <Button type="button" disabled={busy || !contact.trim()} onClick={enable}>明确启用本次会话</Button>
+      <Button type="button" disabled={busy || !!pending || !contact.trim()} onClick={enable}>明确启用本次会话</Button>
     </div>}
     {status.data?.enabled && <>
-      <Button type="button" variant="outline" disabled={busy} onClick={() => void perform<SourceStatus>("disable", {}, () => { setSearch(undefined); setDetail(undefined); setLastQuery(undefined); })}>禁用并清除临时缓存</Button>
+      <Button type="button" variant="outline" disabled={busy} onClick={() => void perform<SourceStatus>("disable", {}, () => { setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined); })}>禁用并清除临时缓存</Button>
       <form className="my-3 grid gap-2 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); find({ ...query, offset: 0 }); }}>
         <Field label="外部专辑标题"><Input maxLength={256} value={query.title} disabled={busy} onChange={e => change("title", e.target.value)} /></Field>
         <Field label="外部艺术家"><Input maxLength={256} value={query.artist} disabled={busy} onChange={e => change("artist", e.target.value)} /></Field>
         <Field label="外部目录号"><Input maxLength={256} value={query.catalog} disabled={busy} onChange={e => change("catalog", e.target.value)} /></Field>
         <Field label="外部条码"><Input maxLength={256} value={query.barcode} disabled={busy} onChange={e => change("barcode", e.target.value)} /></Field>
-        <Button type="submit" disabled={busy || ![query.title, query.artist, query.catalog, query.barcode].some(v => v.trim())}>搜索 MusicBrainz</Button>
+        <Button type="submit" disabled={busy || !!pending || ![query.title, query.artist, query.catalog, query.barcode].some(v => v.trim())}>搜索 MusicBrainz</Button>
       </form>
     </>}
-    {busy && <Button type="button" variant="outline" onClick={() => controller.current?.abort()}>取消当前请求</Button>}
+    {busy && !pending && <Button type="button" variant="outline" onClick={() => controller.current?.abort()}>取消当前请求</Button>}
+    {pending && <div className="space-y-2 border border-border p-3"><p>已冻结导入请求：{pending.request_key}。若响应丢失，仅重试同一请求；已确认凭据可离线重放。</p><Button disabled={busy} onClick={() => void sendImport(pending)}>重试同一导入请求</Button></div>}
+    {receipt && <p role="status">已导入发行版 #{receipt.release.id}，凭据 {receipt.request_key}；未建立收藏或音频关联。</p>}
     {status.data?.enabled && search && <>
       <p className="text-sm">来源 MusicBrainz · {search.cached ? "临时缓存" : "查询结果"} · {search.fetched_at} · 返回 {search.value.releases.length} 项；来源报告总数 {search.value.count}，不保证全球全集。</p>
       {!search.value.releases.length && <p>来源返回空结果，不表示发行版不存在。</p>}
-      <Table headers={["发行版", "艺术家", "日期/地区", "目录号", "来源 ID", "操作"]} rows={search.value.releases.map(r => [r.title, credits(r), (r.date ?? "未知") + " / " + (r.country ?? "未知"), r["label-info"]?.map(v => v["catalog-number"] ?? "未知").join(" / ") || "未知", r.id, <Button type="button" variant="outline" disabled={busy} onClick={() => { setDetail(undefined); void perform<SourceResult<Release>>("lookup", { id: r.id }, setDetail); }}>查看外部详情 {r.id}</Button>])} />
+      <Table headers={["发行版", "艺术家", "日期/地区", "目录号", "来源 ID", "操作"]} rows={search.value.releases.map(r => [r.title, credits(r), (r.date ?? "未知") + " / " + (r.country ?? "未知"), r["label-info"]?.map(v => v["catalog-number"] ?? "未知").join(" / ") || "未知", r.id, <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setDetail(undefined); setPreview(undefined); void perform<SourceResult<Release>>("lookup", { id: r.id }, setDetail); }}>查看外部详情 {r.id}</Button>])} />
       <div className="flex gap-2"><Button type="button" variant="outline" disabled={busy || !lastQuery || lastQuery.offset < 20} onClick={() => lastQuery && find({ ...lastQuery, offset: Math.max(0, lastQuery.offset - 20) })}>外部上一页</Button><Button type="button" variant="outline" disabled={busy || !lastQuery || search.value.releases.length < 20 || search.value.offset + search.value.releases.length >= search.value.count || search.value.offset >= 1000} onClick={() => lastQuery && find({ ...lastQuery, offset: lastQuery.offset + search.value.releases.length })}>外部下一页</Button></div>
     </>}
     {status.data?.enabled && detail && <div className="mt-4 space-y-2 border-t border-border pt-3">
@@ -80,6 +142,17 @@ export function MusicBrainzQuery() {
       <Table headers={["字段", "来源值"]} rows={[["发行 MBID", detail.value.id], ["发行组", detail.value["release-group"] ? detail.value["release-group"].title + " / " + detail.value["release-group"].id : "未知"], ["艺术家", credits(detail.value)], ["日期/地区", (detail.value.date ?? "未知") + " / " + (detail.value.country ?? "未知")], ["条码", detail.value.barcode ?? "未知"], ["厂牌/目录号", detail.value["label-info"]?.map(v => (v.label?.name ?? "未知") + " / " + (v["catalog-number"] ?? "未知")).join("；") || "未知"]]} />
       <p className="text-sm">仅展示返回的结构，缺失或部分数据不证明缺轨、完整性或本地持有。</p>
       {(detail.value.media ?? []).map((m, i) => <div key={i}><h4 className="font-medium">碟 {m.position ?? "未知"} · {m.format ?? "未知"} · 返回 {(m.tracks ?? []).length} / {m["track-count"] ?? "未知"}</h4><Table headers={["位置/原始轨号", "标题", "时长(ms)", "Track MBID", "Recording MBID"]} rows={(m.tracks ?? []).map(t => [(t.position ?? "未知") + " / " + (t.number ?? "未知"), t.title ?? "未知", t.length ?? "未知", t.id, t.recording?.id ?? "未知"])} /></div>)}
+      <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setPreview(undefined); void perform<ImportPreview>("import-preview", { id: detail.value.id }, v => { if (v.source.id !== detail.value.id) { setError("来源预览不匹配"); return; } setPreview(v); }); }}>预览新发行资料导入</Button>
+      {preview && <div className="space-y-2 border border-border p-3">
+        <h4 className="font-medium">待审核的新发行资料</h4>
+        <p>仅采用可表达的字段；以下未采用字段仍作为来源证据保留。已有同类型 MBID 且名称一致才复用；冲突拒绝。</p>
+        <Table headers={["本地字段", "采用值"]} rows={[["标题", preview.release.title], ["日期", preview.release.release_date ?? "未知"], ["厂牌", preview.release.label ?? "未知"], ["目录号", preview.release.catalog_number ?? "未知"]]} />
+        {preview.warnings.map((v, i) => <p key={i} className="text-sm">{v}</p>)}
+        <p className="break-all text-sm">证据 {preview.evidence_key}；获取 {preview.fetched_at}</p>
+        <p>以下为确认时服务端来源证据，含署名、发行组、碟轨与录音；并非全部字段都会被采用。</p>
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(preview.source, null, 2)}</pre>
+        <Button disabled={busy || !!pending} onClick={() => confirmImport(preview)}>确认导入新发行版</Button>
+      </div>}
     </div>}
   </Card>;
 }
