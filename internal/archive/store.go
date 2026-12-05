@@ -281,6 +281,25 @@ func (s *Store) ListDirectory(ctx context.Context, storageID int64, dir string, 
 	return s.listEntries(ctx, after, limit, " AND l.storage_id=? AND substr(l.relative_path,1,length(?))=?", storageID, prefix, prefix)
 }
 
+// ListUngrouped 只列出没有活动档案成员关系的当前登记位置。
+// 按原始文件身份排除已归组文件，不以路径、标签或字节重复推断来源。
+// storageID=0 且 dir="" 表示全部登记根；其他情况仅预览明确选择的目录范围。
+// 返回观察状态供审核，不把离线、异常或未验证观察当作可安全确认的文件。
+func (s *Store) ListUngrouped(ctx context.Context, storageID int64, dir string, after int64, limit int) ([]Entry, error) {
+	const ungrouped = " AND NOT EXISTS (SELECT 1 FROM archive_member m WHERE m.original_file_id=b.original_file_id AND m.ended_at IS NULL)"
+	if storageID == 0 && dir == "" {
+		return s.listEntries(ctx, after, limit, ungrouped)
+	}
+	if storageID <= 0 || !fs.ValidPath(dir) {
+		return nil, errors.New("存储 ID 或相对目录无效")
+	}
+	prefix := ""
+	if dir != "." {
+		prefix = dir + "/"
+	}
+	return s.listEntries(ctx, after, limit, ungrouped+" AND l.storage_id=? AND substr(l.relative_path,1,length(?))=?", storageID, prefix, prefix)
+}
+
 // ListOriginalFile 仅列出指定原始文件的当前登记位置及固定版本，不改变任何关联。
 func (s *Store) ListOriginalFile(ctx context.Context, originalFileID, after int64, limit int) ([]Entry, error) {
 	if originalFileID <= 0 {
