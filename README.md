@@ -2,6 +2,10 @@
 
 Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原始音乐档案、唱片发行版信息和可编辑元数据分开管理，并通过虚拟文件系统向现有播放器提供整理后的音乐文件。
 
+## 下载
+
+首个公开预览版 [v0.1.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.1.0-beta.1) 已发布（2026-12-06 北京时间）。macOS ARM64 有限实际使用，Linux/Windows AMD64 工程预览；未进行开发者签名或 macOS 公证。请从 Release 下载对应 ZIP 与 SHA256SUMS.txt，核对摘要及包内 manifest，按 [安装、升级与回退](docs/INSTALL_UPGRADE.md) 在独立目录运行。不直接覆盖旧库或已有服务，不绕过系统安全机制。
+
 ## 项目目标
 
 - 保留原始音频及附属档案，不因标签编辑、目录整理或播放而修改原件。
@@ -13,7 +17,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 
 已确认 Go、Go-FUSE v3、SQLite（modernc.org/sqlite）及统一重挂载设计。核心选型和验证边界以 ADR 0002/0003 及项目文档为准。
 
-当前完整产品业务需求基线 v1.0 已收口（36 项需求、203 项业务决策），[首版建设范围 V01–V09](docs/ROADMAP.md#首版建设范围-v01v09approved) 已批准，Owner 已授权开发。第一至第四阶段基础切片已收口，第五阶段 E01–E03 基础工程与 UI-A–F 最小 Web/交付工程闭环已完成，Owner 已批准首版工程有限收口，macOS ARM64 有限实际使用、Linux/Windows 工程预览，剩余实际场景在使用中补验；完整验收未证项及正式发布仍 HOLD。交付准备见 [首版交付终审](docs/FIRST_EDITION_REVIEW.md)。最新证据与剩余事项见 [当前状态](docs/STATUS.md) 和 [E04 验收安排](docs/E04_ACCEPTANCE.md)。本项目尚未正式发布。
+当前完整产品业务需求基线 v1.0 已收口（36 项需求、203 项业务决策），[首版建设范围 V01–V09](docs/ROADMAP.md#首版建设范围-v01v09approved) 已批准，Owner 已授权开发。第一至第四阶段基础切片已收口，第五阶段 E01–E03 基础工程与 UI-A–F 最小 Web/交付工程闭环已完成，Owner 已批准首版工程有限收口，macOS ARM64 有限实际使用、Linux/Windows 工程预览，剩余实际场景在使用中补验；完整验收未证项仍 NOT_RUN/HOLD，有限公开预览版已交付。交付准备见 [首版交付终审](docs/FIRST_EDITION_REVIEW.md)。最新证据与剩余事项见 [当前状态](docs/STATUS.md) 和 [E04 验收安排](docs/E04_ACCEPTANCE.md)。首版公开预览 [v0.1.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.1.0-beta.1) 已发布，非稳定版；后续实际使用按已批准范围补验，不启动 V09。
 
 ## 项目文档
 
@@ -45,7 +49,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 
 ## 许可证
 
-Discavium 项目自身代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（SPDX: `PolyForm-Noncommercial-1.0.0`），为源码公开的非商业软件，而非 OSI 定义的开源软件。个人非商业使用、修改及按许可证分发适用标准许可条款；商业用途须另获授权，标准条款规定的特别许可及法定权利不受本说明缩减。第三方组件保留各自许可证及通知义务；本许可不覆盖第三方原有权利。正式分发仍待独立授权与第三方许可核查。
+Discavium 项目自身代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（SPDX: `PolyForm-Noncommercial-1.0.0`），为源码公开的非商业软件，而非 OSI 定义的开源软件。个人非商业使用、修改及按许可证分发适用标准许可条款；商业用途须另获授权，标准条款规定的特别许可及法定权利不受本说明缩减。第三方组件保留各自许可证及通知义务；本许可不覆盖第三方原有权利。首个预览版分发已获 Owner 批准，附第三方许可原文与清单；不是全面法律审计。
 
 ## 第一阶段登记基础切片
 
