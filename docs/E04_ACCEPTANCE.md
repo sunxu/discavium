@@ -172,7 +172,7 @@ DISCAVIUM_TEST_CAPACITY=1 DISCAVIUM_TEST_CAPACITY_SCALE=100000 CGO_ENABLED=0 go 
 1. POST /api/virtual-mount/preview、GET /api/virtual-mount 和 mount 成功响应当前返回完整 files/issues；100k JSON 文件清单约29.2 MB。Web Contents 对完整数组一次性渲染，不能用于十万首；改为摘要+有界分页，复用现有 after/limit 风格，不全量 DOM。
 2. 当前 HTTP 显式 mountContext/WriteDeadline=2分钟；首挂载至少包含一次 108.659s Prepare（内部已 Validate）及 Manager.start 再次 26.944s Validate，基线合计约135.6s；Refresh 在 Prepare 后还显式 Validate 并在 start 再 Validate，粗略合计约162.5s，尚不含卸载/OS 启动开销。2分钟不够。先保持完整安全核验，按实测确定同步请求预算并回归取消/状态未知；若无法给出可靠同步上限，再提出最小有界异步方案，不先建任务平台。
 3. UI 发行选择硬限100；CLI --mount-release-ids 使用逗号参数且最多500；HTTP JSON body 1 MiB；服务普通 WriteTimeout=15s（显式 mountContext 当前覆盖为2分钟）。不能仅提高两个 Store 常量；应先明确 release count 分布、请求传输、分页和选择确认。
-4. 测试使用10000发行版（平均10轨）；100000单轨发行版是否属于首版必须支持的发行分布仍未确认。不可将10000测试夹具的发行版数量直接定为产品硬上限。Owner 需确认发行版数量范围后再调整 MaxVirtualSnapshotReleases、Web 选择及 CLI 输入限制。
+4. 十万首基线只验证10000发行版/每版10轨。Owner 已批准以100000发行版/每版1轨作为首版容量目标分布；专项通过前仍不调整公开限制，且需结合 C2 请求/分页设计确定发布方式。
 
 **发行版极端分布专项（Owner 已批准目标，待实测）**
 
@@ -181,13 +181,7 @@ DISCAVIUM_TEST_CAPACITY=1 DISCAVIUM_TEST_CAPACITY_SCALE=100000 CGO_ENABLED=0 go 
 专项必须记录 fixture、cold/warm/Validate、JSON 清单、双快照 Go Heap、32 首分布抽样完整虚拟读取及压缩帧字节。修改一个发行版标题后，预期只重算该发行版的 1 首、其余 99999 首复用；旧快照字节保持、旧快照拒绝发布、下一快照体现新路径；发行版数量超限、曲目数量超限、取消、原件字节不变及资源句柄归还均须通过。测试还必须证明公开 `PrepareVirtualSnapshot` 仍按当前生产 100/1000 限制拒绝该集合。
 
 ```bash
-DISCAVIUM_TEST_CAPACITY=1 DISCAVIUM_TEST_CAPACITY_SCALE=100000 DISCAVIUM_TEST_CAPACITY_LAYOUT=one-track-per-release CGO_ENABLED=0 go test -mod=readonly -count=1 -v -timeout 30m ./internal/archive -run '^TestVirtualCapacityBaseline：十万真实挂载、目录枚举、边界/随机完整字节、独立 PCM、资源峰值、正常忙碌刷新/卸载、媒体服务器及 BT 并行仍是独立现场验收；不以 Store PASS 替代，不扫描/复制用户全库。下一步先完成 C2 接口和请求生命周期的最小方案，生产上限在 release count 决策前不变。
-C2：必要时复用现有分页约定为大目录清单提供有界查询和汇总、批量选择明确发行集合，避免全量 DOM；调整 CLI 挂载选择输入及请求大小/期限需依据测量、保持授权和错误恢复。不为规模另建通用任务平台；只有同步接口经测量确实不足才提出有限异步方案。C3：正式实挂 100000 个可用文件，完整枚举唯一性和数量、边界/随机采样实际字节及独立 PCM、资源、忙碌拒绝/旧快照/正常刷新卸载；记录 Linux/macOS/Windows 适用实挂结果及实际服务扫描。小规模真实用户曲库继续复用已有 PASS，大规模真实使用需另外授权；不复制用户全库，不将模拟目录树或共享一源基线当完整实挂。验收参数按测量及 Owner 决策确定；容量 100000 是硬目标，资源/时延阈值尚未确定。
-
-## 6. 停止条件
-
-§2 与 §3.1 已取得 Owner 有限 PASS；下一步由 Owner 明确 §3.2–4 的实际软件、BT 环境及备份目标，补录驱动版本。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。记录证据及未验差距后，由 Owner 决定是否收口第五阶段。
-
+DISCAVIUM_TEST_CAPACITY=1 DISCAVIUM_TEST_CAPACITY_SCALE=100000 DISCAVIUM_TEST_CAPACITY_LAYOUT=one-track-per-release CGO_ENABLED=0 go test -mod=readonly -count=1 -v -timeout 30m ./internal/archive -run '^TestVirtualCapacityBaseline$'
 ```
 
 仅用于验证发行版分布带来的 Store 查询、计划与刷新成本；短合成源不代表独立 PCM 解码、真实音频大小、OS 实挂、媒体服务器或 BT 并行。若运行超时/资源不足，记录实际阶段和环境，不放宽安全核验、不改生产上限。即使专项 PASS，也需与 C2 分页、请求体和同步/异步生命周期一起审查后，才确定公开发行版上限；不单独把 Store 私有参数变成产品能力。
