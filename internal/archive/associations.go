@@ -91,7 +91,18 @@ func (s *Store) ConfirmTrackRecording(ctx context.Context, trackID, recordingID,
 		return 0, err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, "INSERT INTO track_recording_link(track_id,recording_id,position,confirmed_at) VALUES(?,?,?,?) ON CONFLICT(track_id,position) WHERE ended_at IS NULL DO NOTHING", trackID, recordingID, position, associationStamp())
+	id, err := confirmTrackRecordingTx(ctx, tx, trackID, recordingID, position)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+func confirmTrackRecordingTx(ctx context.Context, tx *sql.Tx, trackID, recordingID, position int64) (int64, error) {
+	if trackID <= 0 || recordingID <= 0 || position <= 0 {
+		return 0, ErrInvalidReleaseData
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO track_recording_link(track_id,recording_id,position,confirmed_at) VALUES(?,?,?,?) ON CONFLICT(track_id,position) WHERE ended_at IS NULL DO NOTHING", trackID, recordingID, position, associationStamp())
 	if err != nil {
 		return 0, err
 	}
@@ -102,7 +113,7 @@ func (s *Store) ConfirmTrackRecording(ctx context.Context, trackID, recordingID,
 	if current != recordingID {
 		return 0, ErrReleaseConflict
 	}
-	return id, tx.Commit()
+	return id, nil
 }
 
 func (s *Store) TrackRecordingLinks(ctx context.Context, trackID, after int64, limit int) ([]TrackRecordingLink, error) {
