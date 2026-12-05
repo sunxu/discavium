@@ -144,3 +144,43 @@ func (s *Store) ConfirmLocalMatch(ctx context.Context, archiveID int64, input Re
 	}
 	return out, tx.Commit()
 }
+
+type LocalMatchHistoryEntry struct {
+	ID          int64  `json:"id"`
+	RequestKey  string `json:"request_key"`
+	ConfirmedAt string `json:"confirmed_at"`
+}
+
+// 历史列表只返回轻量索引；详情按明确凭据键读取，不重放写入。
+func (s *Store) LocalMatchHistory(ctx context.Context, linkID, after int64, limit int) ([]LocalMatchHistoryEntry, error) {
+	if linkID <= 0 || !validReleasePage(after, limit) {
+		return nil, ErrInvalidReleaseData
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT id,request_key,confirmed_at FROM local_match_confirmation WHERE archive_release_link_id=? AND id>? ORDER BY id LIMIT ?", linkID, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []LocalMatchHistoryEntry{}
+	for rows.Next() {
+		var row LocalMatchHistoryEntry
+		if err = rows.Scan(&row.ID, &row.RequestKey, &row.ConfirmedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) LocalMatchReceipt(ctx context.Context, key string) (LocalMatchReceipt, error) {
+	var out LocalMatchReceipt
+	if len(key) < 16 || len(key) > 128 || strings.TrimSpace(key) != key {
+		return out, ErrInvalidReleaseData
+	}
+	var raw string
+	if err := s.db.QueryRowContext(ctx, "SELECT receipt_json FROM local_match_confirmation WHERE request_key=?", key).Scan(&raw); err != nil {
+		return out, err
+	}
+	err := json.Unmarshal([]byte(raw), &out)
+	return out, err
+}
