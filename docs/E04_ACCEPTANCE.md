@@ -1,6 +1,6 @@
 # 第五阶段 E04 实际使用验收
 
-状态：P3 21轨真实管理库有限异盘恢复及重建 PASS；P2 真实双发行版21轨及基础收藏有限 PASS；P2 真实15轨持续活跃负载有限 PASS；P1 macOS 候选安装及同 Schema 隔离升级回退有限 PASS；真实单碟备份恢复、真实双根登记有限 PASS；macOS 十万首隔离合成源真实 OS 挂载 PASS（§5.1）；E04 整体 HOLD。依据 ROADMAP 已批准 E04，复用既有验收，不重新裁剪 V01–V09。工程基线 dfe810679dea28da8ad7e4d15b0d5d0d2a62894f（E03 收口）；验收准备 PR #93（main e560d70e62be，CI 47479784046 三平台通过）只扩展测试证据和文档，不增加生产功能、依赖或迁移。实测必须记录实际部署 HEAD、Go/平台及挂载驱动版本；未获得证据的断言不标 PASS。
+状态：P3 21轨真实管理库有限异盘恢复及重建 PASS；P2 真实双发行版21轨及基础收藏有限 PASS；P2 真实15轨持续活跃负载有限 PASS；P1 macOS 候选安装及同 Schema 隔离升级回退有限 PASS；真实单碟备份恢复、真实双根登记有限 PASS；macOS 十万首隔离合成源真实 OS 挂载 PASS（§5.1）；E04 已执行专项有限 CLOSED（Owner 批准首版工程有限收口），完整验收未证项及正式发布仍 HOLD。依据 ROADMAP 已批准 E04，复用既有验收，不重新裁剪 V01–V09。工程基线 dfe810679dea28da8ad7e4d15b0d5d0d2a62894f（E03 收口）；验收准备 PR #93（main e560d70e62be，CI 47479784046 三平台通过）只扩展测试证据和文档，不增加生产功能、依赖或迁移。实测必须记录实际部署 HEAD、Go/平台及挂载驱动版本；未获得证据的断言不标 PASS。
 
 ## 1. 已有证据与剩余差距
 
@@ -326,7 +326,7 @@ cat manifest.json
 
 2026-12-05 Owner 批准 P3 有限异盘恢复方案，实际生产规模恢复留待正式使用后，不人为构建大库。复用已正常退出的 P2 双发行版21轨独立库及固定候选 5f8e0f74e4511debe52e152fdc0f83bbc73455d4（darwin/arm64、Go 1.25.14、CGO=0、embedded_web=true、modified=false）。现场 diskutil 物理映射确认原管理库 disk0（APFS，Physical Store disk0s2）、异盘备份及恢复 disk6（HFS+ disk6s1）、两原件根 disk7（APFS，Physical Store disk7s2）；盘号仅为本次观察。脚本首轮过严依赖 diskutil 可选属性而停止，第二轮 Python SQLite 连接未显式关闭导致占用检查停止；修正物理清单/Physical Store 映射、显式关闭连接，不放松占用和异盘保护，不修改产品。v3 P3_BACKUP_PASS schema=25 database_bytes=692224 logical_tables=36 separate_physical_disk=true backup_s=0.024 copy_s=0.002 verify_s=0.011 external_verify_s=0.010；P3_RESTORE_PASS logical_tables=36 integrity=true foreign_keys=true restored_s=0.019。HFS+ 挂载点 HTTP 500，服务端 MFMount mount(8) returned 69、error_type=fskit.mfMountError，正常进程退出；不能仅据此断言 HFS+ 不支持。续验复用原/异盘已验证备份对及同一 HFS+ 恢复库，复核36张业务表，改用新建独立 APFS 挂载点，P3_VIRTUAL_PASS tracks=21 frames_equal=true exact_size=true collection=true cover_bytes=1 mount_s=0.25 virtual_bytes=817574959 normal_unmount=true；P3_PROCESS_EXIT normal=true。P3_EVIDENCE files=23 source_bytes=818715272 archives=2 releases=2 tracks=21 logical_tables=36 separate_physical_disk=true source_db_unchanged_resume=true backup_unchanged_resume=true restored_management_equal=true source_unchanged_resume=true normal_unmount=true。原库/备份/原件字节保护以续验基线为准，首次备份与恢复 PASS 复用 Owner 回传证据。证明有限真实管理库异盘备份/恢复及虚拟重建，非原音频容灾、生产规模、断电、真实在线中断或 HFS+ 挂载通过证据；耗时不可外推。保留 HFS+ 挂载失败及 APFS 成功对照，建议 macOS 优先使用已验证的 APFS 挂载点，不未经专项诊断修改后端。两原服务未被控制。P3 有限异盘专项 PASS/CLOSED，生产规模恢复按 Owner 批准延至正式使用后。E04 整体及正式发布仍需 Owner 裁决；不归档私人目录或原始日志。
 
-最终 V01–V08 适用验收追踪、证据版本与待裁决事项见 [首版交付终审](FIRST_EDITION_REVIEW.md)（DRAFT）。下一步由 Owner 确认剩余真实场景、支持矩阵、首版收口与正式交付条件；不重复已通过 P1/P2/P3 有限验收或容量专项，不操作现有 BT/生产服务。
+最终 V01–V08 适用验收追踪及 Owner 2026-12-05 裁决见 [首版交付终审](FIRST_EDITION_REVIEW.md)。macOS ARM64 有限实际使用，Linux/Windows 工程预览；真实多碟、副本、离线及移动等在实际使用中补验，未证仍 NOT_RUN/HOLD；进入交付准备；不重复已通过 P1/P2/P3 有限验收或容量专项，不操作现有 BT/生产服务。
 
 #### 并行工程终审收口（有限证据）
 
@@ -334,4 +334,4 @@ cat manifest.json
 
 ## 6. 停止条件
 
-§2、§3.1–4.1 取得有限现场证据，C0–C2 及 UI-A–F 工程已收口。§5.2 P1 已取得有限现场 PASS 并收口；BT 原件保护专项有限 CLOSED；P2 持续活跃负载专项有限 CLOSED；P2 双发行版及基础收藏专项有限 CLOSED；P3 有限异盘恢复专项 CLOSED，生产规模恢复按 Owner 批准延后；等待 Owner 确认尚未覆盖的真实场景、正式支持范围及交付裁决。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。第五阶段及完整首版正式收口由 Owner 裁决。
+§2、§3.1–4.1 取得有限现场证据，C0–C2 及 UI-A–F 工程已收口。§5.2 P1 已取得有限现场 PASS 并收口；BT 原件保护专项有限 CLOSED；P2 持续活跃负载专项有限 CLOSED；P2 双发行版及基础收藏专项有限 CLOSED；P3 有限异盘恢复专项 CLOSED，生产规模恢复按 Owner 批准延后；Owner 已批准首版工程及第五阶段有限 CLOSED，未覆盖真实场景在实际使用中补验，macOS ARM64 有限实际使用、Linux/Windows 工程预览。进入许可证、依赖、版本及分发准备；未验不标 PASS，完整验收及正式发布仍 HOLD；不启动发行发布、生产迁移或全库导入。
