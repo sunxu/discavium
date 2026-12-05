@@ -1,6 +1,6 @@
 # 第五阶段 E04 实际使用验收
 
-状态：真实单碟备份恢复、真实双根登记有限 PASS；macOS 十万首隔离合成源真实 OS 挂载 PASS（§5.1）；E04 整体 HOLD。依据 ROADMAP 已批准 E04，复用既有验收，不重新裁剪 V01–V09。工程基线 dfe810679dea28da8ad7e4d15b0d5d0d2a62894f（E03 收口）；验收准备 PR #93（main e560d70e62be，CI 47479784046 三平台通过）只扩展测试证据和文档，不增加生产功能、依赖或迁移。实测必须记录实际部署 HEAD、Go/平台及挂载驱动版本；未获得证据的断言不标 PASS。
+状态：P1 macOS 候选安装及同 Schema 隔离升级回退有限 PASS；真实单碟备份恢复、真实双根登记有限 PASS；macOS 十万首隔离合成源真实 OS 挂载 PASS（§5.1）；E04 整体 HOLD。依据 ROADMAP 已批准 E04，复用既有验收，不重新裁剪 V01–V09。工程基线 dfe810679dea28da8ad7e4d15b0d5d0d2a62894f（E03 收口）；验收准备 PR #93（main e560d70e62be，CI 47479784046 三平台通过）只扩展测试证据和文档，不增加生产功能、依赖或迁移。实测必须记录实际部署 HEAD、Go/平台及挂载驱动版本；未获得证据的断言不标 PASS。
 
 ## 1. 已有证据与剩余差距
 
@@ -280,8 +280,8 @@ UI-F #123 最终 HEAD ce970d31c588448d6afb4ca1c6f32dcf568e5371，CI 47524522804 
 | V03 | C01–C04 合成回归、真实标签/恢复、15轨封面字节及实际服务识别，UI-D 来源选择/只读预览 | 真实多版本之间编辑不串版及必要恢复，复用 V02/V05 一次真实样本；其他已过断言不重复 |
 | V04/V06 | 正式分轨 FLAC 原帧/独立 PCM、精确属性、安全重挂、FSKit 修复；C1/C2、macOS 100000 发行版/100000 曲目独立合成源实挂及 Linux/Windows 32轨 smoke | 真实持续负载及生产曲库性能、Linux/Windows 完整规模（按 Owner 正式支持范围决定），未证明生产 SLA；不再微优化或重跑已通过 macOS 十万首 |
 | V05 | E02 事实/历史/分类/离线/重复位置统计合成回归，真实单碟收藏历史恢复 | 真实多版本、抓轨/数字/未知按实际证据确认，副本不重复计、离线不丢事实，NOT_RUN |
-| V07 | 三平台实挂、Navidrome 0.58.0 darwin arm64 真实15轨扫描/标签/封面/播放/跳转/刷新/卸载有限 PASS，BT_SOURCE_UNCHANGED_PASS | BT 实际上传期间的持续虚拟读取和扫描及前后原件保护、客户端/驱动版本与持续负载；实际上传未证，HOLD |
-| V08 | UI-A–F 最小闭环，Linux 实际 Chromium，三平台候选二进制、独立库重启/备份；真实15轨恢复有限 PASS；121次约30分钟低负载观察有限 PASS | 实际候选安装/升级/回退、独立生产规模恢复及异盘证据、持续活跃负载/正常卸载后资源、Owner 实际交互；不得用低负载观察或 CI smoke 替代。HOLD |
+| V07 | 三平台实挂、Navidrome 0.58.0 darwin arm64 真实15轨扫描/标签/封面/播放/跳转/刷新/卸载有限 PASS，BT_SOURCE_UNCHANGED_PASS | BT 实际上传期间的持续虚拟读取和扫描及前后原件保护、客户端版本与持续负载；macFUSE 5.5.0 已补录（P1 环境，不反推历史运行），实际上传未证，HOLD |
+| V08 | UI-A–F 最小闭环，Linux 实际 Chromium，三平台候选二进制、独立库重启/备份；真实15轨恢复有限 PASS；121次约30分钟低负载观察有限 PASS | P1 macOS 实际候选安装及同 Schema 隔离升级/回退有限 PASS；生产规模恢复及异盘证据、持续活跃负载/正常卸载后资源、其他实际支持环境及跨 Schema 迁移现场证据仍待核验；不得用低负载观察或 CI smoke 替代。HOLD |
 | V09 | 明确暂缓 | 不启动，不将其他未验项改为 V09 |
 
 **当前未发现必须先新增产品功能才能开展下一轮现场验收的确定阻塞。** 不把未知证据当新功能缺口；实际出现可复现缺陷再最小修复。保留原有未完成写入识别限制、同设备别名/硬链接观察局限、跨设备重绑安全拒绝、忙碌拒绝时间观察及实际支持矩阵未确定。普通操作不要求手填内部 ID；同身份路径重绑、外部备份路径及明确升级仍保留 CLI 安全入口。
@@ -306,6 +306,12 @@ cat manifest.json
 
 核对 manifest.sha256、revision、modified=false、embedded_web=true、cgo_enabled="0"；从系统实际安装信息补 macFUSE/FSKit 版本。不得关闭系统安全机制。P1 正式启动/升级/退出命令依 [INSTALL_UPGRADE.md](INSTALL_UPGRADE.md) 和现场明确路径；禁止使用现有生产挂载点、空白变量或未授权目录。回传聚合信息而非绝对私人路径、文件名、私密标签或完整日志。现场实际使用通过后再由 Owner 裁决完整 V01–V08、第五阶段与正式发布；任何缺项保留 HOLD。
 
+#### P1 现场验收结果（CLOSED，有限证据）
+
+2026-12-05 Owner 实际 P1：候选 main 5f8e0f74e4511debe52e152fdc0f83bbc73455d4，push CI 47525265075 三平台成功，macOS ARM64 artifact 15934259588。现场 -version revision 一致、modified=false、Go 1.25.14、darwin/arm64、CGO=0、embedded_web=true，Darwin 25.6.0、macFUSE core/preferencepane 5.5.0。旧程序实际 SHA-256 a96b5340a9e14720d7b8df0115b404af507101039a369863819247230c83324f，Go 构建记录 revision=d1afcb04cbad3f43d25a4dc8e2db7e68c96736b2、modified=true、CGO=0，不将其视为该提交的干净构建。首轮候选校验及独立空库六入口人工 PASS；升级挂载请求 409，脚本未预建 macOS 所需空目录，未保存响应正文，修订脚本后成功，不修改产品路径保护。失败工作区保留，续验报告 previous_mount_absent=true、previous_service_not_observed=true；新建两个独立恢复副本，复用首次 Web PASS。Owner 回传 P1_ACCEPTANCE_PASS candidate_sha256=true version=true fresh_web=true isolated_upgrade=true rollback=true management_equal=true virtual_tracks=15 virtual_sha256_equal=true backup_unchanged=true normal_unmount=true；P1_SCHEMA before=25 candidate=25 rollback=25。备份不变以续验基线为准；只证明实际旧/新二进制在同 Schema 的隔离验收库兼容与回退，未发生跨 Schema 迁移，未控制原有实例、未切换生产库，未声称全量字段或生产规模恢复。P1 有限现场 CLOSED；不重跑。
+
+P2 下一步先确认已完成且真实做种的授权样本、实际 BT 客户端及版本和观察真实上传的方式；优先复用现有15轨隔离库，不要求再安装、再恢复或再做容量验收。其他真实多碟/多版本与收藏样本须另有实际证据及授权，无样本保留未验。建议将 BT/资源与业务事实分开判定，实际上传窗口无法获得时不人为制造上传，不以低负载替代；不操作现有 BT/生产服务。
+
 ## 6. 停止条件
 
-§2、§3.1–4.1 取得有限现场证据，C0–C2 及 UI-A–F 工程已收口。当前进入 §5.2，等待 Owner 确认 P1 隔离验收环境及后续 P2/P3 实际范围。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。第五阶段及完整首版正式收口由 Owner 裁决。
+§2、§3.1–4.1 取得有限现场证据，C0–C2 及 UI-A–F 工程已收口。§5.2 P1 已取得有限现场 PASS 并收口；等待 Owner 确认 P2 的已完成写入样本、实际 BT 客户端与观测条件，以及 P3 实际范围。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。第五阶段及完整首版正式收口由 Owner 裁决。

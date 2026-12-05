@@ -4,7 +4,7 @@
 
 ## 1. 当前阶段
 
-**最新状态（2026-12-05，覆盖下方历史阶段快照）：** 第一至第四阶段基础切片、E01–E03、C0–C2 及 UI-A–F 最小工程闭环均已收口；C3 macOS 十万首合成独立来源实挂 PASS，Linux/Windows 32 首 smoke PASS。UI-F #123 已合并，工程基线 5f8e0f74e4511debe52e152fdc0f83bbc73455d4。下一步为 [E04 §5.2 现场验收差距及计划](E04_ACCEPTANCE.md#52-首版最终差距复核与现场验收计划)，需要 Owner 明确现场范围、设备/软件及最终裁决。未获现场证据不标 PASS，不部署、不启动 V09 或正式发布。
+**最新状态（2026-12-05，覆盖下方历史阶段快照）：** 第一至第四阶段基础切片、E01–E03、C0–C2 及 UI-A–F 最小工程闭环均已收口；C3 macOS 十万首合成独立来源实挂 PASS，Linux/Windows 32 首 smoke PASS。UI-F #123 已合并，工程基线 5f8e0f74e4511debe52e152fdc0f83bbc73455d4。P1 macOS 安装与同 Schema 隔离升级/回退有限 PASS、CLOSED；下一步为 [E04 §5.2 P2/P3 现场验收](E04_ACCEPTANCE.md#52-首版最终差距复核与现场验收计划)，需要 Owner 明确实际样本、BT 客户端与上传观测条件及后续裁决。未获现场证据不标 PASS，不部署、不启动 V09 或正式发布。
 
 ### 历史阶段记录
 
@@ -302,3 +302,5 @@ Owner 于 2026-12-04 指示按剩余工程选型及领域模型细化建议推�
 - #122 HEAD 4c73086354f4、CI 47519906918 三平台成功，合并 0399326dd429；V08_BROWSER_BACKUP_PASS、完整 Chromium/实挂/备份恢复回归通过，UI-E 最小闭环 CLOSED。UI-F 候选：复用既有三平台原生构建，实际 Go VCS 版本、内嵌 Web 与 CGO 标识，候选单文件/清单/安装升级回退说明及隔离运行 smoke；CI 短期 artifact 不等于 Release。待CI。许可证、正式支持矩阵及发布授权仍未确定，不部署。
 
 - UI-F #123 最终 HEAD ce970d31c588448d6afb4ca1c6f32dcf568e5371，CI 47524522804 三平台成功，合并 main 5f8e0f74e4511debe52e152fdc0f83bbc73455d4。首轮 CI 47522018969 因 Vite 清理受 Git 管理的输出占位文件导致 vcs.modified=true 而拒绝候选包；移除输出目录受管文件、上级忽略规则及占位 embed 后，中间 CI 47523207466 三平台通过；修正工作流替换错误后最终 CI 验证无前端源码构建、正式干净构建、实际二进制运行、重启、备份、内嵌页面与字节。V08_DELIVERY_CANDIDATE_PASS 三平台；实际 PR 合并测试提交 e167e6d0cb6ead47c8f453debd719a7ebade16f6，候选 artifact ID darwin-arm64=15934236963、linux-amd64=15934282001、windows-amd64=15934248340，七天临时保留。Linux 实际 Chromium 与 Linux/Windows 实挂及32轨回归通过；macOS CI 不宣称实挂或实际浏览器通过。UI-F 交付工程 CLOSED，UI-A–F 最小闭环 CLOSED，完整 V01–V08、E04 和正式发布仍 HOLD。
+
+- 2026-12-05 Owner 实际 P1：候选 main 5f8e0f74e4511debe52e152fdc0f83bbc73455d4，push CI 47525265075 三平台成功，macOS ARM64 artifact 15934259588。现场 -version revision 一致、modified=false、Go 1.25.14、darwin/arm64、CGO=0、embedded_web=true，Darwin 25.6.0、macFUSE core/preferencepane 5.5.0。旧程序实际 SHA-256 a96b5340a9e14720d7b8df0115b404af507101039a369863819247230c83324f，Go 构建记录 revision=d1afcb04cbad3f43d25a4dc8e2db7e68c96736b2、modified=true、CGO=0，不将其视为该提交的干净构建。首轮候选校验及独立空库六入口人工 PASS；升级挂载请求 409，脚本未预建 macOS 所需空目录，未保存响应正文，修订脚本后成功，不修改产品路径保护。失败工作区保留，续验报告 previous_mount_absent=true、previous_service_not_observed=true；新建两个独立恢复副本，复用首次 Web PASS。Owner 回传 P1_ACCEPTANCE_PASS candidate_sha256=true version=true fresh_web=true isolated_upgrade=true rollback=true management_equal=true virtual_tracks=15 virtual_sha256_equal=true backup_unchanged=true normal_unmount=true；P1_SCHEMA before=25 candidate=25 rollback=25。备份不变以续验基线为准；只证明实际旧/新二进制在同 Schema 的隔离验收库兼容与回退，未发生跨 Schema 迁移，未控制原有实例、未切换生产库，未声称全量字段或生产规模恢复。P1 有限现场 CLOSED；不重跑。
