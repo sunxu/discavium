@@ -10,6 +10,7 @@ import { TagReviewWorkflow } from "./tag-review";
 import { MetadataPanel } from "./metadata-panel";
 import { CoverPanel } from "./cover-panel";
 import { BatchPanel } from "./batch-panel";
+import { VirtualMountPage } from "./virtual-mount";
 import "./index.css";
 
 function Overview() {
@@ -64,11 +65,11 @@ function ReleasesPage({ initialID }: { initialID: number | null }) {
   function updated(id: number) { setSelected(id); setCreate(false); setRevision(v => v + 1); }
   return <div className="space-y-4"><IdentityManagement /><Card title="发行版"><Button onClick={() => setCreate(v => !v)}>{create ? "取消新建" : "新建发行版"}</Button><Paged<Release> key={revision} path="/releases" id={v => v.id} headers={["ID", "标题", "版本", "日期"]} cells={v => [v.id, <Button variant="outline" onClick={() => { setSelected(v.id); setCreate(false); }}>{v.title}</Button>, v.edition ?? "—", v.release_date ?? "—"]} /></Card>{create && <Card title="新建独立发行资料"><ReleaseEditor done={updated} /></Card>}{selected !== null && !create && <ReleaseDetail key={selected} id={selected} onChange={() => setRevision(v => v + 1)} />}</div>;
 }
-const tabs = ["概览", "原始档案", "发行版", "存储管理"] as const;
+const tabs = ["概览", "原始档案", "发行版", "存储管理", "虚拟曲库"] as const;
 function App() {
   const [tab, setTab] = useState<typeof tabs[number]>("概览");
   const [releaseID, setReleaseID] = useState<number | null>(null);
   function openRelease(id: number) { setReleaseID(id); setTab("发行版"); }
-  return <div className="mx-auto min-h-screen max-w-7xl px-4 py-6"><header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Discavium</h1><p className="text-sm text-muted-foreground">本地无损音乐档案管理</p></div><nav aria-label="管理入口" className="flex flex-wrap gap-2">{tabs.map(t => <Button key={t} variant={tab === t ? "default" : "outline"} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}>{t}</Button>)}</nav></header><main>{tab === "概览" ? <Overview /> : tab === "原始档案" ? <ArchivePage openRelease={openRelease} /> : tab === "发行版" ? <ReleasesPage initialID={releaseID} /> : <StoragePage />}</main></div>;
+  return <div className="mx-auto min-h-screen max-w-7xl px-4 py-6"><header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Discavium</h1><p className="text-sm text-muted-foreground">本地无损音乐档案管理</p></div><nav aria-label="管理入口" className="flex flex-wrap gap-2">{tabs.map(t => <Button key={t} variant={tab === t ? "default" : "outline"} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}>{t}</Button>)}</nav></header><main>{tab === "概览" ? <Overview /> : tab === "原始档案" ? <ArchivePage openRelease={openRelease} /> : tab === "发行版" ? <ReleasesPage initialID={releaseID} /> : tab === "虚拟曲库" ? <VirtualMountPage /> : <StoragePage />}</main></div>;
 }
 createRoot(document.getElementById("root")!).render(<App />);

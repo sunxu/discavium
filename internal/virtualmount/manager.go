@@ -46,13 +46,17 @@ type Session interface {
 }
 
 type Status struct {
-	State      string  `json:"state"`
-	Path       string  `json:"path"`
-	ReleaseIDs []int64 `json:"release_ids"`
-	Published  string  `json:"published_snapshot"`
-	Pending    bool    `json:"pending"`
-	Active     int     `json:"active"`
-	LastError  string  `json:"last_error,omitempty"`
+	State       string                 `json:"state"`
+	Path        string                 `json:"path"`
+	ReleaseIDs  []int64                `json:"release_ids"`
+	Published   string                 `json:"published_snapshot"`
+	Pending     bool                   `json:"pending"`
+	Active      int                    `json:"active"`
+	LastError   string                 `json:"last_error,omitempty"`
+	CheckNeeded bool                   `json:"check_needed"`
+	Closing     bool                   `json:"closing"`
+	Files       []archive.VirtualFile  `json:"files"`
+	Issues      []archive.VirtualIssue `json:"issues"`
 }
 
 type Manager struct {
@@ -66,6 +70,7 @@ type Manager struct {
 	gate    *Gate
 	// Retained only until replacement succeeds or the configuration is cleared.
 	previous Snapshot
+	closing  bool
 }
 
 func New(prepare Prepare, reserve Reserve, backend Backend) *Manager {
@@ -94,6 +99,10 @@ func (m *Manager) Status() Status {
 	m.reconcile()
 	out := m.status
 	out.ReleaseIDs = slices.Clone(out.ReleaseIDs)
+	out.Closing = m.closing
+	if out.State == "mounted" && m.previous != nil {
+		out.Files, out.Issues = m.previous.Files(), m.previous.Issues()
+	}
 	if m.gate != nil {
 		out.Active = m.gate.Active()
 	}
@@ -109,7 +118,7 @@ func (m *Manager) Mount(ctx context.Context, path string, releases []int64) erro
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.reconcile()
-	if m.status.State != "idle" {
+	if m.closing || m.status.State != "idle" {
 		return ErrState
 	}
 	if err := ctx.Err(); err != nil {
@@ -135,7 +144,7 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.reconcile()
-	if m.status.State != "mounted" && m.status.State != "unmounted" {
+	if m.closing || (m.status.State != "mounted" && m.status.State != "unmounted") {
 		return ErrState
 	}
 	m.status.Pending = true
@@ -147,7 +156,7 @@ func (m *Manager) Refresh(ctx context.Context) error {
 		return m.fail(err)
 	}
 	if m.session != nil && candidate.ID() == m.status.Published {
-		m.status.Pending, m.status.LastError = false, ""
+		m.status.Pending, m.status.LastError, m.status.CheckNeeded = false, "", false
 		return nil
 	}
 	if err = m.stop(ctx); err != nil {
@@ -162,7 +171,7 @@ func (m *Manager) CheckPending(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.reconcile()
-	if m.status.State != "mounted" {
+	if m.closing || m.status.State != "mounted" {
 		return ErrState
 	}
 	candidate, err := m.prepare(ctx, slices.Clone(m.status.ReleaseIDs))
@@ -171,6 +180,8 @@ func (m *Manager) CheckPending(ctx context.Context) error {
 		return m.fail(err)
 	}
 	m.status.Pending = candidate.ID() != m.status.Published
+	m.status.CheckNeeded = false
+	m.status.LastError = ""
 	return nil
 }
 
@@ -202,7 +213,7 @@ func (m *Manager) start(ctx context.Context, candidate Snapshot) error {
 		return m.fail(ErrUncertain)
 	}
 	m.session, m.gate, m.previous = session, gate, candidate
-	m.status.State, m.status.Published, m.status.Pending, m.status.LastError = "mounted", candidate.ID(), false, ""
+	m.status.State, m.status.Published, m.status.Pending, m.status.LastError, m.status.CheckNeeded = "mounted", candidate.ID(), false, "", false
 	return nil
 }
 
@@ -255,4 +266,20 @@ func (m *Manager) Unmount(ctx context.Context) error {
 	m.release, m.previous = nil, nil
 	m.status = Status{State: "idle"}
 	return nil
+}
+
+// MarkDirty is conservative: it does not claim that an edit changed the
+// published output. CheckPending explicitly compares the actual dependencies.
+func (m *Manager) MarkDirty() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.status.State != "idle" {
+		m.status.CheckNeeded = true
+	}
+}
+
+func (m *Manager) BeginShutdown() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.closing = true
 }

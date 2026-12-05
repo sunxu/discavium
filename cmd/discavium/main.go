@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/sunxu/discavium/internal/archive"
+	"github.com/sunxu/discavium/internal/virtualmount"
 )
 
 func run(ctx context.Context, args []string) error {
@@ -38,6 +39,8 @@ func run(ctx context.Context, args []string) error {
 	addFiles := flags.String("add-files", "", "批量确认的原始文件 ID，逗号分隔，最多 500 个")
 	remove := flags.Int64("remove-file", 0, "解除成员的原始文件 ID")
 	port := flags.Int("port", 18590, "本机 HTTP 端口")
+	mountPath := flags.String("mount-path", "", "启动服务时明确挂载到指定绝对路径")
+	mountIDs := flags.String("mount-release-ids", "", "挂载发行版 ID 清单，逗号分隔")
 	if e := flags.Parse(args); e != nil {
 		return e
 	}
@@ -61,6 +64,17 @@ func run(ctx context.Context, args []string) error {
 	}
 	if actions > 1 || *verify < 0 || *abandon < 0 || *group < 0 || *add < 0 || *remove < 0 || ((*add != 0 || *addFiles != "" || *remove != 0) != (*group != 0)) {
 		return errors.New("管理操作互斥，成员操作必须指定正整数 archive-id")
+	}
+	var mountReleases []int64
+	if (*mountPath != "") != (*mountIDs != "") || (*mountPath != "" && actions != 0) {
+		return errors.New("启动挂载必须同时提供路径与发行版 ID，不得与一次性操作混用")
+	}
+	if *mountIDs != "" {
+		var err error
+		mountReleases, err = parseFileIDs(*mountIDs)
+		if err != nil || len(mountReleases) > archive.MaxVirtualSnapshotReleases {
+			return archive.ErrInvalidReleaseData
+		}
 	}
 	dir, e := archive.CanonicalDir(*data)
 	if e != nil {
@@ -247,9 +261,11 @@ func run(ctx context.Context, args []string) error {
 		servePage(w, r, s.List)
 	})
 	registerReleaseRoutes(mux, s)
+	mount := virtualmount.NewManager(s)
+	registerVirtualMountRoutes(mux, s, mount)
 	registerWebRoutes(mux)
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
-	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: localAPIHandler(mux, addr, net.JoinHostPort("localhost", strconv.Itoa(*port)))}
+	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: localAPIHandler(markMountChanges(mux, mount), addr, net.JoinHostPort("localhost", strconv.Itoa(*port)))}
 	l, e := net.Listen("tcp", addr)
 	if e != nil {
 		return e
@@ -257,6 +273,12 @@ func run(ctx context.Context, args []string) error {
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(l) }()
 	slog.Info("本机管理 API 已启动", "address", addr)
+	if *mountPath != "" {
+		if err := mount.Mount(ctx, *mountPath, mountReleases); err != nil {
+			slog.Error("启动挂载失败；管理服务仍可用于查看状态和重试", "error", err)
+		}
+	}
+	defer shutdownMount(mount)
 	select {
 	case e = <-done:
 		if errors.Is(e, http.ErrServerClosed) {
@@ -264,6 +286,7 @@ func run(ctx context.Context, args []string) error {
 		}
 		return e
 	case <-ctx.Done():
+		shutdownMount(mount)
 		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		return server.Shutdown(stop)
