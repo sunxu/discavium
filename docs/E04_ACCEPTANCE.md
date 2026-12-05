@@ -156,6 +156,14 @@ DISCAVIUM_TEST_CAPACITY=1 DISCAVIUM_TEST_CAPACITY_DETAIL=1 CGO_ENABLED=0 go test
 DISCAVIUM_TEST_CAPACITY=1 DISCAVIUM_TEST_CAPACITY_SCALE=10000 CGO_ENABLED=0 go test -mod=readonly -count=1 -v -timeout 30m ./internal/archive -run '^TestVirtualCapacityBaseline$'
 ```
 
+2026-12-05 Owner 固定 HEAD 0807b2ab67814c99e81d6442539bf0049b2339e9 的 #105 万轨专项 PASS（38.80 s，包39.391 s），CI 47495531192 三平台成功，已合并 af31abd06524。10000轨/1000发行版/10000独立短合成源：setup=4436 ms，cold/warm/validate=10481/10238/2569 ms，JSON=2830119 B（4 ms），Heap前/双快照后=4460856/30966344 B；32抽样=2 ms；局部修改准备=10277 ms，recomputed=10/reused=9990，旧快照、原件字节、超限及预取消均PASS，active=0。相对#104千轨独立组 cold/warm/validate 增长约10.93/10.59/10.40倍，暂未显示明显非线性，停止千轨微优化，直接验证十万完整Store快照。局部复用仍需全量准备核验，未宣称增量发布。Heap为GC后两时点差异，非峰值RSS。
+
+下一增量仅扩展同一显式规模测试为100000（10000发行版/100000独立普通短合成源），保留10000模式、同口径全部断言、私有有界快照及相同Validate上限，不改生产代码、公开100/1000限制、资源预算、CLI、HTTP、Web或实际挂载。不新增夹具体系，不提前优化；记录真实测量后再决定C2接口期限/选择及分页路径。十万规模模式耗时与内存尚未知；若失败记录实际阶段及错误，不强行继续。需本地临时目录可用空间、足够内存及非生产压力环境。此次为完整Store快照，不是OS实挂或独立PCM解码。
+
+```bash
+DISCAVIUM_TEST_CAPACITY=1 DISCAVIUM_TEST_CAPACITY_SCALE=100000 CGO_ENABLED=0 go test -mod=readonly -count=1 -v -timeout 30m ./internal/archive -run '^TestVirtualCapacityBaseline$'
+```
+
 C2：必要时复用现有分页约定为大目录清单提供有界查询和汇总、批量选择明确发行集合，避免全量 DOM；调整 CLI 挂载选择输入及请求大小/期限需依据测量、保持授权和错误恢复。不为规模另建通用任务平台；只有同步接口经测量确实不足才提出有限异步方案。C3：正式实挂 100000 个可用文件，完整枚举唯一性和数量、边界/随机采样实际字节及独立 PCM、资源、忙碌拒绝/旧快照/正常刷新卸载；记录 Linux/macOS/Windows 适用实挂结果及实际服务扫描。小规模真实用户曲库继续复用已有 PASS，大规模真实使用需另外授权；不复制用户全库，不将模拟目录树或共享一源基线当完整实挂。验收参数按测量及 Owner 决策确定；容量 100000 是硬目标，资源/时延阈值尚未确定。
 
 ## 6. 停止条件

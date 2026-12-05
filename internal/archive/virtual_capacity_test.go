@@ -35,10 +35,17 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 	}
 	scale := os.Getenv("DISCAVIUM_TEST_CAPACITY_SCALE")
 	if scale != "" {
-		if scale != "10000" || detail {
-			t.Fatal("规模模式仅允许10000且不能与详细探针同时启用")
+		if detail {
+			t.Fatal("规模模式不能与详细探针同时启用")
 		}
-		cases = []scenario{{"scale10000", 10000, 10000}}
+		switch scale {
+		case "10000":
+			cases = []scenario{{"scale10000", 10000, 10000}}
+		case "100000":
+			cases = []scenario{{"scale100000", 100000, 100000}}
+		default:
+			t.Fatal("规模模式仅允许10000或100000")
+		}
 	}
 	for _, scenario := range cases {
 		t.Run(scenario.name, func(t *testing.T) {
@@ -116,7 +123,7 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 					t.Fatal("公开入口生产限制意外变化", err)
 				}
 				prepare = func(ctx context.Context, ids []int64) (*VirtualSnapshot, error) {
-					return s.prepareVirtualSnapshot(ctx, ids, 1000, 10000)
+					return s.prepareVirtualSnapshot(ctx, ids, count/10, count)
 				}
 				t.Logf("CAPACITY_SCALE_FIXTURE tracks=%d releases=%d sources=%d setup_ms=%d", count, len(ids), scenario.sources, time.Since(setupStart).Milliseconds())
 			}
