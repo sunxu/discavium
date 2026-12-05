@@ -73,13 +73,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        include:
+          - os: ubuntu-24.04
+            tools_mode: go
+          - os: macos-15
+            tools_mode: go
+          - os: windows-2025
+            tools_mode: go
+          - os: windows-2025
+            tools_mode: frontend
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
       DISCAVIUM_REQUIRE_WEB: '1'
+      CI_TOOLS_MODE: ${{ matrix.tools_mode }}
     defaults:
       run:
         shell: bash
@@ -118,6 +127,21 @@ jobs:
         working-directory: web
         run: |
           set -eu
+          echo "CI_TOOLS_MODE=$CI_TOOLS_MODE"
+          if [ "$RUNNER_OS" = Windows ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ "$CI_TOOLS_MODE" = frontend ]; then
+            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ../scripts/ci-windows-tools.ps1 > "$RUNNER_TEMP/windows-tools.log" 2>&1 &
+            tools_pid=$!
+            finish_tools() {
+              local rc=$? install_rc=0
+              trap - EXIT
+              wait "$tools_pid" || install_rc=$?
+              cat "$RUNNER_TEMP/windows-tools.log" || true
+              echo "CI_WINDOWS_TOOLS_EXIT=$install_rc FRONTEND_EXIT=$rc"
+              if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+              exit "$install_rc"
+            }
+            trap finish_tools EXIT
+          fi
           npm ci
           git diff --exit-code -- package-lock.json
           npm run build
@@ -130,7 +154,7 @@ jobs:
           set -euxo pipefail
           # 日常 Windows CI 的独立工具安装与 Go 测试/构建重叠；
           # 无论 Go 或安装失败均等待并保留失败状态，实挂前工具必须安装成功。
-          if [ "$RUNNER_OS" = Windows ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+          if [ "$RUNNER_OS" = Windows ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ "$CI_TOOLS_MODE" = go ]; then
             powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/ci-windows-tools.ps1 > "$RUNNER_TEMP/windows-tools.log" 2>&1 &
             tools_pid=$!
             finish_tools() {
