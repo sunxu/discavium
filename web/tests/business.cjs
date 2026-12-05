@@ -131,6 +131,13 @@ async function run() {
   assert.equal(diagnosticResult.virtual_config.naming, "number-title");
   assert.equal(diagnosticResult.mount.state, "idle");
   assert.equal(diagnosticResult.limits.snapshot_preparations, 1);
+  await button(page, "存储管理").click();
+  const storagePanel = card(page, "存储状态");
+  page.once("dialog", dialog => dialog.accept());
+  await button(storagePanel, "重新扫描 #" + allFiles[0].storage_id).click();
+  await storagePanel.getByText(/扫描完成：观察 3，未变化 3，新观察 0/).waitFor();
+  assert.deepEqual(await api("/files?limit=50"), allFiles);
+  console.log("E03_BROWSER_SCAN_PASS registered_only=true retry_identity=true");
   await button(page, "发行版").click();
   await button(page, "艺术家、发行组、录音管理").click();
   const artists = card(page, "艺术家");

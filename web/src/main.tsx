@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import type { Archive, FileEntry, Release } from "./api";
 import { Button, Card, Input } from "./ui";
-import { Field, Paged, Status, Table, useLoad } from "./common";
+import { Field, Paged, Status, useLoad } from "./common";
 import { ReleaseOperations, IdentityManagement } from "./release-operations";
 import { TagReviewWorkflow } from "./tag-review";
 import { MetadataPanel } from "./metadata-panel";
@@ -13,6 +13,7 @@ import { BatchPanel } from "./batch-panel";
 import { VirtualMountPage } from "./virtual-mount";
 import { CollectionOverview, CollectionPanel, ReleaseCollectionPanel, sourceLabel, holdingLabel } from "./collection";
 import { SystemDiagnostics } from "./system-diagnostics";
+import { StoragePage } from "./storage-page";
 import "./index.css";
 
 function Overview() {
@@ -26,12 +27,6 @@ function ArchivePage({ openRelease }: { openRelease: (id: number) => void }) {
     <Card title="原始档案"><Paged<Archive> key={revision} path="/archives" id={v => v.id} headers={["ID", "名称", "来源", "持有事实"]} cells={v => [v.id, <Button variant="outline" onClick={() => setSelected(v.id)}>{v.name}</Button>, sourceLabel(v.source_kind), holdingLabel(v.collection_state)]} /></Card>
     {selected !== null ? <><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={() => setRevision(v => v + 1)} /><TagReviewWorkflow key={selected} archiveID={selected} openRelease={openRelease} /></> : <Card title="登记文件"><Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state]} /></Card>}
   </div>;
-}
-type Storage = { id?: number; storage_id?: number; root_path: string; scan_state: string };
-type Scan = { id?: number; scan_id?: number; storage_id: number; state: string; error?: string; started_at: string };
-function StoragePage() {
-  const storages = useLoad<Storage[]>("/storages");
-  return <div className="space-y-4"><Card title="存储状态"><Status error={storages.error} loading={!storages.data} />{storages.data && <Table headers={["ID", "根目录", "扫描状态"]} rows={storages.data.map(v => [v.id ?? v.storage_id, v.root_path, v.scan_state])} />}<Button variant="outline" onClick={storages.reload}>刷新</Button></Card><Card title="扫描任务与错误"><Paged<Scan> path="/scans" id={v => v.id ?? v.scan_id ?? 0} headers={["任务", "存储", "状态", "开始时间", "错误"]} cells={v => [v.id ?? v.scan_id, v.storage_id, v.state, v.started_at, v.error ?? ""]} /></Card></div>;
 }
 function ReleaseEditor({ current, done }: { current?: Release; done: (id: number) => void }) {
   const [title, setTitle] = useState(current?.title ?? "");
