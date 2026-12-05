@@ -1,5 +1,10 @@
 package musicbrainz
 
+import (
+	"strings"
+	"unicode"
+)
+
 // 仅白名单核心字段可进入类型化结果；未知 JSON 键不会被保存。
 // 搜索分数只存在临时搜索结果，不属于详情或未来采用凭据。
 type SearchResult struct {
@@ -88,7 +93,7 @@ func validCredits(v []Credit) bool {
 		return false
 	}
 	for _, c := range v {
-		if !validID(c.Artist.ID) || !validText(c.Artist.Name, 4096) || !optionalText(c.Name) || !optionalText(c.JoinPhrase) {
+		if !validID(c.Artist.ID) || !validText(c.Artist.Name, 4096) || !optionalText(c.Name) || c.JoinPhrase != nil && (len(*c.JoinPhrase) > 4096 || strings.ContainsFunc(*c.JoinPhrase, unicode.IsControl)) {
 			return false
 		}
 	}
@@ -130,7 +135,7 @@ func validRelease(r Release) bool {
 		if count > 500 || !positive(m.Position) || !optionalText(m.Format) || !nonnegative(m.TrackCount) || !nonnegative(m.TrackOffset) {
 			return false
 		}
-		if m.TrackCount != nil && len(m.Tracks) > *m.TrackCount {
+		if m.TrackCount != nil && (len(m.Tracks) > *m.TrackCount || m.TrackOffset != nil && *m.TrackOffset > *m.TrackCount-len(m.Tracks)) {
 			return false
 		}
 		for _, t := range m.Tracks {
@@ -160,7 +165,7 @@ func (r Release) StructureState() string {
 		discs[*m.Position] = true
 		positions := map[int]bool{}
 		for _, t := range m.Tracks {
-			if t.Position == nil || positions[*t.Position] || t.Recording == nil {
+			if t.Position == nil || *t.Position < 1 || *t.Position > *m.TrackCount || positions[*t.Position] || t.Recording == nil {
 				return "partial_or_unknown"
 			}
 			positions[*t.Position] = true
