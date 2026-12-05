@@ -51,3 +51,17 @@ Owner 已明确确认项目自身代码采用 [PolyForm Noncommercial License 1.
 复核 #134 临时证据 ZIP（artifact 15940173641）：Go 标准库及13个模块根许可为 BSD/MIT/Apache 系列及附加通知（modernc.org/libc 含 COPYRIGHT-MUSL/LICENSE-GO，memory 含附加许可证，x/exp、x/sys 含 PATENTS）；Web 8个组件根文件均存在，CVA 为 Apache-2.0，其他为 MIT 主许可，Vite LICENSE.md 含附加第三方许可。此复核针对先前固定模块及实际安装 npm 包的原文；#138 已按当前构建收集原文与哈希，不能把历史 Go1.25.14 标准库原文视为 Go1.26.11 当前交付物，也不等同全量法律或来源审计。外部驱动不随包分发。项目自身非商业许可不缩减第三方原许可证授权。
 
 第三方许可打包工程 PASS；最终交付包核验仍 HOLD。无需再增加功能、扫描原件或机械重跑现场专项。下一步从当前 main 通过 Go CI 的 Run workflow 手动生成三平台短期候选 artifact；必须检查触发事件 workflow_dispatch、实际 HEAD/构建 Go1.26.11、三平台 CI 和漏洞结果。对三个真实下载包分别核对 manifest.revision/os/arch/bytes/sha256、项目 LICENSE 原文、安装说明、THIRD_PARTY_NOTICES.md、third-party-licenses/manifest.json 各文件路径与 SHA-256、实际模块和 Web bundle 清单；缺失、冲突或不安全归档路径拒绝交付。候选仅用于验收，不等于 Release；不自动部署、扫描生产库、重启服务、创建 tag 或发布。现有连接器无 workflow_dispatch 调用，需 Owner 手动触发（不需要额外本机测试或生产权限）；验收实际包后再裁决发布。建议版本 v0.1.0-beta.1，未冻结；公开分发、签名及公证策略待 Owner 决定。macOS ARM64 有限使用，Linux/Windows 工程预览继续有效；新工具链 macOS 实际 FSKit/生产升级未验证，不外推既有实挂证据。
+
+### 最终手动候选包独立核验（2026-12-05）
+
+Owner 手动 workflow_dispatch main，run 47542171601，固定实际构建提交 9238c65c52a2601291ba15ef7063a19131fe8842；scope=manual-candidate/full=true，三平台完整 CI 成功。三个原生候选均 DELIVERY_NOTICES_PASS、V08_DELIVERY_CANDIDATE_PASS、DELIVERY_GO_VULN_SCAN_PASS go1.26.11，Go 及 npm 当次报告0项，Linux/Windows 32轨 C3_REAL_MOUNT_PASS。下载真实三个 artifact ZIP（保留期至 2026-12-12 UTC），逐字节核查：
+
+| 目标 | artifact ID | ZIP bytes | ZIP SHA-256 | 二进制 bytes | 二进制 SHA-256 | Go 模块 / Web组件 / 许可及报告文件 |
+| --- | --- | --- | --- | --- | --- | --- |
+| darwin-arm64 | 15941881725 | 9975787 | f2744a11e8bfdb84b826b625beb194f7f63ab5aca2f1e9a420bc901d20d13144 | 17934418 | 54d5edb78ca8235e61d062f9b421c13d9ddc6f79301fd236ba0b72cead01edd6 | 13 / 8 / 39 |
+| linux-amd64 | 15942007508 | 10229549 | a5cda6fbf99e82ba1350a9328575241a956c10ea8c3c0f138fe5e7cf7f1449b3 | 18599978 | 836f2cddc175167c6d6534e97fbdc3c3579c351b9ffcab8658280180698b169a | 10 / 8 / 37 |
+| windows-amd64 | 15942012526 | 10528551 | 61da12a88cd26b1b8c9158a5f15251cbb3f232ae5f65731e611db4ecf2166bba | 19047936 | 0db7238fb2245e514a10e412263fd3d635f3337a7b7e6a894df2a5e086801e2f | 11 / 8 / 38 |
+
+独立核查：外层 SHA-256 与 GitHub digest 一致，ZIP CRC 全部通过，拒绝重复（含大小写冲突）、路径越界、符号链接/异常类型及超限；清单与所有普通文件集合一致；二进制实际大小/SHA-256、go version -m 实际模块、GOOS/GOARCH/CGO=0、vcs.revision、modified=false 及 file 格式一致；LICENSE 与标准仓库 blob 1a71cb64397535482ff19542d1093c0d4a6442d0 一致，安装说明 blob aa113b583af671a2b806d612ef5c7fbb5ed319ab 一致。Windows 两个仓库文本仅 CRLF 转换（LICENSE 131处、安装说明50处），归一换行后字节一致，保留原包未重打包；各第三方许可文件按包内原字节核 SHA-256，不归一。三包共享第三方文件哈希全部相同；与 #134 原始许可证据同路径可比文件分别28/25/26个逐字节相等；新工具链标准库许可及额外子包通知以本次真实包为准。Vite bundle 报告6项版本与许可标识匹配，8个 Web 包含 Tailwind CSS/Vite 补充；每个已列模块/组件均有非空许可正文，THIRD_PARTY_NOTICES.md 包含各版本。未执行下载二进制；原生运行证据来自上述固定 CI。FINAL_CANDIDATE_PASS all=3 cross_platform_shared_notices_equal=true。
+
+有限最终候选包完整性、许可清单与安全扫描专项 PASS/CLOSED；并非全面法律/安全审计、签名认证、生产实际使用或新构建 macOS FSKit 实挂。首版工程有限 CLOSED，候选已可供 Owner 裁决。归档文档更新会改变 main，不改变本次固定候选的二进制或证据，不机械重建；如果决定改变代码、发行包内容或版本构建契约，需对最终实际产物重新核验。正式版本号、分发范围、签名/公证及公开 Release 仍未授权，不创建 tag，不自动部署、重启或扫描生产库。
