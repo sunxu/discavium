@@ -2,9 +2,11 @@ package archive
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -100,6 +102,24 @@ func TestVirtualAttributeCache(t *testing.T) {
 	snap, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
 	check(t, err)
 	check(t, snap.Validate(ctx))
+	assertCachedPlans := func() {
+		t.Helper()
+		tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		check(t, err)
+		defer tx.Rollback()
+		var parents effectiveParents
+		for _, id := range []int64{a.ID, b.ID, a.ID} {
+			want, err := readVirtualTrackPlan(ctx, tx, id)
+			check(t, err)
+			got, err := readVirtualTrackPlanWithParents(ctx, tx, id, &parents)
+			check(t, err)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatal("事务内父级复用改变完整曲目计划")
+			}
+		}
+		check(t, tx.Commit())
+	}
+	assertCachedPlans()
 	if snap.Stats().Tracks != 2 || snap.Stats().Ready != 2 || snap.Stats().Reused != 1 || snap.Stats().Recomputed != 1 {
 		t.Fatal("快照计数或复用不符", snap.Stats())
 	}
@@ -140,6 +160,7 @@ func TestVirtualAttributeCache(t *testing.T) {
 	check(t, secondHandle.Close())
 	snap.resources.maxHandles = virtualHandleBudget
 	check(t, s.SetMetadataFields(ctx, "release", r.ID, MetadataFields{Genres: []string{"Next Genre"}}))
+	assertCachedPlans()
 	if err = snap.Validate(ctx); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("过期快照仍允许发布", err)
 	}

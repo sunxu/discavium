@@ -354,11 +354,12 @@ func (v *VirtualSnapshot) Validate(ctx context.Context) error {
 	if len(ids) != len(v.states) {
 		return ErrReleaseConflict
 	}
+	var parents effectiveParents
 	for i, id := range ids {
 		if id != v.states[i].TrackID {
 			return ErrReleaseConflict
 		}
-		p, planErr := readVirtualTrackPlan(ctx, tx, id)
+		p, planErr := readVirtualTrackPlanWithParents(ctx, tx, id, &parents)
 		state, _, err := snapshotStateFor(id, p, planErr, v.store.virtualConfig.Naming)
 		if err != nil {
 			return err
