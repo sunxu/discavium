@@ -77,7 +77,7 @@ async function run() {
     async function editTitle(title, label) {
       const current = await get(localPath);
       const result = await page.request.put(origin + "/api" + localPath, { headers, data: { title, label, group_id: current.group_id, edition: current.edition, release_date: current.release_date, catalog_number: current.catalog_number } });
-      assert.equal(result.status(), 200);
+      assert.equal(result.status(), 204);
     }
     await editTitle("Manually revised title", "Manual label");
     await mb.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
@@ -123,7 +123,7 @@ async function run() {
     assert.equal((await get(localPath)).label, "Manual label");
     assert.deepEqual(await get(localPath + "/musicbrainz-fields/" + fieldPayload.request_key), fieldReceipt);
     const restore = await page.request.post(origin + "/api" + localPath + "/metadata/restore", { headers, data: { history_id: fieldReceipt.adopted[0].value_history_id, side: "value" } });
-    assert.equal(restore.status(), 200);
+    assert.equal(restore.status(), 204);
     assert.equal((await get(localPath)).title, "Browser External Fixture");
     const effective = await get(localPath + "/metadata/effective");
     assert.ok(effective.fields.some(v => v.origin === "musicbrainz" && v.musicbrainz_request_key === fieldPayload.request_key));
