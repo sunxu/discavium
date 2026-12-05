@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -133,6 +134,28 @@ func TestReviewedLocalMatch(t *testing.T) {
 	check(t, err)
 	if len(links) != 1 || links[0].EndedAt == nil || len(assets) != 1 || assets[0].EndedAt == nil {
 		t.Fatal("重放激活历史", links, assets)
+	}
+	history, err := s.LocalMatchHistory(ctx, receipt.LinkID, 0, 1)
+	check(t, err)
+	if len(history) != 1 || history[0].RequestKey != receipt.RequestKey {
+		t.Fatal(history)
+	}
+	saved, err := s.LocalMatchReceipt(ctx, receipt.RequestKey)
+	check(t, err)
+	if !reflect.DeepEqual(receipt, saved) {
+		t.Fatal("只读凭据与确认时不一致", saved)
+	}
+	backup, _, err := s.CreateBackup(ctx)
+	check(t, err)
+	restored, err := RestoreBackup(ctx, backup, t.TempDir())
+	check(t, err)
+	restoredStore, err := Open(ctx, restored)
+	check(t, err)
+	defer restoredStore.Close()
+	saved, err = restoredStore.LocalMatchReceipt(ctx, receipt.RequestKey)
+	check(t, err)
+	if !reflect.DeepEqual(receipt, saved) {
+		t.Fatal("隔离备份恢复后凭据变化", saved)
 	}
 	for name, want := range original {
 		got, err := os.ReadFile(filepath.Join(root, name))
