@@ -74,13 +74,7 @@ jobs:
         if: runner.os != 'macOS'
         env:
           DISCAVIUM_TEST_MOUNT: '1'
-        run: go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestRealMountAcceptance
-        if: runner.os == 'Linux'
-        run: |
-          set -euxo pipefail
-          npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
-          node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install --with-deps chromium
-          NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" node web/tests/business.cjs ./discavium.exe
+        run: go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestRealMountAcceptance$'
 
       - name: 第二阶段真实浏览器回归
         if: runner.os == 'Linux'
