@@ -24,7 +24,7 @@ func registerWebRoutes(mux *http.ServeMux) {
 			return
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 		if _, err := fs.Stat(root, "index.html"); err != nil {
 			http.Error(w, "Web UI 尚未构建；请先执行 web 目录的前端构建", http.StatusServiceUnavailable)
 			return
