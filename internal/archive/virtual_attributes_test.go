@@ -3,9 +3,9 @@ package archive
 import (
 	"context"
 	"errors"
-	"strings"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sunxu/discavium/internal/flac"
@@ -212,7 +212,7 @@ func TestVirtualAttributeCache(t *testing.T) {
 	}
 	unlinked, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID})
 	check(t, err)
-	if err = newSnap.Validate(ctx); !errors.Is(err, ErrReleaseConflict) {
+	if err = numbered.Validate(ctx); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("新增对象未使快照过期", err)
 	}
 	withIssue, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
