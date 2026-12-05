@@ -1,0 +1,90 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/sunxu/discavium/internal/archive"
+	"github.com/sunxu/discavium/internal/musicbrainz"
+)
+
+type cachedMusicBrainzDetail interface {
+	WithCachedDetail(context.Context, string, func(musicbrainz.SourceResult[musicbrainz.Release]) error) error
+}
+
+// 确认入口仅接受键、MBID和证据摘要；外部详情由服务端会话提供。
+func registerMusicBrainzImportRoutes(mux *http.ServeMux, source cachedMusicBrainzDetail, s *archive.Store) {
+	mux.HandleFunc("POST /api/musicbrainz/import-preview", func(w http.ResponseWriter, r *http.Request) {
+		var input *struct {
+			ID string `json:"id"`
+		}
+		if !decodeManagementJSONLimit(w, r, &input, 1024) {
+			return
+		}
+		if input == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		var preview archive.MusicBrainzImportPreview
+		err := source.WithCachedDetail(r.Context(), input.ID, func(detail musicbrainz.SourceResult[musicbrainz.Release]) error {
+			var err error
+			preview, err = archive.BuildMusicBrainzImportPreview(detail)
+			return err
+		})
+		if err != nil {
+			musicBrainzImportError(w, err)
+			return
+		}
+		writeJSON(w, preview)
+	})
+	mux.HandleFunc("POST /api/musicbrainz/import-confirm", func(w http.ResponseWriter, r *http.Request) {
+		var input *archive.ReviewedMusicBrainzImport
+		if !decodeManagementJSONLimit(w, r, &input, 4096) {
+			return
+		}
+		if input == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		// 重放已确认凭据不需要启用外部来源；不进行任何新联网查询。
+		out, err := s.ConfirmMusicBrainzImport(r.Context(), *input, nil)
+		if errors.Is(err, archive.ErrReleaseConflict) {
+			err = source.WithCachedDetail(r.Context(), input.ReleaseMBID, func(detail musicbrainz.SourceResult[musicbrainz.Release]) error {
+				var e error
+				out, e = s.ConfirmMusicBrainzImport(r.Context(), *input, &detail)
+				return e
+			})
+		}
+		if err != nil {
+			musicBrainzImportError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("GET /api/releases/{id}/musicbrainz-import", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		out, err := s.MusicBrainzImportReceipt(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+}
+
+func musicBrainzImportError(w http.ResponseWriter, err error) {
+	var sourceErr *musicbrainz.Error
+	if errors.As(err, &sourceErr) {
+		if sourceErr.Kind == musicbrainz.Review {
+			http.Error(w, "来源详情已失效，请重新明确查询和审核", http.StatusConflict)
+			return
+		}
+		musicBrainzError(w, err)
+		return
+	}
+	managementError(w, err)
+}
