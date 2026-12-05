@@ -66,6 +66,7 @@ jobs:
         if: steps.classify.outputs.full == 'true'
         run: |
           node --check web/tests/business.cjs
+          node --check web/tests/musicbrainz-import.cjs
           node --check scripts/package-candidate.cjs
   test:
     needs: scope
@@ -202,6 +203,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
           node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install --with-deps chromium
           NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" node web/tests/business.cjs ./discavium.exe
+          NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" DISCAVIUM_TEST_MB_BROWSER=1 go test -mod=readonly -count=1 -v -timeout 3m ./cmd/discavium -run '^TestMusicBrainzPositiveBrowser$'
       - name: 原生候选包与隔离运行验证
         run: |
           set -euxo pipefail
