@@ -20,15 +20,24 @@ func associationStamp() string { return time.Now().UTC().Format(time.RFC3339Nano
 
 // ConfirmArchiveRelease 保存明确人工归属及声明范围，不代表收藏或音频验证。
 func (s *Store) ConfirmArchiveRelease(ctx context.Context, archiveID, releaseID int64, coverage string) (int64, error) {
-	if archiveID <= 0 || releaseID <= 0 || (coverage != "unknown" && coverage != "partial" && coverage != "whole") {
-		return 0, ErrInvalidReleaseData
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, "INSERT INTO archive_release_link(archive_id,release_id,coverage,confirmed_at) VALUES(?,?,?,?) ON CONFLICT(archive_id,release_id) WHERE ended_at IS NULL DO NOTHING", archiveID, releaseID, coverage, associationStamp())
+	id, err := confirmArchiveReleaseTx(ctx, tx, archiveID, releaseID, coverage)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+// 复用原人工归属语义，使后续审核凭据可与关系同一事务提交。
+func confirmArchiveReleaseTx(ctx context.Context, tx *sql.Tx, archiveID, releaseID int64, coverage string) (int64, error) {
+	if archiveID <= 0 || releaseID <= 0 || (coverage != "unknown" && coverage != "partial" && coverage != "whole") {
+		return 0, ErrInvalidReleaseData
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO archive_release_link(archive_id,release_id,coverage,confirmed_at) VALUES(?,?,?,?) ON CONFLICT(archive_id,release_id) WHERE ended_at IS NULL DO NOTHING", archiveID, releaseID, coverage, associationStamp())
 	if err != nil {
 		return 0, err
 	}
@@ -40,7 +49,7 @@ func (s *Store) ConfirmArchiveRelease(ctx context.Context, archiveID, releaseID 
 	if current != coverage {
 		return 0, ErrReleaseConflict
 	}
-	return id, tx.Commit()
+	return id, nil
 }
 
 func (s *Store) ArchiveReleaseLinks(ctx context.Context, releaseID, after int64, limit int) ([]ArchiveReleaseLink, error) {
@@ -147,7 +156,24 @@ func (s *Store) ConfirmTrackAsset(ctx context.Context, trackID, archiveLinkID, m
 	if trackID <= 0 || archiveLinkID <= 0 || memberID <= 0 || versionID <= 0 {
 		return 0, ErrInvalidReleaseData
 	}
-	v, err := s.VersionDetail(ctx, versionID)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	id, err := confirmTrackAssetTx(ctx, tx, trackID, archiveLinkID, memberID, versionID)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+// 在同一短事务内读取固定版本并复用原关联校验及资产写入。
+func confirmTrackAssetTx(ctx context.Context, tx *sql.Tx, trackID, archiveLinkID, memberID, versionID int64) (int64, error) {
+	if trackID <= 0 || archiveLinkID <= 0 || memberID <= 0 || versionID <= 0 {
+		return 0, ErrInvalidReleaseData
+	}
+	v, err := readVersionDetail(ctx, tx, versionID)
 	if err != nil {
 		return 0, err
 	}
@@ -155,11 +181,6 @@ func (s *Store) ConfirmTrackAsset(ctx context.Context, trackID, archiveLinkID, m
 		return 0, ErrInvalidReleaseData
 	}
 	end := int64(v.Metadata.TotalSamples)
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
 	// 精确绑定人工确认的档案关系、成员和版本，不接受跨发行版复用。
 	var allowed bool
 	query := `SELECT EXISTS(SELECT 1 FROM archive_release_link a
@@ -191,7 +212,7 @@ func (s *Store) ConfirmTrackAsset(ctx context.Context, trackID, archiveLinkID, m
 	if err = tx.QueryRowContext(ctx, "SELECT id FROM track_asset_link WHERE track_id=? AND asset_id=? AND archive_release_link_id=? AND archive_member_id=? AND ended_at IS NULL", trackID, assetID, archiveLinkID, memberID).Scan(&id); err != nil {
 		return 0, err
 	}
-	return id, tx.Commit()
+	return id, nil
 }
 
 func versionObserved(column string) string {
