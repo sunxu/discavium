@@ -62,6 +62,11 @@ jobs:
           git diff --check "$base" "$head" --
           echo "full=false" >> "$GITHUB_OUTPUT"
           echo "CI_SCOPE full=false reason=documentation-only"
+      - name: 前置 JavaScript 语法检查
+        if: steps.classify.outputs.full == 'true'
+        run: |
+          node --check web/tests/business.cjs
+          node --check scripts/package-candidate.cjs
   test:
     needs: scope
     if: needs.scope.outputs.full == 'true'
@@ -123,6 +128,22 @@ jobs:
       - name: 编译与测试
         run: |
           set -euxo pipefail
+          # 日常 Windows CI 的独立工具安装与 Go 测试/构建重叠；
+          # 无论 Go 或安装失败均等待并保留失败状态，实挂前工具必须安装成功。
+          if [ "$RUNNER_OS" = Windows ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/ci-windows-tools.ps1 > "$RUNNER_TEMP/windows-tools.log" 2>&1 &
+            tools_pid=$!
+            finish_tools() {
+              local rc=$? install_rc=0
+              trap - EXIT
+              wait "$tools_pid" || install_rc=$?
+              cat "$RUNNER_TEMP/windows-tools.log" || true
+              echo "CI_WINDOWS_TOOLS_EXIT=$install_rc GO_EXIT=$rc"
+              if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+              exit "$install_rc"
+            }
+            trap finish_tools EXIT
+          fi
           go env GOOS GOARCH CGO_ENABLED
           go test -mod=readonly -count=1 -v ./...
           go vet -mod=readonly ./...
@@ -133,15 +154,10 @@ jobs:
       - name: Linux FUSE 实际挂载依赖
         if: runner.os == 'Linux'
         run: sudo apt-get install -y fuse3
-      - name: Windows WinFsp 与独立解码工具
-        if: runner.os == 'Windows'
+      - name: Windows WinFsp 与独立解码工具（手动交付冷构建）
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
         shell: powershell
-        run: |
-          choco install winfsp --version=2.2.26323 -y --no-progress
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          choco install flac -y --no-progress
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "$env:ChocolateyInstall\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        run: ./scripts/ci-windows-tools.ps1
       - name: 第四阶段实际挂载验收（Linux / Windows）
         if: runner.os != 'macOS'
         env:
