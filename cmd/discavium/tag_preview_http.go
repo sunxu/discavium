@@ -7,6 +7,25 @@ import (
 )
 
 func registerTagPreviewRoutes(mux *http.ServeMux, s *archive.Store) {
+	mux.HandleFunc("POST /api/archives/{id}/local-candidates", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var input struct {
+			Sources []archive.TagSource `json:"sources"`
+			Query   string              `json:"query"`
+		}
+		if !decodeManagementJSON(w, r, &input) {
+			return
+		}
+		preview, err := s.LocalReleaseCandidates(r.Context(), id, input.Sources, input.Query)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, preview)
+	})
 	mux.HandleFunc("POST /api/archives/{id}/tag-preview", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {

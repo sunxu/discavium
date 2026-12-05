@@ -4,6 +4,7 @@ import { api, APIError } from "./api";
 import type { FileEntry, Member, ReviewedTagRelease, TagField, TagPreview, TagReceipt, TagSource, TagTrack } from "./api";
 import { Field, Paged, Status, Table, optionalNumber, optionalText, useLoad } from "./common";
 import { Button, Card, Input } from "./ui";
+import { LocalCandidates } from "./local-candidates";
 import { CreditFields, creditPayload } from "./release-operations";
 import type { CreditDraft } from "./release-operations";
 
@@ -238,7 +239,7 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       <Table headers={["成员", "版本", "路径", "操作"]} rows={selected.map(v => [v.archive_member_id, v.content_version_id, v.path, <Button variant="outline" disabled={busy} onClick={() => { setSelected(old => old.filter(s => s.archive_member_id !== v.archive_member_id)); setPreview(undefined); }}>移除</Button>])} />
       <Button className="mt-3" disabled={busy || !selected.length} onClick={() => void loadPreview()}>预览原始标签</Button>
     </Card>}
-    {preview && !receipt && <div hidden={!!pending}><ReviewForm preview={preview} paths={selected} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
+    {preview && !receipt && <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} /><ReviewForm preview={preview} paths={selected} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
     {pending && !receipt && <Card title="已冻结录入请求">
       <p>请求键：{pending.request_key}</p><p>发行标题：{pending.release.title}；曲目：{pending.discs.reduce((n, d) => n + d.tracks.length, 0)} 条。</p>
       <p className="my-2 text-sm text-muted-foreground">请求已保存在当前浏览器标签页会话。结果未知时不得改变内容或另建请求；可安全重试。关闭标签页可能丢失待重试记录。</p>
