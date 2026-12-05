@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/sunxu/discavium/internal/archive"
 )
@@ -51,7 +52,8 @@ type Session interface {
 type Status struct {
 	State        string  `json:"state"`
 	Path         string  `json:"path"`
-	ReleaseIDs   []int64 `json:"release_ids"`
+	ReleaseIDs   []int64 `json:"-"`
+	ReleaseCount int     `json:"release_count"`
 	ReleaseLimit int     `json:"release_limit"`
 	Published    string  `json:"published_snapshot"`
 	Pending      bool    `json:"pending"`
@@ -75,6 +77,9 @@ type Manager struct {
 	// Retained only until replacement succeeds or the configuration is cleared.
 	previous Snapshot
 	closing  bool
+	// 管理写入完成后只递增代数，不等待耗时挂载操作。
+	dirtyGeneration   atomic.Uint64
+	checkedGeneration uint64
 }
 
 func New(prepare Prepare, reserve Reserve, backend Backend) *Manager {
@@ -100,7 +105,7 @@ func (m *Manager) reconcile() {
 func (m *Manager) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.statusLocked()
+	return m.statusLocked(true)
 }
 
 // TryStatus 供管理 HTTP 查询使用，准备或刷新期间不阻塞普通请求。
@@ -109,13 +114,19 @@ func (m *Manager) TryStatus() (Status, error) {
 		return Status{}, ErrBusy
 	}
 	defer m.mu.Unlock()
-	return m.statusLocked(), nil
+	return m.statusLocked(false), nil
 }
 
-func (m *Manager) statusLocked() Status {
+func (m *Manager) statusLocked(includeIDs bool) Status {
 	m.reconcile()
 	out := m.status
-	out.ReleaseIDs = slices.Clone(out.ReleaseIDs)
+	out.ReleaseCount = len(m.status.ReleaseIDs)
+	if includeIDs {
+		out.ReleaseIDs = slices.Clone(out.ReleaseIDs)
+	} else {
+		out.ReleaseIDs = nil
+	}
+	out.CheckNeeded = m.checkNeededLocked()
 	out.ReleaseLimit = archive.MaxVirtualSnapshotReleases
 	out.Closing = m.closing
 	if out.State == "mounted" && m.previous != nil {
@@ -159,17 +170,23 @@ func (m *Manager) fail(err error) error {
 }
 
 func (m *Manager) Mount(ctx context.Context, path string, releases []int64) error {
-	m.mu.Lock()
+	if !m.mu.TryLock() {
+		return ErrBusy
+	}
 	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	m.reconcile()
 	if m.closing || m.status.State != "idle" {
 		return ErrState
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+	generation := m.dirtyGeneration.Load()
 	candidate, err := m.prepare(ctx, slices.Clone(releases))
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	canonical, release, err := m.reserve(ctx, path)
@@ -178,20 +195,30 @@ func (m *Manager) Mount(ctx context.Context, path string, releases []int64) erro
 	}
 	m.release = release
 	m.status = Status{State: "unmounted", Path: canonical, ReleaseIDs: slices.Clone(releases), Pending: true}
-	return m.start(ctx, candidate)
+	if err := m.start(ctx, candidate); err != nil {
+		return err
+	}
+	m.checkedGeneration = generation
+	return nil
 }
 
 // Refresh also retries after an unsuccessful mount or external unmount.
 // It always prepares current data, rather than blindly publishing a stale
 // candidate. A busy or failed normal unmount preserves the old publication.
 func (m *Manager) Refresh(ctx context.Context) error {
-	m.mu.Lock()
+	if !m.mu.TryLock() {
+		return ErrBusy
+	}
 	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	m.reconcile()
 	if m.closing || (m.status.State != "mounted" && m.status.State != "unmounted") {
 		return ErrState
 	}
 	m.status.Pending = true
+	generation := m.dirtyGeneration.Load()
 	candidate, err := m.prepare(ctx, slices.Clone(m.status.ReleaseIDs))
 	if err != nil {
 		return m.fail(err)
@@ -199,30 +226,49 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	if err = candidate.Validate(ctx); err != nil {
 		return m.fail(err)
 	}
+	if err := ctx.Err(); err != nil {
+		return m.fail(err)
+	}
 	if m.session != nil && candidate.ID() == m.status.Published {
+		m.checkedGeneration = generation
 		m.status.Pending, m.status.LastError, m.status.CheckNeeded = false, "", false
 		return nil
 	}
 	if err = m.stop(ctx); err != nil {
 		return m.fail(err)
 	}
-	return m.start(ctx, candidate)
+	if err := m.start(ctx, candidate); err != nil {
+		return err
+	}
+	m.checkedGeneration = generation
+	return nil
 }
 
 // CheckPending compares current prepared output without publishing it.
 // Called explicitly by management status/preview; no background polling.
 func (m *Manager) CheckPending(ctx context.Context) error {
-	m.mu.Lock()
+	if !m.mu.TryLock() {
+		return ErrBusy
+	}
 	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	m.reconcile()
 	if m.closing || m.status.State != "mounted" {
 		return ErrState
 	}
+	generation := m.dirtyGeneration.Load()
 	candidate, err := m.prepare(ctx, slices.Clone(m.status.ReleaseIDs))
 	if err != nil {
 		m.status.Pending = true
 		return m.fail(err)
 	}
+	if err := ctx.Err(); err != nil {
+		m.status.Pending = true
+		return m.fail(err)
+	}
+	m.checkedGeneration = generation
 	m.status.Pending = candidate.ID() != m.status.Published
 	m.status.CheckNeeded = false
 	m.status.LastError = ""
@@ -301,8 +347,13 @@ func (m *Manager) stop(ctx context.Context) error {
 }
 
 func (m *Manager) Unmount(ctx context.Context) error {
-	m.mu.Lock()
+	if !m.mu.TryLock() {
+		return ErrBusy
+	}
 	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	m.reconcile()
 	if m.status.State == "idle" {
 		return nil
@@ -321,11 +372,12 @@ func (m *Manager) Unmount(ctx context.Context) error {
 // MarkDirty is conservative: it does not claim that an edit changed the
 // published output. CheckPending explicitly compares the actual dependencies.
 func (m *Manager) MarkDirty() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.status.State != "idle" {
-		m.status.CheckNeeded = true
-	}
+	m.dirtyGeneration.Add(1)
+}
+
+// 只确认开始准备时的代数；准备/验证中完成的管理写入仍要求再次检查。
+func (m *Manager) checkNeededLocked() bool {
+	return m.status.State != "idle" && (m.status.CheckNeeded || m.dirtyGeneration.Load() != m.checkedGeneration)
 }
 
 func (m *Manager) BeginShutdown() {
@@ -352,7 +404,7 @@ func (m *Manager) Diagnostics() Diagnostics {
 	}
 	defer m.mu.Unlock()
 	m.reconcile()
-	out := Diagnostics{Available: true, State: m.status.State, Closing: m.closing, Pending: m.status.Pending || m.status.CheckNeeded, HasError: m.status.LastError != ""}
+	out := Diagnostics{Available: true, State: m.status.State, Closing: m.closing, Pending: m.status.Pending || m.checkNeededLocked(), HasError: m.status.LastError != ""}
 	if m.gate != nil {
 		out.Activity = m.gate.Activity()
 		out.Active = out.Activity.total()

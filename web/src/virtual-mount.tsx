@@ -6,7 +6,7 @@ import { Field, Paged, Status, useLoad } from "./common";
 
 type VirtualFile = { path: string; track_id: number; size: number };
 type Issue = { track_id: number; reason: string };
-type MountStatus = { state: string; path: string; release_ids: number[] | null; release_limit: number; published_snapshot: string; pending: boolean; check_needed: boolean; closing: boolean; active: number; last_error?: string; file_count: number; issue_count: number };
+type MountStatus = { state: string; path: string; release_count: number; release_limit: number; published_snapshot: string; pending: boolean; check_needed: boolean; closing: boolean; active: number; last_error?: string; file_count: number; issue_count: number };
 type Preview = { snapshot_id: string; stats: { ready: number; unavailable: number; reused: number; recomputed: number } };
 const endpoint = "/virtual-mount";
 const states: Record<string, string> = { idle: "未挂载", mounted: "已挂载", unmounted: "待重试（路径已保留）", uncertain: "挂载状态未确认" };
@@ -43,13 +43,16 @@ export function VirtualMountPage() {
     try {
       if (action === "preview") setPreview(await api<Preview>(endpoint + "/preview", "POST", body));
       else { await api(endpoint + "/" + action, "POST", body); setPreview(undefined); }
-    } catch (e) { setError(String(e)); }
+    } catch (e) {
+      setPreview(undefined);
+      setError(String(e) + "；请先核查实际挂载状态，不自动重试。");
+    }
     finally { setBusy(false); result.reload(); }
   }
   return <div className="space-y-4">
     <Card title="虚拟曲库挂载"><Status error={error || result.error} loading={!state || busy} />
       {state && <div className="space-y-2"><p>状态：{states[state.state] ?? state.state}；活跃句柄及操作：{state.active}</p>{state.closing && <p>服务正在等待安全卸载。</p>}
-        <p>挂载点：{state.path || "—"}</p><p>已选发行版：{state.release_ids?.length ?? 0} 个</p>
+        <p>挂载点：{state.path || "—"}</p><p>已选发行版：{state.release_count} 个</p>
         <p className="break-all">已发布快照：{state.published_snapshot || "—"}</p>
         {state.state !== "idle" && <p>{state.check_needed ? "管理资料已操作，需检查是否待刷新" : state.pending ? "待刷新" : "上次检查无待刷新；外部变化须主动检查"}</p>}
         {state.last_error && <p role="alert">{state.last_error}</p>}
