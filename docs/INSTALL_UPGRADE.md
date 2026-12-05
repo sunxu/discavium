@@ -1,10 +1,10 @@
 # Discavium 候选程序安装、升级与回退
 
-本说明只针对待验收候选程序，不表示正式发布、签名或公证。项目许可为 PolyForm Noncommercial 1.0.0；正式 Release/tag 与分发范围仍由 Owner 决定。不要用候选产物覆盖生产实例。
+本说明适用于已发布预览版及待验收候选程序。首个公开预览 [v0.1.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.1.0-beta.1) 已发布，macOS ARM64 有限实际使用，Linux/Windows 工程预览，未进行开发者签名或 macOS 公证。项目许可为 PolyForm Noncommercial 1.0.0。不要直接覆盖生产实例，后续发布仍须 Owner 授权。
 
 ## 1. 识别候选产物
 
-从可信仓库 Go CI 手动 Run workflow 的成功运行下载 `discavium-candidate-<os>-<arch>-<sha>` artifact。候选包包括单个原生可执行文件、`manifest.json`、本说明、`LICENSE`、`THIRD_PARTY_NOTICES.md` 和 `third-party-licenses/` 原许可与清单；旧候选包不一定含后者。日常纯文档变更仅轻量检查，其他变更保留完整 CI 但不上传交付包；手动构建强制完整 CI 和漏洞扫描。CI 的实际 checkout 可能是 PR 合并测试提交而非 PR HEAD；以 manifest.revision、二进制 `-version` 和对应 CI 日志核对。只接受自己信任的仓库与运行；SHA-256 证明字节一致，不证明签名或作者身份。
+正式预览版从上述 Release 下载对应平台 ZIP 和 SHA256SUMS.txt，先核对 ZIP 外层摘要，再核对包内 manifest 和实际二进制；未发布的验收候选从可信仓库 Go CI 手动 Run workflow 的成功运行下载 `discavium-candidate-<os>-<arch>-<sha>` artifact。候选包包括单个原生可执行文件、`manifest.json`、本说明、`LICENSE`、`THIRD_PARTY_NOTICES.md` 和 `third-party-licenses/` 原许可与清单；旧候选包不一定含后者。日常纯文档变更仅轻量检查，其他变更保留完整 CI 但不上传交付包；手动构建强制完整 CI 和漏洞扫描。CI 的实际 checkout 可能是 PR 合并测试提交而非 PR HEAD；以 manifest.revision、二进制 `-version` 和对应 CI 日志核对。只接受自己信任的仓库与运行；SHA-256 证明字节一致，不证明签名或作者身份。
 
 - macOS / Linux：`shasum -a 256 discavium`（Linux 也可用 `sha256sum discavium`）；解压后若无执行权限，`chmod u+x discavium`；执行 `./discavium -version`。
 - Windows PowerShell：`Get-FileHash .\discavium.exe -Algorithm SHA256`，执行 `.\discavium.exe -version`。
@@ -47,4 +47,4 @@ New-Item -ItemType Directory -Path "$HOME\.discavium-candidate"
 
 ## 5. 证据边界
 
-CI 候选包检查只证明该原生二进制、内嵌 Web、临时管理库启动及重启、版本和字节核对；现有 Store/CLI/真实挂载回归另行保留。2026-12-05 P1 已在 macOS ARM64、Darwin 25.6.0、macFUSE 5.5.0 完成候选包实际安装、独立空库六入口及 15 轨验收库同 Schema 25 升级/回退，虚拟字节一致、正常卸载；不代表跨 Schema 实际迁移、其他设备或生产库切换已验收。详细证据见 E04 §5.2。Linux/macOS 实挂须预先创建独立、规范、已存在的空目录；Windows 依 WinFsp 路径规则，不复用现有挂载点。P3 现场21轨管理库从内置 APFS 备份至独立 HFS+ 物理磁盘并恢复，36张业务表一致；HFS+ 上挂载点曾发生 FSKit mount(8) returned 69，保留 HFS+ 恢复库改用独立 APFS 挂载点后21轨读取及正常卸载 PASS。macOS 建议优先采用已验证的 APFS 挂载点；不据单次对照断言 HFS+ 全部不兼容。详见 E04 §5.2；不是生产规模或原始音频容灾证明。Owner 已批准 macOS ARM64 有限实际使用、Linux/Windows 工程预览；项目许可证已确定为 [PolyForm Noncommercial 1.0.0](../LICENSE)，第三方许可通知、正式版本号、分发、签名/公证仍待核查或确定，不据此自动部署或发布正式版本。
+CI 候选包检查只证明该原生二进制、内嵌 Web、临时管理库启动及重启、版本和字节核对；现有 Store/CLI/真实挂载回归另行保留。2026-12-05 P1 已在 macOS ARM64、Darwin 25.6.0、macFUSE 5.5.0 完成候选包实际安装、独立空库六入口及 15 轨验收库同 Schema 25 升级/回退，虚拟字节一致、正常卸载；不代表跨 Schema 实际迁移、其他设备或生产库切换已验收。详细证据见 E04 §5.2。Linux/macOS 实挂须预先创建独立、规范、已存在的空目录；Windows 依 WinFsp 路径规则，不复用现有挂载点。P3 现场21轨管理库从内置 APFS 备份至独立 HFS+ 物理磁盘并恢复，36张业务表一致；HFS+ 上挂载点曾发生 FSKit mount(8) returned 69，保留 HFS+ 恢复库改用独立 APFS 挂载点后21轨读取及正常卸载 PASS。macOS 建议优先采用已验证的 APFS 挂载点；不据单次对照断言 HFS+ 全部不兼容。详见 E04 §5.2；不是生产规模或原始音频容灾证明。Owner 已批准 macOS ARM64 有限实际使用、Linux/Windows 工程预览；项目许可证已确定为 [PolyForm Noncommercial 1.0.0](../LICENSE)，v0.1.0-beta.1 的第三方许可文件与候选包完整性已经核验，Owner 批准公开预览分发并明确暂不签名/公证。未获独立授权不自动部署、升级或发布后续版本。
