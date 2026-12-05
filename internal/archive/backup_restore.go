@@ -30,7 +30,12 @@ func checkBackupSchema(ctx context.Context, db *sql.DB) (int, error) {
 	if err != nil || hasViolation {
 		return 0, errors.Join(errors.New("备份外键检查异常"), err)
 	}
+	return checkMigrationRecords(ctx, db)
+}
+
+func checkMigrationRecords(ctx context.Context, db *sql.DB) (int, error) {
 	scripts := schemaMigrations()
+	var err error
 	var count int
 	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil || count != len(scripts) {
 		return 0, errors.Join(errors.New("仅支持当前完整迁移版本"), err)
@@ -148,6 +153,10 @@ func VerifyBackup(ctx context.Context, backupDir string) (BackupManifest, error)
 }
 
 func checkRestoreParent(ctx context.Context, db *sql.DB, parent string) error {
+	return checkRegisteredRootBoundary(ctx, db, parent, true)
+}
+
+func checkRegisteredRootBoundary(ctx context.Context, db *sql.DB, parent string, requireInspection bool) error {
 	keys, err := mountAncestorKeys(parent, false)
 	if err != nil {
 		return err
@@ -170,7 +179,7 @@ func checkRestoreParent(ctx context.Context, db *sql.DB, parent string) error {
 			return errors.New("恢复目录与登记原件范围冲突或跨平台路径未核验")
 		}
 		current, err := CanonicalDir(path)
-		if os.IsNotExist(err) {
+		if os.IsNotExist(err) || err != nil && !requireInspection {
 			continue // 离线根仍保留原路径与历史观察，不自动重绑。
 		}
 		if err != nil || Overlap(current, parent) {

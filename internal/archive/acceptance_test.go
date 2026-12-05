@@ -72,22 +72,26 @@ func sampleSnapshot(root string) (map[string][32]byte, int64, error) {
 }
 
 func TestLocalArchiveAcceptance(t *testing.T) {
-	localArchiveAcceptance(t, false, false, false)
+	localArchiveAcceptance(t, false, false, false, false)
 }
 
 func TestLocalReleaseAcceptance(t *testing.T) {
-	localArchiveAcceptance(t, true, false, false)
+	localArchiveAcceptance(t, true, false, false, false)
 }
 
 func TestLocalMetadataAcceptance(t *testing.T) {
-	localArchiveAcceptance(t, true, true, false)
+	localArchiveAcceptance(t, true, true, false, false)
 }
 
 func TestLocalVirtualTrackAcceptance(t *testing.T) {
-	localArchiveAcceptance(t, true, true, true)
+	localArchiveAcceptance(t, true, true, true, false)
 }
 
-func localArchiveAcceptance(t *testing.T, withRelease, withMetadata, withVirtual bool) {
+func TestLocalBackupAcceptance(t *testing.T) {
+	localArchiveAcceptance(t, true, true, true, true)
+}
+
+func localArchiveAcceptance(t *testing.T, withRelease, withMetadata, withVirtual, withBackup bool) {
 	t.Helper()
 	path := os.Getenv("DISCAVIUM_ACCEPT_ROOT")
 	if path == "" {
@@ -192,10 +196,16 @@ func localArchiveAcceptance(t *testing.T, withRelease, withMetadata, withVirtual
 	if withVirtual {
 		virtualCheck = acceptSampleVirtual(t, ctx, s, root, releaseCheck.receipt, metadataCheck, files)
 	}
+	if withBackup {
+		acceptSampleBackup(t, ctx, s, releaseCheck.receipt, metadataCheck, files)
+	}
 	after, afterSize, err := sampleSnapshot(root)
 	check(t, err)
 	if size != afterSize || !reflect.DeepEqual(before, after) {
 		t.Fatal("样本路径或字节变化")
+	}
+	if withBackup {
+		t.Logf("LOCAL_BACKUP_ACCEPTANCE_PASS files=%d bytes=%d tracks=%d manifest=true schema=true history=true cover_bytes=true links=true virtual_rebuilt=true source_sha256_unchanged=true", len(files), size, len(releaseCheck.receipt.Sources))
 	}
 	if virtualCheck != nil {
 		t.Logf("LOCAL_VIRTUAL_SNAPSHOT_ACCEPTANCE_PASS tracks=%d cold_ms=%d warm_ms=%d frame_source_read_ms=%d frame_virtual_read_ms=%d attributes_reused=true shared_cover=true handles_released=true", virtualCheck.tracks, virtualCheck.cold.Milliseconds(), virtualCheck.warm.Milliseconds(), virtualCheck.originalRead.Milliseconds(), virtualCheck.virtualRead.Milliseconds())
