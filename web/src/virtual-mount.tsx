@@ -10,7 +10,7 @@ type MountStatus = { state: string; path: string; release_ids: number[] | null; 
 type Preview = { snapshot_id: string; files: VirtualFile[]; issues: Issue[]; stats: { ready: number; unavailable: number; reused: number; recomputed: number } };
 const endpoint = "/virtual-mount";
 const states: Record<string, string> = { idle: "未挂载", mounted: "已挂载", unmounted: "待重试（路径已保留）", uncertain: "挂载状态未确认" };
-const reasons: Record<string, string> = { source_unavailable: "来源不可用", source_ambiguous: "存在多个来源", source_conflict: "来源冲突", unsupported_flac_layout: "不支持的 FLAC 结构" };
+const reasons: Record<string, string> = { missing_asset_link: "缺少有效音频关联：在发行版确认档案归属和固定音频来源", source_location_unavailable: "固定版本无当前可用登记位置：检查存储状态并重新扫描", unsupported_source_range: "固定来源格式或采样范围暂不支持", source_site_unavailable: "现场文件无法安全打开：检查磁盘、文件身份及权限", source_unavailable: "来源不可用", source_ambiguous: "存在多个来源", source_conflict: "来源冲突", unsupported_flac_layout: "不支持的 FLAC 结构" };
 
 function Contents({ files, issues }: { files: VirtualFile[] | null; issues: Issue[] | null }) {
   return <><Table headers={["曲目 ID", "虚拟路径", "字节数"]} rows={(files ?? []).map(v => [v.track_id, v.path, v.size])} /><h3 className="mt-3 font-medium">未输出曲目</h3><Table headers={["曲目 ID", "原因"]} rows={(issues ?? []).map(v => [v.track_id, reasons[v.reason] ?? v.reason])} /></>;
@@ -21,6 +21,8 @@ export function VirtualMountPage() {
   const state = result.data;
   const [selected, setSelected] = useState<number[]>([]);
   const [path, setPath] = useState("");
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
   const [preview, setPreview] = useState<Preview>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -45,7 +47,8 @@ export function VirtualMountPage() {
       </div>}
     </Card>
     {ready && <Card title="明确选择挂载范围"><p className="text-sm text-muted-foreground">仅输出具有已确认固定音频来源的曲目。Linux/macOS 使用已存在的空绝对目录；Windows 使用不存在的目录路径。不可与原件根或管理目录重叠。</p>
-      <Paged<Release> path="/releases" id={v => v.id} headers={["选择", "发行版", "版本"]} cells={v => [<input aria-label={"选择挂载发行版 #" + v.id} type="checkbox" checked={selected.includes(v.id)} disabled={busy || (!selected.includes(v.id) && selected.length >= 100)} onChange={e => { setSelected(ids => e.target.checked ? [...ids, v.id] : ids.filter(id => id !== v.id)); setPreview(undefined); }} />, v.title, v.edition ?? "—"]} />
+      <form className="my-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); setSearch(query.trim()); }}><Field label="搜索挂载发行版"><Input value={query} onChange={e => setQuery(e.target.value)} /></Field><Button type="submit" disabled={busy}>搜索</Button></form>
+      <Paged<Release> key={search} path={"/releases?q=" + encodeURIComponent(search)} id={v => v.id} headers={["选择", "ID", "发行版", "版本", "日期", "厂牌", "目录号"]} cells={v => [<input aria-label={"选择挂载发行版 #" + v.id} type="checkbox" checked={selected.includes(v.id)} disabled={busy || (!selected.includes(v.id) && selected.length >= 100)} onChange={e => { setSelected(ids => e.target.checked ? [...ids, v.id] : ids.filter(id => id !== v.id)); setPreview(undefined); }} />, v.id, v.title, v.edition ?? "—", v.release_date ?? "—", v.label ?? "—", v.catalog_number ?? "—"]} />
       <p className="my-2">已选 {selected.length}/100 个发行版：{selected.join(", ")}</p><Field label="挂载绝对路径"><Input value={path} disabled={busy} onChange={e => setPath(e.target.value)} /></Field>
       <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !selected.length} onClick={() => act("preview", { release_ids: selected })}>预览虚拟文件</Button><Button disabled={busy || !selected.length || !path.trim()} onClick={() => act("mount", { path, release_ids: selected })}>确认只读挂载</Button></div>
     </Card>}

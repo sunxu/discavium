@@ -289,12 +289,21 @@ async function run() {
   await releaseCover.getByText("恢复封面历史 #" + embeddedCover.id, { exact: true }).first().waitFor();
   await button(releaseCover, "收起发行版封面").click();
   const archiveLinks = card(page, "档案归属（人工确认）");
-  await archiveLinks.getByLabel("目标档案 ID（原始档案页可查）").fill(String(group.id));
+  await button(archiveLinks, "选择已审核录入档案 #" + group.id).click();
+  assert.equal(await archiveLinks.getByLabel("目标档案 ID（原始档案页可查）").inputValue(), String(group.id));
   await archiveLinks.getByLabel("人工声明覆盖范围").selectOption("partial");
   await button(archiveLinks, "确认档案归属").click();
   const link = await eventually(async () => (await api("/releases/" + firstID + "/archive-links")).find(v => !v.ended_at), "档案归属确认");
   await archiveLinks.getByText("partial", { exact: true }).waitFor();
 
+  const reviewedSources = card(page, "从已审核录入凭据确认音频");
+  await button(reviewedSources, "选择凭据对应归属 #" + link.id).click();
+  assert.equal((await api("/release-tracks/" + track.id + "/asset-links")).length, 0);
+  await reviewedSources.getByRole("checkbox", { name: "确认凭据曲目 #" + track.id, exact: true }).check();
+  await button(reviewedSources, "明确确认所选音频来源（1）").click();
+  await reviewedSources.getByText("已确认", { exact: true }).waitFor();
+  assert.equal((await api("/release-tracks/" + tracks[1][0].id + "/asset-links")).length, 0);
+  assert.equal((await api("/release-tracks/" + track.id + "/asset-links"))[0].content_version_id, source.content_version_id);
   async function openTrack() {
     await button(page, "碟片详情").first().click();
     await button(page, "Track One").click();
@@ -403,11 +412,14 @@ async function run() {
   await button(trackMetadata, "收起曲目元数据").click();
   const assets = card(page, "音频资产关联（固定内容版本）");
   await assets.getByLabel("档案关联 ID").fill(String(link.id));
-  await assets.getByLabel("档案成员 ID").fill(String(source.archive_member_id));
-  await assets.getByLabel("内容版本 ID").fill(String(source.content_version_id));
+  await button(assets, "选择本曲目已审核固定来源").click();
+  assert.equal(await assets.getByLabel("档案成员 ID").inputValue(), String(source.archive_member_id));
+  assert.equal(await assets.getByLabel("内容版本 ID").inputValue(), String(source.content_version_id));
   await button(assets, "确认音频来源").click();
   await assets.getByText("observed_unverified", { exact: true }).waitFor();
-  const asset = (await api("/release-tracks/" + track.id + "/asset-links"))[0];
+  const assetLinks = await api("/release-tracks/" + track.id + "/asset-links");
+  assert.equal(assetLinks.length, 1, "重复明确确认幂等");
+  const asset = assetLinks[0];
   assert.equal(asset.content_version_id, source.content_version_id);
   assert.equal(asset.start_frame, 0);
   assert.equal(asset.end_frame, 4410);
@@ -499,6 +511,7 @@ async function run() {
   await button(selection, "预览虚拟文件").click();
   const preview = card(page, "候选虚拟文件（未发布）");
   await preview.getByText(/可用 0；不可用 2/).waitFor();
+  assert.equal(await preview.getByText(/缺少有效音频关联/).count(), 2);
   assert.equal(await button(selection, "确认只读挂载").isDisabled(), true);
   assert.equal((await api("/virtual-mount")).state, "idle");
   console.log("D03_BROWSER_PREVIEW_PASS explicit_release=true unavailable_reason=true no_publication=true");

@@ -175,7 +175,7 @@ func TestVirtualAttributeCache(t *testing.T) {
 	withIssue, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
 	check(t, err)
 	issues := withIssue.Issues()
-	if len(issues) != 1 || issues[0].TrackID != unlinked.ID || issues[0].Reason != "source_unavailable" || withIssue.Stats().Ready != 2 {
+	if len(issues) != 1 || issues[0].TrackID != unlinked.ID || issues[0].Reason != "missing_asset_link" || withIssue.Stats().Ready != 2 {
 		t.Fatal("无来源音轨未明确列出", issues)
 	}
 	check(t, os.WriteFile(path, append(original, 7), 0600))

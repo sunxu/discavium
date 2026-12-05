@@ -90,6 +90,14 @@ func (v *VirtualSnapshot) Lookup(path string) (VirtualFile, bool) {
 
 func virtualReason(err error) string {
 	switch {
+	case errors.Is(err, errVirtualMissingLink):
+		return "missing_asset_link"
+	case errors.Is(err, errVirtualMissingLocation):
+		return "source_location_unavailable"
+	case errors.Is(err, errVirtualInvalidRange):
+		return "unsupported_source_range"
+	case errors.Is(err, errVirtualSiteUnavailable):
+		return "source_site_unavailable"
 	case errors.Is(err, ErrVirtualSourceUnavailable):
 		return "source_unavailable"
 	case errors.Is(err, ErrVirtualSourceAmbiguous):

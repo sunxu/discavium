@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"reflect"
@@ -18,6 +19,10 @@ import (
 var (
 	ErrVirtualSourceUnavailable = errors.New("没有可用的已确认全轨 FLAC 来源")
 	ErrVirtualSourceAmbiguous   = errors.New("存在多个来源或位置，需要明确选择")
+	errVirtualMissingLink       = fmt.Errorf("缺少有效固定音频关联: %w", ErrVirtualSourceUnavailable)
+	errVirtualMissingLocation   = fmt.Errorf("固定版本无当前可用登记位置: %w", ErrVirtualSourceUnavailable)
+	errVirtualInvalidRange      = fmt.Errorf("固定音频格式或范围不支持: %w", ErrVirtualSourceUnavailable)
+	errVirtualSiteUnavailable   = fmt.Errorf("现场源文件无法安全打开: %w", ErrVirtualSourceUnavailable)
 )
 
 // VirtualTrackSource 只引用既有身份和固定版本；不创建第三套音频资产。
@@ -73,7 +78,7 @@ func readVirtualTrackPlan(ctx context.Context, tx *sql.Tx, trackID int64) (virtu
 		return p, err
 	}
 	if count == 0 {
-		return p, ErrVirtualSourceUnavailable
+		return p, errVirtualMissingLink
 	}
 	if count != 1 {
 		return p, ErrVirtualSourceAmbiguous
@@ -83,7 +88,7 @@ func readVirtualTrackPlan(ctx context.Context, tx *sql.Tx, trackID int64) (virtu
 		return p, err
 	}
 	if p.detail.Format != "flac" || p.detail.ParseState != "metadata_parsed" || p.detail.Metadata == nil || start != 0 || end <= 0 || uint64(end) != p.detail.Metadata.TotalSamples {
-		return p, ErrVirtualSourceUnavailable
+		return p, errVirtualInvalidRange
 	}
 	var conflict bool
 	if err = tx.QueryRowContext(ctx, "SELECT "+versionConflicted("?"), p.ref.VersionID).Scan(&conflict); err != nil {
@@ -116,7 +121,7 @@ func readVirtualTrackPlan(ctx context.Context, tx *sql.Tx, trackID int64) (virtu
 		return p, err
 	}
 	if count == 0 {
-		return p, ErrVirtualSourceUnavailable
+		return p, errVirtualMissingLocation
 	}
 	if count != 1 {
 		return p, ErrVirtualSourceAmbiguous
