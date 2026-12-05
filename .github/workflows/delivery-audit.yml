@@ -1,0 +1,97 @@
+name: Delivery dependency evidence
+on:
+  pull_request:
+    paths: ['.github/workflows/delivery-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.14'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Locked Web build and audit
+        working-directory: web
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/delivery-audit"
+          npm ci
+          npm run build
+          for mode in all production; do
+            rc=0
+            if [ "$mode" = production ]; then
+              npm audit --omit=dev --json > "$RUNNER_TEMP/delivery-audit/npm-$mode.json" || rc=$?
+            else
+              npm audit --json > "$RUNNER_TEMP/delivery-audit/npm-$mode.json" || rc=$?
+            fi
+            echo "NPM_AUDIT mode=$mode exit=$rc"
+            node -e 'const v=require(process.argv[1]); console.log(JSON.stringify(v.metadata??v.error??v))' "$RUNNER_TEMP/delivery-audit/npm-$mode.json"
+          done
+          git diff --exit-code -- package-lock.json
+      - name: Build target binaries and scan known Go vulnerabilities
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/delivery-audit"
+          GOTOOLCHAIN=auto GOBIN="$RUNNER_TEMP/audit-bin" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          "$RUNNER_TEMP/audit-bin/govulncheck" -version
+          for spec in darwin/arm64 linux/amd64 windows/amd64; do
+            platform="${spec%/*}"
+            arch="${spec#*/}"
+            name="$platform-$arch"
+            GOOS="$platform" GOARCH="$arch" go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium-$name" ./cmd/discavium
+            go version -m "$RUNNER_TEMP/discavium-$name" | tee "$out/go-modules-$name.txt"
+            rc=0
+            "$RUNNER_TEMP/audit-bin/govulncheck" -mode=binary "$RUNNER_TEMP/discavium-$name" > "$out/govulncheck-$name.txt" 2>&1 || rc=$?
+            cat "$out/govulncheck-$name.txt"
+            echo "GOVULNCHECK target=$name exit=$rc" | tee -a "$out/audit-exits.txt"
+          done
+          git diff --exit-code -- go.mod go.sum
+      - name: Gather upstream license and notice texts for review
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/delivery-audit"
+          mkdir -p "$out/licenses/go" "$out/licenses/web"
+          cp "$(go env GOROOT)/LICENSE" "$out/licenses/go/GO-LICENSE"
+          awk '$1=="dep"{print $2 "@" $3}' "$out"/go-modules-*.txt | sort -u > "$out/go-linked-modules.txt"
+          while IFS= read -r mod; do
+            dir="$(go mod download -json "$mod" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{let x=JSON.parse(s);if(!x.Dir)process.exit(1);console.log(x.Dir)})')"
+            dest="$out/licenses/go/$mod"
+            mkdir -p "$dest"
+            find "$dir" -maxdepth 1 -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'copyright*' -o -iname 'patents*' \) -exec cp {} "$dest/" \;
+            count="$(find "$dest" -maxdepth 1 -type f | wc -l)"
+            echo "GO_LICENSE_FILES $mod $count"
+          done < "$out/go-linked-modules.txt"
+          node <<'NODE'
+          const fs=require('node:fs'),path=require('node:path');
+          const root=path.resolve('web'),out=path.join(process.env.RUNNER_TEMP,'delivery-audit');
+          const packages=JSON.parse(fs.readFileSync(path.join(root,'package-lock.json'))).packages;
+          const result=[];
+          for(const [key,meta] of Object.entries(packages)){
+            if(!key)continue;
+            const dir=path.join(root,key),dest=path.join(out,'licenses/web',key);
+            const present=fs.existsSync(dir);
+            const names=present?fs.readdirSync(dir,{withFileTypes:true}).filter(x=>x.isFile()&&/^(licen[cs]e|copying|notice|copyright|patents)/i.test(x.name)).map(x=>x.name):[];
+            if(names.length){fs.mkdirSync(dest,{recursive:true});for(const n of names)fs.copyFileSync(path.join(dir,n),path.join(dest,n));}
+            result.push({package:key,version:meta.version,license:meta.license,dev:!!meta.dev,installed:present,licenseFiles:names});
+          }
+          fs.writeFileSync(path.join(out,'web-license-inventory.json'),JSON.stringify(result,null,2));
+          console.log('WEB_LICENSE_INVENTORY installed='+result.filter(x=>x.installed).length+' nondev='+result.filter(x=>!x.dev).length+' nondev_missing='+result.filter(x=>!x.dev&&!x.licenseFiles.length).length);
+          NODE
+      - name: Preserve evidence only (not a release)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: delivery-dependency-evidence
+          path: ${{ runner.temp }}/delivery-audit/
+          if-no-files-found: error
+          retention-days: 7
