@@ -46,15 +46,15 @@ type Session interface {
 }
 
 type Status struct {
-	State             string                        `json:"state"`
+	State       string                 `json:"state"`
 	Path        string                 `json:"path"`
 	ReleaseIDs  []int64                `json:"release_ids"`
 	Published   string                 `json:"published_snapshot"`
-	Pending           bool                          `json:"pending"`
-	Active            int                           `json:"active"`
+	Pending     bool                   `json:"pending"`
+	Active      int                    `json:"active"`
 	LastError   string                 `json:"last_error,omitempty"`
 	CheckNeeded bool                   `json:"check_needed"`
-	Closing           bool                          `json:"closing"`
+	Closing     bool                   `json:"closing"`
 	Files       []archive.VirtualFile  `json:"files"`
 	Issues      []archive.VirtualIssue `json:"issues"`
 }
