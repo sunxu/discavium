@@ -43,3 +43,11 @@ Owner 已明确确认项目自身代码采用 [PolyForm Noncommercial License 1.
 
 
 2026-12-05 交付安全及许可核查：#134 run 47538934577 artifact 15940173641（临时证据，非分发包）npm audit 全量与 omit=dev 均 exit=0/total=0，Go 1.25.14 三目标二进制均报告10项标准库漏洞（exit=3），13个链接模块及6个非dev Web 组件均收集根许可文件；另确认 Tailwind CSS 虽为 dev 依赖，CSS 实际导入。Owner 明确批准 PolyForm Noncommercial 1.0.0 与工具链升级。#135 合并 637e2ddd00c6，#136 合并 54a8e74e4754，标准许可证 blob 1a71cb64397535482ff19542d1093c0d4a6442d0，CI 47540320038 文档快通道实际跳过重型任务，push 47540367307 成功。#137 CI 47540410057 三平台完整测试、Linux/Windows 32轨实挂、候选运行及 govulncheck@v1.10.0 binary 均 PASS、No vulnerabilities found、Go1.26.11；合并 c3f034a28dc867a8fe49d50d115b796783e50251。不改 go.mod、go.sum、业务或 Schema；不外推完整安全审计或 macOS 新候选实际挂载。第三方许可交付候选拟复用 Vite7 build.license、实际二进制 Go 模块、锁定 Web 生产依赖及 Tailwind/Vite 辅助代码，复制原文和哈希清单。待本次三平台 CI 和实际候选清单检查；不以自动收集替代最终合规审核，不部署、不发布。
+
+### 第三方许可打包与最终候选核查（2026-12-05）
+
+#138 HEAD 42f0a14bbc123a5df609d4747946b1b6eb702a9d，CI 47541338925 三平台成功，合并 main e584a5fbfadf178af55c2cf20e6eee3eb7fde879。实际 Vite bundle 许可报告6项，额外收集 Tailwind CSS 与 Vite（共8个 Web 组件）；macOS/Linux/Windows 实际 Go 模块13/10/11，许可及报告文件39/37/38，均输出 DELIVERY_NOTICES_PASS、V08_DELIVERY_CANDIDATE_PASS、DELIVERY_GO_VULN_SCAN_PASS go1.26.11，Go 与 npm 当次检出0项；Linux/Windows 实际32轨挂载回归通过。PR实际合并测试提交 34f70fa458fe7d84c18a4d46736670cbefd30062，并非最终 main 或本机已部署版本。
+
+复核 #134 临时证据 ZIP（artifact 15940173641）：Go 标准库及13个模块根许可为 BSD/MIT/Apache 系列及附加通知（modernc.org/libc 含 COPYRIGHT-MUSL/LICENSE-GO，memory 含附加许可证，x/exp、x/sys 含 PATENTS）；Web 8个组件根文件均存在，CVA 为 Apache-2.0，其他为 MIT 主许可，Vite LICENSE.md 含附加第三方许可。此复核针对先前固定模块及实际安装 npm 包的原文；#138 已按当前构建收集原文与哈希，不能把历史 Go1.25.14 标准库原文视为 Go1.26.11 当前交付物，也不等同全量法律或来源审计。外部驱动不随包分发。项目自身非商业许可不缩减第三方原许可证授权。
+
+第三方许可打包工程 PASS；最终交付包核验仍 HOLD。无需再增加功能、扫描原件或机械重跑现场专项。下一步从当前 main 通过 Go CI 的 Run workflow 手动生成三平台短期候选 artifact；必须检查触发事件 workflow_dispatch、实际 HEAD/构建 Go1.26.11、三平台 CI 和漏洞结果。对三个真实下载包分别核对 manifest.revision/os/arch/bytes/sha256、项目 LICENSE 原文、安装说明、THIRD_PARTY_NOTICES.md、third-party-licenses/manifest.json 各文件路径与 SHA-256、实际模块和 Web bundle 清单；缺失、冲突或不安全归档路径拒绝交付。候选仅用于验收，不等于 Release；不自动部署、扫描生产库、重启服务、创建 tag 或发布。现有连接器无 workflow_dispatch 调用，需 Owner 手动触发（不需要额外本机测试或生产权限）；验收实际包后再裁决发布。建议版本 v0.1.0-beta.1，未冻结；公开分发、签名及公证策略待 Owner 决定。macOS ARM64 有限使用，Linux/Windows 工程预览继续有效；新工具链 macOS 实际 FSKit/生产升级未验证，不外推既有实挂证据。
