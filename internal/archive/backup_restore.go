@@ -204,6 +204,10 @@ func checkRegisteredRootBoundary(ctx context.Context, db *sql.DB, parent string,
 // 只发布已验证且清理历史运行状态的数据库；绝不覆盖任何有效库。
 // 可信目录约束与 Store 一致，不承诺抵抗恶意并发文件替换。
 func RestoreBackup(ctx context.Context, backupDir, parentDir string) (string, error) {
+	return restoreBackup(ctx, backupDir, parentDir, "")
+}
+
+func restoreBackup(ctx context.Context, backupDir, parentDir, expectedSHA256 string) (string, error) {
 	source, err := CanonicalDir(backupDir)
 	if err != nil {
 		return "", err
@@ -220,6 +224,9 @@ func RestoreBackup(ctx context.Context, backupDir, parentDir string) (string, er
 		return "", err
 	}
 	defer db.Close()
+	if expectedSHA256 != "" && expectedSHA256 != m.DatabaseSHA256 {
+		return "", errors.New("备份与已验证摘要不一致")
+	}
 	if err = checkRestoreParent(ctx, db, parent); err != nil {
 		return "", err
 	}
