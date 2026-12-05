@@ -18,20 +18,28 @@ import (
 )
 
 // 默认测生产上限内的 Store；显式规模模式使用同一内部有界实现和独立短合成源。
-// 不代表真实挂载、独立解码或 100000 首容量验收。
+// 不代表真实挂载、独立 PCM 解码或真实生产曲库容量验收。
 func TestVirtualCapacityBaseline(t *testing.T) {
 	if os.Getenv("DISCAVIUM_TEST_CAPACITY") != "1" {
 		t.Skip("显式启用容量基线")
 	}
 	type scenario struct {
-		name    string
-		count   int
-		sources int
+		name             string
+		count            int
+		sources          int
+		releases         int
+		tracksPerRelease int
 	}
-	cases := []scenario{{"100", 100, 1}, {"1000", 1000, 1}}
+	cases := []scenario{
+		{name: "100", count: 100, sources: 1, releases: 10, tracksPerRelease: 10},
+		{name: "1000", count: 1000, sources: 1, releases: 100, tracksPerRelease: 10},
+	}
 	detail := os.Getenv("DISCAVIUM_TEST_CAPACITY_DETAIL") == "1"
 	if detail {
-		cases = []scenario{{"shared", 1000, 1}, {"independent", 1000, 1000}}
+		cases = []scenario{
+			{name: "shared", count: 1000, sources: 1, releases: 100, tracksPerRelease: 10},
+			{name: "independent", count: 1000, sources: 1000, releases: 100, tracksPerRelease: 10},
+		}
 	}
 	scale := os.Getenv("DISCAVIUM_TEST_CAPACITY_SCALE")
 	if scale != "" {
@@ -40,16 +48,31 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 		}
 		switch scale {
 		case "10000":
-			cases = []scenario{{"scale10000", 10000, 10000}}
+			cases = []scenario{{name: "scale10000", count: 10000, sources: 10000, releases: 1000, tracksPerRelease: 10}}
 		case "100000":
-			cases = []scenario{{"scale100000", 100000, 100000}}
+			cases = []scenario{{name: "scale100000", count: 100000, sources: 100000, releases: 10000, tracksPerRelease: 10}}
 		default:
 			t.Fatal("规模模式仅允许10000或100000")
+		}
+	}
+	if layout := os.Getenv("DISCAVIUM_TEST_CAPACITY_LAYOUT"); layout != "" {
+		if scale != "100000" {
+			t.Fatal("发行版分布模式仅允许与100000规模模式同时启用")
+		}
+		switch layout {
+		case "one-track-per-release":
+			cases[0].releases = cases[0].count
+			cases[0].tracksPerRelease = 1
+		default:
+			t.Fatal("发行版分布模式仅允许one-track-per-release")
 		}
 	}
 	for _, scenario := range cases {
 		t.Run(scenario.name, func(t *testing.T) {
 			count := scenario.count
+			if scenario.releases*scenario.tracksPerRelease != count {
+				t.Fatal("容量夹具发行版/曲目分布不一致")
+			}
 			setupStart := time.Now()
 			ctx := context.Background()
 			root, data := t.TempDir(), t.TempDir()
@@ -99,8 +122,8 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 			if len(memberIDs) != scenario.sources {
 				t.Fatal("合成成员数量异常")
 			}
-			ids := make([]int64, 0, count/10)
-			for i := 0; i < count/10; i++ {
+			ids := make([]int64, 0, scenario.releases)
+			for i := 0; i < scenario.releases; i++ {
 				r, err := s.CreateRelease(ctx, Release{Title: fmt.Sprintf("Album %05d", i)})
 				check(t, err)
 				ids = append(ids, r.ID)
@@ -108,11 +131,11 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 				check(t, err)
 				ar, err := s.ConfirmArchiveRelease(ctx, g.ID, r.ID, "partial")
 				check(t, err)
-				for j := 0; j < 10; j++ {
+				for j := 0; j < scenario.tracksPerRelease; j++ {
 					title := fmt.Sprintf("Track %02d", j)
 					track, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Title: &title})
 					check(t, err)
-					f := files[(i*10+j)%len(files)]
+					f := files[(i*scenario.tracksPerRelease+j)%len(files)]
 					_, err = s.ConfirmTrackAsset(ctx, track.ID, ar, memberIDs[f.OriginalFileID], f.VersionID)
 					check(t, err)
 				}
@@ -123,9 +146,9 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 					t.Fatal("公开入口生产限制意外变化", err)
 				}
 				prepare = func(ctx context.Context, ids []int64) (*VirtualSnapshot, error) {
-					return s.prepareVirtualSnapshot(ctx, ids, count/10, count)
+					return s.prepareVirtualSnapshot(ctx, ids, scenario.releases, count)
 				}
-				t.Logf("CAPACITY_SCALE_FIXTURE tracks=%d releases=%d sources=%d setup_ms=%d", count, len(ids), scenario.sources, time.Since(setupStart).Milliseconds())
+				t.Logf("CAPACITY_SCALE_FIXTURE tracks=%d releases=%d sources=%d tracks_per_release=%d setup_ms=%d", count, len(ids), scenario.sources, scenario.tracksPerRelease, time.Since(setupStart).Milliseconds())
 			}
 			runtime.GC()
 			var before, after runtime.MemStats
@@ -167,7 +190,7 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 				t.Fatal("句柄未释放")
 			}
 			if scale != "" {
-				measureCapacityScale(t, ctx, s, prepare, warm, ids, files, root, raw)
+				measureCapacityScale(t, ctx, s, prepare, warm, ids, files, root, raw, scenario.tracksPerRelease)
 			}
 			if detail {
 				measureCapacityPhases(t, ctx, s, warm, scenario.sources)
@@ -229,7 +252,7 @@ func measureCapacityPhases(t *testing.T, ctx context.Context, s *Store, snap *Vi
 
 // 规模断言沿用同一快照与属性路径；原件为短合成 FLAC 结构，
 // 比较压缩帧原字节而非声称独立解码通过。
-func measureCapacityScale(t *testing.T, ctx context.Context, s *Store, prepare func(context.Context, []int64) (*VirtualSnapshot, error), warm *VirtualSnapshot, ids []int64, sources []Entry, root string, raw []byte) {
+func measureCapacityScale(t *testing.T, ctx context.Context, s *Store, prepare func(context.Context, []int64) (*VirtualSnapshot, error), warm *VirtualSnapshot, ids []int64, sources []Entry, root string, raw []byte, tracksPerRelease int) {
 	t.Helper()
 	list := warm.Files()
 	if len(list) != len(sources) || len(warm.Issues()) != 0 {
@@ -286,7 +309,7 @@ func measureCapacityScale(t *testing.T, ctx context.Context, s *Store, prepare f
 	next, err := prepare(ctx, ids)
 	check(t, err)
 	refreshTime := time.Since(start)
-	if next.ID() == warm.ID() || next.Stats().Ready != len(list) || next.Stats().Recomputed != 10 || next.Stats().Reused != len(list)-10 {
+	if next.ID() == warm.ID() || next.Stats().Ready != len(list) || next.Stats().Recomputed != tracksPerRelease || next.Stats().Reused != len(list)-tracksPerRelease {
 		t.Fatal("规模局部失效异常", next.Stats())
 	}
 	if !bytes.Equal(before, read(warm, first)) {
@@ -305,8 +328,14 @@ func measureCapacityScale(t *testing.T, ctx context.Context, s *Store, prepare f
 	if _, err := prepare(canceled, ids); !errors.Is(err, context.Canceled) {
 		t.Fatal("规模取消未生效", err)
 	}
+	tooManyReleases := make([]int64, 0, len(ids)+1)
+	tooManyReleases = append(tooManyReleases, ids...)
+	tooManyReleases = append(tooManyReleases, ids[0])
+	if _, err := s.prepareVirtualSnapshot(ctx, tooManyReleases, len(ids), len(list)); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("发行版数量超限未拒绝", err)
+	}
 	if _, err := s.prepareVirtualSnapshot(ctx, ids, len(ids), len(list)-1); !errors.Is(err, ErrInvalidReleaseData) {
-		t.Fatal("规模超限未拒绝", err)
+		t.Fatal("曲目数量超限未拒绝", err)
 	}
 	for _, f := range sources {
 		body, err := os.ReadFile(filepath.Join(root, f.Path))
@@ -321,5 +350,5 @@ func measureCapacityScale(t *testing.T, ctx context.Context, s *Store, prepare f
 			t.Fatal("规模抽样句柄未归还", stats)
 		}
 	}
-	t.Logf("CAPACITY_SCALE_PASS tracks=%d releases=%d independent_sources=%d sampled_reads=32 sampled_ms=%d refresh_ms=%d recomputed=%d reused=%d old_snapshot=true source_bytes_unchanged=true limit_rejected=true canceled=true active=0", len(list), len(ids), len(sources), readTime.Milliseconds(), refreshTime.Milliseconds(), next.Stats().Recomputed, next.Stats().Reused)
+	t.Logf("CAPACITY_SCALE_PASS tracks=%d releases=%d tracks_per_release=%d independent_sources=%d sampled_reads=32 sampled_ms=%d refresh_ms=%d recomputed=%d reused=%d old_snapshot=true source_bytes_unchanged=true release_limit_rejected=true track_limit_rejected=true canceled=true active=0", len(list), len(ids), tracksPerRelease, len(sources), readTime.Milliseconds(), refreshTime.Milliseconds(), next.Stats().Recomputed, next.Stats().Reused)
 }
