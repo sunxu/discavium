@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { api, uploadCover } from "./api";
-import type { CoverChange, CoverView, CoverSource, PictureObservation, TagReceipt, FileEntry } from "./api";
-import { Field, Paged, Status, positiveID, useLoad, useMutation } from "./common";
+import type { CoverChange, CoverView, CoverSource, PictureObservation, TagReceipt, FileEntry, MetadataRawSource, ArchiveLink, Member } from "./api";
+import { ConfirmedSourcePicker, validID } from "./confirmed-source-picker";
+import { Field, Paged, Status, useLoad, useMutation } from "./common";
 import { Button, Card, Input } from "./ui";
 
 const modes = { default: "默认规则", selected: "独立封面", cleared: "明确清除" };
@@ -15,44 +16,59 @@ function EmbeddedChoices({ source, adopt, busy }: { source: CoverSource; adopt: 
   return <div className="space-y-2"><Status error={result.error} loading={!result.data} />{result.data && (result.data.version_id !== source.content_version_id ? <p role="alert">现场版本与所选版本不同，拒绝采用。</p> : result.data.pictures.map((v, i) => <div key={i} className="flex flex-wrap items-center gap-2 text-sm"><span>图片 #{i} · {v.type === 3 ? "正面" : "其他用途"} · {v.mime} · {v.width} × {v.height} · {v.data_length} B</span><Button variant="outline" disabled={busy || v.type !== 3 || !["image/png", "image/jpeg"].includes(v.mime) || v.data_length > 8 * 1024 * 1024} onClick={() => adopt({ ...source, picture_index: i })}>采用内嵌封面 #{i}</Button></div>))}</div>;
 }
 
+function CoverFileChoices({ originalFileID, versionID, kind, busy, choose }: {
+  originalFileID: number; versionID?: number; kind: "embedded" | "directory"; busy: boolean; choose: (v: FileEntry) => void;
+}) {
+  return <Paged<FileEntry> path={"/files?original_file_id=" + originalFileID} id={v => v.location_id} headers={["位置", "版本", "路径", "格式", "登记观察", "操作"]} cells={v => [v.location_id, v.version_id, v.relative_path, v.format, v.observation_state, <Button type="button" variant="outline" disabled={busy || v.original_file_id !== originalFileID || !validID(v.location_id) || !validID(v.version_id) || v.observation_state !== "observed_unverified" || (kind === "embedded" ? v.version_id !== versionID || v.format !== "flac" || v.parse_state !== "metadata_parsed" : !["jpg", "jpeg", "png"].includes(v.format))} onClick={() => choose(v)}>选择封面文件 #{v.location_id}</Button>]} />;
+}
+
+function EmbeddedFileChoices({ source, busy, choose }: { source: MetadataRawSource; busy: boolean; choose: (v: FileEntry) => void }) {
+  const result = useLoad<{ version_id: number; original_file_id: number }>("/versions/" + source.content_version_id);
+  return <div className="space-y-2"><Status error={result.error} loading={!result.data} />{result.data && result.data.version_id === source.content_version_id && validID(result.data.original_file_id) && <CoverFileChoices key={result.data.original_file_id} originalFileID={result.data.original_file_id} versionID={source.content_version_id} kind="embedded" busy={busy} choose={choose} />}</div>;
+}
+
 function CoverSources({ path, releaseID, trackID, done }: { path: string; releaseID: number; trackID: number | null; done: () => void }) {
   const receipt = useLoad<TagReceipt>("/releases/" + releaseID + "/tag-import");
   const [kind, setKind] = useState<"embedded" | "directory">("embedded");
-  const [member, setMember] = useState("");
-  const [version, setVersion] = useState("");
-  const [location, setLocation] = useState("");
-  const [track, setTrack] = useState(trackID == null ? "" : String(trackID));
+  const [audio, setAudio] = useState<MetadataRawSource | null>(null);
+  const [archiveID, setArchiveID] = useState<number | null>(null);
+  const [member, setMember] = useState<Member | null>(null);
+  const [file, setFile] = useState<FileEntry | null>(null);
   const [preview, setPreview] = useState<CoverSource | null>(null);
-  const [error, setError] = useState("");
   const mutation = useMutation(() => { setPreview(null); done(); });
-  function source(): CoverSource {
-    return { location_id: positiveID(location), archive_member_id: positiveID(member), content_version_id: positiveID(version), track_id: kind === "embedded" ? positiveID(track) : null, picture_index: null };
-  }
+  function chooseAudio(v: MetadataRawSource | null) { setAudio(v); setFile(null); setPreview(null); }
+  function chooseArchive(v: number) { setArchiveID(v); setMember(null); setFile(null); setPreview(null); }
+  function chooseFile(v: FileEntry) { setFile(v); setPreview(null); }
+  const source: CoverSource | null = !file ? null : kind === "embedded" && audio && file.version_id === audio.content_version_id
+    ? { ...audio, location_id: file.location_id, picture_index: null }
+    : kind === "directory" && member && file.original_file_id === member.original_file_id
+    ? { archive_member_id: member.id, content_version_id: file.version_id, location_id: file.location_id, track_id: null, picture_index: null } : null;
   function adopt(v: CoverSource) {
     if (window.confirm("确认采用所选固定版本图片为当前对象正面封面？原件不会修改。")) void mutation.run(() => api(path + "/adopt", "POST", { kind, source: v }));
   }
-  function prepare() {
-    setError("");
-    try {
-      const v = source();
-      if (kind === "embedded") setPreview(v); else adopt(v);
-    } catch (e) { setError(String(e)); }
-  }
-  function chooseFile(v: FileEntry) { setLocation(String(v.location_id)); setVersion(String(v.version_id)); setPreview(null); }
   return <div className="space-y-2">
     <h3 className="font-medium">采用已登记原件封面</h3>
-    <Field label="封面来源类型"><select className="rounded border border-border p-2" value={kind} disabled={mutation.busy} onChange={e => { setKind(e.target.value as "embedded" | "directory"); setPreview(null); setMember(""); setVersion(""); setLocation(""); }}><option value="embedded">FLAC 内嵌图</option><option value="directory">登记目录图片</option></select></Field>
-    {kind === "embedded" && receipt.data?.sources.filter(v => trackID == null || v.track_id === trackID).map(v => <Button key={v.track_id} variant="outline" disabled={mutation.busy} onClick={() => { setTrack(String(v.track_id)); setMember(String(v.archive_member_id)); setVersion(String(v.content_version_id)); setLocation(""); setPreview(null); }}>采用凭据曲目 #{v.track_id}</Button>)}
-    <p className="text-sm text-muted-foreground">明确填写活动档案成员与固定版本；成员 ID 可在原始档案页查阅。后端核查归属及现场版本，不接受任意路径。</p>
+    <Field label="封面来源类型"><select className="rounded border border-border p-2" value={kind} disabled={mutation.busy} onChange={e => { setKind(e.target.value as "embedded" | "directory"); chooseAudio(null); setArchiveID(null); setMember(null); }}><option value="embedded">FLAC 内嵌图</option><option value="directory">登记目录图片</option></select></Field>
+    {kind === "embedded" ? <>
+      {receipt.data?.sources.filter(v => trackID == null || v.track_id === trackID).map(v => <Button key={v.track_id} type="button" variant="outline" disabled={mutation.busy} onClick={() => chooseAudio(v)}>采用凭据曲目 #{v.track_id}</Button>)}
+      <ConfirmedSourcePicker releaseID={releaseID} trackID={trackID ?? undefined} busy={mutation.busy} onSelect={chooseAudio} />
+      {audio && <EmbeddedFileChoices key={audio.track_id + ":" + audio.archive_member_id + ":" + audio.content_version_id} source={audio} busy={mutation.busy} choose={chooseFile} />}
+    </> : <>
+      {receipt.data && <Button type="button" variant="outline" disabled={mutation.busy || !validID(receipt.data.archive_id)} onClick={() => chooseArchive(receipt.data!.archive_id)}>选择凭据封面档案 #{receipt.data.archive_id}</Button>}
+      <Paged<ArchiveLink> path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["档案关系", "档案", "状态", "操作"]} cells={v => [v.id, v.archive_id, v.ended_at ? "历史" : v.coverage, <Button type="button" variant="outline" disabled={mutation.busy || !!v.ended_at || !validID(v.archive_id)} onClick={() => chooseArchive(v.archive_id)}>选择封面档案关系 #{v.id}</Button>]} />
+      {archiveID !== null && <Paged<Member> key={"archive:" + archiveID} path={"/archives/" + archiveID + "/members"} id={v => v.id} headers={["成员", "原始文件", "状态", "操作"]} cells={v => [v.id, v.original_file_id, v.ended_at ? "历史" : "已确认", <Button type="button" variant="outline" disabled={mutation.busy || !!v.ended_at || !validID(v.id) || !validID(v.original_file_id)} onClick={() => { setMember(v); setFile(null); setPreview(null); }}>选择封面成员 #{v.id}</Button>]} />}
+      {member && <CoverFileChoices key={"member:" + member.id} originalFileID={member.original_file_id} kind="directory" busy={mutation.busy} choose={chooseFile} />}
+    </>}
+    <p className="text-sm text-muted-foreground">明确选择已登记成员、固定版本及文件位置。后端重新核查业务范围及现场版本，不接受任意路径。</p>
     <div className="grid gap-2 sm:grid-cols-2">
-      <Field label="封面档案成员 ID"><Input value={member} disabled={mutation.busy} onChange={e => { setMember(e.target.value); setPreview(null); }} /></Field>
-      <Field label="封面内容版本 ID"><Input value={version} disabled={mutation.busy} onChange={e => { setVersion(e.target.value); setPreview(null); }} /></Field>
-      <Field label="封面文件位置 ID"><Input value={location} disabled={mutation.busy} onChange={e => { setLocation(e.target.value); setPreview(null); }} /></Field>
-      {kind === "embedded" && <Field label="封面来源曲目 ID"><Input value={track} disabled={mutation.busy || trackID != null} onChange={e => { setTrack(e.target.value); setPreview(null); }} /></Field>}
+      <Field label="封面档案成员 ID"><Input readOnly value={kind === "embedded" ? audio?.archive_member_id ?? "" : member?.id ?? ""} /></Field>
+      <Field label="封面内容版本 ID"><Input readOnly value={kind === "embedded" ? audio?.content_version_id ?? "" : file?.version_id ?? ""} /></Field>
+      <Field label="封面文件位置 ID"><Input readOnly value={file?.location_id ?? ""} /></Field>
+      {kind === "embedded" && <Field label="封面来源曲目 ID"><Input readOnly value={audio?.track_id ?? ""} /></Field>}
     </div>
-    <details><summary className="cursor-pointer text-sm">查找登记文件位置与版本</summary><Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "操作"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, <Button variant="outline" disabled={mutation.busy || (kind === "embedded" ? v.format !== "flac" : !["jpg", "jpeg", "png"].includes(v.format))} onClick={() => chooseFile(v)}>选择封面文件 #{v.location_id}</Button>]} /></details>
-    <Status error={error || mutation.error} loading={false} />
-    <Button disabled={mutation.busy} variant="outline" onClick={prepare}>{kind === "embedded" ? "读取内嵌图片描述" : "采用登记目录图片"}</Button>
+    {file && <p className="text-sm">已选文件：{file.relative_path}</p>}
+    <Status error={mutation.error} loading={false} />
+    <Button disabled={mutation.busy || !source} variant="outline" onClick={() => { if (source) { if (kind === "embedded") setPreview(source); else adopt(source); } }}>{kind === "embedded" ? "读取内嵌图片描述" : "采用登记目录图片"}</Button>
     {preview && <EmbeddedChoices key={JSON.stringify(preview)} source={preview} adopt={adopt} busy={mutation.busy} />}
   </div>;
 }

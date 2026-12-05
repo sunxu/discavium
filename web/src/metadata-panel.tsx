@@ -3,6 +3,7 @@ import { api } from "./api";
 import type { MetadataKind, MetadataFields, MetadataRawSource, MetadataRaw, MetadataAdoptionSource, MetadataChange, CreditHistory, TagReceipt, EffectiveMetadata, MetadataModeChange } from "./api";
 import { Field, Paged, Status, Table, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
 import { NamedPicker } from "./named-picker";
+import { ConfirmedSourcePicker } from "./confirmed-source-picker";
 import { Button, Card, Input } from "./ui";
 
 const title: Record<MetadataKind, string> = { release: "发行版元数据", disc: "碟片元数据", track: "曲目元数据" };
@@ -87,25 +88,16 @@ function RawChoices({ kind, path, raw, done }: { kind: MetadataKind; path: strin
 }
 function RawSourceForm({ kind, id, releaseID, path, done }: { kind: MetadataKind; id: number; releaseID: number; path: string; done: (refreshCore: boolean) => void }) {
   const receipt = useLoad<TagReceipt>("/releases/" + releaseID + "/tag-import");
-  const [track, setTrack] = useState(kind === "track" ? String(id) : "");
-  const [member, setMember] = useState("");
-  const [version, setVersion] = useState("");
-  const [query, setQuery] = useState("");
-  const [error, setError] = useState("");
-  function load(source: MetadataRawSource) {
-    setTrack(String(source.track_id)); setMember(String(source.archive_member_id)); setVersion(String(source.content_version_id));
-    setQuery(new URLSearchParams({ track_id: String(source.track_id), archive_member_id: String(source.archive_member_id), content_version_id: String(source.content_version_id) }).toString()); setError("");
-  }
+  const [selected, setSelected] = useState<MetadataRawSource | null>(null);
+  const query = selected ? new URLSearchParams({ track_id: String(selected.track_id), archive_member_id: String(selected.archive_member_id), content_version_id: String(selected.content_version_id) }).toString() : "";
   const candidates = receipt.data?.sources.filter(v => kind !== "track" || v.track_id === id) ?? [];
   return <div className="space-y-2">
     <h3 className="font-medium">原始标签与人工采用</h3>
-    {candidates.length > 0 && <><p className="text-sm text-muted-foreground">录入凭据中的明确来源（碟片范围由服务端验证）：</p><Table headers={["曲目", "成员", "版本", "操作"]} rows={candidates.map(v => [v.track_id, v.archive_member_id, v.content_version_id, <Button variant="outline" onClick={() => load(v)}>查看来源 #{v.track_id}</Button>])} /></>}
+    {candidates.length > 0 && <><p className="text-sm text-muted-foreground">录入凭据中的明确来源（碟片范围由服务端验证）：</p><Table headers={["曲目", "成员", "版本", "操作"]} rows={candidates.map(v => [v.track_id, v.archive_member_id, v.content_version_id, <Button type="button" variant="outline" onClick={() => setSelected(v)}>查看来源 #{v.track_id}</Button>])} /></>}
     {receipt.error && !receipt.error.startsWith("Error: 404") && <Status error={receipt.error} loading={false} />}
-    <form className="space-y-2" onSubmit={e => { e.preventDefault(); setQuery(""); try { load({ track_id: positiveID(track), archive_member_id: positiveID(member), content_version_id: positiveID(version) }); } catch (error) { setError(String(error)); } }}>
-      <p className="text-sm text-muted-foreground">也可指定已确认音频关系中的曲目、成员及固定版本。仅在目标业务范围内读取。</p>
-      <div className="grid gap-2 sm:grid-cols-3"><Field label="来源曲目 ID"><Input value={track} readOnly={kind === "track"} onChange={e => { setTrack(e.target.value); setQuery(""); }} /></Field><Field label="来源成员 ID"><Input value={member} onChange={e => { setMember(e.target.value); setQuery(""); }} /></Field><Field label="来源版本 ID"><Input value={version} onChange={e => { setVersion(e.target.value); setQuery(""); }} /></Field></div>
-      <Status error={error} loading={false} /><Button type="submit" variant="outline">读取原始标签</Button>
-    </form>
+    <ConfirmedSourcePicker releaseID={releaseID} discID={kind === "disc" ? id : undefined} trackID={kind === "track" ? id : undefined} busy={false} onSelect={setSelected} />
+    <p className="text-sm text-muted-foreground">选择已确认来源后读取原始标签，仍需明确选择字段及确认采用。</p>
+    <div className="grid gap-2 sm:grid-cols-3"><Field label="来源曲目 ID"><Input readOnly value={selected?.track_id ?? (kind === "track" ? id : "")} /></Field><Field label="来源成员 ID"><Input readOnly value={selected?.archive_member_id ?? ""} /></Field><Field label="来源版本 ID"><Input readOnly value={selected?.content_version_id ?? ""} /></Field></div>
     {query && <RawReview key={query} kind={kind} path={path} query={query} done={done} />}
   </div>;
 }
