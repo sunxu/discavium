@@ -229,3 +229,6 @@ Owner 于 2026-12-04 指示按剩余工程选型及领域模型细化建议推�
 
 - 已授权样本仍只使用现有单碟十轨；复用单碟/双碟验收帮助函数，将 CI 独立编码 fixture 从 LocalVirtualTrack 扩展到其超集 LocalBackup，补恢复收藏历史/统计。新增双根入口复用既有哈希、登记、归组、重启验证；严格两个显式根，合计仍限制 200 文件 / 4 GiB，记录设备观察数而非假定跨磁盘。合成 fixture 非真实曲库证据。
 - 剩余现场证据及停止条件见 [E04 验收安排](E04_ACCEPTANCE.md)，不自动扫描用户其他目录、不启动音乐服务或 BT 客户端、不重做已通过的全部历史专项。真实备份/多根/实际音乐服务/BT 并行/长时资源未取证，完整 V01–V08 不标 PASS；待 Owner 实际操作与新增数据授权。
+
+- PR #93 最终提交 2cf1231b52b9，CI 47479784046 三平台全部通过并合并（e560d70e62be）；合成双根、独立编码样本备份恢复及收藏历史、实际 Linux/Windows 挂载回归通过。仅测试与文档，不修改生产代码。
+- 2026-12-05 Owner 回传本机专项结果：TestLocalBackupAcceptance PASS（5.33 s，包测试 5.984 s），16 文件 / 271061102 B / 10 曲目；manifest、schema、history、collection_history、cover_bytes、links、virtual_rebuilt、source_sha256_unchanged 全 true。虚拟快照冷 16 ms、暖 12 ms、原帧读取 102 ms、虚拟帧读取 150 ms；attributes_reused、shared_cover、handles_released 全 true。源音频 270733287 B、虚拟 271741675 B，独立解码、帧、STREAMINFO、封面、生效标签及原件 SHA-256 均通过；元数据专项全部通过。TestRealMountAcceptance PASS（0.52 s，包测试 0.973 s），os=darwin，E03_SCAN_READ_REGRESSION_PASS（scan_retry_identity、published_read_bytes 全 true），D03_REAL_MOUNT_ACCEPTANCE_PASS 所有列出的断言为 true（独立解码、精确大小、随机读、文件/目录忙碌、旧会话、刷新、只读、扫描栅栏、原件不变、正常卸载）。证据为 Owner 提供的终端输出，未附实际 HEAD、Go/FLAC/macOS 及驱动版本；不能视为独立现场访问。真实单碟临时库备份恢复与 macOS 实挂并行回归有限 PASS；不代表现有生产管理库恢复、实际音乐服务、BT 并行、双根多磁盘或长时资源已通过。完整 V01–V08 仍 HOLD。下一步由 Owner 提供明确第二样本根及实际播放器/音乐服务环境，复用 E04 验收文档，不重新执行已通过专项。
