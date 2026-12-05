@@ -35,8 +35,8 @@ A-001–031 的首版适用部分在表中追踪；A-012 整轨分轨、A-025 �
 
 2026-12-05 Owner 四项裁决见 §1，已批准真实多碟、副本、离线及移动等剩余现场场景在实际使用中补验（不删除需求，不改 V09）。生产规模恢复此前已经批准延后。
 
-待 Owner 决定：项目许可证、正式版本号、分发范围、签名/公证及正式发布授权；实际生产切换及扫描根仍须另行授权。未批准事项保持原状态。
+Owner 已明确确认项目自身代码采用 [PolyForm Noncommercial License 1.0.0](../LICENSE)（SPDX: PolyForm-Noncommercial-1.0.0）；保留标准原文及第三方原许可证，源码公开非商业许可不等于 OSI 开源。待 Owner 决定：正式版本号、分发范围、签名/公证及正式发布授权；实际生产切换及扫描根仍须另行授权。未批准事项保持原状态。
 
 ## 5. 交付准备（进行中）
 
-复用现有 CI 原生候选包和锁定依赖，不改产品架构、功能及 Schema。PR #132 CI 47538091368 实际三平台通过，构建记录 a47352b9eea18e02c79d3de566df810b73ee8b9c（PR 合并测试提交，非实际部署）；go version -m 显示 macOS 13 个、Linux 10 个、Windows 11 个实际依赖模块，锁定 go.mod 2 直接+11间接；三平台 npm ci 实际审计均报告 0 vulnerabilities（当时数据库结果，不代表 Go/标准库/后续漏洞或完整安全审计）。Web lockfile 非 dev 项6个（react、react-dom、scheduler、clsx、tailwind-merge MIT；class-variance-authority Apache-2.0），不能用 dev 标记证明实际 bundle 不含该代码。现有候选包仅含二进制、manifest、安装文档，无完整第三方许可通知；正式公开分发前补实际构建清单、原许可正文/通知义务、Go 标准库及模块漏洞核查、npm 审计，按适用风险决定修复或保留 HOLD。项目根 LICENSE 未确定，不擅自选择。建议首个正式预览版本 0.1.0 或 0.1.0-beta.1（不冻结）；优先复用 GitHub 候选 artifact 和现有单文件交付，不建立安装器、自动升级或新分发平台；正式 GitHub Release 需另行授权。未获证据不判通过。
+复用现有 CI 原生候选包和锁定依赖，不改产品架构、功能及 Schema。PR #132 CI 47538091368 实际三平台通过，构建记录 a47352b9eea18e02c79d3de566df810b73ee8b9c（PR 合并测试提交，非实际部署）；go version -m 显示 macOS 13 个、Linux 10 个、Windows 11 个实际依赖模块，锁定 go.mod 2 直接+11间接；三平台 npm ci 实际审计均报告 0 vulnerabilities（当时数据库结果，不代表 Go/标准库/后续漏洞或完整安全审计）。Web lockfile 非 dev 项6个（react、react-dom、scheduler、clsx、tailwind-merge MIT；class-variance-authority Apache-2.0），不能用 dev 标记证明实际 bundle 不含该代码。现有候选包仅含二进制、manifest、安装文档，无完整第三方许可通知；正式公开分发前补实际构建清单、原许可正文/通知义务、Go 标准库及模块漏洞核查、npm 审计，按适用风险决定修复或保留 HOLD。项目根 LICENSE 按 Owner 确认的标准 PolyForm Noncommercial 1.0.0 原文纳入；不添加未授权的权利人署名，不改变第三方许可。建议首个正式预览版本 0.1.0 或 0.1.0-beta.1（不冻结）；优先复用 GitHub 候选 artifact 和现有单文件交付，不建立安装器、自动升级或新分发平台；正式 GitHub Release 需另行授权。未获证据不判通过。
