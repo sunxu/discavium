@@ -283,3 +283,31 @@ func (m *Manager) BeginShutdown() {
 	defer m.mu.Unlock()
 	m.closing = true
 }
+
+// Diagnostics 不包含路径、虚拟文件名、快照 ID 或原始错误；忙碌时不等待长准备操作。
+type Diagnostics struct {
+	Available         bool                          `json:"available"`
+	State             string                        `json:"state"`
+	Active            int                           `json:"active"`
+	Closing           bool                          `json:"closing"`
+	Pending           bool                          `json:"pending"`
+	HasError          bool                          `json:"has_error"`
+	RetainedResources *archive.VirtualResourceStats `json:"retained_snapshot_resources"`
+}
+
+func (m *Manager) Diagnostics() Diagnostics {
+	if !m.mu.TryLock() {
+		return Diagnostics{State: "operation_in_progress"}
+	}
+	defer m.mu.Unlock()
+	m.reconcile()
+	out := Diagnostics{Available: true, State: m.status.State, Closing: m.closing, Pending: m.status.Pending || m.status.CheckNeeded, HasError: m.status.LastError != ""}
+	if m.gate != nil {
+		out.Active = m.gate.Active()
+	}
+	if snapshot, ok := m.previous.(interface{ ResourceStats() archive.VirtualResourceStats }); ok {
+		stats := snapshot.ResourceStats()
+		out.RetainedResources = &stats
+	}
+	return out
+}
