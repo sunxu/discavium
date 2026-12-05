@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { api, APIError } from "./api";
+import { api } from "./api";
+import { confirmArchive, rejectedArchive, readArchiveBatch, useArchiveBatch } from "./archive-batch";
+import type { ReviewedArchive } from "./archive-batch";
 import type { Archive, FileEntry, Release, TagField, TagNumber } from "./api";
 import { Button, Card, Input } from "./ui";
 import { Field, Paged, Status, Table, useLoad } from "./common";
@@ -24,14 +26,11 @@ type UngroupedEvidence = { file: FileEntry; fields: Record<string, TagField> | n
 function evidenceField(field?: TagField) {
   return !field || field.state === "missing" ? "未知" : field.state + " " + JSON.stringify(field.values);
 }
-type ArchiveSource = Pick<FileEntry, "location_id" | "original_file_id" | "version_id">;
-type ReviewedArchive = { request_key: string; name: string; sources: ArchiveSource[] };
-type ArchiveCreationReceipt = { request_key: string; archive: Archive; confirmed_at: string; sources: (ArchiveSource & { archive_member_id: number })[] };
 const archiveRequestKey = "discavium:ungrouped-confirm";
 function readArchiveRequest(): ReviewedArchive | null {
   try { const raw = sessionStorage.getItem(archiveRequestKey); return raw ? JSON.parse(raw) as ReviewedArchive : null; } catch { return null; }
 }
-function UngroupedPreview({ onConfirmed }: { onConfirmed: (id: number) => void }) {
+function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: number) => void; onBatchChanged: () => void }) {
   const storages = useLoad<{ id: number; root_path: string }[]>("/storages");
   const [storage, setStorage] = useState("");
   const [dir, setDir] = useState(".");
@@ -43,7 +42,8 @@ function UngroupedPreview({ onConfirmed }: { onConfirmed: (id: number) => void }
   const pending = useRef(false);
   const [frozen, setFrozen] = useState<ReviewedArchive | null>(readArchiveRequest);
   const [archiveName, setArchiveName] = useState("");
-  const locked = busy || !!frozen;
+  const batch = useArchiveBatch(onBatchChanged, busy || chosen.size > 0);
+  const locked = busy || !!frozen || batch.locked;
   async function send(payload: ReviewedArchive) {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError("");
@@ -53,14 +53,13 @@ function UngroupedPreview({ onConfirmed }: { onConfirmed: (id: number) => void }
       // 先持久化本会话待确认请求，再发送；未知结果只重试原内容。
       sessionStorage.setItem(archiveRequestKey, JSON.stringify(payload));
       setFrozen(payload);
-      const value = await api<ArchiveCreationReceipt>("/archives/ungrouped-confirm", "POST", payload);
+      const value = await confirmArchive(payload);
       confirmed = true;
-      if (value.request_key !== payload.request_key || !Number.isSafeInteger(value.archive.id) || value.archive.id <= 0 || value.archive.name !== payload.name.trim() || value.sources.length !== payload.sources.length || value.sources.some((v, i) => v.location_id !== payload.sources[i].location_id || v.original_file_id !== payload.sources[i].original_file_id || v.version_id !== payload.sources[i].version_id || v.archive_member_id <= 0)) throw new Error("建档凭据不匹配，保留原请求重试");
       sessionStorage.removeItem(archiveRequestKey);
       setFrozen(null);
       onConfirmed(value.archive.id);
     } catch (e) {
-      if (!retrying && !confirmed && e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) {
+      if (!retrying && !confirmed && rejectedArchive(e)) {
         sessionStorage.removeItem(archiveRequestKey);
         setFrozen(null); setEvidence(undefined);
       }
@@ -68,12 +67,19 @@ function UngroupedPreview({ onConfirmed }: { onConfirmed: (id: number) => void }
     } finally { pending.current = false; setBusy(false); }
   }
   function confirm() {
-    if (locked || !evidence?.length || !archiveName.trim()) return;
+    if (locked || batch.hasDrafts || !evidence?.length || !archiveName.trim()) return;
     if (!window.confirm("确认以当前审核的 " + evidence.length + " 个登记文件创建独立档案？不修改原件、不关联发行版。")) return;
     void send({ request_key: crypto.randomUUID(), name: archiveName, sources: evidence.map(({ file: v }) => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id })) });
   }
+  function stageArchive() {
+    if (locked || batch.full || !evidence?.length || !archiveName.trim()) return;
+    const payload = { request_key: crypto.randomUUID(), name: archiveName, sources: evidence.map(({ file: v }) => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id })) };
+    if (batch.stage(payload, evidence.map(({ file: v }) => "#" + v.storage_id + "/" + v.relative_path))) {
+      setChosen(new Map()); setEvidence(undefined); setArchiveName(""); setError("");
+    }
+  }
   function toggle(file: FileEntry) {
-    if (pending.current || frozen) return;
+    if (pending.current || frozen || batch.locked || batch.reserved.has(file.original_file_id)) return;
     setEvidence(undefined); setError("");
     setChosen(old => {
       const next = new Map(old);
@@ -83,7 +89,7 @@ function UngroupedPreview({ onConfirmed }: { onConfirmed: (id: number) => void }
     });
   }
   async function inspect() {
-    if (pending.current || frozen || !chosen.size) return;
+    if (pending.current || frozen || batch.locked || !chosen.size) return;
     pending.current = true; setBusy(true); setError(""); setEvidence(undefined);
     try {
       const sources = Array.from(chosen.values(), v => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id }));
@@ -99,28 +105,30 @@ function UngroupedPreview({ onConfirmed }: { onConfirmed: (id: number) => void }
   return <Card title="未归组文件预览">
     <p className="mb-2 text-sm text-muted-foreground">仅显示没有活动档案成员关系的登记位置；目录及其子目录是审核候选范围，不代表同一档案或来源。观察异常及附属文件仍需审核，预览本身不创建关系。</p>
     {frozen && <div className="space-y-2"><h3 className="font-medium">已冻结建档请求</h3><p>请求键：{frozen.request_key}；档案：{frozen.name}；成员：{frozen.sources.length}。</p><p className="text-sm text-muted-foreground">结果尚未确认；只重试同一请求，不重新建档。</p><Button disabled={busy} onClick={() => void send(frozen)}>重试同一建档请求</Button><Status error={error} loading={busy} /></div>}
-    {!frozen && <>
+    {!frozen && !batch.locked && <>
     <Status error={storages.error} loading={!storages.data} />
     <form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); preview(storage, dir); }}>
       <Field label="候选存储"><select className="max-w-full rounded-md border border-border p-2" value={storage} onChange={e => setStorage(e.target.value)}><option value="">全部登记存储</option>{storages.data?.map(v => <option key={v.id} value={v.id}>{v.root_path}</option>)}</select></Field>
       <Field label="候选相对目录"><Input value={dir} disabled={!storage} onChange={e => setDir(e.target.value)} /></Field>
       <Button type="submit" variant="outline" disabled={!!storage && !dir}>预览未归组文件</Button>
     </form>
-    <Paged<FileEntry> key={filter} path={"/archives/ungrouped-files" + filter} id={v => v.location_id} headers={["存储", "文件", "版本", "路径", "观察", "候选范围", "选择"]} cells={v => [v.storage_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button type="button" variant="outline" onClick={() => preview(String(v.storage_id), v.relative_path.slice(0, Math.max(0, v.relative_path.lastIndexOf("/"))) || ".")}>预览所在目录</Button>, <input type="checkbox" aria-label={"候选原始文件 #" + v.original_file_id} checked={chosen.has(v.original_file_id)} disabled={busy || (!chosen.has(v.original_file_id) && chosen.size >= 50)} onChange={() => toggle(v)} />]} />
+    <Paged<FileEntry> key={filter} path={"/archives/ungrouped-files" + filter} id={v => v.location_id} headers={["存储", "文件", "版本", "路径", "观察", "候选范围", "选择"]} cells={v => [v.storage_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button type="button" variant="outline" onClick={() => preview(String(v.storage_id), v.relative_path.slice(0, Math.max(0, v.relative_path.lastIndexOf("/"))) || ".")}>预览所在目录</Button>, <input type="checkbox" aria-label={"候选原始文件 #" + v.original_file_id} checked={chosen.has(v.original_file_id)} disabled={busy || batch.reserved.has(v.original_file_id) || (!chosen.has(v.original_file_id) && chosen.size >= 50)} onChange={() => toggle(v)} />]} />
     <h3 className="my-2 font-medium">待审核候选成员（{chosen.size}/50）</h3>
     {chosen.size > 0 && <Table headers={["文件", "版本", "存储", "路径", "操作"]} rows={Array.from(chosen.values(), v => [v.original_file_id, v.version_id, v.storage_id, v.relative_path, <Button variant="outline" disabled={busy} onClick={() => toggle(v)}>移除候选</Button>])} />}
     <div className="mt-3 flex gap-2"><Button disabled={busy || !chosen.size} onClick={() => void inspect()}>比较候选标签与碟轨</Button><Button variant="outline" disabled={busy || !chosen.size} onClick={() => { setChosen(new Map()); setEvidence(undefined); setError(""); }}>清空候选</Button></div>
     <Status error={error} loading={busy} />
     {evidence && <><h3 className="my-2 font-medium">候选证据（仅登记版本）</h3><p className="text-sm text-muted-foreground">逐项比较原始标签，缺失不补猜；重复碟轨位置只是冲突提示，非自动拆分或归属。候选集合不证明完整档案或现场可读。</p><Table headers={["路径", "观察", "专辑", "专辑艺术家", "标题", "碟号", "轨号", "提示"]} rows={evidence.map(v => [v.file.relative_path, v.file.observation_state, evidenceField(v.fields?.ALBUM), evidenceField(v.fields?.ALBUMARTIST), evidenceField(v.fields?.TITLE), evidenceField(v.fields?.DISCNUMBER), evidenceField(v.fields?.TRACKNUMBER), v.tag_state !== "parsed" ? "无可用 FLAC 标签" : v.duplicate_position ? "重复碟轨位置" : v.disc.number === null || v.track.number === null ? "碟轨位置未知" : "有明确碟轨编号"])} /></>}
-    {evidence && <div className="mt-3 flex flex-wrap items-end gap-2"><Field label="审核后档案名称"><Input value={archiveName} disabled={locked} onChange={e => setArchiveName(e.target.value)} /></Field><Button disabled={locked || !archiveName.trim()} onClick={confirm}>确认原子建档</Button></div>}
+    {evidence && <div className="mt-3 flex flex-wrap items-end gap-2"><Field label="审核后档案名称"><Input value={archiveName} disabled={locked} onChange={e => setArchiveName(e.target.value)} /></Field><Button disabled={locked || batch.hasDrafts || !archiveName.trim()} onClick={confirm}>确认原子建档</Button><Button variant="outline" disabled={locked || batch.full || !archiveName.trim()} onClick={stageArchive}>加入多档案审核队列</Button></div>}
     </>}
+    {!frozen && batch.panel}
   </Card>;
 }
 
 function ArchivePage({ openRelease }: { openRelease: (id: number) => void }) {
   const [selected, setSelected] = useState<number | null>(null);
-  const [previewOpen, setPreviewOpen] = useState(() => readArchiveRequest() !== null);
+  const [previewOpen, setPreviewOpen] = useState(() => readArchiveRequest() !== null || readArchiveBatch() !== null);
   const [revision, setRevision] = useState(0);
+  const [batchRevision, setBatchRevision] = useState(0);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
@@ -136,9 +144,9 @@ function ArchivePage({ openRelease }: { openRelease: (id: number) => void }) {
     finally { creatingRef.current = false; setCreating(false); setRevision(v => v + 1); }
   }
   return <div className="space-y-4">
-    <Card title="原始档案"><form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={createArchive}><Field label="新档案名称"><Input required value={name} disabled={creating} onChange={e => setName(e.target.value)} /></Field><Button type="submit" disabled={creating || !name.trim()}>创建独立档案</Button></form><Status error={error} loading={creating} /><p className="mb-3 text-sm text-muted-foreground">仅创建逻辑档案；来源与持有事实保持未知，不移动文件、不自动关联发行版。</p><Paged<Archive> key={revision} path="/archives" id={v => v.id} headers={["ID", "名称", "来源", "持有事实"]} cells={v => [v.id, <Button variant="outline" disabled={creating} onClick={() => setSelected(v.id)}>{v.name}</Button>, sourceLabel(v.source_kind), holdingLabel(v.collection_state)]} /></Card>
+    <Card title="原始档案"><form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={createArchive}><Field label="新档案名称"><Input required value={name} disabled={creating} onChange={e => setName(e.target.value)} /></Field><Button type="submit" disabled={creating || !name.trim()}>创建独立档案</Button></form><Status error={error} loading={creating} /><p className="mb-3 text-sm text-muted-foreground">仅创建逻辑档案；来源与持有事实保持未知，不移动文件、不自动关联发行版。</p><Paged<Archive> key={revision + ":" + batchRevision} path="/archives" id={v => v.id} headers={["ID", "名称", "来源", "持有事实"]} cells={v => [v.id, <Button variant="outline" disabled={creating} onClick={() => setSelected(v.id)}>{v.name}</Button>, sourceLabel(v.source_kind), holdingLabel(v.collection_state)]} /></Card>
     <div><Button variant="outline" onClick={() => setPreviewOpen(v => !v)}>{previewOpen ? "收起未归组预览" : "查看未归组文件"}</Button></div>
-    {previewOpen && <UngroupedPreview key={revision} onConfirmed={id => { setSelected(id); setPreviewOpen(false); setRevision(v => v + 1); }} />}
+    {previewOpen && <UngroupedPreview key={revision} onBatchChanged={() => setBatchRevision(v => v + 1)} onConfirmed={id => { setSelected(id); setPreviewOpen(false); setRevision(v => v + 1); }} />}
     {selected !== null ? <><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={() => setRevision(v => v + 1)} /><TagReviewWorkflow key={selected} archiveID={selected} openRelease={openRelease} /></> : <Card title="登记文件"><Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state]} /></Card>}
   </div>;
 }
