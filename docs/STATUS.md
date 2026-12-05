@@ -4,6 +4,8 @@
 
 ## 1. 当前阶段
 
+**N01.2 候选（待 CI）：** #144 CI 47550314440 三平台通过，Go 冷缓存均实际保存，合并 `bf59722eed5e833af568e7f8bc651770c06d7a34`；冷 Job Linux 142s/macOS 106s/Windows 239s，尚无净提速结论。N01.2 复用未归组分页、readVersionDetail、tagFields、suggestTagNumber 和原档案页；最多 50 个明确选中的原始文件（位置/身份/版本三元组）在一致事务中重验未归组登记观察，逐项显示原始专辑/艺术家/标题/碟轨、重复位置与未知/附属文件，不自动归组，不访问现场，不新建 Schema。新增 Store/HTTP/Chromium 断言；后续 N01.3 才进入原子建档与幂等恢复，仍需验证旧版本拒绝及原件保护。当前候选尚未通过实际 CI。
+
 **N01.1 已收口（#143）：** 最终 HEAD `2b23565e578d0de2bf26e2eb8d9393c9c3405461`，CI 47549462387 三平台成功，合并 main `1052762ee2c92ede4b692c5b0bff4183fabfbadd`。实际日志核查三平台 TestListUngrouped / TestUngroupedPreviewHTTP PASS，Linux N01_UNGROUPED_BROWSER_PASS（read_only/directory/active_members_excluded/ended_member_visible=true），Linux/Windows D03 与 C3 实挂回归及原生候选、二进制漏洞扫描均通过。N01.1 CLOSED，下一增量为 N01.2 标签/碟轨结构候选，不自动确认。
 
 **CI 性能优化（候选，待实测）：** #143 同一 CI 的 test Job 耗时 Linux 137s、macOS 96s、Windows 203s；Windows 无前端构建 50s、Go 编译测试 53s，日志证实 Go 缓存被禁用且反复下载依赖。仅调整现有 setup-go@v5 的日常缓存，按平台/Go 版本/go.mod+go.sum 区分；workflow_dispatch 保留禁用 Go 缓存及完整候选构建。所有测试、-count=1、锁定依赖校验、实挂、Chromium、隔离包运行及实时二进制漏洞扫描不变；不缓存发布产物或跳过完整验证。首轮冷缓存与后续暖缓存分别记录，比较含恢复/保存的 Job 总耗时；未测得净收益前不承诺提速幅度。缓存服务清单连接器不可读，不预先假设已有可复用缓存。
