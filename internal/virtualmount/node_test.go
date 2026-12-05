@@ -53,6 +53,9 @@ func TestReadonlyTree(t *testing.T) {
 		t.Fatal(errno)
 	}
 	d := h.(*dirHandle)
+	if got := gate.Activity(); got != (GateActivity{DirectoryHandles: 1}) {
+		t.Fatal("目录句柄分类不正确", got)
+	}
 	if gate.drain() {
 		t.Fatal("directory handle did not block drain")
 	}
@@ -69,6 +72,9 @@ func TestReadonlyTree(t *testing.T) {
 	}
 	d.Releasedir(ctx, 0)
 	d.Releasedir(ctx, 0)
+	if got := gate.Activity(); got != (GateActivity{}) {
+		t.Fatal("目录释放后分类计数不为零", got)
+	}
 	if !gate.drain() {
 		t.Fatal("directory handle leaked")
 	}
@@ -82,5 +88,68 @@ func TestMountTreeRejectsInvalidPaths(t *testing.T) {
 		if _, err := buildTree(treeFixture{files: []archive.VirtualFile{{Path: path, Size: 1}}}, new(Gate)); err == nil {
 			t.Fatal("invalid path accepted", path)
 		}
+	}
+}
+
+func TestGateActivity(t *testing.T) {
+	g := new(Gate)
+	op, ok := g.Acquire()
+	if !ok {
+		t.Fatal("操作获取失败")
+	}
+	file, ok := g.acquire(gateFile)
+	if !ok {
+		t.Fatal("文件句柄获取失败")
+	}
+	dir, ok := g.acquire(gateDirectory)
+	if !ok {
+		t.Fatal("目录句柄获取失败")
+	}
+	if got := g.Activity(); got != (GateActivity{Operations: 1, FileHandles: 1, DirectoryHandles: 1}) || g.Active() != 3 || g.drain() {
+		t.Fatal("分类或排空保护异常", got)
+	}
+	op()
+	op()
+	file()
+	if got := g.Activity(); got != (GateActivity{DirectoryHandles: 1}) || g.drain() {
+		t.Fatal("目录句柄保护失效", got)
+	}
+	dir()
+	if got := g.Activity(); got != (GateActivity{}) || !g.drain() {
+		t.Fatal("释放后无法排空", got)
+	}
+}
+
+func TestDirectoryDrainRejectsOperations(t *testing.T) {
+	ctx := context.Background()
+	g := new(Gate)
+	root, err := buildTree(treeFixture{files: []archive.VirtualFile{{Path: "album/track.flac", Size: 1}}}, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _, errno := root.OpendirHandle(ctx, 0)
+	if errno != 0 {
+		t.Fatal(errno)
+	}
+	d := h.(*dirHandle)
+	defer d.Releasedir(ctx, 0)
+	if g.drain() || !g.drainForUnmount(true) {
+		t.Fatal("目录排空策略异常")
+	}
+	if _, errno := d.Readdirent(ctx); errno != syscall.EBUSY {
+		t.Fatal("排空时接受目录读取", errno)
+	}
+	if errno := d.Seekdir(ctx, 0); errno != syscall.EBUSY {
+		t.Fatal("排空时接受目录定位", errno)
+	}
+	if _, _, errno := root.OpendirHandle(ctx, 0); errno != syscall.EBUSY {
+		t.Fatal("排空时接受目录打开", errno)
+	}
+	g.resume()
+	if _, errno := d.Readdirent(ctx); errno != 0 {
+		t.Fatal("恢复后目录不可读", errno)
+	}
+	if errno := d.Seekdir(ctx, 0); errno != 0 {
+		t.Fatal("恢复后目录不可定位", errno)
 	}
 }

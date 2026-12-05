@@ -3,6 +3,7 @@ package virtualmount
 import (
 	"context"
 	"errors"
+	"runtime"
 	"time"
 
 	"github.com/hanwen/go-fuse/v3/fs"
@@ -30,6 +31,9 @@ type platformSession struct {
 }
 
 func (s *platformSession) Done() <-chan struct{} { return s.done }
+
+// macOS 后端直接调用非强制 syscall.Unmount；其它平台保留严格目录栅栏。
+func (s *platformSession) directoryDrainByOS() bool { return runtime.GOOS == "darwin" }
 
 func (s *platformSession) Unmount(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {

@@ -1,6 +1,7 @@
 package virtualmount
 
 import (
+	"errors"
 	"syscall"
 
 	"github.com/hanwen/go-fuse/v3/fs"
@@ -14,5 +15,11 @@ func mountPlatform(path string, root fs.InodeEmbedder, options *fs.Options) (fun
 	}
 	// Upstream Server.Unmount closes communication and may force-unmount.
 	// Use the previously verified normal FSKit unmount path instead.
-	return server.Wait, func() error { return syscall.Unmount(path, 0) }, nil
+	return server.Wait, func() error {
+		err := syscall.Unmount(path, 0)
+		if errors.Is(err, syscall.EBUSY) {
+			return ErrBusy
+		}
+		return err
+	}, nil
 }

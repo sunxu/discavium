@@ -23,13 +23,15 @@ func (s fixtureSnapshot) Open(context.Context, string) (*archive.VirtualTrack, e
 }
 
 type fixtureSession struct {
-	done    chan struct{}
-	stopErr error
-	delay   bool
-	stops   int
+	done          chan struct{}
+	stopErr       error
+	delay         bool
+	stops         int
+	directoryByOS bool
 }
 
-func (s *fixtureSession) Done() <-chan struct{} { return s.done }
+func (s *fixtureSession) Done() <-chan struct{}    { return s.done }
+func (s *fixtureSession) directoryDrainByOS() bool { return s.directoryByOS }
 func (s *fixtureSession) Unmount(context.Context) error {
 	s.stops++
 	if s.stopErr != nil {
@@ -155,5 +157,64 @@ func TestSessionUncertain(t *testing.T) {
 	}
 	if err := m.Unmount(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDirectoryDrainByOS(t *testing.T) {
+	ctx := context.Background()
+	desired := fixtureSnapshot{id: "old"}
+	b := new(fixtureBackend)
+	reserved := false
+	m := New(func(context.Context, []int64) (Snapshot, error) { return desired, nil }, func(_ context.Context, path string) (string, func() error, error) {
+		reserved = true
+		return path, func() error { reserved = false; return nil }, nil
+	}, b)
+	if err := m.Mount(ctx, "fixture", []int64{1}); err != nil {
+		t.Fatal(err)
+	}
+	old, oldGate := b.session, b.gate
+	old.directoryByOS = true
+	dir, ok := oldGate.acquire(gateDirectory)
+	if !ok {
+		t.Fatal("目录获取失败")
+	}
+	defer dir()
+	desired.id = "new"
+	for _, kind := range []gateKind{gateOperation, gateFile} {
+		release, ok := oldGate.acquire(kind)
+		if !ok {
+			t.Fatal("活动获取失败", kind)
+		}
+		err := m.Refresh(ctx)
+		release()
+		if !errors.Is(err, ErrBusy) || old.stops != 0 || m.Status().Published != "old" {
+			t.Fatal("音频或临时操作未阻止系统卸载", kind, err)
+		}
+	}
+	old.stopErr = ErrBusy
+	if err := m.Refresh(ctx); !errors.Is(err, ErrBusy) || old.stops != 1 || m.Status().Published != "old" || !reserved || b.starts != 1 {
+		t.Fatal("系统拒绝后未保留旧会话", err)
+	}
+	if a := oldGate.Activity(); a != (GateActivity{DirectoryHandles: 1}) {
+		t.Fatal("系统拒绝后目录计数被修改", a)
+	}
+	release, ok := oldGate.Acquire()
+	if !ok {
+		t.Fatal("系统拒绝后旧会话未恢复访问")
+	}
+	release()
+	old.stopErr = nil
+	if err := m.Refresh(ctx); err != nil || m.Status().Published != "new" || b.starts != 2 || !reserved {
+		t.Fatal("系统确认卸载后未发布新会话", err)
+	}
+	if _, ok := oldGate.Acquire(); ok {
+		t.Fatal("已停止旧会话仍接受请求")
+	}
+	dir()
+	if oldGate.Active() != 0 || b.gate.Active() != 0 {
+		t.Fatal("旧会话延迟释放影响新会话")
+	}
+	if err := m.Unmount(ctx); err != nil || reserved || m.Status().State != "idle" {
+		t.Fatal("正常卸载未释放保留", err)
 	}
 }

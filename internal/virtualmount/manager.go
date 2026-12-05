@@ -227,7 +227,13 @@ func (m *Manager) stop(ctx context.Context) error {
 	if m.status.State == "uncertain" {
 		return ErrUncertain
 	}
-	if !m.gate.drain() {
+	// FSKit 可能在真实目录 FD 关闭后保留目录引用。只有明确声明
+	// 由正常系统卸载判定目录占用的会话，才允许带目录引用尝试排空。
+	directoryByOS := false
+	if policy, ok := m.session.(interface{ directoryDrainByOS() bool }); ok {
+		directoryByOS = policy.directoryDrainByOS()
+	}
+	if !m.gate.drainForUnmount(directoryByOS) {
 		return ErrBusy
 	}
 	if err := m.session.Unmount(ctx); err != nil {
@@ -289,6 +295,7 @@ type Diagnostics struct {
 	Available         bool                          `json:"available"`
 	State             string                        `json:"state"`
 	Active            int                           `json:"active"`
+	Activity          GateActivity                  `json:"activity"`
 	Closing           bool                          `json:"closing"`
 	Pending           bool                          `json:"pending"`
 	HasError          bool                          `json:"has_error"`
@@ -303,7 +310,8 @@ func (m *Manager) Diagnostics() Diagnostics {
 	m.reconcile()
 	out := Diagnostics{Available: true, State: m.status.State, Closing: m.closing, Pending: m.status.Pending || m.status.CheckNeeded, HasError: m.status.LastError != ""}
 	if m.gate != nil {
-		out.Active = m.gate.Active()
+		out.Activity = m.gate.Activity()
+		out.Active = out.Activity.total()
 	}
 	if snapshot, ok := m.previous.(interface {
 		ResourceStats() archive.VirtualResourceStats

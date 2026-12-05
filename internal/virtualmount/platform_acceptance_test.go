@@ -134,6 +134,26 @@ func TestRealMountAcceptance(t *testing.T) {
 	if len(seen) != 1 || seen[0] != path {
 		t.Fatal("目录输出不一致", seen)
 	}
+	// 模拟媒体库反复枚举根目录及子目录；关闭后应释放所有活动引用。
+	// 保留正常卸载保护，不用清零计数或强制卸载掩盖平台问题。
+	for i := 0; i < 20; i++ {
+		for _, directory := range []string{point, filepath.Dir(filepath.Dir(path)), filepath.Dir(path)} {
+			_, err = os.ReadDir(directory)
+			must(err)
+		}
+	}
+	until := time.Now().Add(5 * time.Second)
+	for {
+		diag := m.Diagnostics()
+		if diag.Available && diag.Active == 0 && diag.Activity == (GateActivity{}) {
+			t.Log("E04_DIRECTORY_LIFECYCLE_PASS repeated_walks=20 active=0")
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatalf("E04_DIRECTORY_LIFECYCLE_HOLD active=%d activity=%+v", diag.Active, diag.Activity)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	info, err := os.Stat(path)
 	must(err)
 	if info.Size() != entry.Size {
@@ -220,11 +240,34 @@ func TestRealMountAcceptance(t *testing.T) {
 	if _, err = dir.Readdirnames(1); err != nil {
 		t.Fatal(err)
 	}
-	if err = m.Refresh(ctx); !errors.Is(err, ErrBusy) {
-		t.Fatal("目录句柄没有阻止刷新", err)
+	if got := m.Diagnostics(); got.Activity.DirectoryHandles < 1 {
+		t.Fatalf("目录句柄分类缺失: %+v", got.Activity)
+	}
+	if err = m.Refresh(ctx); !errors.Is(err, ErrBusy) || m.Status().Published != snapshot.ID() {
+		t.Fatal("真实目录句柄没有阻止刷新或旧会话未保留", err)
+	}
+	if !bytes.Equal(read(), expected) {
+		t.Fatal("目录忙碌后旧会话不可读")
 	}
 	must(dir.Close())
-	must(waitDrain(m.Refresh))
+	if runtime.GOOS == "darwin" {
+		// 模拟已关闭真实 FD 但未到达 Releasedir 的目录引用。
+		// 保留计数，真实调用正常系统卸载；不注入假卸载成功。
+		oldGate := m.gate
+		release, ok := oldGate.acquire(gateDirectory)
+		if !ok {
+			t.Fatal("无法模拟残留目录引用")
+		}
+		defer release()
+		must(waitDrain(m.Refresh))
+		if oldGate.Activity().DirectoryHandles < 1 {
+			t.Fatal("旧目录引用被提前清零")
+		}
+		release()
+		t.Log("E04_FSKIT_DIRECTORY_DRAIN_PASS real_fd_busy=true old_snapshot_preserved=true residual_directory_refresh=true")
+	} else {
+		must(waitDrain(m.Refresh))
+	}
 	newStatus := m.Status()
 	if newStatus.State != "mounted" || newStatus.Published == snapshot.ID() || newStatus.Pending {
 		t.Fatal(newStatus)
