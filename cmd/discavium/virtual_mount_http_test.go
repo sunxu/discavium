@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -51,6 +52,22 @@ func TestVirtualMountHTTP(t *testing.T) {
 	request("POST", mountAPI+"/preview", `{"release_ids":[1]}`+strings.Repeat(" ", 1<<20), "1", 200)
 	request("POST", mountAPI+"/preview", `{"release_ids":[1]}`+strings.Repeat(" ", maxMountSelectionBytes), "1", 413)
 	request("POST", mountAPI+"/refresh", "{}"+strings.Repeat(" ", 1<<20), "1", 413)
+	// 真实十万长 ID 请求通过传输解码，但仍被当前生产容量拒绝。
+	largeIDs := make([]int64, 100000)
+	for i := range largeIDs {
+		largeIDs[i] = 9000000000000000000 + int64(i)
+	}
+	largeBody, err := json.Marshal(map[string]any{"release_ids": largeIDs})
+	if err != nil || len(largeBody) <= 1<<20 || len(largeBody) > maxMountSelectionBytes {
+		t.Fatal("十万 ID 请求体夹具无效", len(largeBody), err)
+	}
+	request("POST", mountAPI+"/preview", string(largeBody), "1", 400)
+	for i := 0; i < archive.MaxVirtualSnapshotReleases; i++ {
+		if _, err := s.CreateRelease(ctx, archive.Release{Title: fmt.Sprintf("overflow %d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	request("GET", mountAPI+"/selection", "", "", 400)
 	if strings.Contains(status.Body.String(), "\"files\"") || strings.Contains(status.Body.String(), "\"issues\"") {
 		t.Fatal("状态仍返回完整清单")
 	}
