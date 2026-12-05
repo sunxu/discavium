@@ -5,7 +5,7 @@ import { Button, Card, Input } from "./ui";
 import { Field, Status, Table } from "./common";
 
 type FieldEvidence = { field: string; source: TagField; target: string[]; state: string };
-type TrackEvidence = { source: TagSource; disc: number | null; track: number | null; track_id: number | null; title_state: string; state: string; observation_state: string };
+type TrackEvidence = { source: TagSource; disc: number | null; track: number | null; track_id: number | null; title_state: string; source_title: TagField; target_title: string | null; state: string; observation_state: string };
 type Candidate = { release: Release; fields: FieldEvidence[]; tracks: TrackEvidence[]; known_tracks: number; matched_tracks: number; structure_state: string };
 type Result = { query: string; candidates: Candidate[] };
 const states: Record<string, string> = { equal: "相同", different: "不同", ambiguous: "多值或冲突", unknown: "未知", position_equal: "位置相同", position_absent: "未见此位置", positions_equal: "已知位置一致", partial_or_unknown: "部分或未知", over_limit: "结构超限，未比较" };
@@ -39,7 +39,7 @@ export function LocalCandidates({ preview, openRelease, disabled }: { preview: T
         <summary>发行版 #{v.release.id} · {v.release.title} · {v.release.edition ?? "版本未知"} · {v.release.catalog_number ?? "目录号未知"} · {label(v.structure_state)}</summary>
         <Table headers={["字段", "原始标签", "本地值", "比较"]} rows={v.fields.map(f => [f.field, JSON.stringify(f.source.values), JSON.stringify(f.target), label(f.state)])} />
         <p className="my-2 text-sm">已知登记曲目 {v.structure_state === "over_limit" ? "未知（超限）" : v.known_tracks}；位置匹配 {v.matched_tracks}；不证明完整性。</p>
-        <Table headers={["成员/版本", "碟/轨", "目标曲目", "位置证据", "标题", "观察"]} rows={v.tracks.map(t => [t.source.archive_member_id + "/" + t.source.content_version_id, (t.disc ?? "未知") + "/" + (t.track ?? "未知"), t.track_id ?? "—", label(t.state), label(t.title_state), t.observation_state])} />
+        <Table headers={["成员/版本", "碟/轨", "目标曲目", "位置证据", "原始标题", "目标标题", "标题比较", "观察"]} rows={v.tracks.map(t => [t.source.archive_member_id + "/" + t.source.content_version_id, (t.disc ?? "未知") + "/" + (t.track ?? "未知"), t.track_id ?? "—", label(t.state), JSON.stringify(t.source_title.values), t.target_title ?? "未知", label(t.title_state), t.observation_state])} />
         <Button variant="outline" disabled={disabled} onClick={() => openRelease(v.release.id)}>查看已有发行版 #{v.release.id}</Button>
       </details>)}
     </>}
