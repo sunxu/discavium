@@ -1137,6 +1137,43 @@ async function run() {
 
 
 
+  // 正常启用/禁用走实际服务；外部查询结果仅由固定合成响应提供，不访问公网。
+  const mb = card(page, "MusicBrainz 外部文字查询");
+  await mb.getByText(/当前：已禁用/).waitFor();
+  await mb.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
+  page.once("dialog", dialog => dialog.dismiss());
+  await button(mb, "明确启用本次会话").click();
+  assert.equal((await api("/musicbrainz/status")).enabled, false);
+  page.once("dialog", dialog => dialog.accept());
+  await button(mb, "明确启用本次会话").click();
+  await mb.getByText(/当前：已启用/).waitFor();
+  const syntheticID = "11111111-1111-4111-8111-111111111111";
+  let externalRequests = 0;
+  await page.route("**/api/musicbrainz/search", async route => {
+    externalRequests++;
+    assert.deepEqual(route.request().postDataJSON(), { title: "Synthetic Album", artist: "", catalog: "", barcode: "", offset: 0 });
+    await route.fulfill({ json: { value: { count: 1, offset: 0, releases: [{ id: syntheticID, title: "Synthetic Album", date: "2020", country: "JP", "artist-credit": [], "label-info": [] }] }, fetched_at: "2026-01-01T00:00:00Z", cached: false } });
+  });
+  await page.route("**/api/musicbrainz/lookup", async route => {
+    externalRequests++;
+    assert.deepEqual(route.request().postDataJSON(), { id: syntheticID });
+    await route.fulfill({ json: { value: { id: syntheticID, title: "Synthetic Album", media: [{ position: 1, "track-count": 2, tracks: [{ id: "77777777-7777-4777-8777-777777777777", position: 1, number: "A1", title: "Synthetic Track", recording: { id: "22222222-2222-4222-8222-222222222222" } }] }] }, fetched_at: "2026-01-01T00:00:00Z", cached: true } });
+  });
+  assert.equal(externalRequests, 0);
+  await mb.getByLabel("外部专辑标题").fill("Synthetic Album");
+  await button(mb, "搜索 MusicBrainz").click();
+  await button(mb, "查看外部详情 " + syntheticID).click();
+  await mb.getByText("外部发行详情：Synthetic Album", { exact: true }).waitFor();
+  await mb.getByText(/仅证据，未采用/).waitFor();
+  assert.equal(externalRequests, 2);
+  assert.equal((await api("/releases")).length, 1);
+  await button(mb, "禁用并清除临时缓存").click();
+  await mb.getByText(/当前：已禁用/).waitFor();
+  assert.equal((await api("/musicbrainz/status")).cache_entries, 0);
+  assert.equal(await mb.getByText("外部发行详情：Synthetic Album", { exact: true }).count(), 0);
+  assert.deepEqual(snapshot(), before);
+  console.log("N03_QUERY_BROWSER_PASS explicit_opt_in=true synthetic_response=true detail=true no_import=true disabled=true source_unchanged=true");
+
   assert.deepEqual(pageErrors, []);
   await browser.close();
   browser = undefined;

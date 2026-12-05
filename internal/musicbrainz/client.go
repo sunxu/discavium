@@ -25,6 +25,7 @@ type ErrorKind string
 const (
 	Invalid     ErrorKind = "invalid"
 	Disabled    ErrorKind = "disabled"
+	Busy        ErrorKind = "busy"
 	Unavailable ErrorKind = "unavailable"
 	RateLimited ErrorKind = "rate_limited"
 	Permission  ErrorKind = "permission"

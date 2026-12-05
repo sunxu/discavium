@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sunxu/discavium/internal/archive"
+	"github.com/sunxu/discavium/internal/musicbrainz"
 	"github.com/sunxu/discavium/internal/virtualmount"
 )
 
@@ -311,6 +312,9 @@ func run(ctx context.Context, args []string) error {
 	})
 	registerArchiveRoutes(mux, s)
 	registerReleaseRoutes(mux, s)
+	externalSource := musicbrainz.NewService()
+	defer externalSource.Disable()
+	registerMusicBrainzRoutes(mux, externalSource)
 	mount := virtualmount.NewManager(s)
 	previews := new(virtualPreviewCache)
 	defer previews.clear()
