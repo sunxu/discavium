@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import type { Archive, FileEntry, Release } from "./api";
 import { Button, Card, Input } from "./ui";
-import { Field, Paged, Status, Table, useLoad } from "./common";
+import { Field, Paged, Status, useLoad } from "./common";
 import { ReleaseOperations, IdentityManagement } from "./release-operations";
 import { TagReviewWorkflow } from "./tag-review";
 import { MetadataPanel } from "./metadata-panel";
