@@ -164,6 +164,17 @@ DISCAVIUM_TEST_CAPACITY=1 DISCAVIUM_TEST_CAPACITY_SCALE=10000 CGO_ENABLED=0 go t
 DISCAVIUM_TEST_CAPACITY=1 DISCAVIUM_TEST_CAPACITY_SCALE=100000 CGO_ENABLED=0 go test -mod=readonly -count=1 -v -timeout 30m ./internal/archive -run '^TestVirtualCapacityBaseline$'
 ```
 
+2026-12-05 Owner 固定 HEAD 03289fe88350e2cdc63519fc0c8832004766fd91 的十万首专项 PASS（TestVirtualCapacityBaseline/scale100000=422.68 s，包423.238 s），PR #106 CI 47496129200 的 ubuntu-24.04、macos-15、windows-2025 全成功，已合并 main 46b2c9508dc6。隔离夹具 100000 tracks / 10000 releases / 100000 独立普通短合成 FLAC 源；setup=67320 ms；cold/warm/Validate=108659/105734/26944 ms；JSON 清单=29200146 B /45 ms；Heap GC 后前/持有双快照=22776904/281760288 B（非 RSS 峰值）；32 首完整虚拟读取=2 ms；单发行版标题修改后候选准备=103951 ms，recomputed/reused=10/99990；旧快照字节不变、旧候选拒绝发布、原件字节不变、超限/取消正确、句柄=0。相对万首 10000/1000/10000 实测，cold/warm/Validate/refresh 倍数=10.37/10.33/10.49/10.12，接近线性。此为短合成源、独立文件的完整 Store 快照路径验收，不代表独立 PCM 解码、真实 OS 挂载、真实媒体服务器或 BT 并行。
+
+**C1 CLOSED（有限 Store 容量证据）**：100000 首完整 Store 快照已通过；不再做更大 Store 微基准或声称全产品容量 CLOSED。局部修改虽仅重算 10 首，仍需完整候选准备约104秒；快照发布/刷新成本仍是全量量级。Heap 指标是 GC 后双快照 Go Heap，不是进程峰值 RSS；测试未同时构建真实 OS 目录树，也未验证真实文件大小/读取/PCM。不能直接把 281.8 MB 当生产内存预算。
+
+**C2 必须解决的实测产品接口差距**（当前生产仍100 release / 1000 track）：
+1. POST /api/virtual-mount/preview、GET /api/virtual-mount 和 mount 成功响应当前返回完整 files/issues；100k JSON 文件清单约29.2 MB。Web Contents 对完整数组一次性渲染，不能用于十万首；改为摘要+有界分页，复用现有 after/limit 风格，不全量 DOM。
+2. 当前 HTTP 显式 mountContext/WriteDeadline=2分钟；首挂载至少包含一次 108.659s Prepare（内部已 Validate）及 Manager.start 再次 26.944s Validate，基线合计约135.6s；Refresh 在 Prepare 后还显式 Validate 并在 start 再 Validate，粗略合计约162.5s，尚不含卸载/OS 启动开销。2分钟不够。先保持完整安全核验，按实测确定同步请求预算并回归取消/状态未知；若无法给出可靠同步上限，再提出最小有界异步方案，不先建任务平台。
+3. UI 发行选择硬限100；CLI --mount-release-ids 使用逗号参数且最多500；HTTP JSON body 1 MiB；服务普通 WriteTimeout=15s（显式 mountContext 当前覆盖为2分钟）。不能仅提高两个 Store 常量；应先明确 release count 分布、请求传输、分页和选择确认。
+4. 测试使用10000发行版（平均10轨）；100000单轨发行版是否属于首版必须支持的发行分布仍未确认。不可将10000测试夹具的发行版数量直接定为产品硬上限。Owner 需确认发行版数量范围后再调整 MaxVirtualSnapshotReleases、Web 选择及 CLI 输入限制。
+
+**C3**：十万真实挂载、目录枚举、边界/随机完整字节、独立 PCM、资源峰值、正常忙碌刷新/卸载、媒体服务器及 BT 并行仍是独立现场验收；不以 Store PASS 替代，不扫描/复制用户全库。下一步先完成 C2 接口和请求生命周期的最小方案，生产上限在 release count 决策前不变。
 C2：必要时复用现有分页约定为大目录清单提供有界查询和汇总、批量选择明确发行集合，避免全量 DOM；调整 CLI 挂载选择输入及请求大小/期限需依据测量、保持授权和错误恢复。不为规模另建通用任务平台；只有同步接口经测量确实不足才提出有限异步方案。C3：正式实挂 100000 个可用文件，完整枚举唯一性和数量、边界/随机采样实际字节及独立 PCM、资源、忙碌拒绝/旧快照/正常刷新卸载；记录 Linux/macOS/Windows 适用实挂结果及实际服务扫描。小规模真实用户曲库继续复用已有 PASS，大规模真实使用需另外授权；不复制用户全库，不将模拟目录树或共享一源基线当完整实挂。验收参数按测量及 Owner 决策确定；容量 100000 是硬目标，资源/时延阈值尚未确定。
 
 ## 6. 停止条件
