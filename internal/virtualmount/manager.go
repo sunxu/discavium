@@ -22,6 +22,9 @@ type Snapshot interface {
 	Validate(context.Context) error
 	Files() []archive.VirtualFile
 	Issues() []archive.VirtualIssue
+	FilesPage(after int64, limit int) []archive.VirtualFile
+	IssuesPage(after int64, limit int) []archive.VirtualIssue
+	Stats() archive.VirtualSnapshotStats
 	Open(context.Context, string) (*archive.VirtualTrack, error)
 }
 
@@ -55,8 +58,8 @@ type Status struct {
 	LastError   string                 `json:"last_error,omitempty"`
 	CheckNeeded bool                   `json:"check_needed"`
 	Closing     bool                   `json:"closing"`
-	Files       []archive.VirtualFile  `json:"files"`
-	Issues      []archive.VirtualIssue `json:"issues"`
+	FileCount   int                    `json:"file_count"`
+	IssueCount  int                    `json:"issue_count"`
 }
 
 type Manager struct {
@@ -101,7 +104,8 @@ func (m *Manager) Status() Status {
 	out.ReleaseIDs = slices.Clone(out.ReleaseIDs)
 	out.Closing = m.closing
 	if out.State == "mounted" && m.previous != nil {
-		out.Files, out.Issues = m.previous.Files(), m.previous.Issues()
+		stats := m.previous.Stats()
+		out.FileCount, out.IssueCount = stats.Ready, stats.Unavailable
 	}
 	if m.gate != nil {
 		out.Active = m.gate.Active()
@@ -109,6 +113,16 @@ func (m *Manager) Status() Status {
 	return out
 }
 
+func (m *Manager) FilesPage(after int64, limit int) ([]archive.VirtualFile, error) {
+	m.mu.Lock(); defer m.mu.Unlock(); m.reconcile()
+	if m.status.State != "mounted" || m.previous == nil { return nil, ErrState }
+	return m.previous.FilesPage(after, limit), nil
+}
+func (m *Manager) IssuesPage(after int64, limit int) ([]archive.VirtualIssue, error) {
+	m.mu.Lock(); defer m.mu.Unlock(); m.reconcile()
+	if m.status.State != "mounted" || m.previous == nil { return nil, ErrState }
+	return m.previous.IssuesPage(after, limit), nil
+}
 func (m *Manager) fail(err error) error {
 	m.status.LastError = err.Error()
 	return err
