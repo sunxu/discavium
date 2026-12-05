@@ -140,6 +140,10 @@ func suggestTagNumber(f TagField) TagNumber {
 
 // ArchiveTagSuggestions 读取明确选中的登记成员和版本，不写入实体或关联。
 func (s *Store) ArchiveTagSuggestions(ctx context.Context, archiveID int64, sources []TagSource) (ArchiveTagPreview, error) {
+	return readArchiveTagSuggestions(ctx, s.db, archiveID, sources)
+}
+
+func readArchiveTagSuggestions(ctx context.Context, db metadataReader, archiveID int64, sources []TagSource) (ArchiveTagPreview, error) {
 	out := ArchiveTagPreview{ArchiveID: archiveID, Fields: make(map[string]TagField), Tracks: []TrackTagSuggestion{}}
 	if archiveID <= 0 || len(sources) < 1 || len(sources) > 50 {
 		return out, ErrInvalidReleaseData
@@ -154,13 +158,13 @@ func (s *Store) ArchiveTagSuggestions(ctx context.Context, archiveID int64, sour
 		var allowed bool
 		var observation string
 		query := "SELECT EXISTS(SELECT 1 FROM archive_member m JOIN content_version v ON v.original_file_id=m.original_file_id WHERE m.id=? AND m.archive_id=? AND m.ended_at IS NULL AND v.id=?), CASE WHEN " + versionConflicted("?") + " THEN 'content_conflict' WHEN " + versionObserved("?") + " THEN 'observed_unverified' ELSE 'not_currently_observed' END"
-		if err := s.db.QueryRowContext(ctx, query, source.MemberID, archiveID, source.VersionID, source.VersionID, source.VersionID).Scan(&allowed, &observation); err != nil {
+		if err := db.QueryRowContext(ctx, query, source.MemberID, archiveID, source.VersionID, source.VersionID, source.VersionID).Scan(&allowed, &observation); err != nil {
 			return ArchiveTagPreview{}, err
 		}
 		if !allowed {
 			return ArchiveTagPreview{}, ErrReleaseConflict
 		}
-		v, err := s.VersionDetail(ctx, source.VersionID)
+		v, err := readVersionDetail(ctx, db, source.VersionID)
 		if err != nil {
 			return ArchiveTagPreview{}, err
 		}
