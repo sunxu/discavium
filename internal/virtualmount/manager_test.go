@@ -288,6 +288,10 @@ func TestMountLifecycleCancellationAndDirtyGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := b.session
+	summary, err := m.TryStatus()
+	if err != nil || summary.ReleaseCount != 1 || summary.ReleaseIDs != nil || len(m.Status().ReleaseIDs) != 1 {
+		t.Fatal("状态摘要泄露或丢失内部选择", summary, err)
+	}
 	m.MarkDirty()
 	if !m.Status().CheckNeeded {
 		t.Fatal("管理写入未标记")
@@ -324,7 +328,7 @@ func TestMountLifecycleCancellationAndDirtyGeneration(t *testing.T) {
 		t.Fatal("取消刷新破坏旧发布")
 	}
 	m.mu.Lock()
-	err := m.Refresh(ctx)
+	err = m.Refresh(ctx)
 	m.mu.Unlock()
 	if !errors.Is(err, ErrBusy) {
 		t.Fatal("并发刷新未立即拒绝", err)
@@ -337,5 +341,25 @@ func TestMountLifecycleCancellationAndDirtyGeneration(t *testing.T) {
 	}
 	if err := m.Unmount(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCanceledMountDoesNotReserve(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	b := new(fixtureBackend)
+	reservations := 0
+	m := New(func(context.Context, []int64) (Snapshot, error) {
+		cancel()
+		return fixtureSnapshot{id: "candidate"}, nil
+	}, func(_ context.Context, path string) (string, func() error, error) {
+		reservations++
+		return path, func() error { return nil }, nil
+	}, b)
+	if err := m.Mount(ctx, "fixture", []int64{1}); !errors.Is(err, context.Canceled) {
+		t.Fatal("取消未传播", err)
+	}
+	if reservations != 0 || b.starts != 0 || m.Status().State != "idle" {
+		t.Fatal("取消的首挂载占用路径或启动会话")
 	}
 }

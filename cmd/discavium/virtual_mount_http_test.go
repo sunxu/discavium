@@ -111,13 +111,27 @@ func TestVirtualMountHTTP(t *testing.T) {
 	}
 }
 
+type mountDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (w *mountDeadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	w.deadline = deadline
+	return nil
+}
+
 func TestMountOperationBudgetAndContention(t *testing.T) {
 	r := httptest.NewRequest("POST", mountAPI+"/refresh", strings.NewReader("{}"))
-	ctx, cancel := mountContext(httptest.NewRecorder(), r)
+	recorder := &mountDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	ctx, cancel := mountContext(recorder, r)
 	defer cancel()
 	deadline, ok := ctx.Deadline()
 	if !ok || time.Until(deadline) > mountWorkTimeout || time.Until(deadline) < mountWorkTimeout-time.Second {
 		t.Fatal("挂载工作预算错误")
+	}
+	if recorder.deadline.Sub(deadline) != 5*time.Second {
+		t.Fatal("响应写入余量错误", recorder.deadline, deadline)
 	}
 	parent, stop := context.WithCancel(context.Background())
 	r = r.WithContext(parent)
