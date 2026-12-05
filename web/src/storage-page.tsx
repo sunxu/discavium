@@ -65,6 +65,10 @@ export function StoragePage() {
         }
       }
     } finally {
+      // 已完成项从下一次选择移除；未知/失败保留，须核查持久任务后明确重试。
+      const completed = new Set(items.filter(v => v.state === "complete").map(v => v.path));
+      setSelectedRoots(old => old.filter(id => !registered.some(v => v.storageID === id && completed.has(v.path))));
+      setNewRoots(old => old.split(/\r?\n/).filter(v => !completed.has(v)).join("\n"));
       controller.current = null; setActive(null); setBatchActive(false); refresh();
     }
   }
@@ -110,7 +114,7 @@ export function StoragePage() {
       <Field label="新增授权根（每行一个绝对路径）"><textarea className="w-full rounded-md border border-border p-2" rows={3} value={newRoots} disabled={batchActive || active !== null} onChange={e => setNewRoots(e.target.value)} /></Field>
       <div className="my-2 flex gap-2"><Button disabled={batchActive || active !== null || abandoning !== null || (!selectedRoots.length && !newRoots.trim())} onClick={() => void scanBatch()}>确认多根顺序扫描</Button>{batchActive && <Button variant="outline" onClick={() => controller.current?.abort()}>停止后续扫描</Button>}</div>
       {batch.length > 0 && <Table headers={["根目录", "结果", "任务 ID", "观察", "未变化", "新观察", "错误"]} rows={batch.map(v => [v.path, ({ waiting: "待执行", complete: "完成", failed: "未完成或拒绝", unknown: "结果未知" })[v.state], v.result?.scan_id ?? "—", v.result?.observed ?? "—", v.result?.unchanged ?? "—", v.result?.new_observations ?? "—", v.error ?? "—"])} />}
-      <p className="text-sm text-muted-foreground">重试前刷新存储及任务记录；明确选择未完成或需重扫的根。已提交观察不会回滚，不将未完成当缺失。页面结果不作为服务端任务凭据。</p>
+      <p className="text-sm text-muted-foreground">已完成根从下一次选择移除。重试前刷新存储及任务记录；明确选择未完成或需重扫的根。已提交观察不会回滚，不将未完成当缺失。页面结果不作为服务端任务凭据。</p>
     </Card>
     <Card title="扫描任务与错误">
       <Paged<Scan> key={revision} path="/scans" id={v => v.id} headers={["任务", "存储", "状态", "开始时间", "结束时间", "错误", "操作"]} cells={v => [v.id, v.storage_id, v.state, v.started_at, v.finished_at ?? "—", v.error ?? "", v.state === "running" ? <Button variant="outline" disabled={abandoning !== null || active !== null || batchActive} onClick={() => void abandon(v.id)}>终止任务 #{v.id}</Button> : "—"]} />
