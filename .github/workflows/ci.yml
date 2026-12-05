@@ -83,7 +83,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.11'
-          cache: false
+          # 日常 CI 复用按平台、Go 版本及模块锁隔离的依赖和编译缓存。
+          # 手动交付候选仍禁用 Go 缓存，保留原冷构建及完整验收口径。
+          cache: ${{ github.event_name != 'workflow_dispatch' }}
+          cache-dependency-path: |
+            go.mod
+            go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
