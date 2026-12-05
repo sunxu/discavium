@@ -65,3 +65,11 @@ Owner 手动 workflow_dispatch main，run 47542171601，固定实际构建提交
 独立核查：外层 SHA-256 与 GitHub digest 一致，ZIP CRC 全部通过，拒绝重复（含大小写冲突）、路径越界、符号链接/异常类型及超限；清单与所有普通文件集合一致；二进制实际大小/SHA-256、go version -m 实际模块、GOOS/GOARCH/CGO=0、vcs.revision、modified=false 及 file 格式一致；LICENSE 与标准仓库 blob 1a71cb64397535482ff19542d1093c0d4a6442d0 一致，安装说明 blob aa113b583af671a2b806d612ef5c7fbb5ed319ab 一致。Windows 两个仓库文本仅 CRLF 转换（LICENSE 131处、安装说明50处），归一换行后字节一致，保留原包未重打包；各第三方许可文件按包内原字节核 SHA-256，不归一。三包共享第三方文件哈希全部相同；与 #134 原始许可证据同路径可比文件分别28/25/26个逐字节相等；新工具链标准库许可及额外子包通知以本次真实包为准。Vite bundle 报告6项版本与许可标识匹配，8个 Web 包含 Tailwind CSS/Vite 补充；每个已列模块/组件均有非空许可正文，THIRD_PARTY_NOTICES.md 包含各版本。未执行下载二进制；原生运行证据来自上述固定 CI。FINAL_CANDIDATE_PASS all=3 cross_platform_shared_notices_equal=true。
 
 有限最终候选包完整性、许可清单与安全扫描专项 PASS/CLOSED；并非全面法律/安全审计、签名认证、生产实际使用或新构建 macOS FSKit 实挂。首版工程有限 CLOSED，候选已可供 Owner 裁决。归档文档更新会改变 main，不改变本次固定候选的二进制或证据，不机械重建；如果决定改变代码、发行包内容或版本构建契约，需对最终实际产物重新核验。正式版本号、分发范围、签名/公证及公开 Release 仍未授权，不创建 tag，不自动部署、重启或扫描生产库。
+
+### 首个公开预览版发布（2026-12-06 北京时间，CLOSED）
+
+Owner 明确确认 v0.1.0-beta.1、GitHub Pre-release、PolyForm Noncommercial 1.0.0、原三个已验收 ZIP、macOS ARM64 有限实际使用/Linux 与 Windows AMD64 工程预览、本次不签名或公证并披露；V09 不启动。#140 轻量 CI 47542898441 成功（test skipped），合并 dacd9fb07e689c2070b1f407ba8a1bf172c1e8d8；归档不改变发行基线。Owner 运行发布脚本，VERIFIED 3、REMOTE_ASSET_SHA256_PASS 4（草稿和发布后两次）、RELEASE_PUBLISHED_PASS；不归档私人路径。
+
+独立通过 GitHub API GET releases/tags/v0.1.0-beta.1 与 git/ref/tags/v0.1.0-beta.1 核对：[v0.1.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.1.0-beta.1)，ID 470481396，published_at=2026-12-05T16:41:59Z，draft=false，prerelease=true，tag object type=commit、sha=9238c65c52a2601291ba15ef7063a19131fe8842。实际附件均 state=uploaded，三个 ZIP bytes/sha256 与上方固定候选完全一致，仅修改分发文件名为 discavium-<os>-<arch>-v0.1.0-beta.1.zip；SHA256SUMS.txt bytes=321、sha256=fea16cc6e172d4809cc24af837a2282049ebc4ad8dba6fc596f2fffd93d8a75c。未重编译、未重打包、未修改 tag 或 Release。公开发行附件已取代临时 CI artifact 作为下载入口。
+
+发布专项 PASS/CLOSED，首版有限工程及有限交付 CLOSED；并非稳定版、全平台完整现场验收、全面合规/安全审计或签名身份认证。保留新候选 macOS FSKit 实挂未验、实际多碟/副本/离线/移动、生产规模恢复及其他系统完整支持边界；后续实际使用按授权补验，发现具体缺陷再最小修复。生产部署、重启、扩大扫描授权及 V09 仍未获批准。历史准备阶段 HOLD 由本记录覆盖；后续不重跑已验收候选或改动既有发行。
