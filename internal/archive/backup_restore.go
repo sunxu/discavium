@@ -33,14 +33,21 @@ func checkBackupSchema(ctx context.Context, db *sql.DB) (int, error) {
 	return checkMigrationRecords(ctx, db)
 }
 
+// E01 首个正式备份格式从迁移 024 开始；之后只接受程序内已知的完整迁移链。
+const minBackupSchemaVersion = 24
+
+func compatibleBackupVersion(version int) bool {
+	return version >= minBackupSchemaVersion && version <= len(schemaMigrations())
+}
+
 func checkMigrationRecords(ctx context.Context, db *sql.DB) (int, error) {
 	scripts := schemaMigrations()
 	var err error
-	var count int
-	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil || count != len(scripts) {
-		return 0, errors.Join(errors.New("仅支持当前完整迁移版本"), err)
+	var version, count int
+	if err = db.QueryRowContext(ctx, "SELECT coalesce(max(version),0),count(*) FROM schema_migrations").Scan(&version, &count); err != nil || count != version || !compatibleBackupVersion(version) {
+		return 0, errors.Join(errors.New("不支持的备份迁移版本"), err)
 	}
-	for i, script := range scripts {
+	for i, script := range scripts[:version] {
 		var checksum string
 		sum := sha256.Sum256([]byte(script))
 		if err = db.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE version=?", i+1).Scan(&checksum); err != nil || checksum != hex.EncodeToString(sum[:]) {
@@ -113,7 +120,7 @@ func openVerifiedBackup(ctx context.Context, dir string) (BackupManifest, *sql.D
 	}
 	_, dateErr := time.Parse(time.RFC3339Nano, m.CreatedAt)
 	sum, sumErr := hex.DecodeString(m.DatabaseSHA256)
-	if m.FormatVersion != 1 || m.SchemaVersion != len(schemaMigrations()) || m.DatabaseBytes <= 0 || dateErr != nil || sumErr != nil || len(sum) != 32 {
+	if m.FormatVersion != 1 || !compatibleBackupVersion(m.SchemaVersion) || m.DatabaseBytes <= 0 || dateErr != nil || sumErr != nil || len(sum) != 32 {
 		return m, nil, errors.New("备份格式、版本或清单字段不兼容")
 	}
 	path = filepath.Join(dir, "discavium.db")
@@ -277,6 +284,9 @@ func prepareRestoredDatabase(ctx context.Context, path, stage string) error {
 		return err
 	}
 	if _, err = db.ExecContext(ctx, "PRAGMA foreign_keys=ON"); err != nil {
+		return err
+	}
+	if err = applyMigrations(ctx, db); err != nil {
 		return err
 	}
 	tx, err := db.BeginTx(ctx, nil)

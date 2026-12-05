@@ -67,7 +67,7 @@ func TestOnlineBackup(t *testing.T) {
 	close(stop)
 	check(t, <-done)
 	check(t, err)
-	if manifest.FormatVersion != 1 || manifest.SchemaVersion != 24 || manifest.DatabaseBytes <= 0 {
+	if manifest.FormatVersion != 1 || manifest.SchemaVersion != len(schemaMigrations()) || manifest.DatabaseBytes <= 0 {
 		t.Fatal(manifest)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
