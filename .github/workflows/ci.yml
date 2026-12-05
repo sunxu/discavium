@@ -161,7 +161,16 @@ jobs:
             return "$rc"
           }
           go env GOOS GOARCH CGO_ENABLED
-          timed go_test go test -mod=readonly -count=1 -v ./...
+          # 仅 PR 的非 Linux job 复用 Linux 已覆盖的确定性业务逻辑验收。
+          # 明确白名单，默认所有新增测试、main push 和手动交付均完整执行。
+          common_logic='^(TestMetadataBatchList|TestMetadataBatchNumbers|TestMountReleaseSelection|TestPublicVirtualCapacityBoundary)$'
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$RUNNER_OS" != Linux ]; then
+            echo "CI_TEST_TIER platform=$RUNNER_OS mode=native-pr common_logic=linux excluded=$common_logic"
+            timed go_test go test -mod=readonly -count=1 -v -skip "$common_logic" ./...
+          else
+            echo "CI_TEST_TIER platform=$RUNNER_OS mode=full"
+            timed go_test go test -mod=readonly -count=1 -v ./...
+          fi
           timed go_vet go vet -mod=readonly ./...
           git status --short --untracked-files=all
           test -z "$(git status --porcelain --untracked-files=all)"
