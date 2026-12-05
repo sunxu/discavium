@@ -30,7 +30,7 @@ type fixtureSession struct {
 	directoryByOS bool
 }
 
-func (s *fixtureSession) Done() <-chan struct{} { return s.done }
+func (s *fixtureSession) Done() <-chan struct{}    { return s.done }
 func (s *fixtureSession) directoryDrainByOS() bool { return s.directoryByOS }
 func (s *fixtureSession) Unmount(context.Context) error {
 	s.stops++
