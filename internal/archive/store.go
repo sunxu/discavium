@@ -89,6 +89,10 @@ var migration23 string
 //go:embed 024.sql
 var migration24 string
 
+func schemaMigrations() []string {
+	return []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8, migration9, migration10, migration11, migration12, migration13, migration14, migration15, migration16, migration17, migration18, migration19, migration20, migration21, migration22, migration23, migration24}
+}
+
 type Store struct {
 	db      *sql.DB
 	dataDir string
@@ -140,7 +144,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		tx.Rollback()
 		return fail(err)
 	}
-	migrations := []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8, migration9, migration10, migration11, migration12, migration13, migration14, migration15, migration16, migration17, migration18, migration19, migration20, migration21, migration22, migration23, migration24}
+	migrations := schemaMigrations()
 	var maxVersion, count int
 	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(version),0),count(*) FROM schema_migrations").Scan(&maxVersion, &count); err != nil || maxVersion < 0 || maxVersion > len(migrations) || count != maxVersion {
 		tx.Rollback()
