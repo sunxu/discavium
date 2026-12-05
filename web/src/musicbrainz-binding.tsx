@@ -48,7 +48,12 @@ export function MusicBrainzBindingPanel({ releaseID, candidate, onChange }: { re
   const [notice, setNotice] = useState("");
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
-  useEffect(() => { if (candidate && !pending && !active.current) { setMBID(candidate); setPreview(undefined); } }, [candidate, pending]);
+  const appliedCandidate = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (candidate && candidate !== appliedCandidate.current && !pending && !busy) {
+      appliedCandidate.current = candidate; setMBID(candidate); setPreview(undefined);
+    }
+  }, [candidate, pending, busy]);
   async function perform(task: (signal: AbortSignal) => Promise<void>) {
     if (active.current) return;
     const c = new AbortController(); active.current = c; setBusy(true); setError(""); setNotice("");
