@@ -31,6 +31,7 @@ func TestVirtualMountHTTP(t *testing.T) {
 	registerVirtualMountRoutes(mux, s, manager, previews)
 	registerCoverRoutes(mux, s)
 	registerSystemRoutes(mux, s, manager, 18590)
+	registerBackupRoutes(mux, s, ctx)
 	h := localAPIHandler(markMountChanges(mux, manager, previews), "127.0.0.1:18590", "localhost:18590")
 	request := func(method, path, body, header string, want int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -101,6 +102,9 @@ func TestVirtualMountHTTP(t *testing.T) {
 	request("POST", "/api/releases/1/cover/preview", "null", "1", 400)
 	request("POST", "/api/release-tracks/1/cover/preview", "null", "1", 400)
 	request("POST", "/api/system/config/validate", "null", "1", 400)
+	request("POST", backupAPI, "{}", "1", 200)
+	request("POST", backupAPI+"/verify", "null", "1", 400)
+	request("POST", backupAPI+"/restore", "null", "1", 400)
 	if previews.get(body.SnapshotID) != old {
 		t.Fatal("只读封面预览使虚拟快照失效")
 	}
