@@ -2,8 +2,13 @@ package archive
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -90,4 +95,93 @@ func TestIsolatedBackupRestore(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatal("失败恢复残留或修改有效目录", entries)
 	}
+}
+
+func TestBackupMigrationMismatch(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	dir, m, err := s.CreateBackup(ctx)
+	check(t, err)
+	path := filepath.Join(dir, "discavium.db")
+	db, err := sql.Open("sqlite", backupURI(path, "rw"))
+	check(t, err)
+	_, err = db.ExecContext(ctx, "UPDATE schema_migrations SET checksum='wrong' WHERE version=1")
+	check(t, err)
+	check(t, db.Close())
+	body, err := os.ReadFile(path)
+	check(t, err)
+	sum := sha256.Sum256(body)
+	m.DatabaseBytes, m.DatabaseSHA256 = int64(len(body)), hex.EncodeToString(sum[:])
+	raw, err := json.Marshal(m)
+	check(t, err)
+	check(t, os.WriteFile(filepath.Join(dir, "manifest.json"), raw, 0600))
+	if _, err = VerifyBackup(ctx, dir); err == nil {
+		t.Fatal("字节校验匹配但迁移不兼容的备份通过验证")
+	}
+	parent := t.TempDir()
+	if _, err = RestoreBackup(ctx, dir, parent); err == nil {
+		t.Fatal("不兼容备份恢复成功")
+	}
+	entries, err := os.ReadDir(parent)
+	check(t, err)
+	if len(entries) != 0 {
+		t.Fatal("不兼容备份留下恢复文件")
+	}
+}
+
+func TestBackupMountReservation(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	base, err := CanonicalDir(t.TempDir())
+	check(t, err)
+	mount := filepath.Join(base, "mount")
+	if runtime.GOOS != "windows" {
+		check(t, os.Mkdir(mount, 0700))
+	}
+	_, release, err := s.ReserveVirtualMount(ctx, mount)
+	check(t, err)
+	dir, _, err := s.CreateBackup(ctx)
+	check(t, err)
+	if runtime.GOOS == "windows" {
+		check(t, os.Mkdir(mount, 0700))
+	}
+	occupied := filepath.Join(mount, "occupied")
+	check(t, os.WriteFile(occupied, []byte("keep"), 0600))
+	parent := t.TempDir()
+	if _, err = RestoreBackup(ctx, dir, parent); err == nil {
+		t.Fatal("旧挂载状态不明仍恢复")
+	}
+	entries, err := os.ReadDir(parent)
+	check(t, err)
+	if len(entries) != 0 {
+		t.Fatal("失败恢复留下文件")
+	}
+	body, err := os.ReadFile(occupied)
+	check(t, err)
+	if string(body) != "keep" {
+		t.Fatal("挂载现场被修改")
+	}
+	check(t, os.Remove(occupied))
+	if runtime.GOOS == "windows" {
+		check(t, os.Remove(mount))
+	}
+	target, err := RestoreBackup(ctx, dir, parent)
+	check(t, err)
+	r, err := Open(ctx, target)
+	check(t, err)
+	defer r.Close()
+	var n int
+	check(t, r.db.QueryRow("SELECT count(*) FROM virtual_mount_reservation").Scan(&n))
+	if n != 0 {
+		t.Fatal("恢复旧挂载会话")
+	}
+	check(t, s.db.QueryRow("SELECT count(*) FROM virtual_mount_reservation").Scan(&n))
+	if n != 1 {
+		t.Fatal("恢复解除原库安全栅栏")
+	}
+	check(t, release())
 }
