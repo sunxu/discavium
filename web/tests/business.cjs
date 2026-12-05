@@ -881,6 +881,86 @@ async function run() {
   assert.deepEqual(batchSourceSnapshot(), batchBefore);
   assert.deepEqual(snapshot(), before);
   console.log("N01_MULTI_ARCHIVE_BROWSER_PASS explicit_queue=true duplicate_excluded=true partial_rejection=true lost_ack_replay=true successful_items_skipped=true source_unchanged=true");
+  // 两个既有根、一个拒绝根及一个新增根，复用真实扫描端点。
+  const multiRoot = path.join(tmp, "multi-root-original");
+  fs.mkdirSync(multiRoot);
+  fs.writeFileSync(path.join(multiRoot, "extra.log"), "new root");
+  const scanRoots = await api("/storages");
+  const registeredScanRoots = scanRoots.filter(v => v.root_path === atomicRoot || v.root_path === batchRoot);
+  assert.equal(registeredScanRoots.length, 2);
+  await button(page, "存储管理").click();
+  const multiScanPanel = card(page, "多根顺序扫描");
+  for (const v of registeredScanRoots) await multiScanPanel.getByLabel("批量扫描存储 #" + v.id, { exact: true }).check();
+  const missingScanRoot = path.join(tmp, "nonexistent-scan-root");
+  await multiScanPanel.getByLabel("新增授权根（每行一个绝对路径）").fill(missingScanRoot + "\n" + multiRoot);
+  const scanRequests = [];
+  let activeScanRequests = 0, maxActiveScanRequests = 0;
+  const scanURL = /\/api\/storages\/(?:\d+\/)?scan$/;
+  await page.route(scanURL, async route => {
+    activeScanRequests++;
+    maxActiveScanRequests = Math.max(activeScanRequests, maxActiveScanRequests);
+    scanRequests.push(route.request().url());
+    try {
+      const response = await route.fetch();
+      await route.fulfill({ response });
+    } finally { activeScanRequests--; }
+  });
+  page.once("dialog", dialog => dialog.dismiss());
+  await button(multiScanPanel, "确认多根顺序扫描").click();
+  assert.equal(scanRequests.length, 0);
+  page.once("dialog", dialog => dialog.accept());
+  await button(multiScanPanel, "确认多根顺序扫描").click();
+  await multiScanPanel.getByRole("row").filter({ hasText: missingScanRoot }).getByText("未完成或拒绝", { exact: true }).waitFor();
+  await multiScanPanel.getByRole("row").filter({ hasText: multiRoot }).getByText("完成", { exact: true }).waitFor();
+  assert.equal(scanRequests.length, 4);
+  assert.equal(maxActiveScanRequests, 1);
+  assert.deepEqual(scanRequests.slice(0, 2), registeredScanRoots.map(v => origin + "/api/storages/" + v.id + "/scan"));
+  assert.equal((await api("/storages")).filter(v => v.root_path === multiRoot).length, 1);
+  assert.equal((await api("/storages")).filter(v => v.root_path === missingScanRoot).length, 0);
+  for (const v of registeredScanRoots) {
+    await multiScanPanel.getByRole("row").filter({ hasText: v.root_path }).getByText("完成", { exact: true }).last().waitFor();
+  }
+  await page.unroute(scanURL);
+  assert.deepEqual(atomicSnapshot(), atomicBefore);
+  assert.deepEqual(batchSourceSnapshot(), batchBefore);
+  assert.equal(fs.readFileSync(path.join(multiRoot, "extra.log"), "utf8"), "new root");
+  assert.deepEqual(snapshot(), before);
+  console.log("N01_MULTI_ROOT_SCAN_BROWSER_PASS explicit_authorization=true sequential=true rejected_root_continues=true existing_roots=true new_root=true source_unchanged=true");
+  // 丢失扫描响应后不启动后续根；明确核对既有任务再选剩余根。
+  const scanRecoveryRoot = path.join(tmp, "scan-recovery-original");
+  fs.mkdirSync(scanRecoveryRoot);
+  fs.writeFileSync(path.join(scanRecoveryRoot, "pending.log"), "pending");
+  await multiScanPanel.getByLabel("新增授权根（每行一个绝对路径）").fill(scanRecoveryRoot);
+  const retryStorage = registeredScanRoots[0];
+  await multiScanPanel.getByLabel("批量扫描存储 #" + retryStorage.id, { exact: true }).check();
+  const recoveryRequests = [];
+  let lostScanID;
+  await page.route(scanURL, async route => {
+    recoveryRequests.push(route.request().url());
+    const res = await route.fetch();
+    assert.equal(res.status(), 200);
+    lostScanID = (await res.json()).result.scan_id;
+    await route.abort();
+  });
+  page.once("dialog", dialog => dialog.accept());
+  await button(multiScanPanel, "确认多根顺序扫描").click();
+  await multiScanPanel.getByRole("row").filter({ hasText: retryStorage.root_path }).getByText("结果未知", { exact: true }).waitFor();
+  await eventually(async () => !(await button(multiScanPanel, "确认多根顺序扫描").isDisabled()), "多根未知结果暂停");
+  assert.equal(recoveryRequests.length, 1);
+  assert.ok(lostScanID > 0);
+  assert.ok((await api("/scans")).some(v => v.id === lostScanID && v.state === "complete"));
+  assert.equal((await api("/storages")).some(v => v.root_path === scanRecoveryRoot), false);
+  await multiScanPanel.getByRole("row").filter({ hasText: scanRecoveryRoot }).getByText("待执行", { exact: true }).waitFor();
+  await page.unroute(scanURL);
+  await multiScanPanel.getByLabel("批量扫描存储 #" + retryStorage.id, { exact: true }).uncheck();
+  page.once("dialog", dialog => dialog.accept());
+  await button(multiScanPanel, "确认多根顺序扫描").click();
+  await multiScanPanel.getByRole("row").filter({ hasText: scanRecoveryRoot }).getByText("完成", { exact: true }).waitFor();
+  assert.equal(fs.readFileSync(path.join(scanRecoveryRoot, "pending.log"), "utf8"), "pending");
+  assert.deepEqual(snapshot(), before);
+  console.log("N01_MULTI_ROOT_RECOVERY_BROWSER_PASS lost_ack_pauses=true persistent_task=true remaining_explicit=true source_unchanged=true");
+
+
   assert.deepEqual(pageErrors, []);
   await browser.close();
   browser = undefined;
