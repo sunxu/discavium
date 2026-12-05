@@ -2,6 +2,7 @@ package archive
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -17,28 +18,65 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 	if os.Getenv("DISCAVIUM_TEST_CAPACITY") != "1" {
 		t.Skip("显式启用容量基线")
 	}
-	for _, count := range []int{100, 1000} {
-		t.Run(fmt.Sprint(count), func(t *testing.T) {
+	type scenario struct {
+		name    string
+		count   int
+		sources int
+	}
+	cases := []scenario{{"100", 100, 1}, {"1000", 1000, 1}}
+	detail := os.Getenv("DISCAVIUM_TEST_CAPACITY_DETAIL") == "1"
+	if detail {
+		cases = []scenario{{"shared", 1000, 1}, {"independent", 1000, 1000}}
+	}
+	for _, scenario := range cases {
+		t.Run(scenario.name, func(t *testing.T) {
+			count := scenario.count
 			ctx := context.Background()
 			root, data := t.TempDir(), t.TempDir()
 			raw := tagFixture(t, []string{"TITLE=baseline", "ALBUM=source"})
-			check(t, os.WriteFile(filepath.Join(root, "track.flac"), raw, 0600))
+			for i := 0; i < scenario.sources; i++ {
+				check(t, os.WriteFile(filepath.Join(root, fmt.Sprintf("track-%05d.flac", i)), raw, 0600))
+			}
 			s, err := Open(ctx, data)
 			check(t, err)
 			defer s.Close()
 			_, err = s.Scan(ctx, root, false)
 			check(t, err)
-			files, err := s.List(ctx, 0, 100)
-			check(t, err)
-			if len(files) != 1 {
+			var files []Entry
+			for after := int64(0); ; {
+				page, err := s.List(ctx, after, 500)
+				check(t, err)
+				files = append(files, page...)
+				if len(page) < 500 {
+					break
+				}
+				after = page[len(page)-1].ID
+			}
+			if len(files) != scenario.sources {
 				t.Fatal("合成来源数量异常")
 			}
 			g, err := s.CreateGroup(ctx, "capacity fixture")
 			check(t, err)
-			check(t, s.AddMember(ctx, g.ID, files[0].OriginalFileID))
-			members, err := s.Members(ctx, g.ID, 0, 100)
-			check(t, err)
-			if len(members) != 1 {
+			for start := 0; start < len(files); start += 500 {
+				ids := make([]int64, 0, 500)
+				for _, f := range files[start:min(start+500, len(files))] {
+					ids = append(ids, f.OriginalFileID)
+				}
+				check(t, s.AddMembers(ctx, g.ID, ids))
+			}
+			memberIDs := make(map[int64]int64)
+			for after := int64(0); ; {
+				page, err := s.Members(ctx, g.ID, after, 500)
+				check(t, err)
+				for _, m := range page {
+					memberIDs[m.OriginalFileID] = m.ID
+				}
+				if len(page) < 500 {
+					break
+				}
+				after = page[len(page)-1].ID
+			}
+			if len(memberIDs) != scenario.sources {
 				t.Fatal("合成成员数量异常")
 			}
 			ids := make([]int64, 0, count/10)
@@ -54,7 +92,8 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 					title := fmt.Sprintf("Track %02d", j)
 					track, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Title: &title})
 					check(t, err)
-					_, err = s.ConfirmTrackAsset(ctx, track.ID, ar, members[0].ID, files[0].VersionID)
+					f := files[(i*10+j)%len(files)]
+					_, err = s.ConfirmTrackAsset(ctx, track.ID, ar, memberIDs[f.OriginalFileID], f.VersionID)
 					check(t, err)
 				}
 			}
@@ -82,7 +121,7 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 			jsonTime := time.Since(start)
 			runtime.GC()
 			runtime.ReadMemStats(&after)
-			t.Logf("CAPACITY_STORE_BASELINE tracks=%d releases=%d sources=1 cold_ms=%d warm_ms=%d validate_ms=%d json_ms=%d json_bytes=%d heap_before_bytes=%d heap_two_snapshots_bytes=%d", count, len(ids), coldTime.Milliseconds(), warmTime.Milliseconds(), validateTime.Milliseconds(), jsonTime.Milliseconds(), len(body), before.HeapAlloc, after.HeapAlloc)
+			t.Logf("CAPACITY_STORE_BASELINE tracks=%d releases=%d sources=%d cold_ms=%d warm_ms=%d validate_ms=%d json_ms=%d json_bytes=%d heap_before_bytes=%d heap_two_snapshots_bytes=%d", count, len(ids), scenario.sources, coldTime.Milliseconds(), warmTime.Milliseconds(), validateTime.Milliseconds(), jsonTime.Milliseconds(), len(body), before.HeapAlloc, after.HeapAlloc)
 			runtime.KeepAlive(cold)
 			runtime.KeepAlive(warm)
 			for _, i := range []int{0, count / 2, count - 1} {
@@ -97,6 +136,60 @@ func TestVirtualCapacityBaseline(t *testing.T) {
 			if warm.ResourceStats().ActiveHandles != 0 {
 				t.Fatal("句柄未释放")
 			}
+			if detail {
+				measureCapacityPhases(t, ctx, s, warm, scenario.sources)
+			}
 		})
 	}
+}
+
+// 独立诊断调用复用正式路径，不修改生产实现。前三个时间为同一轮
+// 暖属性计划、投影及属性准备的分段时间；后续为另外的对照探针，
+// 与前三段重叠，不相加为快照总耗时。
+func measureCapacityPhases(t *testing.T, ctx context.Context, s *Store, snap *VirtualSnapshot, sources int) {
+	t.Helper()
+	var planTime, projectionTime, attrTime, siteTime, metadataTime, coverTime time.Duration
+	files := snap.Files()
+	for _, f := range files {
+		start := time.Now()
+		p, err := s.virtualPlan(ctx, f.TrackID)
+		planTime += time.Since(start)
+		check(t, err)
+		start = time.Now()
+		state, _, err := snapshotStateFor(f.TrackID, p, nil, s.virtualConfig.Naming)
+		projectionTime += time.Since(start)
+		check(t, err)
+		start = time.Now()
+		attr, err := s.prepareVirtualAttribute(ctx, p)
+		attrTime += time.Since(start)
+		check(t, err)
+		if state.Path != f.Path || state.Dependency != f.Dependency || attr.Dependency != f.Dependency || !attr.Reused || attr.Layout.Size != f.Size {
+			t.Fatal("分段诊断与已发布候选不一致")
+		}
+
+		start = time.Now()
+		observed, err := s.openVerifiedObservation(ctx, p.ref.LocationID)
+		check(t, err)
+		stable := observed.source == p.observed && virtualObservationStable(observed)
+		observed.close()
+		siteTime += time.Since(start)
+		if !stable {
+			t.Fatal("来源观察不一致")
+		}
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	check(t, err)
+	defer tx.Rollback()
+	for _, f := range files {
+		start := time.Now()
+		_, err = readEffectiveMetadata(ctx, tx, "track", f.TrackID)
+		metadataTime += time.Since(start)
+		check(t, err)
+		start = time.Now()
+		_, err = readCoverView(ctx, tx, "track", f.TrackID)
+		coverTime += time.Since(start)
+		check(t, err)
+	}
+	check(t, tx.Commit())
+	t.Logf("CAPACITY_PHASE_PROFILE tracks=%d sources=%d plan_ms=%d projection_ms=%d warm_attr_ms=%d site_probe_ms=%d metadata_probe_ms=%d cover_probe_ms=%d", len(files), sources, planTime.Milliseconds(), projectionTime.Milliseconds(), attrTime.Milliseconds(), siteTime.Milliseconds(), metadataTime.Milliseconds(), coverTime.Milliseconds())
 }
