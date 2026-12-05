@@ -52,8 +52,10 @@ func (s *Store) CreateBackup(ctx context.Context) (string, BackupManifest, error
 		return "", manifest, errors.Join(errors.New("管理目录身份不明"), err)
 	}
 	source := filepath.Join(dir, "discavium.db")
-	if err = checkManagementFile(source); err != nil {
-		return "", manifest, err
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		if err = checkManagementFile(source + suffix); err != nil {
+			return "", manifest, err
+		}
 	}
 	stage, err := os.MkdirTemp(dir, "backup-")
 	if err != nil {
@@ -160,25 +162,13 @@ func validateBackupDatabase(ctx context.Context, path string) (int, error) {
 	}
 	db.SetMaxOpenConns(1)
 	defer db.Close()
-	var mode, integrity string
+	var mode string
 	if err = db.QueryRowContext(ctx, "PRAGMA journal_mode=DELETE").Scan(&mode); err != nil || mode != "delete" {
 		return 0, fmt.Errorf("备份日志模式异常 %s: %v", mode, err)
 	}
-	if err = db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
-		return 0, fmt.Errorf("备份完整性异常: %v", err)
-	}
-	rows, err := db.QueryContext(ctx, "PRAGMA foreign_key_check")
+	version, err := checkBackupSchema(ctx, db)
 	if err != nil {
 		return 0, err
-	}
-	hasViolation := rows.Next()
-	err = errors.Join(rows.Err(), rows.Close())
-	if err != nil || hasViolation {
-		return 0, errors.Join(errors.New("备份外键检查异常"), err)
-	}
-	var version, count int
-	if err = db.QueryRowContext(ctx, "SELECT coalesce(max(version),0),count(*) FROM schema_migrations").Scan(&version, &count); err != nil || version < 1 || version != count {
-		return 0, fmt.Errorf("备份迁移记录异常: %v", err)
 	}
 	if err = db.Close(); err != nil {
 		return 0, err
