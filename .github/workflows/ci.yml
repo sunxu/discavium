@@ -73,13 +73,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        # W02 临时对照，同一 PR HEAD 及 runner 类型，不合并此双 Windows 矩阵。
+        include:
+          - os: ubuntu-24.04
+            windows_tools: overlap
+          - os: macos-15
+            windows_tools: overlap
+          - os: windows-2025
+            windows_tools: overlap
+          - os: windows-2025
+            windows_tools: serial
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
       DISCAVIUM_REQUIRE_WEB: '1'
+      CI_WINDOWS_TOOLS_MODE: ${{ matrix.windows_tools }}
     defaults:
       run:
         shell: bash
@@ -130,7 +140,7 @@ jobs:
           set -euxo pipefail
           # 日常 Windows CI 的独立工具安装与 Go 测试/构建重叠；
           # 无论 Go 或安装失败均等待并保留失败状态，实挂前工具必须安装成功。
-          if [ "$RUNNER_OS" = Windows ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+          if [ "$RUNNER_OS" = Windows ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ "$CI_WINDOWS_TOOLS_MODE" = overlap ]; then
             powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/ci-windows-tools.ps1 > "$RUNNER_TEMP/windows-tools.log" 2>&1 &
             tools_pid=$!
             finish_tools() {
@@ -152,6 +162,7 @@ jobs:
             echo "CI_PHASE phase=$phase elapsed_seconds=$((SECONDS-start)) exit=$rc"
             return "$rc"
           }
+          echo "CI_WINDOWS_TOOLS_MODE=$CI_WINDOWS_TOOLS_MODE"
           go env GOOS GOARCH CGO_ENABLED
           timed go_test go test -mod=readonly -count=1 -v ./...
           timed go_vet go vet -mod=readonly ./...
@@ -162,8 +173,8 @@ jobs:
       - name: Linux FUSE 实际挂载依赖
         if: runner.os == 'Linux'
         run: sudo apt-get install -y fuse3
-      - name: Windows WinFsp 与独立解码工具（手动交付冷构建）
-        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
+      - name: Windows WinFsp 与独立解码工具（串行对照或手动交付冷构建）
+        if: runner.os == 'Windows' && (github.event_name == 'workflow_dispatch' || matrix.windows_tools == 'serial')
         shell: powershell
         run: ./scripts/ci-windows-tools.ps1
       - name: 第四阶段实际挂载验收（Linux / Windows）
