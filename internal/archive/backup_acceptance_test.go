@@ -13,6 +13,18 @@ import (
 // 复用现有真实样本业务夹具；只比较恢复前后实际虚拟字节，不再编码音频。
 func acceptSampleBackup(t *testing.T, ctx context.Context, s *Store, receipt TagImportReceipt, metadata *sampleMetadataCheck, files []Entry) {
 	t.Helper()
+	// 仅在验收临时库模拟明确人工持有，不断言真实专辑的来源类型。
+	old, err := s.ArchiveCollection(ctx, receipt.ArchiveID)
+	check(t, err)
+	holding, err := s.SetArchiveCollection(ctx, receipt.ArchiveID, CollectionUpdate{SourceKind: "unknown", CollectionState: "held", ExpectedRevision: &old.Revision})
+	check(t, err)
+	history, err := s.CollectionChanges(ctx, receipt.ArchiveID, 0, 100)
+	check(t, err)
+	collection, err := s.ReleaseCollection(ctx, receipt.ReleaseID)
+	check(t, err)
+	if len(history) != 1 || collection.HeldArchives != 1 || holding.SourceKind != "unknown" {
+		t.Fatal("验收收藏事实不完整")
+	}
 	snap, err := s.PrepareVirtualSnapshot(ctx, []int64{receipt.ReleaseID})
 	check(t, err)
 	if snap.Stats().Ready != len(receipt.Sources) || len(snap.Issues()) != 0 {
@@ -82,6 +94,15 @@ func acceptSampleBackup(t *testing.T, ctx context.Context, s *Store, receipt Tag
 		}
 	}
 	metadata.verify(t, ctx, restored)
+	restoredHolding, err := restored.ArchiveCollection(ctx, receipt.ArchiveID)
+	check(t, err)
+	restoredHistory, err := restored.CollectionChanges(ctx, receipt.ArchiveID, 0, 100)
+	check(t, err)
+	restoredCollection, err := restored.ReleaseCollection(ctx, receipt.ReleaseID)
+	check(t, err)
+	if restoredHolding != holding || !reflect.DeepEqual(history, restoredHistory) || !reflect.DeepEqual(collection, restoredCollection) {
+		t.Fatal("恢复收藏事实、历史或统计变化")
+	}
 	rebuilt, err := restored.PrepareVirtualSnapshot(ctx, []int64{receipt.ReleaseID})
 	check(t, err)
 	if rebuilt.Stats().Recomputed != len(receipt.Sources) || rebuilt.ID() != snap.ID() || !reflect.DeepEqual(rebuilt.Files(), snap.Files()) || !reflect.DeepEqual(before, digests(rebuilt)) {
@@ -139,5 +160,5 @@ func TestBackupVirtualRebuild(t *testing.T) {
 	if size != afterSize || !reflect.DeepEqual(before, after) {
 		t.Fatal("备份恢复修改原件")
 	}
-	t.Log("BACKUP_VIRTUAL_REBUILD_PASS manifest=true schema=true history=true cover_bytes=true links=true virtual_rebuilt=true source_sha256_unchanged=true")
+	t.Log("BACKUP_VIRTUAL_REBUILD_PASS manifest=true schema=true history=true collection_history=true cover_bytes=true links=true virtual_rebuilt=true source_sha256_unchanged=true")
 }
