@@ -40,6 +40,8 @@ type LocalReleaseCandidate struct {
 	TargetDiscs    []localDiscEvidence  `json:"target_discs,omitempty"`
 }
 
+const maxLocalEvidenceBytes = 8 << 20
+
 type LocalCandidatePreview struct {
 	Query      string                  `json:"query"`
 	Candidates []LocalReleaseCandidate `json:"candidates"`
@@ -83,6 +85,10 @@ func (s *Store) LocalReleaseCandidates(ctx context.Context, archiveID int64, sou
 	if err != nil {
 		return out, err
 	}
+	sourceDigest, err := localSourceDigest(preview)
+	if err != nil {
+		return out, err
+	}
 	releases, err := readSearchReleases(ctx, tx, query, 0, 51)
 	if err != nil {
 		return out, err
@@ -90,10 +96,19 @@ func (s *Store) LocalReleaseCandidates(ctx context.Context, archiveID int64, sou
 	if len(releases) > 50 {
 		return out, ErrInvalidReleaseData
 	}
+	size := 0
 	for _, release := range releases {
-		candidate, err := readLocalCandidate(ctx, tx, preview, release)
+		candidate, err := readLocalCandidate(ctx, tx, preview, sourceDigest, release)
 		if err != nil {
 			return out, err
+		}
+		raw, err := json.Marshal(candidate)
+		if err != nil {
+			return out, err
+		}
+		size += len(raw)
+		if size > maxLocalEvidenceBytes {
+			return LocalCandidatePreview{}, ErrInvalidReleaseData
 		}
 		out.Candidates = append(out.Candidates, candidate)
 	}
@@ -118,7 +133,20 @@ type localDiscEvidence struct {
 	Tracks []ReleaseTrack `json:"tracks"`
 }
 
-func readLocalCandidate(ctx context.Context, tx *sql.Tx, preview ArchiveTagPreview, release Release) (LocalReleaseCandidate, error) {
+// 源标签摘要只计算一次，限制高基数候选重复编码的成本。
+func localSourceDigest(preview ArchiveTagPreview) (string, error) {
+	raw, err := json.Marshal(preview)
+	if err != nil {
+		return "", err
+	}
+	if len(raw) > maxLocalEvidenceBytes {
+		return "", ErrInvalidReleaseData
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func readLocalCandidate(ctx context.Context, tx *sql.Tx, preview ArchiveTagPreview, sourceDigest string, release Release) (LocalReleaseCandidate, error) {
 	var candidate LocalReleaseCandidate
 	credits, err := readCredits(ctx, tx, release.ID, "release", "release_artist_credit", "release_id")
 	if err != nil {
@@ -145,11 +173,11 @@ func readLocalCandidate(ctx context.Context, tx *sql.Tx, preview ArchiveTagPrevi
 	}
 	// 摘要只标识证据，不是授权或相似度；确认必须同事务重算。
 	raw, err := json.Marshal(struct {
-		Source    ArchiveTagPreview   `json:"source"`
+		Source    string              `json:"source"`
 		Target    Release             `json:"target"`
 		Credits   []ArtistCredit      `json:"credits"`
 		Structure []localDiscEvidence `json:"structure"`
-	}{preview, release, credits, structure})
+	}{sourceDigest, release, credits, structure})
 	if err != nil {
 		return candidate, err
 	}
