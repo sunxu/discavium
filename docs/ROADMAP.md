@@ -178,3 +178,66 @@ Owner 于 2026-12-05 确认首版单挂载点目标容量为 100000 首可用虚
 
 
 执行进展：E01 PR #86–#88、E02 PR #89–#90、E03 PR #91–#92 基础工程已通过各自三平台 CI 并合并；E03 实际并行扫描回归在 Linux/Windows 验证通过。Owner 于 2026-12-05 批准首版工程及第五阶段有限 CLOSED，macOS ARM64 有限实际使用、Linux/Windows 工程预览；剩余真实多碟、副本、离线及移动等在实际使用中补验，生产规模恢复延后。完整验收及正式发布仍 HOLD；进入交付准备，详见 [首版交付终审](FIRST_EDITION_REVIEW.md) 与 [E04 验收安排](E04_ACCEPTANCE.md)。不改变 V01–V09 范围，不自动部署或发布。
+
+## v0.2.0 规模化音乐收藏管理（战略 APPROVED；细化范围 DRAFT）
+
+2026-12-06，Owner 已批准 v0.2.0 战略及 N01–N09 规划框架、首个外部来源 MusicBrainz、阶段 0 自主有限核查；未据此授权正式业务代码。本文细化范围待集中裁决，首版 V01–V09 与历史授权保持不变。目标是降低大量已授权原始音乐的整理成本，而非完成功能数量：批量发现归组 → 本地优先候选 → MusicBrainz 资料 → 人工确认归属与固定音频关系 → 采用元数据 → 既有只读曲库及安全恢复。
+
+### 阶段 0 定向证据及去重
+
+固定核查基线 `b15ed78bbd18debccad8c11ca1a9210a5a59ada2`，GitHub API main、open PR=0、#141 MERGED、Release ID 470481396、tag=9238c65c52a2601291ba15ef7063a19131fe8842，draft=false/prerelease=true，三个 ZIP 与 SHA256SUMS.txt。首版有限交付 CLOSED；生产实例未核验。当前 main push CI 47543971605 scope 成功、test skipped；冻结发行候选 run 47542171601 三平台完整 test 成功，不视为本轮新测试。定向读取 AGENTS、README、STATUS、ROADMAP、FIRST_EDITION_REVIEW、E04_ACCEPTANCE、INSTALL_UPGRADE、VISION、REQUIREMENTS、BUSINESS_BASELINE、DOMAIN_MODEL、DATA_DESIGN、SQLITE_SCHEMA、ARCHITECTURE、ACCEPTANCE、九份 requirements、ADR 0002/0003；核查固定树（239 项、未截断）、001–025 迁移表结构、下表 Store/HTTP/Web、既有测试与锁文件/CI 配置。非全仓逐行审计。Go 声明 1.25.0，CI 1.26.11；SQLite 1.39.1；复用现有依赖。
+
+| 专项 / 判定 | 现有代码及测试证据 | 最小实际缺口及依赖 | 适用 R/D/A 与退出 |
+| --- | --- | --- | --- |
+| N01 KEEP + EXTEND，核心 | archive/scan.go、groups.go：CreateGroup、AddMembers（≤500，事务及幂等）；ListDirectory，grouping_test.go / TestDirectoryPreviewAndBatchConfirmation（子目录、分页、失败回滚、原件不变），groups_tasks_test.go；archive_http.go、scan_http.go、storage-page.tsx、tag-review.tsx；单根扫描及目录筛选/跨页文件选择 | 多根显式顺序调度、待归组的分组候选、一次审核多档案、单档案创建及成员事务（现有创建与添加分离）、版本/成员陈旧拒绝、逐项结果及恢复；已确认关联不静默迁移 | R-006/009/101–103，D149–154适用子集，A-007/015/018/028；核心浏览器归组闭环 |
+| N02 KEEP + EXTEND，核心 | release.go 的本地 SearchArtists/Groups/Releases（具体函数为 SearchArtists/SearchReleaseGroups/SearchReleases），tag_suggestions.go、tag_confirm.go、associations.go；TestArchiveTagSuggestions、TestReviewedTagRelease、TestManualAssociations；tag-preview/tag-confirm HTTP；tag-review.tsx、release-operations.tsx；多碟曲目录入、请求凭据、固定源人工确认 | 不重写标签录入；在 N01 档案上扩展本地已有发行候选及碟轨结构比较、正反证据、未知、部分匹配；逐对象明确确认复用 Store 关系，绑定实际成员/版本及证据；失效重新审核 | R-008/201/302，D126–133/139–143，A-008/013/017/026；同名、冲突、不确定保留，无自动归属 |
+| N03 NEW，核心 | release/artist/track/recording、署名、metadata_change 等可复用；001–025 迁移未见外部映射/缓存，固定目录树未见适配器；现有来源记录主要绑定原始版本或历史管理值 | N02 之后新增单一静态 MusicBrainz GET、查询/详情、类型化映射、许可字段来源及独立缓存；复用录入/编辑，外部资料采用不等同归属；离线独立工作 | R-202/010/201/302，D111–125，A-025/017/019；许可、隐私、失败区分、幂等与离线 |
+| N04 KEEP + EXTEND，核心有限 | metadata_batch*.go（releaseID 限域）、metadata_adopt、metadata_effective、cover、metadata_restore；TestMetadataBatchConfirm，C01–C04 浏览器断言、LOCAL_METADATA_ACCEPTANCE_PASS | N03 外部字段差异/选择/历史，复用现有继承/清除；N04 扩展明确集合的发行版基础字段批次（先标题之外的日期/厂牌/目录号适用字段，禁止身份自动合并）；不开发任意实体字段平台 | R-010/203/204/501，D116/188/190/191，A-009/019/024/029；过期及后来修改保护 |
+| N05 KEEP + EXTEND，贯穿 | main.tsx 六入口、api.ts、common.tsx、named-picker、已登记文件及发行搜索；business.cjs V08_BROWSER_ARCHIVE/IDENTITY/FIXED_SOURCE 等断言 | N01–N04 共用待处理分页、显式集合、冲突/失败导航；现有事实查询优先，不另建通用查询语言 | R-012/501，D184–191，A-021/029；跨页、空/未知、状态更新、受控资源 |
+| N06 KEEP + 条件 EXTEND | collection.go 的 ArchiveCollection/ReleaseCollection/CollectionSummary、TestCollectionFacts、collection.tsx；已知曲目数、归属覆盖/可用及原抓计数，P2 双版证据 | 仅缺固定参考及适用清单维度时加有限完整性解释；不将覆盖统计变成完整原抓证明；不建动态收藏目标 | R-006/007/303/304，D85–95适用子集，A-010/015/016/023；条件，非发布必要 |
+| N07 KEEP + 条件 EXTEND | verification.go VerifyFile(locationID)，baseline/match/conflict、TestFileVerificationConflict/RejectsChangedOrRunning；move/rebind/availability；现有 CLI 校验 | 按需有界批量校验和有效 SHA-256 候选报告；人工副本确认若证据和语义成熟才纳入；无删除/物理合并/自动切换 | R-009/104/105，D144–159适用子集，A-018/028；条件 |
+| N08 KEEP，必要回归，其他 DEFER | virtual_snapshot、virtual_config、virtualmount、virtual-mount.tsx 已有筛选、显式选择、不可用原因、检查待刷新；D03/C3 及实际播放器历史 | 仅在核心切片发现具体阻塞时补导航/提示或过滤；不重做核心、容量调优或扩格式 | R-011/401–403/406–408，D164–169/173–177/180–183适用子集，A-001/002/003/006/020/027；既有能力回归核心，扩展非必要 |
+| N09 KEEP + EXTEND，贯穿 | tasks.go ScanTask/AbandonScan、scan_http.go 共享执行槽，TestAbandonedScanFence；backup/backup_restore、system_http、backup-panel；TestBackupV24CompatibleRestore，P3 异盘历史 | 随 N01–N04 增加有界可恢复业务批次/结果、外部限流与缓存、必要升级兼容；备份保留现有独立目录；周期计划仅实际需要及启用，不建调度平台 | R-012/502/503，D192–203适用子集，A-011/021/030/031；失败恢复、兼容及离线为核心 |
+
+源码路径均相对固定基线，archive 指 internal/archive、HTTP 指 cmd/discavium、TSX 指 web/src。测试名称和已有历史证据不等于本轮新执行 PASS。N06/N07 条件扩展须在阶段 4 核对实际使用价值和最小依赖；未证明必要即 DEFER，保持首版支持。N08 不额外冻结新功能。V09 的历史暂缓不整体启动；Discogs、额外来源、自动归属、PCM/指纹、整轨 CUE、自动副本切换、多挂载、复杂目标/价格/交易、通用引擎、云端与播放器等继续暂缓。
+
+### MusicBrainz 合规及最小数据契约（DRAFT）
+
+官方：[API](https://musicbrainz.org/doc/MusicBrainz_API)、[搜索](https://musicbrainz.org/doc/MusicBrainz_API/Search/ReleaseSearch)、[示例](https://musicbrainz.org/doc/MusicBrainz_API/Examples)、[限流](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting)、[许可](https://musicbrainz.org/doc/About/Data_License)、[核心/补充数据分类](https://musicbrainz.org/doc/MusicBrainz_Database)、[封面 API](https://musicbrainz.org/doc/Cover_Art_Archive/API)、[封面政策](https://musicbrainz.org/doc/Cover_Art_Archive)。本轮核对官方文档及公开示例；隔离环境 DNS 无法解析 musicbrainz.org/github.com，直接 API 请求无 HTTP 响应，联网 smoke NOT_RUN；不使用代理绕过，不下载音乐。
+
+| 类别 | 采用与校验 |
+| --- | --- |
+| 访问 | 用户主动启用、GET HTTPS /ws/2/，fmt=json；公开搜索/lookup 不需账号/API key；非商业 API 使用；应用 UA 包含版本与有效联系入口（公开项目 URL 待核实可联系性），所有实例内任务共享≤1 request/s，无突发、不定时全库联网；固定目的地、限制响应及重定向，路径和私有清单不得发送 |
+| 搜索 | release query 使用转义的 title/artist，必要时 catno/barcode；limit/offset 有界；初始建议 limit=20，按实际返回数量分页。搜索分数仅排序，不是确认置信度；不可将返回数量当全球全集 |
+| 详情 | release MBID lookup，inc=artist-credits+labels+recordings+release-groups+media；验证类型、ID、缺失、数组大小和结构完整；部分结果显式标未知，缺页不能认定缺失 |
+| 核心 CC0 | Artist 名称/MBID/署名顺序及 joinphrase；ReleaseGroup 与 Release 分开，标题、类型、日期精度、地区、多个 label-info/目录号、条码；Medium position/format、Track id/position/number 原文/title/length(ms)、Recording 独立 id/length；内部 ID 不变。多值或字段暂不支持时展示证据，不静默折叠为单值，不把 duration/录音同一当 PCM/归属证明 |
+| 持久化 | 外部 namespace/type/id 与内部对象、确认/历史分离；已采用的白名单核心字段及来源、查询时间、来源标识和必要版本；最小映射和字段证据按实际需求追加迁移；临时缓存与采用资料分离，禁用/清缓存不丢已采用值；历史人工值不得覆盖，外部合并/删除提示复核 |
+| 补充数据及图片 | annotations、用户 tags/genre associations、ratings、搜索索引等 CC BY-NC-SA 3.0，不请求、不持久化、不再分发该类内容；排序分数仅临时消费，非持久证据许可。CAA 图像不属 MB 核心数据，权利需单独核实；图片下载/自动采用 HOLD，不阻断文字闭环；已支持本地封面继续使用 |
+| 失败 | 200 有结果与合法空结果分开；503/429/超时可退避并尊重 Retry-After，有限重试/取消；401/403 配置/权限失败；404 或重定向仅触发来源复核，不撤销本地资料；畸形/缺字段/超限分类拒绝或显式部分状态。失败不是空结果，不负缓存故障，不无界重试 |
+
+建议初始网络配置请求超时 15s、最多 2 次重试、指数退避并尊重来源指示；为实现候选的默认有限参数而非 SLA，允许工程验证调整。正常 CI 使用自建合成 JSON，不请求公开 API；实际 smoke ≤100 次（含重试）总预算、遵守限流，先少量覆盖即可停止。
+
+### 有限样本和 v0.1 基线
+
+计划固定 10 个核心案例（不是10张真实私人专辑；不下载音频）：S01 单碟10轨正常抓轨，复用历史单碟聚合/合成短 FLAC；S02 双碟各1轨，复用 business.cjs B04；S03 同名两版10/11轨，复用 P2 聚合并用独立人工构造清单作合成真值；S04 中文/非中文及原始数字编号，独立合成；S05 原生数字无LOG/CUE；S06 缺轨/未知轨号；S07 同一录音两版/结构冲突；S08 无结果、超时、429/503及重试；S09 公开官方 Examples 的 Autechre 双 CD 与不同 Track/Recording 标识；S10 官方 Become Desert 数字发行、署名及位置/时长结构。S04–08 独立合成真值先冻结，未生成或运行；S09–10 只作公开结构参考，不作实际持有或匹配真值；实际 API NOT_RUN。历史案例不重新读取私人目录。可再用官方 LAST ANGEL 同录音多个发行示例补证，不扩大默认样本。
+
+代码路径基线（非真实点击测量）：
+
+1. 存储页逐根显式授权/扫描或已登记根单次重扫（storage-page.tsx、scan_http.go）；创建一个档案（main.tsx / POST archives），再按目录筛选并明确选成员（tag-review.tsx / POST members）。每档案至少创建和成员两次业务写请求，另有选择及预览；无多档案原子建档和批量确认。
+2. 每档案选明确成员/版本，tag-preview；逐碟轨审核标签和结构，可用一条 tag-confirm 录入整张发行资料（无需逐轨 CREATE）。TagImportReceipt 只为来源录入证据。
+3. 在发行页明确确认一次档案归属，固定音频关联逐轨 POST asset-links；若 10 轨全部关联，至少 10 个现有逐轨写请求加 1 个归属请求（不含身份、录音及编辑），不能把 API 请求当作实际人工点击。曲目选择可复用录入凭据；无外部导入。
+4. 已有专辑内批量字段预览/确认/恢复；不重复实现。拟采用相同目标集合、固定版本及真值，分别计实际用户点击/输入/确认次数、后端请求及耗时；本轮源码基线可核实，实际浏览器重跑、耗时、错误率及真实人工操作次数 NOT_RUN（隔离环境无法取得 GitHub checkout/deps，已尝试 git ls-remote DNS 失败）。
+
+### 实施顺序与候选验收（待 Owner 一次批准）
+
+| 阶段 | 进入条件和最小增量 | 退出 |
+| --- | --- | --- |
+| 1 | 本节获正式范围及开发授权；复用扫描、ListDirectory、AddMembers、历史与 Web 选择。先做明确目录/标签的只读候选及未归组分页，再按单档案短事务确认、固定成员版本和幂等凭据，随后扩展已选多档案/多根顺序执行、逐项失败结果；已确认归属的拆并先预览影响，不自动迁移 | 有界真实 Chromium 批量建档/重试/过期拒绝，重扫仅新增或变化，原件不变，单档案旧路径回归；不扩大自动发现 |
+| 2 | 1 通过；现有本地搜索/标签/关联；明确专辑/发行/碟轨候选与差异；用户审核选定目标，批量仅减少重复操作不减少明确确认 | 离线、多版/未知/冲突/部分、历史/固定版本保护、重复确认及纠错通过 |
+| 3 | 2 通过；先查询详情/合成响应/限流，再受控核心字段导入和映射/差异采用；外部 I/O 不在写事务 | 外部字段语义、幂等/离线/缓存/错误/隐私、版本及人工保护；真实 smoke 在可用网络环境记录；图片仍 HOLD |
+| 4 | 3 通过；有限跨发行字段管理及待处理导航，P1 子项按真实缺口取舍，不自动扩建 | 已选集合、预览、后改保护、历史/恢复、正确统计；P1 实施与否单独记证据，不能扩大主线 |
+| 5 | 核心闭环通过；现有备份恢复/构建交付，补新增 Schema 升级、查询及并发负载、实际效率 | 真实效率和安全证据；Owner 决定现场/正式发布、支持范围；未验保持 NOT_RUN |
+
+建议正确性硬门槛：受控样本所有原件路径/数目/SHA-256 一致；无人工确认的正式关系写入=0、误自动归属=0、未确认冲突被静默覆盖=0、重试重复记录=0；已成功项中断恢复及历史可追溯；未知不伪造，外部失效不删除本地事实；升级恢复能重建虚拟曲库。测试固定分母，已知可比真值合成案例 Top-5 候选召回目标 100%（有限回归、非私人覆盖率），未知/无结果单列，不报概率。建议操作目标：对 N01–N04 同一明确任务与真值，实际人工重复操作次数中位数较 v0.1 减少≥50%（候选目标，保留每项必要确认）；真实人工耗时记录中位及范围，不先承诺 70% 降低或以脚本耗时代替。无真实基线先记录 API/业务步骤和自动化回归，阶段5验证实际效率。管理查询用可复现合成 1k/10k/100k 发行与相应曲目分布，建议正常有界分页暖 p95≤1s、冷 p95≤3s（候选目标，记录环境/资源与 SQL 证据，非现有实测/SLA）；30min 活跃管理/虚拟读取并发观察，错误/资源持续增长需定位；不机械重跑十万首挂载。相关 Go/SQLite/HTTP、安全、gofmt/vet、依赖锁、前端类型/构建、Chromium 及三平台适用 CI；依赖/旧迁移不修改，复用既有 A 编号，不要求整条长期 A 场景全部本版完成。
+
+阶段 0 目前是范围裁决 DRAFT，未启动业务代码。请 Owner 一次确认核心范围、条件 P1、验收目标及阶段 1–5 普通增量开发/审核/合并授权；生产实例、私有目录、重大语义变化及正式发布仍须独立授权。无需 Owner 提供真实全库、MusicBrainz 账号或重复首版验收。无有效新增授权前不得开始阶段 1。
