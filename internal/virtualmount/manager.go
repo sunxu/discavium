@@ -22,6 +22,9 @@ type Snapshot interface {
 	Validate(context.Context) error
 	Files() []archive.VirtualFile
 	Issues() []archive.VirtualIssue
+	FilesPage(after int64, limit int) []archive.VirtualFile
+	IssuesPage(after int64, limit int) []archive.VirtualIssue
+	Stats() archive.VirtualSnapshotStats
 	Open(context.Context, string) (*archive.VirtualTrack, error)
 }
 
@@ -46,17 +49,17 @@ type Session interface {
 }
 
 type Status struct {
-	State       string                 `json:"state"`
-	Path        string                 `json:"path"`
-	ReleaseIDs  []int64                `json:"release_ids"`
-	Published   string                 `json:"published_snapshot"`
-	Pending     bool                   `json:"pending"`
-	Active      int                    `json:"active"`
-	LastError   string                 `json:"last_error,omitempty"`
-	CheckNeeded bool                   `json:"check_needed"`
-	Closing     bool                   `json:"closing"`
-	Files       []archive.VirtualFile  `json:"files"`
-	Issues      []archive.VirtualIssue `json:"issues"`
+	State       string  `json:"state"`
+	Path        string  `json:"path"`
+	ReleaseIDs  []int64 `json:"release_ids"`
+	Published   string  `json:"published_snapshot"`
+	Pending     bool    `json:"pending"`
+	Active      int     `json:"active"`
+	LastError   string  `json:"last_error,omitempty"`
+	CheckNeeded bool    `json:"check_needed"`
+	Closing     bool    `json:"closing"`
+	FileCount   int     `json:"file_count"`
+	IssueCount  int     `json:"issue_count"`
 }
 
 type Manager struct {
@@ -96,17 +99,56 @@ func (m *Manager) reconcile() {
 func (m *Manager) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.statusLocked()
+}
+
+// TryStatus 供管理 HTTP 查询使用，准备或刷新期间不阻塞普通请求。
+func (m *Manager) TryStatus() (Status, error) {
+	if !m.mu.TryLock() {
+		return Status{}, ErrBusy
+	}
+	defer m.mu.Unlock()
+	return m.statusLocked(), nil
+}
+
+func (m *Manager) statusLocked() Status {
 	m.reconcile()
 	out := m.status
 	out.ReleaseIDs = slices.Clone(out.ReleaseIDs)
 	out.Closing = m.closing
 	if out.State == "mounted" && m.previous != nil {
-		out.Files, out.Issues = m.previous.Files(), m.previous.Issues()
+		stats := m.previous.Stats()
+		out.FileCount, out.IssueCount = stats.Ready, stats.Unavailable
 	}
 	if m.gate != nil {
 		out.Active = m.gate.Active()
 	}
 	return out
+}
+
+// 分页绑定已发布快照 ID；刷新期间立即拒绝，不等待长时间准备。
+func (m *Manager) FilesPage(snapshotID string, after int64, limit int) ([]archive.VirtualFile, error) {
+	if !m.mu.TryLock() {
+		return nil, ErrBusy
+	}
+	defer m.mu.Unlock()
+	m.reconcile()
+	if m.status.State != "mounted" || m.previous == nil || m.status.Published != snapshotID {
+		return nil, ErrState
+	}
+	return m.previous.FilesPage(after, limit), nil
+}
+
+func (m *Manager) IssuesPage(snapshotID string, after int64, limit int) ([]archive.VirtualIssue, error) {
+	if !m.mu.TryLock() {
+		return nil, ErrBusy
+	}
+	defer m.mu.Unlock()
+	m.reconcile()
+	if m.status.State != "mounted" || m.previous == nil || m.status.Published != snapshotID {
+		return nil, ErrState
+	}
+	return m.previous.IssuesPage(after, limit), nil
 }
 
 func (m *Manager) fail(err error) error {

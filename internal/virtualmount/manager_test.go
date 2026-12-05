@@ -18,6 +18,19 @@ func (s fixtureSnapshot) ID() string                     { return s.id }
 func (s fixtureSnapshot) Validate(context.Context) error { return s.err }
 func (s fixtureSnapshot) Files() []archive.VirtualFile   { return nil }
 func (s fixtureSnapshot) Issues() []archive.VirtualIssue { return nil }
+
+func (s fixtureSnapshot) FilesPage(int64, int) []archive.VirtualFile {
+	return []archive.VirtualFile{}
+}
+
+func (s fixtureSnapshot) IssuesPage(int64, int) []archive.VirtualIssue {
+	return []archive.VirtualIssue{}
+}
+
+func (s fixtureSnapshot) Stats() archive.VirtualSnapshotStats {
+	return archive.VirtualSnapshotStats{}
+}
+
 func (s fixtureSnapshot) Open(context.Context, string) (*archive.VirtualTrack, error) {
 	return nil, errors.New("fixture")
 }
@@ -216,5 +229,43 @@ func TestDirectoryDrainByOS(t *testing.T) {
 	}
 	if err := m.Unmount(ctx); err != nil || reserved || m.Status().State != "idle" {
 		t.Fatal("正常卸载未释放保留", err)
+	}
+}
+
+func TestPublishedPageIdentity(t *testing.T) {
+	ctx := context.Background()
+	desired := fixtureSnapshot{id: "old"}
+	b := new(fixtureBackend)
+	m := New(func(context.Context, []int64) (Snapshot, error) { return desired, nil }, func(_ context.Context, path string) (string, func() error, error) {
+		return path, func() error { return nil }, nil
+	}, b)
+	if err := m.Mount(ctx, "fixture", []int64{1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.FilesPage("old", 0, 50); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	_, statusErr := m.TryStatus()
+	_, pageErr := m.FilesPage("old", 0, 50)
+	m.mu.Unlock()
+	if !errors.Is(statusErr, ErrBusy) || !errors.Is(pageErr, ErrBusy) {
+		t.Fatal("准备期间查询不应阻塞", statusErr, pageErr)
+	}
+	desired.id = "new"
+	if err := m.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.FilesPage("old", 0, 50); !errors.Is(err, ErrState) {
+		t.Fatal("旧分页游标混入新快照", err)
+	}
+	if _, err := m.IssuesPage("new", 0, 50); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Unmount(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.FilesPage("new", 0, 50); !errors.Is(err, ErrState) {
+		t.Fatal("卸载后仍提供已发布内容", err)
 	}
 }

@@ -1,6 +1,7 @@
 package archive
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -62,16 +63,18 @@ type frozenVirtualTrack struct {
 }
 
 type VirtualSnapshot struct {
-	id         string
-	store      *Store
-	releaseIDs []int64
-	maxTracks  int
-	states     []virtualSnapshotState
-	files      []VirtualFile
-	issues     []VirtualIssue
-	entries    map[string]frozenVirtualTrack
-	stats      VirtualSnapshotStats
-	resources  *virtualResources
+	id             string
+	store          *Store
+	releaseIDs     []int64
+	maxTracks      int
+	states         []virtualSnapshotState
+	files          []VirtualFile
+	issues         []VirtualIssue
+	filePageOrder  []int
+	issuePageOrder []int
+	entries        map[string]frozenVirtualTrack
+	stats          VirtualSnapshotStats
+	resources      *virtualResources
 }
 
 func (v *VirtualSnapshot) ID() string { return v.id }
@@ -79,6 +82,53 @@ func (v *VirtualSnapshot) ID() string { return v.id }
 func (v *VirtualSnapshot) Files() []VirtualFile { return slices.Clone(v.files) }
 
 func (v *VirtualSnapshot) Issues() []VirtualIssue { return slices.Clone(v.issues) }
+
+// FilesPage 和 IssuesPage 按稳定曲目 ID 分页；索引只保存偏移，不复制快照内容。
+func (v *VirtualSnapshot) FilesPage(after int64, limit int) []VirtualFile {
+	return virtualSnapshotPage(v.files, v.filePageOrder, after, limit, func(f VirtualFile) int64 { return f.TrackID })
+}
+
+func (v *VirtualSnapshot) IssuesPage(after int64, limit int) []VirtualIssue {
+	return virtualSnapshotPage(v.issues, v.issuePageOrder, after, limit, func(v VirtualIssue) int64 { return v.TrackID })
+}
+
+func virtualSnapshotPage[T any](items []T, order []int, after int64, limit int, id func(T) int64) []T {
+	if limit <= 0 {
+		return []T{}
+	}
+	lo, hi := 0, len(order)
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		if id(items[order[mid]]) <= after {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	end := lo + min(limit, len(order)-lo)
+	out := make([]T, end-lo)
+	for i, index := range order[lo:end] {
+		out[i] = items[index]
+	}
+	return out
+}
+
+func (v *VirtualSnapshot) buildPageIndexes() {
+	v.filePageOrder = make([]int, len(v.files))
+	for i := range v.filePageOrder {
+		v.filePageOrder[i] = i
+	}
+	slices.SortFunc(v.filePageOrder, func(a, b int) int {
+		return cmp.Compare(v.files[a].TrackID, v.files[b].TrackID)
+	})
+	v.issuePageOrder = make([]int, len(v.issues))
+	for i := range v.issuePageOrder {
+		v.issuePageOrder[i] = i
+	}
+	slices.SortFunc(v.issuePageOrder, func(a, b int) int {
+		return cmp.Compare(v.issues[a].TrackID, v.issues[b].TrackID)
+	})
+}
 
 func (v *VirtualSnapshot) ReleaseIDs() []int64 { return slices.Clone(v.releaseIDs) }
 
@@ -375,6 +425,7 @@ func (s *Store) prepareVirtualSnapshot(ctx context.Context, releaseIDs []int64, 
 	}
 	v.stats.Ready, v.stats.Unavailable = len(v.files), len(v.issues)
 	slices.SortFunc(v.files, func(a, b VirtualFile) int { return strings.Compare(a.Path, b.Path) })
+	v.buildPageIndexes()
 	raw, err := json.Marshal(struct {
 		Releases []int64
 		Files    []VirtualFile

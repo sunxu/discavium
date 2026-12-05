@@ -525,6 +525,7 @@ async function run() {
   await button(selection, "预览虚拟文件").click();
   const preview = card(page, "候选虚拟文件（未发布）");
   await preview.getByText(/可用 0；不可用 2/).waitFor();
+  await preview.getByText(/缺少有效音频关联/).first().waitFor();
   assert.equal(await preview.getByText(/缺少有效音频关联/).count(), 2);
   assert.equal(await button(selection, "确认只读挂载").isDisabled(), true);
   assert.equal((await api("/virtual-mount")).state, "idle");
