@@ -101,9 +101,25 @@ async function run() {
   const before = snapshot();
   // 用同一独立编码 fixture 验证 Owner 本机验收入口，不读取用户文件。
   execFileSync("go", ["test", "-mod=readonly", "-count=1", "-v", "./internal/archive", "-run", "^TestLocalBackupAcceptance$"], { env: { ...process.env, DISCAVIUM_ACCEPT_ROOT: root }, stdio: "inherit" });
-  cli("-scan", root);
   const group = JSON.parse(cli("-create-archive", "Browser Fixture"));
   await start();
+  browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(15000);
+  const pageErrors = [];
+  page.on("pageerror", e => pageErrors.push(String(e)));
+  await page.goto(origin);
+  await button(page, "存储管理").click();
+  const newStoragePanel = card(page, "存储状态");
+  await newStoragePanel.getByLabel("授权根绝对路径").fill(root);
+  page.once("dialog", dialog => dialog.dismiss());
+  await button(newStoragePanel, "授权登记并扫描").click();
+  assert.equal((await api("/storages")).length, 0);
+  page.once("dialog", dialog => dialog.accept());
+  await button(newStoragePanel, "授权登记并扫描").click();
+  await newStoragePanel.getByText(/扫描完成：观察 3，未变化 0，新观察 3/).waitFor();
+  assert.equal((await api("/storages")).length, 1);
+  console.log("V08_BROWSER_ROOT_PASS explicit_authorization=true first_scan=true");
   const allFiles = await api("/files?limit=50");
   const files = allFiles.filter(v => v.format === "flac");
   const coverFile = allFiles.find(v => v.relative_path === "cover.png");
@@ -117,11 +133,6 @@ async function run() {
   assert.equal(members.length, 3);
   assert.equal((await api("/releases")).length, 0);
 
-  browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage();
-  page.setDefaultTimeout(15000);
-  const pageErrors = [];
-  page.on("pageerror", e => pageErrors.push(String(e)));
   await page.goto(origin);
   await page.getByText("服务状态：ok", { exact: true }).waitFor();
   const diagnostics = card(page, "运行配置与脱敏诊断");
