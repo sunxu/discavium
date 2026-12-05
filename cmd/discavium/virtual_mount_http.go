@@ -58,12 +58,12 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 	mux.HandleFunc("GET "+mountAPI+"/published/{id}/files", func(w http.ResponseWriter, r *http.Request) {
 		servePageWithError(w, r, func(_ context.Context, after int64, limit int) ([]archive.VirtualFile, error) {
 			return mount.FilesPage(r.PathValue("id"), after, limit)
-		}, virtualMountError)
+		}, func(err error) { virtualMountError(w, err) })
 	})
 	mux.HandleFunc("GET "+mountAPI+"/published/{id}/issues", func(w http.ResponseWriter, r *http.Request) {
 		servePageWithError(w, r, func(_ context.Context, after int64, limit int) ([]archive.VirtualIssue, error) {
 			return mount.IssuesPage(r.PathValue("id"), after, limit)
-		}, virtualMountError)
+		}, func(err error) { virtualMountError(w, err) })
 	})
 	mux.HandleFunc("GET "+mountAPI+"/previews/{id}/files", func(w http.ResponseWriter, r *http.Request) {
 		v := previews.get(r.PathValue("id"))
