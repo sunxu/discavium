@@ -42,6 +42,15 @@ func TestVirtualMountHTTP(t *testing.T) {
 		return w
 	}
 	status := request("GET", mountAPI, "", "", 200)
+	ids := request("GET", mountAPI+"/selection?q=preview", "", "", 200)
+	if strings.TrimSpace(ids.Body.String()) != "[1]" {
+		t.Fatal("明确选择结果错误", ids.Body.String())
+	}
+	request("GET", mountAPI+"/selection?q=unmatched", "", "", 200)
+	// 仅选择请求的解码上限扩展；当前 Store 生产容量仍然有界。
+	request("POST", mountAPI+"/preview", `{"release_ids":[1]}`+strings.Repeat(" ", 1<<20), "1", 200)
+	request("POST", mountAPI+"/preview", `{"release_ids":[1]}`+strings.Repeat(" ", maxMountSelectionBytes), "1", 413)
+	request("POST", mountAPI+"/refresh", "{}"+strings.Repeat(" ", 1<<20), "1", 413)
 	if strings.Contains(status.Body.String(), "\"files\"") || strings.Contains(status.Body.String(), "\"issues\"") {
 		t.Fatal("状态仍返回完整清单")
 	}

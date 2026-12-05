@@ -6,7 +6,7 @@ import { Field, Paged, Status, useLoad } from "./common";
 
 type VirtualFile = { path: string; track_id: number; size: number };
 type Issue = { track_id: number; reason: string };
-type MountStatus = { state: string; path: string; release_ids: number[] | null; published_snapshot: string; pending: boolean; check_needed: boolean; closing: boolean; active: number; last_error?: string; file_count: number; issue_count: number };
+type MountStatus = { state: string; path: string; release_ids: number[] | null; release_limit: number; published_snapshot: string; pending: boolean; check_needed: boolean; closing: boolean; active: number; last_error?: string; file_count: number; issue_count: number };
 type Preview = { snapshot_id: string; stats: { ready: number; unavailable: number; reused: number; recomputed: number } };
 const endpoint = "/virtual-mount";
 const states: Record<string, string> = { idle: "未挂载", mounted: "已挂载", unmounted: "待重试（路径已保留）", uncertain: "挂载状态未确认" };
@@ -19,7 +19,7 @@ function Contents({ base }: { base: string }) {
 export function VirtualMountPage() {
   const result = useLoad<MountStatus>(endpoint);
   const state = result.data;
-  const [selected, setSelected] = useState<number[]>([]);
+  const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const [path, setPath] = useState("");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
@@ -27,6 +27,16 @@ export function VirtualMountPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const ready = !!state && state.state === "idle" && !state.closing;
+  async function selectMatches() {
+    if (busy || !state || !ready) return;
+    setBusy(true); setError("");
+    try {
+      const ids = await api<number[]>(endpoint + "/selection?q=" + encodeURIComponent(search));
+      if (ids.length > state.release_limit || ids.some(id => !Number.isSafeInteger(id) || id <= 0) || new Set(ids).size !== ids.length) throw new Error("选择范围或 ID 无效");
+      setSelected(new Set(ids)); setPreview(undefined);
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
   async function act(action: string, body: unknown = {}) {
     if (busy) return;
     setBusy(true); setError("");
@@ -48,9 +58,11 @@ export function VirtualMountPage() {
     </Card>
     {ready && <Card title="明确选择挂载范围"><p className="text-sm text-muted-foreground">仅输出具有已确认固定音频来源的曲目。Linux/macOS 使用已存在的空绝对目录；Windows 使用不存在的目录路径。不可与原件根或管理目录重叠。</p>
       <form className="my-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); setSearch(query.trim()); }}><Field label="搜索挂载发行版"><Input value={query} onChange={e => setQuery(e.target.value)} /></Field><Button type="submit" disabled={busy}>搜索</Button></form>
-      <Paged<Release> key={search} path={"/releases?q=" + encodeURIComponent(search)} id={v => v.id} headers={["选择", "ID", "发行版", "版本", "日期", "厂牌", "目录号"]} cells={v => [<input aria-label={"选择挂载发行版 #" + v.id} type="checkbox" checked={selected.includes(v.id)} disabled={busy || (!selected.includes(v.id) && selected.length >= 100)} onChange={e => { setSelected(ids => e.target.checked ? [...ids, v.id] : ids.filter(id => id !== v.id)); setPreview(undefined); }} />, v.id, v.title, v.edition ?? "—", v.release_date ?? "—", v.label ?? "—", v.catalog_number ?? "—"]} />
-      <p className="my-2">已选 {selected.length}/100 个发行版：{selected.join(", ")}</p><Field label="挂载绝对路径"><Input value={path} disabled={busy} onChange={e => setPath(e.target.value)} /></Field>
-      <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !selected.length} onClick={() => act("preview", { release_ids: selected })}>预览虚拟文件</Button><Button disabled={busy || !selected.length || !path.trim()} onClick={() => act("mount", { path, release_ids: selected })}>确认只读挂载</Button></div>
+      <div className="my-2 flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={selectMatches}>以全部搜索结果替换选择</Button><Button variant="outline" disabled={busy || !selected.size} onClick={() => { setSelected(new Set()); setPreview(undefined); }}>清空选择</Button></div>
+      <p className="text-sm text-muted-foreground">批量选择按当前已提交的搜索条件固定 ID；空搜索匹配全部发行版。超限则保留原选择，不自动挂载。</p>
+      <Paged<Release> key={search} path={"/releases?q=" + encodeURIComponent(search)} id={v => v.id} headers={["选择", "ID", "发行版", "版本", "日期", "厂牌", "目录号"]} cells={v => [<input aria-label={"选择挂载发行版 #" + v.id} type="checkbox" checked={selected.has(v.id)} disabled={busy || (!selected.has(v.id) && selected.size >= state.release_limit)} onChange={e => { const checked = e.target.checked; setSelected(ids => { const next = new Set(ids); if (checked && next.size < state.release_limit) next.add(v.id); else if (!checked) next.delete(v.id); return next; }); setPreview(undefined); }} />, v.id, v.title, v.edition ?? "—", v.release_date ?? "—", v.label ?? "—", v.catalog_number ?? "—"]} />
+      <p className="my-2">已选 {selected.size}/{state.release_limit} 个发行版</p><Field label="挂载绝对路径"><Input value={path} disabled={busy} onChange={e => setPath(e.target.value)} /></Field>
+      <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !selected.size} onClick={() => act("preview", { release_ids: Array.from(selected) })}>预览虚拟文件</Button><Button disabled={busy || !selected.size || !path.trim()} onClick={() => act("mount", { path, release_ids: Array.from(selected) })}>确认只读挂载</Button></div>
     </Card>}
     {ready && preview && <Card title="候选虚拟文件（未发布）"><p>可用 {preview.stats.ready}；不可用 {preview.stats.unavailable}；复用属性 {preview.stats.reused}；重新计算 {preview.stats.recomputed}</p><Contents key={preview.snapshot_id} base={endpoint + "/previews/" + encodeURIComponent(preview.snapshot_id)} /></Card>}
     {state?.state === "mounted" && <Card title="当前已发布虚拟文件"><p>可用 {state.file_count}；不可用 {state.issue_count}</p><Contents key={state.published_snapshot} base={endpoint + "/published/" + encodeURIComponent(state.published_snapshot)} /></Card>}

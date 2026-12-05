@@ -47,7 +47,8 @@ func run(ctx context.Context, args []string) error {
 	flags.IntVar(&config.Builders, "virtual-builders", config.Builders, "并发打开构建槽（1–2）")
 	flags.StringVar(&config.Naming, "virtual-naming", config.Naming, "number-title 或 title-only（始终保留稳定 ID 后缀）")
 	mountPath := flags.String("mount-path", "", "启动服务时明确挂载到指定绝对路径")
-	mountIDs := flags.String("mount-release-ids", "", "挂载发行版 ID 清单，逗号分隔")
+	mountIDs := flags.String("mount-release-ids", "", "挂载发行版 ID 清单，逗号分隔（最多500项）")
+	mountIDsFile := flags.String("mount-release-ids-file", "", "从 JSON 数组文件读取挂载发行版 ID")
 	backup := flags.Bool("backup", false, "为已存在的管理库生成一致性备份")
 	verifyBackup := flags.String("verify-backup", "", "只读验证已完成的备份目录")
 	restoreBackup := flags.String("restore-backup", "", "恢复可信备份至独立新管理目录")
@@ -86,21 +87,15 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("端口无效")
 	}
 	var mountReleases []int64
-	if (*mountPath != "") != (*mountIDs != "") || (*mountPath != "" && actions != 0) {
-		return errors.New("启动挂载必须同时提供路径与发行版 ID，不得与一次性操作混用")
+	mountSelection := *mountIDs != "" || *mountIDsFile != ""
+	if (*mountPath != "") != mountSelection || (*mountIDs != "" && *mountIDsFile != "") || (*mountPath != "" && actions != 0) {
+		return errors.New("启动挂载必须同时提供路径与一种发行版 ID 来源，不得与一次性操作混用")
 	}
-	if *mountIDs != "" {
+	if mountSelection {
 		var err error
-		mountReleases, err = parseFileIDs(*mountIDs)
-		if err != nil || len(mountReleases) > archive.MaxVirtualSnapshotReleases {
-			return archive.ErrInvalidReleaseData
-		}
-		seen := make(map[int64]bool)
-		for _, id := range mountReleases {
-			if seen[id] {
-				return archive.ErrInvalidReleaseData
-			}
-			seen[id] = true
+		mountReleases, err = parseMountReleaseIDs(*mountIDs, *mountIDsFile, archive.MaxVirtualSnapshotReleases)
+		if err != nil {
+			return err
 		}
 		if !filepath.IsAbs(*mountPath) || filepath.Clean(*mountPath) != *mountPath {
 			return archive.ErrVirtualMountPath

@@ -521,6 +521,10 @@ async function run() {
   const mountPanel = card(page, "虚拟曲库挂载");
   await mountPanel.getByText(/状态：未挂载/).waitFor();
   const selection = card(page, "明确选择挂载范围");
+  await button(selection, "以全部搜索结果替换选择").click();
+  await selection.getByText(/已选 1\/[0-9]+ 个发行版/).waitFor();
+  await button(selection, "清空选择").click();
+  await selection.getByText(/已选 0\/[0-9]+ 个发行版/).waitFor();
   await selection.getByRole("checkbox", { name: "选择挂载发行版 #" + firstID, exact: true }).check();
   await button(selection, "预览虚拟文件").click();
   const preview = card(page, "候选虚拟文件（未发布）");
