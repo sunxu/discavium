@@ -26,6 +26,8 @@ func markMountChanges(next http.Handler, mount *virtualmount.Manager) http.Handl
 
 func virtualMountError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, archive.ErrVirtualPreparationBusy):
+		http.Error(w, "已有虚拟快照准备任务，请重试", http.StatusConflict)
 	case errors.Is(err, virtualmount.ErrBusy), errors.Is(err, virtualmount.ErrState), errors.Is(err, virtualmount.ErrUncertain), errors.Is(err, archive.ErrVirtualMountPath), errors.Is(err, archive.ErrReleaseConflict):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
@@ -121,7 +123,7 @@ func shutdownMount(mount *virtualmount.Manager) {
 			return
 		}
 		if err.Error() != last {
-			slog.Warn("等待安全卸载；请关闭正在使用虚拟曲库的程序", "error", err)
+			slog.Warn("等待安全卸载；请关闭正在使用虚拟曲库的程序", "error_type", logErrorType(err))
 			last = err.Error()
 		}
 		time.Sleep(500 * time.Millisecond)

@@ -57,7 +57,7 @@ func TestRealMountAcceptance(t *testing.T) {
 	s, err := archive.Open(ctx, data)
 	must(err)
 	defer s.Close()
-	_, err = s.Scan(ctx, root, false)
+	initialScan, err := s.Scan(ctx, root, false)
 	must(err)
 	files, err := s.List(ctx, 0, 100)
 	must(err)
@@ -169,6 +169,38 @@ func TestRealMountAcceptance(t *testing.T) {
 			t.Fatal("跨区间或 EOF", offset, n, err)
 		}
 	}
+	// 保持已发布句柄，使用另一 Store 模拟本机 CLI 扫描。
+	// 每次读取必须保持原快照字节，重复扫描不得产生新版本。
+	scanStore, err := archive.Open(ctx, data)
+	must(err)
+	defer scanStore.Close()
+	scanDone := make(chan error, 1)
+	go func() {
+		result, err := scanStore.ScanRegistered(ctx, initialScan.StorageID, true)
+		if err == nil && (result.Unchanged != 1 || result.NewObservations != 0) {
+			err = errors.New("并行重新扫描未保持登记身份")
+		}
+		scanDone <- err
+	}()
+	var scanErr error
+	// 在扫描请求期间连续读取，不把调度时序视为吞吐基准。
+	for i := 0; i < 32; i++ {
+		buf := make([]byte, 32)
+		offset := int64(i) % (entry.Size - int64(len(buf)))
+		n, err := f.ReadAt(buf, offset)
+		if n != len(buf) || err != nil || !bytes.Equal(buf, expected[offset:offset+int64(len(buf))]) {
+			scanErr = errors.New("扫描期间挂载读取发生变化")
+			break
+		}
+	}
+	must(<-scanDone)
+	must(scanErr)
+	afterScan, err := s.List(ctx, 0, 100)
+	must(err)
+	if len(afterScan) != 1 || afterScan[0].OriginalFileID != files[0].OriginalFileID || afterScan[0].VersionID != files[0].VersionID {
+		t.Fatal("并行扫描改变原件登记身份")
+	}
+	t.Log("E03_SCAN_READ_REGRESSION_PASS scan_retry_identity=true published_read_bytes=true")
 	changed := "new comment after explicit publication"
 	must(s.SetMetadataFields(ctx, "track", track.ID, archive.MetadataFields{Comment: &changed}))
 	must(m.CheckPending(ctx))

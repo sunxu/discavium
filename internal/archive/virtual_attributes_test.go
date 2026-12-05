@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sunxu/discavium/internal/flac"
@@ -167,9 +168,51 @@ func TestVirtualAttributeCache(t *testing.T) {
 	if _, err = snap.Open(ctx, "../track.flac"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("快照接受任意路径", err)
 	}
+	// 配置与命名只在独立 Store 启动时改变，旧快照仍冻结原路径。
+	number := int64(7)
+	track, err := s.ReleaseTrack(ctx, a.ID)
+	check(t, err)
+	track.Number = &number
+	check(t, s.UpdateReleaseTrack(ctx, track))
+	numbered, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	check(t, err)
+	config := DefaultVirtualConfig()
+	config.Naming, config.MaxHandles, config.Builders = "title-only", 1, 1
+	config.ImageMiB, config.HeaderMiB = 8, 1
+	configured, err := OpenConfigured(ctx, data, config)
+	check(t, err)
+	defer configured.Close()
+	alternate, err := configured.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	check(t, err)
+	var beforePath, afterPath string
+	for _, f := range numbered.Files() {
+		if f.TrackID == a.ID {
+			beforePath = f.Path
+		}
+	}
+	for _, f := range alternate.Files() {
+		if f.TrackID == a.ID {
+			afterPath = f.Path
+		}
+	}
+	if !strings.Contains(beforePath, "/07 - ") || strings.Contains(afterPath, "/07 - ") || beforePath == afterPath || numbered.ID() == alternate.ID() {
+		t.Fatal("命名配置未独立冻结", beforePath, afterPath)
+	}
+	if alternate.resources.maxHandles != 1 || alternate.resources.maxImages != 8<<20 || alternate.resources.maxHeaders != 1<<20 || cap(alternate.resources.builders) != 1 {
+		t.Fatal("配置预算未应用")
+	}
+	held, err := alternate.Open(ctx, afterPath)
+	check(t, err)
+	if _, err = alternate.Open(ctx, afterPath); !errors.Is(err, ErrVirtualResourceLimit) {
+		t.Fatal("配置句柄预算未执行", err)
+	}
+	check(t, held.Close())
+	if alternate.ResourceStats().ActiveHandles != 0 || alternate.ResourceStats().HeaderBytes != 0 {
+		t.Fatal("配置会话关闭后未释放")
+	}
 	unlinked, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID})
 	check(t, err)
-	if err = newSnap.Validate(ctx); !errors.Is(err, ErrReleaseConflict) {
+	if err = numbered.Validate(ctx); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("新增对象未使快照过期", err)
 	}
 	withIssue, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})

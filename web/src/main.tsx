@@ -12,11 +12,12 @@ import { CoverPanel } from "./cover-panel";
 import { BatchPanel } from "./batch-panel";
 import { VirtualMountPage } from "./virtual-mount";
 import { CollectionOverview, CollectionPanel, ReleaseCollectionPanel, sourceLabel, holdingLabel } from "./collection";
+import { SystemDiagnostics } from "./system-diagnostics";
 import "./index.css";
 
 function Overview() {
   const health = useLoad<{ status: string }>("/health");
-  return <div className="space-y-4"><Card title="管理服务"><Status error={health.error} loading={!health.data} />{health.data && <p>服务状态：{health.data.status}</p>}<p className="mt-3 text-sm text-muted-foreground">原始档案与发行资料独立管理。关联和标签录入必须由用户确认；登记观察不保证现场可播放。</p></Card><CollectionOverview /></div>;
+  return <div className="space-y-4"><Card title="管理服务"><Status error={health.error} loading={!health.data} />{health.data && <p>服务状态：{health.data.status}</p>}<p className="mt-3 text-sm text-muted-foreground">原始档案与发行资料独立管理。关联和标签录入必须由用户确认；登记观察不保证现场可播放。</p></Card><CollectionOverview /><SystemDiagnostics /></div>;
 }
 function ArchivePage({ openRelease }: { openRelease: (id: number) => void }) {
   const [selected, setSelected] = useState<number | null>(null);

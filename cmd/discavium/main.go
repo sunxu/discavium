@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +40,12 @@ func run(ctx context.Context, args []string) error {
 	addFiles := flags.String("add-files", "", "批量确认的原始文件 ID，逗号分隔，最多 500 个")
 	remove := flags.Int64("remove-file", 0, "解除成员的原始文件 ID")
 	port := flags.Int("port", 18590, "本机 HTTP 端口")
+	config := archive.DefaultVirtualConfig()
+	flags.IntVar(&config.MaxHandles, "virtual-handles", config.MaxHandles, "虚拟文件活跃句柄预算（1–128）")
+	flags.IntVar(&config.ImageMiB, "virtual-image-mib", config.ImageMiB, "共享图片逻辑缓存 MiB（1–64）")
+	flags.IntVar(&config.HeaderMiB, "virtual-header-mib", config.HeaderMiB, "活跃非共享头部逻辑预算 MiB（1–64）")
+	flags.IntVar(&config.Builders, "virtual-builders", config.Builders, "并发打开构建槽（1–2）")
+	flags.StringVar(&config.Naming, "virtual-naming", config.Naming, "number-title 或 title-only（始终保留稳定 ID 后缀）")
 	mountPath := flags.String("mount-path", "", "启动服务时明确挂载到指定绝对路径")
 	mountIDs := flags.String("mount-release-ids", "", "挂载发行版 ID 清单，逗号分隔")
 	backup := flags.Bool("backup", false, "为已存在的管理库生成一致性备份")
@@ -72,6 +79,12 @@ func run(ctx context.Context, args []string) error {
 	if actions > 1 || *verify < 0 || *abandon < 0 || *group < 0 || *add < 0 || *remove < 0 || ((*add != 0 || *addFiles != "" || *remove != 0) != (*group != 0)) {
 		return errors.New("管理操作互斥，成员操作必须指定正整数 archive-id")
 	}
+	if err := config.Validate(); err != nil {
+		return err
+	}
+	if actions == 0 && (*port < 1 || *port > 65535) {
+		return errors.New("端口无效")
+	}
 	var mountReleases []int64
 	if (*mountPath != "") != (*mountIDs != "") || (*mountPath != "" && actions != 0) {
 		return errors.New("启动挂载必须同时提供路径与发行版 ID，不得与一次性操作混用")
@@ -81,6 +94,16 @@ func run(ctx context.Context, args []string) error {
 		mountReleases, err = parseFileIDs(*mountIDs)
 		if err != nil || len(mountReleases) > archive.MaxVirtualSnapshotReleases {
 			return archive.ErrInvalidReleaseData
+		}
+		seen := make(map[int64]bool)
+		for _, id := range mountReleases {
+			if seen[id] {
+				return archive.ErrInvalidReleaseData
+			}
+			seen[id] = true
+		}
+		if !filepath.IsAbs(*mountPath) || filepath.Clean(*mountPath) != *mountPath {
+			return archive.ErrVirtualMountPath
 		}
 	}
 	dir, e := archive.CanonicalDir(*data)
@@ -101,7 +124,10 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("管理目录与扫描根重叠")
 		}
 	}
-	s, e := archive.Open(ctx, dir)
+	if *mountPath != "" && archive.Overlap(dir, *mountPath) {
+		return archive.ErrVirtualMountPath
+	}
+	s, e := archive.OpenConfigured(ctx, dir, config)
 	if e != nil {
 		return e
 	}
@@ -156,15 +182,12 @@ func run(ctx context.Context, args []string) error {
 		}
 		return e
 	}
-	if *port < 1 || *port > 65535 {
-		return errors.New("端口无效")
-	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("GET /api/storages", func(w http.ResponseWriter, r *http.Request) {
 		items, e := s.Storages(r.Context())
 		if e != nil {
-			slog.Error("存储查询失败", "error", e)
+			slog.Error("存储查询失败", "error_type", logErrorType(e))
 			http.Error(w, "查询失败", 500)
 			return
 		}
@@ -204,7 +227,7 @@ func run(ctx context.Context, args []string) error {
 			return
 		}
 		if err != nil {
-			slog.Error("版本查询失败", "error", err)
+			slog.Error("版本查询失败", "error_type", logErrorType(err))
 			http.Error(w, "版本查询失败", 500)
 			return
 		}
@@ -222,7 +245,7 @@ func run(ctx context.Context, args []string) error {
 			return
 		}
 		if err != nil {
-			slog.Error("现场可用性检查失败", "error", err)
+			slog.Error("现场可用性检查失败", "error_type", logErrorType(err))
 			http.Error(w, "现场可用性检查失败", 409)
 			return
 		}
@@ -236,7 +259,7 @@ func run(ctx context.Context, args []string) error {
 		}
 		p, err := s.Pictures(r.Context(), id)
 		if err != nil {
-			slog.Error("图片观察失败", "error", err)
+			slog.Error("图片观察失败", "error_type", logErrorType(err))
 			http.Error(w, "当前图片观察不可用", 409)
 			return
 		}
@@ -270,6 +293,7 @@ func run(ctx context.Context, args []string) error {
 	registerReleaseRoutes(mux, s)
 	mount := virtualmount.NewManager(s)
 	registerVirtualMountRoutes(mux, s, mount)
+	registerSystemRoutes(mux, s, mount, *port)
 	registerWebRoutes(mux)
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
 	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: localAPIHandler(markMountChanges(mux, mount), addr, net.JoinHostPort("localhost", strconv.Itoa(*port)))}
@@ -282,7 +306,7 @@ func run(ctx context.Context, args []string) error {
 	slog.Info("本机管理 API 已启动", "address", addr)
 	if *mountPath != "" {
 		if err := mount.Mount(ctx, *mountPath, mountReleases); err != nil {
-			slog.Error("启动挂载失败；管理服务仍可用于查看状态和重试", "error", err)
+			slog.Error("启动挂载失败；管理服务仍可用于查看状态和重试", "error_type", logErrorType(err))
 		}
 	}
 	defer shutdownMount(mount)
@@ -318,7 +342,7 @@ func servePage[T any](w http.ResponseWriter, r *http.Request, load func(context.
 	}
 	items, err := load(r.Context(), after, limit)
 	if err != nil {
-		slog.Error("查询失败", "error", err)
+		slog.Error("查询失败", "error_type", logErrorType(err))
 		http.Error(w, "查询失败", 500)
 		return
 	}
@@ -344,10 +368,11 @@ func parseFileIDs(raw string) ([]int64, error) {
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if e := json.NewEncoder(w).Encode(v); e != nil {
-		slog.Error("响应失败", "error", e)
+		slog.Error("响应失败", "error_type", logErrorType(e))
 	}
 }
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	if e := run(ctx, os.Args[1:]); e != nil {

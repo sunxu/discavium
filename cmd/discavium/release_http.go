@@ -78,7 +78,7 @@ func managementError(w http.ResponseWriter, err error) {
 	case errors.Is(err, archive.ErrReleaseConflict), errors.As(err, &sqliteErr) && sqliteErr.Code()&255 == 19:
 		http.Error(w, "关系或位置冲突", http.StatusConflict)
 	default:
-		slog.Error("发行资料操作失败", "error", err)
+		slog.Error("发行资料操作失败", "error_type", logErrorType(err))
 		http.Error(w, "操作失败", http.StatusInternalServerError)
 	}
 }

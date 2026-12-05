@@ -181,7 +181,7 @@ func virtualName(s, fallback string) string {
 	return s
 }
 
-func virtualPath(p virtualTrackPlan) (string, error) {
+func virtualPath(p virtualTrackPlan, naming string) (string, error) {
 	var album, title string
 	var releaseID, discID, disc, track int64
 	for _, f := range p.metadata.Fields {
@@ -207,7 +207,7 @@ func virtualPath(p virtualTrackPlan) (string, error) {
 	}
 	album = fmt.Sprintf("%s [r%d]", virtualName(album, "Release"), releaseID)
 	title = virtualName(title, "Track")
-	if track > 0 {
+	if track > 0 && naming == "number-title" {
 		title = fmt.Sprintf("%02d - %s", track, title)
 	}
 	discName := "Disc"
@@ -217,7 +217,7 @@ func virtualPath(p virtualTrackPlan) (string, error) {
 	return fmt.Sprintf("%s/%s [d%d]/%s [t%d].flac", album, discName, discID, title, p.ref.TrackID), nil
 }
 
-func snapshotStateFor(id int64, p virtualTrackPlan, err error) (virtualSnapshotState, []string, error) {
+func snapshotStateFor(id int64, p virtualTrackPlan, err error, naming string) (virtualSnapshotState, []string, error) {
 	state := virtualSnapshotState{TrackID: id}
 	if err != nil {
 		state.Reason = virtualReason(err)
@@ -234,7 +234,7 @@ func snapshotStateFor(id int64, p virtualTrackPlan, err error) (virtualSnapshotS
 	if err != nil {
 		return state, nil, err
 	}
-	state.Path, err = virtualPath(p)
+	state.Path, err = virtualPath(p, naming)
 	return state, comments, err
 }
 
@@ -250,6 +250,15 @@ func metadataHash(m flac.Metadata) ([32]byte, error) {
 // 不生成空文件或错误音频。逐轨短读/准备，最后一次有界一致性核对，
 // 不持有跨挂载生命周期的数据库事务。
 func (s *Store) PrepareVirtualSnapshot(ctx context.Context, releaseIDs []int64) (*VirtualSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case s.prepareSlot <- struct{}{}:
+		defer func() { <-s.prepareSlot }()
+	default:
+		return nil, ErrVirtualPreparationBusy
+	}
 	releases, err := normalizeVirtualReleases(releaseIDs)
 	if err != nil {
 		return nil, err
@@ -266,7 +275,7 @@ func (s *Store) PrepareVirtualSnapshot(ctx context.Context, releaseIDs []int64) 
 	v := &VirtualSnapshot{
 		store: s, releaseIDs: releases, states: make([]virtualSnapshotState, 0, len(ids)),
 		files: make([]VirtualFile, 0), issues: make([]VirtualIssue, 0),
-		entries: make(map[string]frozenVirtualTrack), resources: newVirtualResources(),
+		entries: make(map[string]frozenVirtualTrack), resources: newVirtualResources(s.virtualConfig),
 	}
 	v.stats.Tracks = len(ids)
 	for _, id := range ids {
@@ -274,7 +283,7 @@ func (s *Store) PrepareVirtualSnapshot(ctx context.Context, releaseIDs []int64) 
 			return nil, err
 		}
 		p, planErr := s.virtualPlan(ctx, id)
-		state, comments, err := snapshotStateFor(id, p, planErr)
+		state, comments, err := snapshotStateFor(id, p, planErr, s.virtualConfig.Naming)
 		if err != nil {
 			return nil, err
 		}
@@ -350,7 +359,7 @@ func (v *VirtualSnapshot) Validate(ctx context.Context) error {
 			return ErrReleaseConflict
 		}
 		p, planErr := readVirtualTrackPlan(ctx, tx, id)
-		state, _, err := snapshotStateFor(id, p, planErr)
+		state, _, err := snapshotStateFor(id, p, planErr, v.store.virtualConfig.Naming)
 		if err != nil {
 			return err
 		}

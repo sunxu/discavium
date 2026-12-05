@@ -124,6 +124,13 @@ async function run() {
   page.on("pageerror", e => pageErrors.push(String(e)));
   await page.goto(origin);
   await page.getByText("服务状态：ok", { exact: true }).waitFor();
+  const diagnostics = card(page, "运行配置与脱敏诊断");
+  await diagnostics.getByText("数据库迁移版本", { exact: true }).waitFor();
+  const diagnosticResult = await api("/system/diagnostics");
+  assert.equal(diagnosticResult.virtual_config.max_handles, 128);
+  assert.equal(diagnosticResult.virtual_config.naming, "number-title");
+  assert.equal(diagnosticResult.mount.state, "idle");
+  assert.equal(diagnosticResult.limits.snapshot_preparations, 1);
   await button(page, "发行版").click();
   await button(page, "艺术家、发行组、录音管理").click();
   const artists = card(page, "艺术家");

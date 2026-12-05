@@ -97,13 +97,22 @@ func schemaMigrations() []string {
 }
 
 type Store struct {
-	db      *sql.DB
-	dataDir string
+	db            *sql.DB
+	dataDir       string
+	virtualConfig VirtualConfig
+	prepareSlot   chan struct{}
 }
 
 // 管理目录须由操作人显式建立；不在扫描目录创建任何文件。
 // 复用 SQLite 实验的 URI、连接级外键及 WAL 配置。
 func Open(ctx context.Context, dataDir string) (*Store, error) {
+	return OpenConfigured(ctx, dataDir, DefaultVirtualConfig())
+}
+
+func OpenConfigured(ctx context.Context, dataDir string, config VirtualConfig) (*Store, error) {
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
 	dir, err := CanonicalDir(dataDir)
 	if err != nil {
 		return nil, err
@@ -141,7 +150,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	if err = applyMigrations(ctx, db); err != nil {
 		return fail(err)
 	}
-	return &Store{db: db, dataDir: dir}, nil
+	return &Store{db: db, dataDir: dir, virtualConfig: config, prepareSlot: make(chan struct{}, 1)}, nil
 }
 
 // 复用正式迁移事务；恢复仅在已校验的独立暂存副本执行。

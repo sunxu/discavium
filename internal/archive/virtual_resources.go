@@ -44,8 +44,8 @@ type virtualResources struct {
 	maxHandles  int
 }
 
-func newVirtualResources() *virtualResources {
-	return &virtualResources{builders: make(chan struct{}, 2), images: make(map[int64]*cachedVirtualCover), maxImages: virtualImageBudget, maxHeaders: virtualHeaderBudget, maxHandles: virtualHandleBudget}
+func newVirtualResources(config VirtualConfig) *virtualResources {
+	return &virtualResources{builders: make(chan struct{}, config.Builders), images: make(map[int64]*cachedVirtualCover), maxImages: int64(config.ImageMiB) << 20, maxHeaders: int64(config.HeaderMiB) << 20, maxHandles: config.MaxHandles}
 }
 
 func (v *virtualResources) stats() VirtualResourceStats {
