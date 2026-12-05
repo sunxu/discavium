@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "./api";
+import { BackupPanel } from "./backup-panel";
 import { Button, Card, Input } from "./ui";
 import { Field, Status, Table, useLoad } from "./common";
 
@@ -63,5 +64,5 @@ export function SystemDiagnostics() {
       <p className="text-sm text-muted-foreground">预算为单快照逻辑资源上限，不是进程 RSS 或生产 SLA。该诊断不输出原件路径、标签、文件名及原始错误正文。启动参数调整后需正常卸载并重启服务。</p>
     </div>}
     <Button variant="outline" onClick={data.reload}>刷新运行诊断</Button>
-  </Card>{v && <ConfigEditor port={Number(v.service.port)} config={v.virtual_config} />}</div>;
+  </Card>{v && <ConfigEditor port={Number(v.service.port)} config={v.virtual_config} />}<BackupPanel /></div>;
 }
