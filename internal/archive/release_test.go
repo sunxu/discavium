@@ -60,25 +60,30 @@ func testMetadataMigration(t *testing.T, withHistory bool) {
 	db, err := sql.Open("sqlite", filepath.Join(dir, "discavium.db"))
 	check(t, err)
 	defer db.Close()
-	_, err = db.Exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)")
+	// 旧版夹具一次提交；正式 Open 的升级、校验和持久化路径保持原样。
+	tx, err := db.BeginTx(ctx, nil)
+	check(t, err)
+	defer tx.Rollback()
+	_, err = tx.Exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)")
 	check(t, err)
 	scripts := []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8}
 	if withHistory {
 		scripts = append(scripts, migration9)
 	}
 	for i, script := range scripts {
-		_, err = db.Exec(script)
+		_, err = tx.Exec(script)
 		check(t, err)
 		sum := sha256.Sum256([]byte(script))
-		_, err = db.Exec("INSERT INTO schema_migrations VALUES(?,?)", i+1, hex.EncodeToString(sum[:]))
+		_, err = tx.Exec("INSERT INTO schema_migrations VALUES(?,?)", i+1, hex.EncodeToString(sum[:]))
 		check(t, err)
 	}
-	_, err = db.Exec("INSERT INTO release(id,title,release_date,catalog_number) VALUES(42,'album','2021-03','0001'); INSERT INTO disc(id,release_id,number,raw_number) VALUES(43,42,2,'02'); INSERT INTO release_track(id,disc_id,number,raw_number,title) VALUES(44,43,3,'03','track')")
+	_, err = tx.Exec("INSERT INTO release(id,title,release_date,catalog_number) VALUES(42,'album','2021-03','0001'); INSERT INTO disc(id,release_id,number,raw_number) VALUES(43,42,2,'02'); INSERT INTO release_track(id,disc_id,number,raw_number,title) VALUES(44,43,3,'03','track')")
 	check(t, err)
 	if withHistory {
-		_, err = db.Exec("UPDATE release SET genres_json='[\"Folk\"]' WHERE id=42; INSERT INTO metadata_change(id,release_id,field,previous_json,value_json,changed_at) VALUES(73,42,'genres','null','[\"Folk\"]','fixture')")
+		_, err = tx.Exec("UPDATE release SET genres_json='[\"Folk\"]' WHERE id=42; INSERT INTO metadata_change(id,release_id,field,previous_json,value_json,changed_at) VALUES(73,42,'genres','null','[\"Folk\"]','fixture')")
 		check(t, err)
 	}
+	check(t, tx.Commit())
 	check(t, db.Close())
 	s, err := Open(ctx, dir)
 	check(t, err)
