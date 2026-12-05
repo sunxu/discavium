@@ -195,7 +195,7 @@ function ReleaseDetail({ id, onChange }: { id: number; onChange: () => void }) {
   return <div className="space-y-4">
     <Card title={"发行版 #" + id}><Status error={detail.error} loading={!detail.data} />{detail.data && <ReleaseEditor key={id} current={detail.data} done={() => { detail.reload(); onChange(); }} />}</Card>
     <ReleaseCollectionPanel releaseID={id} />
-    <MusicBrainzImportHistory releaseID={id} />
+    <MusicBrainzImportHistory releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
     <BatchPanel releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
     {detail.data && <CoverPanel kind="release" id={id} releaseID={id} />}
     {detail.data && <MetadataPanel kind="release" id={id} releaseID={id} onChange={() => { detail.reload(); onChange(); }} />}
