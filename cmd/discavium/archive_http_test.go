@@ -155,3 +155,68 @@ func TestUngroupedPreviewHTTP(t *testing.T) {
 		t.Fatal("已归组文件仍在预览中")
 	}
 }
+
+func TestUngroupedEvidenceHTTP(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "rip.log"), []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := archive.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.Scan(ctx, root, false); err != nil {
+		t.Fatal(err)
+	}
+	files, err := s.ListUngrouped(ctx, 0, "", 0, 50)
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	mux := http.NewServeMux()
+	registerArchiveRoutes(mux, s)
+	h := localAPIHandler(mux, "localhost:18590", "localhost:18590")
+	post := func(body, intent string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/api/archives/ungrouped-preview", strings.NewReader(body))
+		r.Host = "localhost:18590"
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Discavium-Write", intent)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%d != %d: %s", w.Code, want, w.Body.String())
+		}
+		return w
+	}
+	f := files[0]
+	source := archive.UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}
+	body := func(sources ...archive.UngroupedSource) string {
+		b, err := json.Marshal(map[string][]archive.UngroupedSource{"sources": sources})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	post(body(source), "", 403)
+	post("null", "1", 400)
+	post(body(source, source), "1", 400)
+	post(`{"sources":[],"unknown":true}`, "1", 400)
+	stale := source
+	stale.VersionID++
+	post(body(stale), "1", 409)
+	w := post(body(source), "1", 200)
+	var rows []archive.UngroupedEvidence
+	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 1 || rows[0].TagState != "not_available" || rows[0].File.VersionID != f.VersionID {
+		t.Fatal(rows, err)
+	}
+	g, err := s.CreateGroup(ctx, "confirmed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMember(ctx, g.ID, f.OriginalFileID); err != nil {
+		t.Fatal(err)
+	}
+	post(body(source), "1", 409)
+}

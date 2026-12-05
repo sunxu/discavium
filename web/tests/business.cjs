@@ -134,6 +134,17 @@ async function run() {
   await button(ungroupedPanel, "预览所在目录").first().click();
   await ungroupedPanel.getByText("cover.png", { exact: true }).waitFor();
   assert.equal(await ungroupedPanel.getByLabel("候选相对目录").inputValue(), ".");
+  for (const file of allFiles) await ungroupedPanel.getByLabel("候选原始文件 #" + file.original_file_id, { exact: true }).check();
+  await button(ungroupedPanel, "比较候选标签与碟轨").click();
+  await ungroupedPanel.getByRole("heading", { name: "候选证据（仅登记版本）" }).waitFor();
+  await ungroupedPanel.getByText('single ["Fixture A"]', { exact: true }).waitFor();
+  await ungroupedPanel.getByText('single ["Fixture B"]', { exact: true }).waitFor();
+  await ungroupedPanel.getByText("碟轨位置未知", { exact: true }).waitFor();
+  await ungroupedPanel.getByText("无可用 FLAC 标签", { exact: true }).waitFor();
+  assert.equal((await api("/archives")).length, 0);
+  await button(ungroupedPanel, "清空候选").click();
+  assert.equal(await ungroupedPanel.getByRole("heading", { name: "候选证据（仅登记版本）" }).count(), 0);
+  console.log("N01_CANDIDATE_EVIDENCE_BROWSER_PASS selected_versions=true raw_tags=true unknown=true attachment=true read_only=true");
   await button(page, "收起未归组预览").click();
   const archivePanel = card(page, "原始档案");
   await archivePanel.getByLabel("新档案名称").fill("Browser Fixture");
