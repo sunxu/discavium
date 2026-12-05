@@ -21,6 +21,10 @@ const (
 // 使用明确授权的小型真实目录。默认 CI 不读取用户文件。
 // 不跟随符号链接；全文件前后哈希仅用于有限验收，不改变默认扫描策略。
 func sampleSnapshot(root string) (map[string][32]byte, int64, error) {
+	return sampleSnapshotBounded(root, sampleFiles, sampleBytes)
+}
+
+func sampleSnapshotBounded(root string, maxFiles int, maxBytes int64) (map[string][32]byte, int64, error) {
 	out := make(map[string][32]byte)
 	var total int64
 	err := filepath.WalkDir(root, func(path string, de fs.DirEntry, err error) error {
@@ -37,7 +41,7 @@ func sampleSnapshot(root string) (map[string][32]byte, int64, error) {
 		if !info.Mode().IsRegular() {
 			return nil
 		}
-		if len(out) >= sampleFiles || info.Size() > sampleBytes-total {
+		if len(out) >= maxFiles || info.Size() > maxBytes-total {
 			return errors.New("样本超出 200 文件或 4 GiB 上限")
 		}
 		f, err := os.Open(path)
@@ -205,7 +209,7 @@ func localArchiveAcceptance(t *testing.T, withRelease, withMetadata, withVirtual
 		t.Fatal("样本路径或字节变化")
 	}
 	if withBackup {
-		t.Logf("LOCAL_BACKUP_ACCEPTANCE_PASS files=%d bytes=%d tracks=%d manifest=true schema=true history=true cover_bytes=true links=true virtual_rebuilt=true source_sha256_unchanged=true", len(files), size, len(releaseCheck.receipt.Sources))
+		t.Logf("LOCAL_BACKUP_ACCEPTANCE_PASS files=%d bytes=%d tracks=%d manifest=true schema=true history=true collection_history=true cover_bytes=true links=true virtual_rebuilt=true source_sha256_unchanged=true", len(files), size, len(releaseCheck.receipt.Sources))
 	}
 	if virtualCheck != nil {
 		t.Logf("LOCAL_VIRTUAL_SNAPSHOT_ACCEPTANCE_PASS tracks=%d cold_ms=%d warm_ms=%d frame_source_read_ms=%d frame_virtual_read_ms=%d attributes_reused=true shared_cover=true handles_released=true", virtualCheck.tracks, virtualCheck.cold.Milliseconds(), virtualCheck.warm.Milliseconds(), virtualCheck.originalRead.Milliseconds(), virtualCheck.virtualRead.Milliseconds())
