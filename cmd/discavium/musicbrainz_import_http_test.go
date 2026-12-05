@@ -91,4 +91,56 @@ func TestReviewedMusicBrainzImportHTTP(t *testing.T) {
 	request("POST", previewPath, body, "1", 403)
 	request("GET", "/api/releases/1/musicbrainz-import", "", "", 200)
 	t.Log("N03_IMPORT_HTTP_PASS server_evidence=true forged_rejected=true stale_rejected=true explicit_intent=true replay_offline=true one_release=true no_network=true")
+
+	// 字段采用沿用真实 Store 及同一 HTTP 本机权限防护。
+	source.enabled = true
+	source.value.Value.Title = "External revised"
+	previewPath = "/api/musicbrainz/field-preview"
+	confirmPath = "/api/musicbrainz/field-confirm"
+	fieldBody := `{"release_id":1,"release_mbid":"` + releaseID + `"}`
+	request("POST", previewPath, fieldBody, "", 403)
+	var fieldPreview archive.MusicBrainzFieldPreview
+	if err := json.Unmarshal([]byte(request("POST", previewPath, fieldBody, "1", 200)), &fieldPreview); err != nil {
+		t.Fatal(err)
+	}
+	fieldInput := struct {
+		ReleaseID int64 `json:"release_id"`
+		archive.ReviewedMusicBrainzFields
+	}{1, archive.ReviewedMusicBrainzFields{RequestKey: "fixture-field-http-key", ReleaseMBID: releaseID, Token: fieldPreview.Token, Fields: []string{"title"}}}
+	fieldRaw, err := json.Marshal(fieldInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request("POST", confirmPath, strings.TrimSuffix(string(fieldRaw), "}")+`,"source_value":"forged"}`, "1", 400)
+	source.value.Value.Title = "Changed again"
+	request("POST", confirmPath, string(fieldRaw), "1", 409)
+	current, err := s.Release(ctx, 1)
+	if err != nil || current.Title != "Fixture" {
+		t.Fatal(current, err)
+	}
+	source.value.Value.Title = "External revised"
+	request("POST", confirmPath, string(fieldRaw), "", 403)
+	adopted := request("POST", confirmPath, string(fieldRaw), "1", 200)
+	current, err = s.Release(ctx, 1)
+	if err != nil || current.Title != "External revised" {
+		t.Fatal(current, err)
+	}
+	current.Title = "Later manual"
+	if err := s.UpdateRelease(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+	source.enabled = false
+	request("POST", previewPath, fieldBody, "1", 403)
+	if again := request("POST", confirmPath, string(fieldRaw), "1", 200); again != adopted {
+		t.Fatal("offline field replay mismatch")
+	}
+	current, err = s.Release(ctx, 1)
+	if err != nil || current.Title != "Later manual" {
+		t.Fatal("offline replay overwrote manual value", current, err)
+	}
+	if got := request("GET", "/api/releases/1/musicbrainz-fields/fixture-field-http-key", "", "", 200); got != adopted {
+		t.Fatal("persistent provenance mismatch")
+	}
+	request("GET", "/api/releases/2/musicbrainz-fields/fixture-field-http-key", "", "", 404)
+	t.Log("N03_FIELD_HTTP_PASS server_evidence=true forged_rejected=true source_stale_rejected=true explicit_intent=true offline_replay=true manual_protected=true scoped_receipt=true no_network=true")
 }
