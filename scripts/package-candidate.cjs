@@ -30,6 +30,7 @@ const bytes = fs.readFileSync(binary);
 const manifest = { ...version, filename, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
 fs.writeFileSync(path.join(output, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
 fs.copyFileSync("docs/INSTALL_UPGRADE.md", path.join(output, "INSTALL_UPGRADE.md"), fs.constants.COPYFILE_EXCL);
+require("./package-notices.cjs")(binary, output);
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "discavium-delivery-"));
 const data = path.join(temp, "data");
 fs.mkdirSync(data);
