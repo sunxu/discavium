@@ -88,6 +88,25 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
       return next;
     });
   }
+  async function selectDirectory() {
+    if (locked || pending.current || !filter || chosen.size) return;
+    pending.current = true; setBusy(true); setError(""); setEvidence(undefined);
+    try {
+      // 固定已预览目录，而非尚未提交的输入值；多取一条以拒绝静默截断。
+      const files = await api<FileEntry[]>("/archives/ungrouped-files" + filter + "&after=0&limit=51");
+      if (!files.length) throw new Error("当前目录没有未归组登记文件。");
+      if (files.length > 50) throw new Error("目录超过50个登记位置，请缩小目录范围或明确分项选择；未选入任何文件。");
+      const next = new Map<number, FileEntry>();
+      for (const file of files) {
+        if (batch.reserved.has(file.original_file_id) || next.has(file.original_file_id)) throw new Error("目录包含重复登记身份或已在审核队列中的成员，请逐项审核；未选入任何文件。");
+        next.set(file.original_file_id, file);
+      }
+      const sources = Array.from(next.values(), v => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id }));
+      const rows = await api<UngroupedEvidence[]>("/archives/ungrouped-preview", "POST", { sources });
+      setChosen(next); setEvidence(rows);
+    } catch (e) { setError(String(e)); }
+    finally { pending.current = false; setBusy(false); }
+  }
   async function inspect() {
     if (pending.current || frozen || batch.locked || !chosen.size) return;
     pending.current = true; setBusy(true); setError(""); setEvidence(undefined);
@@ -98,6 +117,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
     finally { pending.current = false; setBusy(false); }
   }
   function preview(storageID: string, relativeDir: string) {
+    if (pending.current || locked) return;
     setStorage(storageID);
     setDir(relativeDir);
     setFilter(storageID ? "?storage_id=" + encodeURIComponent(storageID) + "&dir=" + encodeURIComponent(relativeDir) : "");
@@ -110,9 +130,10 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
     <form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); preview(storage, dir); }}>
       <Field label="候选存储"><select className="max-w-full rounded-md border border-border p-2" value={storage} onChange={e => setStorage(e.target.value)}><option value="">全部登记存储</option>{storages.data?.map(v => <option key={v.id} value={v.id}>{v.root_path}</option>)}</select></Field>
       <Field label="候选相对目录"><Input value={dir} disabled={!storage} onChange={e => setDir(e.target.value)} /></Field>
-      <Button type="submit" variant="outline" disabled={!!storage && !dir}>预览未归组文件</Button>
+      <Button type="submit" variant="outline" disabled={locked || (!!storage && !dir)}>预览未归组文件</Button>
     </form>
-    <Paged<FileEntry> key={filter} path={"/archives/ungrouped-files" + filter} id={v => v.location_id} headers={["存储", "文件", "版本", "路径", "观察", "候选范围", "选择"]} cells={v => [v.storage_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button type="button" variant="outline" onClick={() => preview(String(v.storage_id), v.relative_path.slice(0, Math.max(0, v.relative_path.lastIndexOf("/"))) || ".")}>预览所在目录</Button>, <input type="checkbox" aria-label={"候选原始文件 #" + v.original_file_id} checked={chosen.has(v.original_file_id)} disabled={busy || batch.reserved.has(v.original_file_id) || (!chosen.has(v.original_file_id) && chosen.size >= 50)} onChange={() => toggle(v)} />]} />
+    {filter && <div className="mb-3 space-y-1"><p className="text-sm text-muted-foreground">已预览范围：存储 #{new URLSearchParams(filter).get("storage_id")} / {new URLSearchParams(filter).get("dir")}（含子目录）。只生成明确候选，不证明完整档案。</p><Button type="button" variant="outline" disabled={locked || chosen.size > 0} onClick={() => void selectDirectory()}>选择已预览目录并比较标签</Button></div>}
+    <Paged<FileEntry> key={filter} path={"/archives/ungrouped-files" + filter} id={v => v.location_id} headers={["存储", "文件", "版本", "路径", "观察", "候选范围", "选择"]} cells={v => [v.storage_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button type="button" variant="outline" disabled={locked} onClick={() => preview(String(v.storage_id), v.relative_path.slice(0, Math.max(0, v.relative_path.lastIndexOf("/"))) || ".")}>预览所在目录</Button>, <input type="checkbox" aria-label={"候选原始文件 #" + v.original_file_id} checked={chosen.has(v.original_file_id)} disabled={busy || batch.reserved.has(v.original_file_id) || (!chosen.has(v.original_file_id) && chosen.size >= 50)} onChange={() => toggle(v)} />]} />
     <h3 className="my-2 font-medium">待审核候选成员（{chosen.size}/50）</h3>
     {chosen.size > 0 && <Table headers={["文件", "版本", "存储", "路径", "操作"]} rows={Array.from(chosen.values(), v => [v.original_file_id, v.version_id, v.storage_id, v.relative_path, <Button variant="outline" disabled={busy} onClick={() => toggle(v)}>移除候选</Button>])} />}
     <div className="mt-3 flex gap-2"><Button disabled={busy || !chosen.size} onClick={() => void inspect()}>比较候选标签与碟轨</Button><Button variant="outline" disabled={busy || !chosen.size} onClick={() => { setChosen(new Map()); setEvidence(undefined); setError(""); }}>清空候选</Button></div>
