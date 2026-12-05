@@ -31,6 +31,13 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: 无前端产物的源码构建回归
+        env:
+          DISCAVIUM_REQUIRE_WEB: '0'
+        run: |
+          set -eu
+          test ! -f cmd/discavium/web/dist/index.html
+          go test -mod=readonly -count=1 -v ./cmd/discavium -run '^TestEmbeddedWeb$'
       - name: 前端锁定依赖与构建
         working-directory: web
         run: |
@@ -56,7 +63,9 @@ jobs:
           go env GOOS GOARCH CGO_ENABLED
           go test -mod=readonly -count=1 -v ./...
           go vet -mod=readonly ./...
-          go build -mod=readonly -o discavium.exe ./cmd/discavium
+          git status --short --untracked-files=all
+          test -z "$(git status --porcelain --untracked-files=all)"
+          go build -mod=readonly -buildvcs=true -o discavium.exe ./cmd/discavium
           go version -m discavium.exe
       - name: Linux FUSE 实际挂载依赖
         if: runner.os == 'Linux'
@@ -89,3 +98,15 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
           node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install --with-deps chromium
           NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" node web/tests/business.cjs ./discavium.exe
+      - name: 原生候选包与隔离运行验证
+        run: |
+          set -euxo pipefail
+          node scripts/package-candidate.cjs ./discavium.exe "$RUNNER_TEMP/discavium-candidate"
+          echo "candidate_name=discavium-candidate-$(go env GOOS)-$(go env GOARCH)-$GITHUB_SHA" >> "$GITHUB_ENV"
+      - name: 保存候选验收产物（不发布 Release）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.candidate_name }}
+          path: ${{ runner.temp }}/discavium-candidate/
+          if-no-files-found: error
+          retention-days: 7

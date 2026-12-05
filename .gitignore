@@ -4,3 +4,4 @@
 *.db-wal
 *.db-shm
 /evidence/
+/cmd/discavium/web/dist/

@@ -7,12 +7,13 @@ import { Field, Status, Table, useLoad } from "./common";
 type CountFields = Record<string, number | string | boolean | null>;
 type VirtualConfig = { max_handles: number; image_mib: number; header_mib: number; builders: number; naming: string };
 type Diagnostics = {
-  service: CountFields; database: CountFields | null; database_available: boolean;
+  service: CountFields; build: CountFields; database: CountFields | null; database_available: boolean;
   mount: { available: boolean; state: string; active: number; closing: boolean; pending: boolean; has_error: boolean; retained_snapshot_resources: CountFields | null };
   virtual_config: VirtualConfig; limits: CountFields; runtime: CountFields;
 };
 const fields: Record<string, string> = {
   status: "服务", port: "端口", loopback_only: "仅本机", uptime_seconds: "运行秒数", go_version: "Go", os: "平台", arch: "架构",
+  revision: "实际构建提交", modified: "构建时工作树有修改", cgo_enabled: "CGO", embedded_web: "内嵌 Web",
   schema_version: "数据库迁移版本", journal_mode: "日志模式", storages: "登记存储", ready_storages: "扫描完成的存储（历史观察）", running_scans: "未结束扫描记录", interrupted_scans: "历史中断扫描", mount_reservation: "持久挂载栅栏", snapshot_preparing: "快照准备中",
   max_handles: "句柄预算", image_mib: "图片逻辑预算 MiB", header_mib: "头部逻辑预算 MiB", builders: "打开构建槽", naming: "文件命名",
   snapshot_releases: "单快照发行版上限", snapshot_tracks: "单快照曲目上限", snapshot_preparations: "并行快照准备上限",
@@ -55,6 +56,7 @@ export function SystemDiagnostics() {
     <Status error={data.error} loading={!v} />
     {v && <div className="space-y-3">
       <Values values={v.service} />
+      <h3 className="font-medium">实际构建信息</h3><Values values={v.build} />
       {v.database_available && v.database ? <Values values={v.database} /> : <p role="status">数据库诊断暂不可用，不代表管理数据丢失。</p>}
       <p>挂载状态：{v.mount.state}；{v.mount.available ? "活跃操作/句柄 " + v.mount.active : "正在处理挂载操作"}；{v.mount.has_error ? "存在异常，请查看虚拟曲库页" : ""}</p>
       {v.mount.retained_snapshot_resources && <Values values={v.mount.retained_snapshot_resources} />}
