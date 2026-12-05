@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sunxu/discavium/internal/archive"
@@ -43,21 +44,42 @@ func virtualMountError(w http.ResponseWriter, err error) {
 	}
 }
 
-// Mount preparation may require reading up to the bounded snapshot limit.
-// Only these explicit requests get a longer response deadline.
+// 极端分布刷新的 Store 准备及两次发布前核验估算约207秒，不含OS动作。
+// 同步工作预算5分钟，另留5秒发送结果；普通请求仍使用服务器原期限。
+const mountWorkTimeout = 5 * time.Minute
+
 func mountContext(w http.ResponseWriter, r *http.Request) (context.Context, context.CancelFunc) {
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute))
-	return context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), mountWorkTimeout)
+	deadline, _ := ctx.Deadline()
+	_ = http.NewResponseController(w).SetWriteDeadline(deadline.Add(5 * time.Second))
+	return ctx, cancel
+}
+
+// 不排队、不自动重试。仅串行化本机挂载管理请求，不阻塞已发布文件读取。
+func tryMountOperation(gate *sync.Mutex, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !gate.TryLock() {
+			http.Error(w, "已有挂载管理操作，请读取实际状态", http.StatusConflict)
+			return
+		}
+		defer gate.Unlock()
+		next(w, r)
+	}
+}
+
+func writeMountStatus(w http.ResponseWriter, mount *virtualmount.Manager) {
+	status, err := mount.TryStatus()
+	if err != nil {
+		virtualMountError(w, err)
+		return
+	}
+	writeJSON(w, status)
 }
 
 func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *virtualmount.Manager, previews *virtualPreviewCache) {
+	var operation sync.Mutex
 	mux.HandleFunc("GET "+mountAPI, func(w http.ResponseWriter, r *http.Request) {
-		status, err := mount.TryStatus()
-		if err != nil {
-			virtualMountError(w, err)
-			return
-		}
-		writeJSON(w, status)
+		writeMountStatus(w, mount)
 	})
 	mux.HandleFunc("GET "+mountAPI+"/published/{id}/files", func(w http.ResponseWriter, r *http.Request) {
 		servePageWithError(w, r, func(_ context.Context, after int64, limit int) ([]archive.VirtualFile, error) {
@@ -104,7 +126,7 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 	type selection struct {
 		ReleaseIDs []int64 `json:"release_ids"`
 	}
-	mux.HandleFunc("POST "+mountAPI+"/preview", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+mountAPI+"/preview", tryMountOperation(&operation, func(w http.ResponseWriter, r *http.Request) {
 		var req *selection
 		if !decodeManagementJSONLimit(w, r, &req, maxMountSelectionBytes) {
 			return
@@ -139,8 +161,8 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 			return
 		}
 		writeJSON(w, map[string]any{"snapshot_id": v.ID(), "stats": v.Stats()})
-	})
-	mux.HandleFunc("POST "+mountAPI+"/mount", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	mux.HandleFunc("POST "+mountAPI+"/mount", tryMountOperation(&operation, func(w http.ResponseWriter, r *http.Request) {
 		var req *struct {
 			selection
 			Path string `json:"path"`
@@ -160,10 +182,10 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 			virtualMountError(w, err)
 			return
 		}
-		writeJSON(w, mount.Status())
-	})
+		writeMountStatus(w, mount)
+	}))
 	for name, action := range map[string]func(context.Context) error{"check": mount.CheckPending, "refresh": mount.Refresh, "unmount": mount.Unmount} {
-		mux.HandleFunc("POST "+mountAPI+"/"+name, func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("POST "+mountAPI+"/"+name, tryMountOperation(&operation, func(w http.ResponseWriter, r *http.Request) {
 			var req *struct{}
 			if !decodeManagementJSON(w, r, &req) {
 				return
@@ -180,8 +202,8 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 				virtualMountError(w, err)
 				return
 			}
-			writeJSON(w, mount.Status())
-		})
+			writeMountStatus(w, mount)
+		}))
 	}
 }
 

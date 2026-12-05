@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/sunxu/discavium/internal/archive"
 	"github.com/sunxu/discavium/internal/virtualmount"
@@ -68,7 +70,7 @@ func TestVirtualMountHTTP(t *testing.T) {
 		}
 	}
 	request("GET", mountAPI+"/selection", "", "", 400)
-	if strings.Contains(status.Body.String(), "\"files\"") || strings.Contains(status.Body.String(), "\"issues\"") {
+	if strings.Contains(status.Body.String(), "\"files\"") || strings.Contains(status.Body.String(), "\"issues\"") || strings.Contains(status.Body.String(), "\"release_ids\"") {
 		t.Fatal("状态仍返回完整清单")
 	}
 	request("POST", mountAPI+"/preview", `{"release_ids":[1]}`, "", 403)
@@ -106,5 +108,41 @@ func TestVirtualMountHTTP(t *testing.T) {
 	request("POST", mountAPI+"/unmount", "{}", "1", 200)
 	if manager.Status().State != "idle" {
 		t.Fatal(manager.Status())
+	}
+}
+
+func TestMountOperationBudgetAndContention(t *testing.T) {
+	r := httptest.NewRequest("POST", mountAPI+"/refresh", strings.NewReader("{}"))
+	ctx, cancel := mountContext(httptest.NewRecorder(), r)
+	defer cancel()
+	deadline, ok := ctx.Deadline()
+	if !ok || time.Until(deadline) > mountWorkTimeout || time.Until(deadline) < mountWorkTimeout-time.Second {
+		t.Fatal("挂载工作预算错误")
+	}
+	parent, stop := context.WithCancel(context.Background())
+	r = r.WithContext(parent)
+	child, cancelChild := mountContext(httptest.NewRecorder(), r)
+	defer cancelChild()
+	stop()
+	if child.Err() != context.Canceled {
+		t.Fatal("客户端取消未传播")
+	}
+	var gate sync.Mutex
+	calls := 0
+	handler := tryMountOperation(&gate, func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusNoContent)
+	})
+	gate.Lock()
+	w := httptest.NewRecorder()
+	handler(w, r)
+	gate.Unlock()
+	if w.Code != http.StatusConflict || calls != 0 {
+		t.Fatal("竞争操作不应排队或执行", w.Code, calls)
+	}
+	w = httptest.NewRecorder()
+	handler(w, r)
+	if w.Code != http.StatusNoContent || calls != 1 {
+		t.Fatal("操作槽未归还", w.Code, calls)
 	}
 }

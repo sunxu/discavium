@@ -269,3 +269,73 @@ func TestPublishedPageIdentity(t *testing.T) {
 		t.Fatal("卸载后仍提供已发布内容", err)
 	}
 }
+
+func TestMountLifecycleCancellationAndDirtyGeneration(t *testing.T) {
+	ctx := context.Background()
+	desired := fixtureSnapshot{id: "old"}
+	b := new(fixtureBackend)
+	var m *Manager
+	var duringPrepare func()
+	m = New(func(ctx context.Context, _ []int64) (Snapshot, error) {
+		if duringPrepare != nil {
+			duringPrepare()
+		}
+		return desired, nil
+	}, func(_ context.Context, path string) (string, func() error, error) {
+		return path, func() error { return nil }, nil
+	}, b)
+	if err := m.Mount(ctx, "fixture", []int64{1}); err != nil {
+		t.Fatal(err)
+	}
+	old := b.session
+	m.MarkDirty()
+	if !m.Status().CheckNeeded {
+		t.Fatal("管理写入未标记")
+	}
+	// 准备期间写入完成，不应等待 Manager 的长时间锁，也不应被清除。
+	duringPrepare = func() {
+		done := make(chan struct{})
+		go func() {
+			m.MarkDirty()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Error("管理写入标记被挂载准备阻塞")
+		}
+	}
+	if err := m.CheckPending(ctx); err != nil || !m.Status().CheckNeeded {
+		t.Fatal("准备期间管理写入丢失", err)
+	}
+	duringPrepare = nil
+	if err := m.CheckPending(ctx); err != nil || m.Status().CheckNeeded {
+		t.Fatal("无新写入的完整检查未清除标记", err)
+	}
+	// 即使准备函数返回成功，取消后也不得卸载旧会话。
+	canceled, cancel := context.WithCancel(ctx)
+	duringPrepare = cancel
+	desired.id = "new"
+	if err := m.Refresh(canceled); !errors.Is(err, context.Canceled) {
+		t.Fatal("刷新取消未传播", err)
+	}
+	duringPrepare = nil
+	if m.Status().Published != "old" || old.stops != 0 || b.starts != 1 {
+		t.Fatal("取消刷新破坏旧发布")
+	}
+	m.mu.Lock()
+	err := m.Refresh(ctx)
+	m.mu.Unlock()
+	if !errors.Is(err, ErrBusy) {
+		t.Fatal("并发刷新未立即拒绝", err)
+	}
+	if err := m.Unmount(canceled); !errors.Is(err, context.Canceled) || old.stops != 0 {
+		t.Fatal("已取消请求仍执行卸载", err)
+	}
+	if err := m.Refresh(ctx); err != nil || m.Status().Published != "new" {
+		t.Fatal("取消后正常重试失败", err)
+	}
+	if err := m.Unmount(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
