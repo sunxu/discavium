@@ -128,3 +128,35 @@ func TestDisableCancelsActiveQuery(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestReviewedDetailCacheOnly(t *testing.T) {
+	s := NewService()
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	calls := 0
+	s.enable(fixtureSource{lookup: func(_ context.Context, id string) (Release, error) {
+		calls++
+		return Release{ID: id, Title: "Fixture"}, nil
+	}})
+	ctx := context.Background()
+	use := func(v SourceResult[Release]) error {
+		if v.Value.ID != releaseID || v.Value.Title != "Fixture" || !v.Cached {
+			t.Fatal(v)
+		}
+		return nil
+	}
+	requireKind(t, s.WithCachedDetail(ctx, releaseID, use), Review)
+	if _, err := s.Lookup(ctx, releaseID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.WithCachedDetail(ctx, releaseID, use); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(detailTTL)
+	requireKind(t, s.WithCachedDetail(ctx, releaseID, use), Review)
+	s.Disable()
+	requireKind(t, s.WithCachedDetail(ctx, releaseID, use), Disabled)
+	if calls != 1 {
+		t.Fatal("审核触发网络", calls)
+	}
+}
