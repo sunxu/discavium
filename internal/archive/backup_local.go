@@ -100,5 +100,8 @@ func (s *Store) RestoreLocalBackup(ctx context.Context, name, expectedSHA256 str
 	if err != nil || actual != parent {
 		return "", errors.New("隔离恢复父目录身份不明")
 	}
+	if err = checkRegisteredRootBoundary(ctx, s.db, parent, true); err != nil {
+		return "", err
+	}
 	return restoreBackup(ctx, path, parent, expectedSHA256)
 }
