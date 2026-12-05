@@ -4,6 +4,8 @@
 
 ## 1. 当前阶段
 
+**N01.2 CLOSED / N01.3 候选：** #145 HEAD `56c7631fc606d95360c45d0800a49dd6c469d431`、CI 47551226945 三平台成功，实际 TestUngroupedSuggestions/TestUngroupedEvidenceHTTP 与 Linux N01_CANDIDATE_EVIDENCE_BROWSER_PASS、原生漏洞扫描通过，合并 `75ec2224f5b877441593528e46961942f705d6d7`。Go 暖缓存三平台实际命中，Job Linux 87s/macOS 54s/Windows 177s（#143 137/96/203s，单轮对照，最慢平台缩短 12.8%）；Windows 恢复约190MB缓存的 setup-go 30s、编译测试44s、WinFsp/FLAC安装29s，保留完整验收，不在本业务切片继续改 CI。N01.3 追加 026 迁移和独立创建凭据，复用 createGroup、未归组固定来源核查、版本冲突逻辑；1–50 个明确来源短事务创建档案、成员、请求哈希及不可变凭据；同键重试不恢复后来解除的成员。Web 先冻结 sessionStorage 请求、明确确认、丢 ACK 同标签页刷新重试；旧手工路径保留。新增 Store/HTTP/Chromium 回归及备份恢复凭据验证，待 CI；无现场访问、生产部署或原件写入。下一增量为多档案审核与逐项结果。
+
 **N01.2 候选（待 CI）：** #144 CI 47550314440 三平台通过，Go 冷缓存均实际保存，合并 `bf59722eed5e833af568e7f8bc651770c06d7a34`；冷 Job Linux 142s/macOS 106s/Windows 239s，尚无净提速结论。N01.2 复用未归组分页、readVersionDetail、tagFields、suggestTagNumber 和原档案页；最多 50 个明确选中的原始文件（位置/身份/版本三元组）在一致事务中重验未归组登记观察，逐项显示原始专辑/艺术家/标题/碟轨、重复位置与未知/附属文件，不自动归组，不访问现场，不新建 Schema。新增 Store/HTTP/Chromium 断言；后续 N01.3 才进入原子建档与幂等恢复，仍需验证旧版本拒绝及原件保护。当前候选尚未通过实际 CI。
 
 **N01.1 已收口（#143）：** 最终 HEAD `2b23565e578d0de2bf26e2eb8d9393c9c3405461`，CI 47549462387 三平台成功，合并 main `1052762ee2c92ede4b692c5b0bff4183fabfbadd`。实际日志核查三平台 TestListUngrouped / TestUngroupedPreviewHTTP PASS，Linux N01_UNGROUPED_BROWSER_PASS（read_only/directory/active_members_excluded/ended_member_visible=true），Linux/Windows D03 与 C3 实挂回归及原生候选、二进制漏洞扫描均通过。N01.1 CLOSED，下一增量为 N01.2 标签/碟轨结构候选，不自动确认。

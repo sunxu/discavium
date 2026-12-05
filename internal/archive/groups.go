@@ -23,11 +23,15 @@ type Member struct {
 
 // 档案由用户明确登记；目录名称、标签及字节重复不决定来源身份。
 func (s *Store) CreateGroup(ctx context.Context, name string) (Group, error) {
+	return createGroup(ctx, s.db, name)
+}
+
+func createGroup(ctx context.Context, db releaseWriter, name string) (Group, error) {
 	g := Group{Name: strings.TrimSpace(name), SourceKind: "unknown", CollectionState: "unknown"}
 	if g.Name == "" || len(g.Name) > 4096 {
 		return g, errors.New("档案名称无效")
 	}
-	res, err := s.db.ExecContext(ctx, "INSERT INTO archive(name,created_at) VALUES(?,?)", g.Name, time.Now().UTC().Format(time.RFC3339Nano))
+	res, err := db.ExecContext(ctx, "INSERT INTO archive(name,created_at) VALUES(?,?)", g.Name, time.Now().UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return g, err
 	}

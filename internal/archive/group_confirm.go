@@ -1,0 +1,114 @@
+package archive
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+)
+
+type ReviewedArchive struct {
+	RequestKey string            `json:"request_key"`
+	Name       string            `json:"name"`
+	Sources    []UngroupedSource `json:"sources"`
+}
+
+type ArchiveCreationSource struct {
+	UngroupedSource
+	MemberID int64 `json:"archive_member_id"`
+}
+
+type ArchiveCreationReceipt struct {
+	RequestKey  string                  `json:"request_key"`
+	Archive     Group                   `json:"archive"`
+	ConfirmedAt string                  `json:"confirmed_at"`
+	Sources     []ArchiveCreationSource `json:"sources"`
+}
+
+// ConfirmUngroupedArchive 只接受用户明确确认的集合，不从目录或标签推断成员。
+// 凭据与档案、成员在一个短事务提交；同键同内容重试返回原凭据，不恢复后来解除的关系。
+func (s *Store) ConfirmUngroupedArchive(ctx context.Context, input ReviewedArchive) (ArchiveCreationReceipt, error) {
+	var out ArchiveCreationReceipt
+	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey ||
+		strings.TrimSpace(input.Name) == "" || len(strings.TrimSpace(input.Name)) > 4096 || len(input.Sources) < 1 || len(input.Sources) > 50 {
+		return out, ErrInvalidReleaseData
+	}
+	seen := make(map[int64]bool)
+	for _, source := range input.Sources {
+		if source.LocationID <= 0 || source.OriginalFileID <= 0 || source.VersionID <= 0 || seen[source.OriginalFileID] {
+			return out, ErrInvalidReleaseData
+		}
+		seen[source.OriginalFileID] = true
+	}
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return out, err
+	}
+	sum := sha256.Sum256(raw)
+	digest := hex.EncodeToString(sum[:])
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	var existingHash, receipt string
+	err = tx.QueryRowContext(ctx, "SELECT request_hash,receipt_json FROM archive_creation WHERE request_key=?", input.RequestKey).Scan(&existingHash, &receipt)
+	switch {
+	case err == nil:
+		if existingHash != digest {
+			return out, ErrReleaseConflict
+		}
+		if err = json.Unmarshal([]byte(receipt), &out); err != nil {
+			return ArchiveCreationReceipt{}, err
+		}
+		return out, tx.Commit()
+	case !errors.Is(err, sql.ErrNoRows):
+		return out, err
+	}
+	// 必须仍是所选位置的当前未归组观察，存储扫描已完成且无冲突；
+	// 仅登记事实核对，不打开原件、不宣称现场可读或全量字节验证。
+	for _, source := range input.Sources {
+		f, err := readUngroupedSource(ctx, tx, source)
+		if err != nil {
+			return out, err
+		}
+		if f.ObservationState != "observed_unverified" {
+			return out, ErrReleaseConflict
+		}
+		var allowed bool
+		query := "SELECT EXISTS(SELECT 1 FROM storage_location s WHERE s.id=? AND s.scan_state='complete' AND NOT EXISTS(SELECT 1 FROM scan_run r WHERE r.storage_id=s.id AND r.state='running')) AND NOT " + versionConflicted("?")
+		if err = tx.QueryRowContext(ctx, query, f.StorageID, f.VersionID).Scan(&allowed); err != nil {
+			return out, err
+		}
+		if !allowed {
+			return out, ErrReleaseConflict
+		}
+	}
+	group, err := createGroup(ctx, tx, input.Name)
+	if err != nil {
+		return out, err
+	}
+	out = ArchiveCreationReceipt{RequestKey: input.RequestKey, Archive: group, ConfirmedAt: associationStamp(), Sources: make([]ArchiveCreationSource, 0, len(input.Sources))}
+	for _, source := range input.Sources {
+		res, err := tx.ExecContext(ctx, "INSERT INTO archive_member(archive_id,original_file_id,confirmed_at) VALUES(?,?,?)", group.ID, source.OriginalFileID, out.ConfirmedAt)
+		if err != nil {
+			return ArchiveCreationReceipt{}, err
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return ArchiveCreationReceipt{}, err
+		}
+		out.Sources = append(out.Sources, ArchiveCreationSource{UngroupedSource: source, MemberID: id})
+	}
+	raw, err = json.Marshal(out)
+	if err != nil {
+		return ArchiveCreationReceipt{}, err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO archive_creation(request_key,request_hash,archive_id,receipt_json,confirmed_at) VALUES(?,?,?,?,?)", input.RequestKey, digest, group.ID, string(raw), out.ConfirmedAt); err != nil {
+		return ArchiveCreationReceipt{}, err
+	}
+	return out, tx.Commit()
+}
