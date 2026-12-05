@@ -133,6 +133,12 @@ async function run() {
 
   await button(page, "原始档案").click();
   await button(page, "Browser Fixture").click();
+  const collection = card(page, "档案收藏事实");
+  await collection.getByLabel("档案来源分类").selectOption("rip");
+  await collection.getByLabel("档案持有事实").selectOption("held");
+  await button(collection, "确认收藏事实").click();
+  await eventually(async () => (await api("/archives/" + group.id + "/collection")).collection_state === "held", "人工确认收藏");
+  assert.equal((await api("/archives/" + group.id + "/collection-changes")).length, 1);
   const memberCard = card(page, "档案成员 #" + group.id);
   const sourceCard = card(page, "选择登记文件版本");
   for (const file of files) {
@@ -169,6 +175,7 @@ async function run() {
   const frozen = card(page, "已冻结录入请求");
   await frozen.getByRole("alert").waitFor();
   assert.ok(firstKey && firstID);
+  assert.equal((await api("/collections/summary")).held_associated_releases, 0);
   const firstRelease = await api("/releases");
   assert.equal(firstRelease.length, 1);
   assert.equal(firstRelease[0].id, firstID);
@@ -195,6 +202,10 @@ async function run() {
   const source = receipt.sources.find(v => v.track_id === track.id);
   assert.ok(source);
   await button(page, "查看已创建发行版").click();
+  await card(page, "发行版收藏证据").getByText("当前持有且归属本版的档案", { exact: true }).waitFor();
+  assert.equal((await api("/releases/" + firstID + "/collection")).held_archives, 0);
+  assert.equal((await api("/releases?q=Fixture%20Reviewed"))[0].id, firstID);
+  assert.equal((await api("/releases?q=NoSuchRelease")).length, 0);
   // C01：复用实际录入凭据、同一双碟 fixture 及现有浏览器，不创建测试专用 API。
   const releaseMetadata = card(page, "发行版元数据");
   await button(releaseMetadata, "展开发行版元数据").click();

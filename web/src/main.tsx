@@ -11,17 +11,19 @@ import { MetadataPanel } from "./metadata-panel";
 import { CoverPanel } from "./cover-panel";
 import { BatchPanel } from "./batch-panel";
 import { VirtualMountPage } from "./virtual-mount";
+import { CollectionOverview, CollectionPanel, ReleaseCollectionPanel, sourceLabel, holdingLabel } from "./collection";
 import "./index.css";
 
 function Overview() {
   const health = useLoad<{ status: string }>("/health");
-  return <Card title="管理服务"><Status error={health.error} loading={!health.data} />{health.data && <p>服务状态：{health.data.status}</p>}<p className="mt-3 text-sm text-muted-foreground">原始档案与发行资料独立管理。关联和标签录入必须由用户确认；登记观察不保证现场可播放。</p></Card>;
+  return <div className="space-y-4"><Card title="管理服务"><Status error={health.error} loading={!health.data} />{health.data && <p>服务状态：{health.data.status}</p>}<p className="mt-3 text-sm text-muted-foreground">原始档案与发行资料独立管理。关联和标签录入必须由用户确认；登记观察不保证现场可播放。</p></Card><CollectionOverview /></div>;
 }
 function ArchivePage({ openRelease }: { openRelease: (id: number) => void }) {
   const [selected, setSelected] = useState<number | null>(null);
+  const [revision, setRevision] = useState(0);
   return <div className="space-y-4">
-    <Card title="原始档案"><Paged<Archive> path="/archives" id={v => v.id} headers={["ID", "名称", "来源"]} cells={v => [v.id, <Button variant="outline" onClick={() => setSelected(v.id)}>{v.name}</Button>, v.source_kind]} /></Card>
-    {selected !== null ? <TagReviewWorkflow key={selected} archiveID={selected} openRelease={openRelease} /> : <Card title="登记文件"><Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state]} /></Card>}
+    <Card title="原始档案"><Paged<Archive> key={revision} path="/archives" id={v => v.id} headers={["ID", "名称", "来源", "持有事实"]} cells={v => [v.id, <Button variant="outline" onClick={() => setSelected(v.id)}>{v.name}</Button>, sourceLabel(v.source_kind), holdingLabel(v.collection_state)]} /></Card>
+    {selected !== null ? <><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={() => setRevision(v => v + 1)} /><TagReviewWorkflow key={selected} archiveID={selected} openRelease={openRelease} /></> : <Card title="登记文件"><Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state]} /></Card>}
   </div>;
 }
 type Storage = { id?: number; storage_id?: number; root_path: string; scan_state: string };
@@ -52,6 +54,7 @@ function ReleaseDetail({ id, onChange }: { id: number; onChange: () => void }) {
   const detail = useLoad<Release>("/releases/" + id);
   return <div className="space-y-4">
     <Card title={"发行版 #" + id}><Status error={detail.error} loading={!detail.data} />{detail.data && <ReleaseEditor key={id} current={detail.data} done={() => { detail.reload(); onChange(); }} />}</Card>
+    <ReleaseCollectionPanel releaseID={id} />
     <BatchPanel releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
     {detail.data && <CoverPanel kind="release" id={id} releaseID={id} />}
     {detail.data && <MetadataPanel kind="release" id={id} releaseID={id} onChange={() => { detail.reload(); onChange(); }} />}
@@ -62,8 +65,10 @@ function ReleasesPage({ initialID }: { initialID: number | null }) {
   const [selected, setSelected] = useState<number | null>(initialID);
   const [create, setCreate] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
   function updated(id: number) { setSelected(id); setCreate(false); setRevision(v => v + 1); }
-  return <div className="space-y-4"><IdentityManagement /><Card title="发行版"><Button onClick={() => setCreate(v => !v)}>{create ? "取消新建" : "新建发行版"}</Button><Paged<Release> key={revision} path="/releases" id={v => v.id} headers={["ID", "标题", "版本", "日期"]} cells={v => [v.id, <Button variant="outline" onClick={() => { setSelected(v.id); setCreate(false); }}>{v.title}</Button>, v.edition ?? "—", v.release_date ?? "—"]} /></Card>{create && <Card title="新建独立发行资料"><ReleaseEditor done={updated} /></Card>}{selected !== null && !create && <ReleaseDetail key={selected} id={selected} onChange={() => setRevision(v => v + 1)} />}</div>;
+  return <div className="space-y-4"><IdentityManagement /><Card title="发行版"><Button onClick={() => setCreate(v => !v)}>{create ? "取消新建" : "新建发行版"}</Button><form className="my-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); setSearch(query.trim()); }}><Field label="搜索发行版"><Input value={query} onChange={e => setQuery(e.target.value)} placeholder="标题、版本、厂牌、目录号" /></Field><Button type="submit">搜索</Button><Button type="button" variant="outline" onClick={() => { setQuery(""); setSearch(""); }}>清除搜索</Button></form><Paged<Release> key={revision + ":" + search} path={"/releases?q=" + encodeURIComponent(search)} id={v => v.id} headers={["ID", "标题", "版本", "日期", "厂牌", "目录号"]} cells={v => [v.id, <Button variant="outline" onClick={() => { setSelected(v.id); setCreate(false); }}>{v.title}</Button>, v.edition ?? "—", v.release_date ?? "—", v.label ?? "—", v.catalog_number ?? "—"]} /></Card>{create && <Card title="新建独立发行资料"><ReleaseEditor done={updated} /></Card>}{selected !== null && !create && <ReleaseDetail key={selected} id={selected} onChange={() => setRevision(v => v + 1)} />}</div>;
 }
 const tabs = ["概览", "原始档案", "发行版", "存储管理", "虚拟曲库"] as const;
 function App() {

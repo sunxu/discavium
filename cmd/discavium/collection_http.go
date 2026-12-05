@@ -1,0 +1,65 @@
+package main
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/sunxu/discavium/internal/archive"
+)
+
+func registerCollectionRoutes(mux *http.ServeMux, s *archive.Store) {
+	mux.HandleFunc("GET /api/releases", func(w http.ResponseWriter, r *http.Request) {
+		servePage(w, r, func(ctx context.Context, after int64, limit int) ([]archive.Release, error) {
+			return s.SearchReleases(ctx, r.URL.Query().Get("q"), after, limit)
+		})
+	})
+	mux.HandleFunc("GET /api/collections/summary", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.CollectionSummary(r.Context())
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, v)
+	})
+	mux.HandleFunc("GET /api/archives/{id}/collection", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		v, err := s.ArchiveCollection(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, v)
+	})
+	mux.HandleFunc("PUT /api/archives/{id}/collection", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var v archive.CollectionUpdate
+		if !decodeManagementJSON(w, r, &v) {
+			return
+		}
+		out, err := s.SetArchiveCollection(r.Context(), id, v)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	registerChildList(mux, "/api/archives/{id}/collection-changes", s.CollectionChanges)
+	mux.HandleFunc("GET /api/releases/{id}/collection", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		v, err := s.ReleaseCollection(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, v)
+	})
+}
