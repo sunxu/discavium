@@ -42,7 +42,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
   const pending = useRef(false);
   const [frozen, setFrozen] = useState<ReviewedArchive | null>(readArchiveRequest);
   const [archiveName, setArchiveName] = useState("");
-  const batch = useArchiveBatch(onBatchChanged);
+  const batch = useArchiveBatch(onBatchChanged, busy || chosen.size > 0);
   const locked = busy || !!frozen || batch.locked;
   async function send(payload: ReviewedArchive) {
     if (pending.current) return;
