@@ -73,6 +73,7 @@ async function stop() {
   if (c.exitCode === null && c.signalCode === null) { c.kill("SIGKILL"); await exited; }
 }
 async function test() {
+  assert.throws(() => cli("-version", "-data-dir", data), "version 不接受管理操作参数");
   assert.equal(fs.readdirSync(data).length, 0, "version 不打开管理库");
   const archive = cli("-data-dir", data, "-create-archive", "delivery fixture");
   assert.ok(archive.id > 0);
