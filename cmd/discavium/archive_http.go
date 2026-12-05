@@ -46,6 +46,22 @@ func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
 		}
 		writeJSON(w, rows)
 	})
+	mux.HandleFunc("POST /api/archives/ungrouped-confirm", func(w http.ResponseWriter, r *http.Request) {
+		var req *archive.ReviewedArchive
+		if !decodeManagementJSON(w, r, &req) {
+			return
+		}
+		if req == nil {
+			http.Error(w, "确认参数无效", http.StatusBadRequest)
+			return
+		}
+		receipt, err := s.ConfirmUngroupedArchive(r.Context(), *req)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, receipt)
+	})
 	mux.HandleFunc("POST /api/archives", func(w http.ResponseWriter, r *http.Request) {
 		var req *struct {
 			Name string `json:"name"`
