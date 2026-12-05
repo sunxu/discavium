@@ -26,9 +26,14 @@ func isCoverPreviewRequest(r *http.Request) bool {
 		(p[2] == "releases" || p[2] == "release-tracks") && p[3] != "" && p[4] == "cover" && p[5] == "preview"
 }
 
+// 备份及隔离恢复不修改当前管理库或挂载快照。
+func isBackupOperation(r *http.Request) bool {
+	return r.Method == http.MethodPost && (r.URL.Path == backupAPI || r.URL.Path == backupAPI+"/verify" || r.URL.Path == backupAPI+"/restore")
+}
+
 func markMountChanges(next http.Handler, mount *virtualmount.Manager, previews *virtualPreviewCache) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, mountAPI) && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !isCoverPreviewRequest(r) && !(r.Method == http.MethodPost && r.URL.Path == "/api/system/config/validate") {
+		if strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, mountAPI) && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !isCoverPreviewRequest(r) && !isBackupOperation(r) && !(r.Method == http.MethodPost && r.URL.Path == "/api/system/config/validate") {
 			previews.clear()
 			defer previews.clear()
 			// 即使响应不确定，管理修改也可能已经提交。

@@ -292,3 +292,5 @@ Owner 于 2026-12-04 指示按剩余工程选型及领域模型细化建议推�
 - #119 HEAD 59b9718ac518、CI 47517278571 三平台成功，合并 4901b93fac1e；V08_BROWSER_METADATA_SOURCE_PASS、完整 Chromium 原件保护及实挂回归通过。UI-D.1 CLOSED。UI-D.2 候选：单张候选图按原采用安全路径读取及校验、只读预览不写库、采用重验现场及预览摘要、切换清理候选；待CI。不增加图片转码、缓存或依赖，不部署。
 
 - #120 HEAD 967c9476c49c、CI 47518572731 三平台成功，合并 11f365ba33a0；V08_BROWSER_COVER_PREVIEW_PASS、完整 Chromium 及挂载状态/原件保护回归通过。UI-D 最小闭环 CLOSED。UI-E.1 候选：系统设置入口复用脱敏诊断，按现有 VirtualConfig.Validate 校验启动参数草稿并返回启动选项，不保存、不自动重启，不影响运行配置/快照；待CI。备份、验证及隔离恢复留 UI-E.2，不部署。
+
+- #121 HEAD e87c1238548b、CI 47519211855 三平台成功，合并 6a88a59716c4；V08_BROWSER_CONFIG_PASS 及完整 Chromium/实挂回归通过。UI-E.1 CLOSED。UI-E.2 候选：仅当前管理目录 backup-* 候选、显式生成/验证/隔离恢复至固定 restores/restore-*；复用 E01，恢复重验已验证摘要，不覆盖当前库、不接管挂载、不接受任意路径。单槽同步工作预算5分钟，超限保留 CLI；待CI，不部署。
