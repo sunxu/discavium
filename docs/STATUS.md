@@ -4,6 +4,8 @@
 
 ## 1. 当前阶段
 
+**N01.3 CLOSED / N01.4 候选：** #146 最终 HEAD `3b4aa0c47db30f4a5dd6d31b2138e3f725978ca6`、CI 47552648487 三平台成功，实际 TestConfirmUngroupedArchive/TestAtomicArchiveHTTP/TestBackupV24CompatibleRestore 与 Linux N01_ATOMIC_ARCHIVE_BROWSER_PASS（explicit_confirmation/lost_ack_replay/page_reload/one_archive/source_unchanged=true），实挂及三平台漏洞扫描通过，合并 `d36c7bf1380dec6cf0b32fe60bd9f0801b3e9c34`。先前浏览器脚本变量重复已修复。该轮 Job Linux123s/macOS67s/Windows215s，均命中 Go 缓存，仍有 runner 波动，90–120s 非稳定达标。N01.4 仅复用已有候选及原子建档接口：逐档案审核入队、10档案×50成员上限、跨队列身份去重、一次明确确认、逐项顺序提交、成功与明确拒绝不重放、未知暂停、同标签页冻结恢复；无新增后端调度或迁移。未确认草稿不持久化；新增浏览器部分失败/ACK丢失及原件保护断言，脚本语法已独立解析，实际CI待验。下一增量多根顺序扫描；CI 前置语法检查单独处理，不混改业务工作流。
+
 **N01.2 CLOSED / N01.3 候选：** #145 HEAD `56c7631fc606d95360c45d0800a49dd6c469d431`、CI 47551226945 三平台成功，实际 TestUngroupedSuggestions/TestUngroupedEvidenceHTTP 与 Linux N01_CANDIDATE_EVIDENCE_BROWSER_PASS、原生漏洞扫描通过，合并 `75ec2224f5b877441593528e46961942f705d6d7`。Go 暖缓存三平台实际命中，Job Linux 87s/macOS 54s/Windows 177s（#143 137/96/203s，单轮对照，最慢平台缩短 12.8%）；Windows 恢复约190MB缓存的 setup-go 30s、编译测试44s、WinFsp/FLAC安装29s，保留完整验收，不在本业务切片继续改 CI。N01.3 追加 026 迁移和独立创建凭据，复用 createGroup、未归组固定来源核查、版本冲突逻辑；1–50 个明确来源短事务创建档案、成员、请求哈希及不可变凭据；同键重试不恢复后来解除的成员。Web 先冻结 sessionStorage 请求、明确确认、丢 ACK 同标签页刷新重试；旧手工路径保留。新增 Store/HTTP/Chromium 回归及备份恢复凭据验证，待 CI；无现场访问、生产部署或原件写入。下一增量为多档案审核与逐项结果。
 
 **N01.2 候选（待 CI）：** #144 CI 47550314440 三平台通过，Go 冷缓存均实际保存，合并 `bf59722eed5e833af568e7f8bc651770c06d7a34`；冷 Job Linux 142s/macOS 106s/Windows 239s，尚无净提速结论。N01.2 复用未归组分页、readVersionDetail、tagFields、suggestTagNumber 和原档案页；最多 50 个明确选中的原始文件（位置/身份/版本三元组）在一致事务中重验未归组登记观察，逐项显示原始专辑/艺术家/标题/碟轨、重复位置与未知/附属文件，不自动归组，不访问现场，不新建 Schema。新增 Store/HTTP/Chromium 断言；后续 N01.3 才进入原子建档与幂等恢复，仍需验证旧版本拒绝及原件保护。当前候选尚未通过实际 CI。
