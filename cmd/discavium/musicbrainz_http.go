@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -10,7 +11,15 @@ import (
 
 // 只接受显式文字输入/MBID，不读取 Store、扫描根或音频。
 // 外部调用独立响应期限；其他本机 API 保留原 15s 写超时。
-func registerMusicBrainzRoutes(mux *http.ServeMux, source *musicbrainz.Service) {
+type musicBrainzQuerySource interface {
+	Status() musicbrainz.ServiceStatus
+	Enable(string, string) error
+	Disable()
+	Search(context.Context, musicbrainz.SearchQuery) (musicbrainz.SourceResult[musicbrainz.SearchResult], error)
+	Lookup(context.Context, string) (musicbrainz.SourceResult[musicbrainz.Release], error)
+}
+
+func registerMusicBrainzRoutes(mux *http.ServeMux, source musicBrainzQuerySource) {
 	mux.HandleFunc("GET /api/musicbrainz/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, source.Status())
