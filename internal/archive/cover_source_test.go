@@ -77,6 +77,26 @@ func TestCoverRegisteredSources(t *testing.T) {
 	if len(pictures.Pictures) != 2 || pictures.Pictures[0].Type != 3 {
 		t.Fatal("图片描述回归", pictures)
 	}
+	previewImage, previewBody, err := s.PreviewCover(ctx, "release", id, input)
+	check(t, err)
+	if previewImage.MIME != "image/png" || !bytes.Equal(previewBody, png) || previewImage.SHA256 == "" {
+		t.Fatal("内嵌预览字节错误", previewImage)
+	}
+	var count int
+	check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM cover_image").Scan(&count))
+	if count != 0 {
+		t.Fatal("预览写入管理图片")
+	}
+	history, err := s.CoverHistory(ctx, "release", id, 0, 100)
+	check(t, err)
+	if len(history) != 0 {
+		t.Fatal("预览写入选择历史", history)
+	}
+	input.ExpectedSHA256 = "wrong"
+	if _, err = s.AdoptCover(ctx, "release", id, input); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("接受过期预览摘要", err)
+	}
+	input.ExpectedSHA256 = previewImage.SHA256
 	view, err := s.AdoptCover(ctx, "release", id, input)
 	check(t, err)
 	if view.Current.Source == nil || !reflect.DeepEqual(view.Current.Source, &embedded) {
@@ -91,6 +111,9 @@ func TestCoverRegisteredSources(t *testing.T) {
 	for _, bad := range []int{1, 2, -1} {
 		invalid := input
 		invalid.Source.PictureIndex = &bad
+		if _, _, err = s.PreviewCover(ctx, "release", id, invalid); !errors.Is(err, ErrInvalidReleaseData) {
+			t.Fatal("预览接受非法图片序号", bad, err)
+		}
 		if _, err = s.AdoptCover(ctx, "release", id, invalid); !errors.Is(err, ErrInvalidReleaseData) {
 			t.Fatal("接受非正面图或越界序号", bad, err)
 		}
@@ -106,6 +129,15 @@ func TestCoverRegisteredSources(t *testing.T) {
 	if _, err = s.AdoptCover(ctx, "release", other.ID, dirInput); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("跨发行采用目录图片", err)
 	}
+	if _, _, err = s.PreviewCover(ctx, "release", other.ID, dirInput); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("跨发行预览目录图片", err)
+	}
+	dirImage, dirBody, err := s.PreviewCover(ctx, "release", id, dirInput)
+	check(t, err)
+	if !bytes.Equal(dirBody, png) || dirImage.SHA256 != previewImage.SHA256 {
+		t.Fatal("目录预览字节错误", dirImage)
+	}
+	dirInput.ExpectedSHA256 = dirImage.SHA256
 	view, err = s.AdoptCover(ctx, "release", id, dirInput)
 	check(t, err)
 	if view.Current.ID == first.ID || view.Current.Image.ID != first.Image.ID || !reflect.DeepEqual(view.Current.Source, &directory) {
@@ -127,6 +159,9 @@ func TestCoverRegisteredSources(t *testing.T) {
 	check(t, os.Remove(pngPath))
 	_, err = s.ScanRegistered(ctx, scan.StorageID, false)
 	check(t, err)
+	if _, _, err = s.PreviewCover(ctx, "release", id, input); err == nil {
+		t.Fatal("离线原件仍可预览")
+	}
 	if _, err = s.AdoptCover(ctx, "release", id, input); err == nil {
 		t.Fatal("离线原件仍可新采用")
 	}

@@ -29,7 +29,8 @@ func TestVirtualMountHTTP(t *testing.T) {
 	previews := new(virtualPreviewCache)
 	defer previews.clear()
 	registerVirtualMountRoutes(mux, s, manager, previews)
-	h := localAPIHandler(mux, "127.0.0.1:18590", "localhost:18590")
+	registerCoverRoutes(mux, s)
+	h := localAPIHandler(markMountChanges(mux, manager, previews), "127.0.0.1:18590", "localhost:18590")
 	request := func(method, path, body, header string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -95,11 +96,20 @@ func TestVirtualMountHTTP(t *testing.T) {
 	request("GET", page+"/issues?after=-1", "", "", 400)
 	request("GET", mountAPI+"/published/unknown/files", "", "", 409)
 	old := previews.get(body.SnapshotID)
+	// 两个只读封面预览路由不得使已准备的虚拟快照失效。
+	request("POST", "/api/releases/1/cover/preview", "null", "1", 400)
+	request("POST", "/api/release-tracks/1/cover/preview", "null", "1", 400)
+	if previews.get(body.SnapshotID) != old {
+		t.Fatal("只读封面预览使虚拟快照失效")
+	}
 	if old == nil {
 		t.Fatal("预览未保留")
 	}
 	generation := previews.clear()
-	previews.clear()
+	request("POST", "/api/releases/1/cover/adopt", "null", "1", 400)
+	if previews.get(body.SnapshotID) != nil {
+		t.Fatal("封面采用未使虚拟快照失效")
+	}
 	if previews.store(generation, old) {
 		t.Fatal("失效中的旧准备结果重新进入缓存")
 	}

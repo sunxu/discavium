@@ -330,8 +330,41 @@ async function run() {
   await button(releaseCover, "选择封面文件 #" + audioFile.location_id).click();
   assert.equal(await releaseCover.getByLabel("封面内容版本 ID").inputValue(), String(source.content_version_id));
   await button(releaseCover, "读取内嵌图片描述").click();
+  const beforeCoverPreview = await api(releaseCoverPath);
+  const beforeCoverHistory = await api(releaseCoverPath + "/history");
+  const previewResponse = page.waitForResponse(response => new URL(response.url()).pathname === "/api" + releaseCoverPath + "/preview" && response.request().method() === "POST");
+  await button(releaseCover, "预览内嵌封面 #0").click();
+  const embeddedPreview = await previewResponse;
+  assert.equal(embeddedPreview.status(), 200);
+  const expectedCoverSHA256 = createHash("sha256").update(originalPNG).digest("hex");
+  assert.equal(embeddedPreview.headers()["x-cover-sha256"], expectedCoverSHA256);
+  async function verifyPreviewBytes(response, kind, expectedSource) {
+    assert.equal(response.status(), 200);
+    const payload = response.request().postDataJSON();
+    assert.deepEqual(payload, { kind, source: expectedSource });
+    assert.equal(response.headers()["x-cover-sha256"], expectedCoverSHA256);
+    // Chromium DevTools 的 response.body 可能为空；直接核对同一固定来源 HTTP 字节，
+    // 再由页面实际图片解码与确认请求核查浏览器链路。
+    const raw = await fetch(origin + "/api" + releaseCoverPath + "/preview", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Discavium-Write": "1" },
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(3000),
+    });
+    assert.equal(raw.status, 200);
+    assert.equal(raw.headers.get("content-type"), "image/png");
+    assert.equal(raw.headers.get("x-cover-sha256"), expectedCoverSHA256);
+    assert.deepEqual(Buffer.from(await raw.arrayBuffer()), originalPNG);
+  }
+  const embeddedSource = { track_id: track.id, archive_member_id: source.archive_member_id, content_version_id: source.content_version_id, location_id: audioFile.location_id, picture_index: 0 };
+  await verifyPreviewBytes(embeddedPreview, "embedded", embeddedSource);
+  await eventually(async () => releaseCover.getByRole("img", { name: "待确认封面预览" }).evaluate(img => img.complete && img.naturalWidth === 3), "内嵌候选原图显示");
+  assert.deepEqual(await api(releaseCoverPath), beforeCoverPreview);
+  assert.deepEqual(await api(releaseCoverPath + "/history"), beforeCoverHistory);
+  const adoptedEmbedded = page.waitForResponse(response => new URL(response.url()).pathname === "/api" + releaseCoverPath + "/adopt" && response.request().method() === "POST");
   page.once("dialog", dialog => dialog.accept());
   await button(releaseCover, "采用内嵌封面 #0").click();
+  const embeddedAdoption = await adoptedEmbedded;
+  assert.equal(embeddedAdoption.status(), 200);
+  assert.deepEqual(embeddedAdoption.request().postDataJSON(), { kind: "embedded", source: embeddedSource, expected_sha256: expectedCoverSHA256 });
   const embeddedCover = await eventually(async () => { const v = await api(releaseCoverPath); return v.current.source_kind === "embedded" && v.current; }, "内嵌封面采用");
   assert.equal(embeddedCover.source.content_version_id, source.content_version_id);
   await releaseCover.getByRole("img", { name: "生效正面封面" }).waitFor();
@@ -345,10 +378,21 @@ async function run() {
   await button(releaseCover, "选择封面成员 #" + members.find(v => v.original_file_id === coverFile.original_file_id).id).click();
   await button(releaseCover, "选择封面文件 #" + coverFile.location_id).click();
   assert.equal(await releaseCover.getByLabel("封面内容版本 ID").inputValue(), String(coverFile.version_id));
+  const directoryResponse = page.waitForResponse(response => new URL(response.url()).pathname === "/api" + releaseCoverPath + "/preview" && response.request().method() === "POST");
+  await button(releaseCover, "预览登记目录图片").click();
+  const directorySource = { archive_member_id: members.find(v => v.original_file_id === coverFile.original_file_id).id, content_version_id: coverFile.version_id, location_id: coverFile.location_id, track_id: null, picture_index: null };
+  await verifyPreviewBytes(await directoryResponse, "directory", directorySource);
+  await eventually(async () => releaseCover.getByRole("img", { name: "待确认封面预览" }).evaluate(img => img.complete && img.naturalWidth === 3), "目录候选原图显示");
+  assert.equal((await api(releaseCoverPath)).current.id, embeddedCover.id, "预览不改变生效封面");
+  const adoptedDirectory = page.waitForResponse(response => new URL(response.url()).pathname === "/api" + releaseCoverPath + "/adopt" && response.request().method() === "POST");
   page.once("dialog", dialog => dialog.accept());
   await button(releaseCover, "采用登记目录图片").click();
+  const directoryAdoption = await adoptedDirectory;
+  assert.equal(directoryAdoption.status(), 200);
+  assert.deepEqual(directoryAdoption.request().postDataJSON(), { kind: "directory", source: directorySource, expected_sha256: expectedCoverSHA256 });
   const directoryCover = await eventually(async () => { const v = await api(releaseCoverPath); return v.current.source_kind === "directory" && v.current; }, "目录图片采用");
   assert.equal(directoryCover.image.id, embeddedCover.image.id, "相同图片内容共享");
+  console.log("V08_BROWSER_COVER_PREVIEW_PASS embedded=true directory=true exact_bytes=true no_write=true");
   await button(releaseCover, "恢复封面 #" + embeddedCover.id).waitFor();
   page.once("dialog", dialog => dialog.accept());
   await button(releaseCover, "恢复封面 #" + embeddedCover.id).click();

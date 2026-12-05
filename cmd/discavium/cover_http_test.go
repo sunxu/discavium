@@ -48,6 +48,10 @@ func TestCoverHTTP(t *testing.T) {
 		}
 		return w
 	}
+	request("POST", path+"/preview", "application/json", "", "", []byte("null"), 403)
+	request("POST", path+"/preview", "application/json", "http://evil.test", "1", []byte("null"), 403)
+	request("POST", path+"/preview", "application/json", "", "1", []byte("null"), 400)
+	request("POST", path+"/preview", "application/json", "", "1", []byte("{\"kind\":\"directory\",\"source\":{\"location_id\":1,\"archive_member_id\":1,\"content_version_id\":1}}"), 409)
 	request("POST", path+"/adopt", "application/json", "", "", []byte("null"), 403)
 	request("POST", path+"/adopt", "application/json", "", "1", []byte("null"), 400)
 	request("POST", path+"/adopt", "application/json", "", "1", []byte("{\"kind\":\"directory\",\"source\":{\"location_id\":1,\"archive_member_id\":1,\"content_version_id\":1}}"), 409)
