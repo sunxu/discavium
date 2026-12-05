@@ -232,6 +232,24 @@ func virtualName(s, fallback string) string {
 	return s
 }
 
+// 检查带稳定 ID 的最终组件，而非标签本身。Windows 保留设备名后接
+// 扩展名仍不安全（如 NUL.demo [r1]）；仅转义命中的虚拟组件。
+func portableVirtualComponent(name string) string {
+	base, _, _ := strings.Cut(name, ".")
+	base = strings.ToUpper(strings.TrimRight(base, " "))
+	switch base {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return "_" + name
+	}
+	if strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT") {
+		switch base[3:] {
+		case "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³":
+			return "_" + name
+		}
+	}
+	return name
+}
+
 func virtualPath(p virtualTrackPlan, naming string) (string, error) {
 	var album, title string
 	var releaseID, discID, disc, track int64
@@ -265,7 +283,8 @@ func virtualPath(p virtualTrackPlan, naming string) (string, error) {
 	if disc > 0 {
 		discName = fmt.Sprintf("Disc %02d", disc)
 	}
-	return fmt.Sprintf("%s/%s [d%d]/%s [t%d].flac", album, discName, discID, title, p.ref.TrackID), nil
+	file := fmt.Sprintf("%s [t%d].flac", title, p.ref.TrackID)
+	return fmt.Sprintf("%s/%s [d%d]/%s", portableVirtualComponent(album), discName, discID, portableVirtualComponent(file)), nil
 }
 
 func snapshotStateFor(id int64, p virtualTrackPlan, err error, naming string) (virtualSnapshotState, []string, error) {
