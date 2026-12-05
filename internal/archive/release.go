@@ -275,11 +275,15 @@ const releaseSearchSQL = ` FROM release WHERE id>?
  ORDER BY id LIMIT ?`
 
 func (s *Store) SearchReleases(ctx context.Context, query string, after int64, limit int) ([]Release, error) {
+	return readSearchReleases(ctx, s.db, query, after, limit)
+}
+
+func readSearchReleases(ctx context.Context, db metadataQuerier, query string, after int64, limit int) ([]Release, error) {
 	query = strings.TrimSpace(query)
 	if !validReleasePage(after, limit) || len(query) > 4096 {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,group_id,title,edition,release_date,label,catalog_number`+releaseSearchSQL, after, query, query, query, query, query, limit)
+	rows, err := db.QueryContext(ctx, `SELECT id,group_id,title,edition,release_date,label,catalog_number`+releaseSearchSQL, after, query, query, query, query, query, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -399,10 +403,14 @@ func updateDiscTx(ctx context.Context, tx *sql.Tx, v Disc) error {
 }
 
 func (s *Store) Discs(ctx context.Context, parentID, after int64, limit int) ([]Disc, error) {
+	return readDiscs(ctx, s.db, parentID, after, limit)
+}
+
+func readDiscs(ctx context.Context, db metadataQuerier, parentID, after int64, limit int) ([]Disc, error) {
 	if parentID <= 0 || !validReleasePage(after, limit) {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,release_id,number,raw_number FROM disc WHERE release_id=? AND id>? ORDER BY id LIMIT ?", parentID, after, limit)
+	rows, err := db.QueryContext(ctx, "SELECT id,release_id,number,raw_number FROM disc WHERE release_id=? AND id>? ORDER BY id LIMIT ?", parentID, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -494,10 +502,14 @@ func updateReleaseTrackTx(ctx context.Context, tx *sql.Tx, v ReleaseTrack) error
 }
 
 func (s *Store) ReleaseTracks(ctx context.Context, parentID, after int64, limit int) ([]ReleaseTrack, error) {
+	return readReleaseTracks(ctx, s.db, parentID, after, limit)
+}
+
+func readReleaseTracks(ctx context.Context, db metadataQuerier, parentID, after int64, limit int) ([]ReleaseTrack, error) {
 	if parentID <= 0 || !validReleasePage(after, limit) {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,disc_id,number,raw_number,title FROM release_track WHERE disc_id=? AND id>? ORDER BY id LIMIT ?", parentID, after, limit)
+	rows, err := db.QueryContext(ctx, "SELECT id,disc_id,number,raw_number,title FROM release_track WHERE disc_id=? AND id>? ORDER BY id LIMIT ?", parentID, after, limit)
 	if err != nil {
 		return nil, err
 	}
