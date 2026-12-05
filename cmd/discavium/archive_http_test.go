@@ -97,3 +97,61 @@ func TestArchiveMemberHTTP(t *testing.T) {
 		t.Fatal("原件变化", err)
 	}
 }
+
+func TestUngroupedPreviewHTTP(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.log"), []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := archive.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	scan, err := s.Scan(ctx, root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	registerArchiveRoutes(mux, s)
+	h := localAPIHandler(mux, "localhost:18590", "localhost:18590")
+	get := func(query string, want int) []archive.Entry {
+		t.Helper()
+		r := httptest.NewRequest("GET", "/api/archives/ungrouped-files"+query, nil)
+		r.Host = "localhost:18590"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s: %d != %d: %s", query, w.Code, want, w.Body.String())
+		}
+		var rows []archive.Entry
+		if want == 200 {
+			if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return rows
+	}
+	rows := get("?limit=1", 200)
+	if len(rows) != 1 || rows[0].StorageID != scan.StorageID {
+		t.Fatal(rows)
+	}
+	storage := strconv.FormatInt(scan.StorageID, 10)
+	if len(get("?storage_id="+storage+"&dir=.", 200)) != 1 {
+		t.Fatal("明确目录查询未返回登记记录")
+	}
+	for _, query := range []string{"?dir=.", "?storage_id=" + storage, "?storage_id=" + storage + "&dir=../", "?limit=501", "?after=-1"} {
+		get(query, 400)
+	}
+	g, err := s.CreateGroup(ctx, "Fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMember(ctx, g.ID, rows[0].OriginalFileID); err != nil {
+		t.Fatal(err)
+	}
+	if len(get("", 200)) != 0 {
+		t.Fatal("已归组文件仍在预览中")
+	}
+}
