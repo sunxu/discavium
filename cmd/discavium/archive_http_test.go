@@ -220,3 +220,66 @@ func TestUngroupedEvidenceHTTP(t *testing.T) {
 	}
 	post(body(source), "1", 409)
 }
+
+func TestAtomicArchiveHTTP(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "rip.log"), []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := archive.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.Scan(ctx, root, false); err != nil {
+		t.Fatal(err)
+	}
+	files, err := s.ListUngrouped(ctx, 0, "", 0, 50)
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	mux := http.NewServeMux()
+	registerArchiveRoutes(mux, s)
+	h := localAPIHandler(mux, "localhost:18590", "localhost:18590")
+	post := func(body, intent string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/api/archives/ungrouped-confirm", strings.NewReader(body))
+		r.Host = "localhost:18590"
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Discavium-Write", intent)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%d != %d: %s", w.Code, want, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	f := files[0]
+	input := archive.ReviewedArchive{RequestKey: "archive-http-0001", Name: "Fixture", Sources: []archive.UngroupedSource{{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}}}
+	body := func() string {
+		b, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	post(body(), "", 403)
+	post("null", "1", 400)
+	post(`{"name":"Fixture","sources":[],"unknown":true}`, "1", 400)
+	input.Sources[0].VersionID++
+	post(body(), "1", 409)
+	input.Sources[0].VersionID--
+	first := post(body(), "1", 200)
+	if replay := post(body(), "1", 200); replay != first {
+		t.Fatal("同键重试返回不同凭据", replay)
+	}
+	input.Name = "Changed"
+	post(body(), "1", 409)
+	input.RequestKey = "archive-http-0002"
+	post(body(), "1", 409)
+	groups, err := s.Groups(ctx, 0, 50)
+	if err != nil || len(groups) != 1 {
+		t.Fatal(groups, err)
+	}
+}
