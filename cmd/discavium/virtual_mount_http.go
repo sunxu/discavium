@@ -14,10 +14,12 @@ import (
 
 const mountAPI = "/api/virtual-mount"
 
-func markMountChanges(next http.Handler, mount *virtualmount.Manager) http.Handler {
+func markMountChanges(next http.Handler, mount *virtualmount.Manager, previews *virtualPreviewCache) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, mountAPI) && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
-			// Even an uncertain response may have committed a change.
+			previews.clear()
+			defer previews.clear()
+			// 即使响应不确定，管理修改也可能已经提交。
 			defer mount.MarkDirty()
 		}
 		next.ServeHTTP(w, r)
@@ -44,9 +46,39 @@ func mountContext(w http.ResponseWriter, r *http.Request) (context.Context, cont
 	return context.WithTimeout(r.Context(), 2*time.Minute)
 }
 
-func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *virtualmount.Manager) {
+func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *virtualmount.Manager, previews *virtualPreviewCache) {
 	mux.HandleFunc("GET "+mountAPI, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, mount.Status())
+	})
+	mux.HandleFunc("GET "+mountAPI+"/published/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+		servePageWithError(w, r, func(_ context.Context, after int64, limit int) ([]archive.VirtualFile, error) {
+			return mount.FilesPage(r.PathValue("id"), after, limit)
+		}, virtualMountError)
+	})
+	mux.HandleFunc("GET "+mountAPI+"/published/{id}/issues", func(w http.ResponseWriter, r *http.Request) {
+		servePageWithError(w, r, func(_ context.Context, after int64, limit int) ([]archive.VirtualIssue, error) {
+			return mount.IssuesPage(r.PathValue("id"), after, limit)
+		}, virtualMountError)
+	})
+	mux.HandleFunc("GET "+mountAPI+"/previews/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+		v := previews.get(r.PathValue("id"))
+		if v == nil {
+			http.Error(w, "预览已失效，请重新预览", http.StatusNotFound)
+			return
+		}
+		servePage(w, r, func(_ context.Context, after int64, limit int) ([]archive.VirtualFile, error) {
+			return v.FilesPage(after, limit), nil
+		})
+	})
+	mux.HandleFunc("GET "+mountAPI+"/previews/{id}/issues", func(w http.ResponseWriter, r *http.Request) {
+		v := previews.get(r.PathValue("id"))
+		if v == nil {
+			http.Error(w, "预览已失效，请重新预览", http.StatusNotFound)
+			return
+		}
+		servePage(w, r, func(_ context.Context, after int64, limit int) ([]archive.VirtualIssue, error) {
+			return v.IssuesPage(after, limit), nil
+		})
 	})
 	type selection struct {
 		ReleaseIDs []int64 `json:"release_ids"`
@@ -62,12 +94,21 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 		}
 		ctx, cancel := mountContext(w, r)
 		defer cancel()
+		generation := previews.clear()
 		v, err := s.PrepareVirtualSnapshot(ctx, req.ReleaseIDs)
 		if err != nil {
 			virtualMountError(w, err)
 			return
 		}
-		writeJSON(w, map[string]any{"snapshot_id": v.ID(), "files": v.Files(), "issues": v.Issues(), "stats": v.Stats()})
+		if ctx.Err() != nil {
+			virtualMountError(w, ctx.Err())
+			return
+		}
+		if !previews.store(generation, v) {
+			virtualMountError(w, archive.ErrReleaseConflict)
+			return
+		}
+		writeJSON(w, map[string]any{"snapshot_id": v.ID(), "stats": v.Stats()})
 	})
 	mux.HandleFunc("POST "+mountAPI+"/mount", func(w http.ResponseWriter, r *http.Request) {
 		var req *struct {
@@ -83,6 +124,8 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 		}
 		ctx, cancel := mountContext(w, r)
 		defer cancel()
+		previews.clear()
+		defer previews.clear()
 		if err := mount.Mount(ctx, req.Path, req.ReleaseIDs); err != nil {
 			virtualMountError(w, err)
 			return
@@ -101,6 +144,8 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 			}
 			ctx, cancel := mountContext(w, r)
 			defer cancel()
+			previews.clear()
+			defer previews.clear()
 			if err := action(ctx); err != nil {
 				virtualMountError(w, err)
 				return

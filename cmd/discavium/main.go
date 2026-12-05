@@ -292,12 +292,14 @@ func run(ctx context.Context, args []string) error {
 	})
 	registerReleaseRoutes(mux, s)
 	mount := virtualmount.NewManager(s)
-	registerVirtualMountRoutes(mux, s, mount)
+	previews := new(virtualPreviewCache)
+	defer previews.clear()
+	registerVirtualMountRoutes(mux, s, mount, previews)
 	registerSystemRoutes(mux, s, mount, *port)
 	registerScanRoutes(mux, s, ctx)
 	registerWebRoutes(mux)
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
-	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: localAPIHandler(markMountChanges(mux, mount), addr, net.JoinHostPort("localhost", strconv.Itoa(*port)))}
+	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: localAPIHandler(markMountChanges(mux, mount, previews), addr, net.JoinHostPort("localhost", strconv.Itoa(*port)))}
 	l, e := net.Listen("tcp", addr)
 	if e != nil {
 		return e
@@ -325,6 +327,13 @@ func run(ctx context.Context, args []string) error {
 	}
 }
 func servePage[T any](w http.ResponseWriter, r *http.Request, load func(context.Context, int64, int) ([]T, error)) {
+	servePageWithError(w, r, load, func(err error) {
+		slog.Error("查询失败", "error_type", logErrorType(err))
+		http.Error(w, "查询失败", 500)
+	})
+}
+
+func servePageWithError[T any](w http.ResponseWriter, r *http.Request, load func(context.Context, int64, int) ([]T, error), onError func(error)) {
 	after, limit := int64(0), 100
 	var err error
 	if v := r.URL.Query().Get("after"); v != "" {
@@ -343,8 +352,7 @@ func servePage[T any](w http.ResponseWriter, r *http.Request, load func(context.
 	}
 	items, err := load(r.Context(), after, limit)
 	if err != nil {
-		slog.Error("查询失败", "error_type", logErrorType(err))
-		http.Error(w, "查询失败", 500)
+		onError(err)
 		return
 	}
 	writeJSON(w, items)
