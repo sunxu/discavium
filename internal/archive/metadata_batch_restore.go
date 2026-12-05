@@ -167,6 +167,7 @@ func restoreBatchTarget(ctx context.Context, tx *sql.Tx, kind string, id int64, 
 			return refs, err
 		}
 		value, source, restoredFrom, side := after.Previous, (*MetadataAdoptionSource)(nil), refs.AfterValueID, "baseline"
+		var externalKey *string
 		if refs.BeforeValueID != nil {
 			before, err := batchValueHistory(ctx, tx, scope.key, id, field, refs.BeforeValueID)
 			if err != nil {
@@ -176,8 +177,9 @@ func restoreBatchTarget(ctx context.Context, tx *sql.Tx, kind string, id int64, 
 				return refs, ErrReleaseConflict
 			}
 			value, source, restoredFrom, side = before.Value, before.Source, refs.BeforeValueID, "value"
+			externalKey = before.MusicBrainzRequestKey
 		}
-		if err = applyMetadataEvidenceTx(ctx, tx, kind, scope, id, field, value, source, restoredFrom, &side); err != nil {
+		if err = applyMetadataEvidenceWithExternalTx(ctx, tx, kind, scope, id, field, value, source, restoredFrom, &side, externalKey); err != nil {
 			return refs, err
 		}
 	}

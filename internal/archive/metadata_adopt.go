@@ -235,6 +235,13 @@ func (s *Store) AdoptMetadata(ctx context.Context, kind string, id int64, input 
 
 // 仅写入本次产生的历史行，原历史不可覆写。恢复引用与原始来源是独立证据。
 func applyMetadataEvidenceTx(ctx context.Context, tx *sql.Tx, kind string, scope metadataScope, id int64, field string, value json.RawMessage, source *MetadataAdoptionSource, restoredFrom *int64, restoreSide *string) error {
+	return applyMetadataEvidenceWithExternalTx(ctx, tx, kind, scope, id, field, value, source, restoredFrom, restoreSide, nil)
+}
+
+func applyMetadataEvidenceWithExternalTx(ctx context.Context, tx *sql.Tx, kind string, scope metadataScope, id int64, field string, value json.RawMessage, source *MetadataAdoptionSource, restoredFrom *int64, restoreSide, externalKey *string) error {
+	if externalKey != nil && (source != nil || kind != "release") {
+		return ErrInvalidReleaseData
+	}
 	query := "SELECT " + metadataChangeColumns + " FROM metadata_change WHERE " + scope.key + "=? AND field=? ORDER BY id DESC LIMIT 1"
 	before, err := scanMetadataChange(tx.QueryRowContext(ctx, query, id, field))
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -256,10 +263,10 @@ func applyMetadataEvidenceTx(ctx context.Context, tx *sql.Tx, kind string, scope
 	}
 	if after.ID == before.ID {
 		// 同值同来源且无状态改变是幂等操作；不同来源须追加事件。
-		if reflect.DeepEqual(before.Source, source) && before.ID > 0 && (restoredFrom == nil || mode == "default") {
+		if reflect.DeepEqual(before.Source, source) && reflect.DeepEqual(before.MusicBrainzRequestKey, externalKey) && before.ID > 0 && (restoredFrom == nil || mode == "default") {
 			return nil
 		}
-		if before.ID == 0 && source == nil {
+		if before.ID == 0 && source == nil && externalKey == nil {
 			return nil
 		}
 		result, err := tx.ExecContext(ctx, "INSERT INTO metadata_change("+scope.key+",field,previous_json,value_json,changed_at) VALUES(?,?,?,?,?)", id, field, string(value), string(value), associationStamp())
@@ -280,7 +287,7 @@ func applyMetadataEvidenceTx(ctx context.Context, tx *sql.Tx, kind string, scope
 		}
 		track, member, version, selections = source.TrackID, source.MemberID, source.VersionID, string(encoded)
 	}
-	result, err := tx.ExecContext(ctx, "UPDATE metadata_change SET source_track_id=?,source_member_id=?,source_version_id=?,source_selections_json=?,restored_from_id=?,restore_side=? WHERE id=?", track, member, version, selections, restoredFrom, restoreSide, after.ID)
+	result, err := tx.ExecContext(ctx, "UPDATE metadata_change SET source_track_id=?,source_member_id=?,source_version_id=?,source_selections_json=?,restored_from_id=?,restore_side=?,musicbrainz_request_key=? WHERE id=?", track, member, version, selections, restoredFrom, restoreSide, externalKey, after.ID)
 	if err != nil {
 		return err
 	}
