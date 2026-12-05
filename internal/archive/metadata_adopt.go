@@ -263,7 +263,7 @@ func applyMetadataEvidenceWithExternalTx(ctx context.Context, tx *sql.Tx, kind s
 	}
 	if after.ID == before.ID {
 		// 同值同来源且无状态改变是幂等操作；不同来源须追加事件。
-		if reflect.DeepEqual(before.Source, source) && reflect.DeepEqual(before.MusicBrainzRequestKey, externalKey) && before.ID > 0 && (restoredFrom == nil || mode == "default") {
+		if reflect.DeepEqual(before.Source, source) && reflect.DeepEqual(before.MusicBrainzRequestKey, externalKey) && before.ID > 0 && (restoredFrom == nil || mode == "default" && reflect.DeepEqual(before.RestoredFromID, restoredFrom) && reflect.DeepEqual(before.RestoreSide, restoreSide)) {
 			return nil
 		}
 		if before.ID == 0 && source == nil && externalKey == nil {
