@@ -480,6 +480,17 @@ async function run() {
   await batchPanel.getByText(/流派 · 设置管理值 · 已恢复/).waitFor();
   await button(batchPanel, "查看批次 #" + batchID).click();
   await batchPanel.getByRole("heading", { name: "批次凭据 #" + batchID, exact: true }).waitFor();
+  await button(page, "虚拟曲库").click();
+  const mountPanel = card(page, "虚拟曲库挂载");
+  await mountPanel.getByText(/状态：未挂载/).waitFor();
+  const selection = card(page, "明确选择挂载范围");
+  await selection.getByRole("checkbox", { name: "选择挂载发行版 #" + firstID, exact: true }).check();
+  await button(selection, "预览虚拟文件").click();
+  const preview = card(page, "候选虚拟文件（未发布）");
+  await preview.getByText(/可用 0；不可用 2/).waitFor();
+  assert.equal(await button(selection, "确认只读挂载").isDisabled(), true);
+  assert.equal((await api("/virtual-mount")).state, "idle");
+  console.log("D03_BROWSER_PREVIEW_PASS explicit_release=true unavailable_reason=true no_publication=true");
   assert.deepEqual(pageErrors, []);
   await browser.close();
   browser = undefined;

@@ -58,6 +58,24 @@ jobs:
           go vet -mod=readonly ./...
           go build -mod=readonly -o discavium.exe ./cmd/discavium
           go version -m discavium.exe
+      - name: Linux FUSE 实际挂载依赖
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y fuse3
+      - name: Windows WinFsp 与独立解码工具
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          choco install winfsp --version=2.2.26323 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          choco install flac -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:ChocolateyInstall\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: 第四阶段实际挂载验收（Linux / Windows）
+        if: runner.os != 'macOS'
+        env:
+          DISCAVIUM_TEST_MOUNT: '1'
+        run: go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestRealMountAcceptance$'
+
       - name: 第二阶段真实浏览器回归
         if: runner.os == 'Linux'
         run: |
