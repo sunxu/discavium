@@ -102,7 +102,7 @@ func (s *Store) prepareVirtualAttribute(ctx context.Context, p virtualTrackPlan)
 	}
 	observed, err := s.openVerifiedObservation(ctx, p.ref.LocationID)
 	if err != nil {
-		return out, ErrVirtualSourceUnavailable
+		return out, errVirtualSiteUnavailable
 	}
 	defer observed.close()
 	if observed.source != p.observed {
