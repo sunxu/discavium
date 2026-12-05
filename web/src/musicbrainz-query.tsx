@@ -3,6 +3,7 @@ import { api, APIError } from "./api";
 import type { Release as LocalRelease, Disc as LocalDisc, Track as LocalTrack } from "./api";
 import { Button, Card, Input } from "./ui";
 import { Field, Status, Table, useLoad } from "./common";
+import { MusicBrainzFieldReview } from "./musicbrainz-fields";
 
 type SourceStatus = { enabled: boolean; busy: boolean; cache_entries: number; cache_bytes: number };
 type Credit = { name: string | null; joinphrase: string | null; artist: { id: string; name: string } };
@@ -21,7 +22,7 @@ function readPendingImport(): ImportRequest | null {
   try { const raw = sessionStorage.getItem(importKey); return raw ? JSON.parse(raw) as ImportRequest : null; } catch { return null; }
 }
 
-export function MusicBrainzImportHistory({ releaseID }: { releaseID: number }) {
+export function MusicBrainzImportHistory({ releaseID, onChange }: { releaseID: number; onChange: () => void }) {
   const [value, setValue] = useState<ImportReceipt>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -40,6 +41,7 @@ export function MusicBrainzImportHistory({ releaseID }: { releaseID: number }) {
       <Table headers={["导入时字段", "值"]} rows={[["标题", value.release.title], ["日期", value.release.release_date ?? "未知"], ["厂牌", value.release.label ?? "未知"], ["目录号", value.release.catalog_number ?? "未知"]]} />
       <p>原始白名单证据（含未采用字段）</p><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(value.preview.source, null, 2)}</pre>
       <Table headers={["对象类型", "外部 ID", "内部 ID", "确认时操作"]} rows={value.identities.map(v => [v.object_type, v.external_id, v.local_id, v.created ? "创建" : "复用"])} />
+      <MusicBrainzFieldReview key={releaseID} releaseID={releaseID} mbid={value.preview.source.id} onChange={onChange} />
     </div>}
   </Card>;
 }
