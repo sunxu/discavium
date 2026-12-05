@@ -18,7 +18,7 @@ import "./index.css";
 
 function Overview() {
   const health = useLoad<{ status: string }>("/health");
-  return <div className="space-y-4"><Card title="管理服务"><Status error={health.error} loading={!health.data} />{health.data && <p>服务状态：{health.data.status}</p>}<p className="mt-3 text-sm text-muted-foreground">原始档案与发行资料独立管理。关联和标签录入必须由用户确认；登记观察不保证现场可播放。</p></Card><CollectionOverview /><SystemDiagnostics /></div>;
+  return <div className="space-y-4"><Card title="管理服务"><Status error={health.error} loading={!health.data} />{health.data && <p>服务状态：{health.data.status}</p>}<p className="mt-3 text-sm text-muted-foreground">原始档案与发行资料独立管理。关联和标签录入必须由用户确认；登记观察不保证现场可播放。</p></Card><CollectionOverview /></div>;
 }
 function ArchivePage({ openRelease }: { openRelease: (id: number) => void }) {
   const [selected, setSelected] = useState<number | null>(null);
@@ -80,11 +80,11 @@ function ReleasesPage({ initialID }: { initialID: number | null }) {
   function updated(id: number) { setSelected(id); setCreate(false); setRevision(v => v + 1); }
   return <div className="space-y-4"><IdentityManagement /><Card title="发行版"><Button onClick={() => setCreate(v => !v)}>{create ? "取消新建" : "新建发行版"}</Button><form className="my-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); setSearch(query.trim()); }}><Field label="搜索发行版"><Input value={query} onChange={e => setQuery(e.target.value)} placeholder="标题、版本、厂牌、目录号" /></Field><Button type="submit">搜索</Button><Button type="button" variant="outline" onClick={() => { setQuery(""); setSearch(""); }}>清除搜索</Button></form><Paged<Release> key={revision + ":" + search} path={"/releases?q=" + encodeURIComponent(search)} id={v => v.id} headers={["ID", "标题", "版本", "日期", "厂牌", "目录号"]} cells={v => [v.id, <Button variant="outline" onClick={() => { setSelected(v.id); setCreate(false); }}>{v.title}</Button>, v.edition ?? "—", v.release_date ?? "—", v.label ?? "—", v.catalog_number ?? "—"]} /></Card>{create && <Card title="新建独立发行资料"><ReleaseEditor done={updated} /></Card>}{selected !== null && !create && <ReleaseDetail key={selected} id={selected} onChange={() => setRevision(v => v + 1)} />}</div>;
 }
-const tabs = ["概览", "原始档案", "发行版", "存储管理", "虚拟曲库"] as const;
+const tabs = ["概览", "原始档案", "发行版", "存储管理", "虚拟曲库", "系统设置"] as const;
 function App() {
   const [tab, setTab] = useState<typeof tabs[number]>("概览");
   const [releaseID, setReleaseID] = useState<number | null>(null);
   function openRelease(id: number) { setReleaseID(id); setTab("发行版"); }
-  return <div className="mx-auto min-h-screen max-w-7xl px-4 py-6"><header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Discavium</h1><p className="text-sm text-muted-foreground">本地无损音乐档案管理</p></div><nav aria-label="管理入口" className="flex flex-wrap gap-2">{tabs.map(t => <Button key={t} variant={tab === t ? "default" : "outline"} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}>{t}</Button>)}</nav></header><main>{tab === "概览" ? <Overview /> : tab === "原始档案" ? <ArchivePage openRelease={openRelease} /> : tab === "发行版" ? <ReleasesPage initialID={releaseID} /> : tab === "虚拟曲库" ? <VirtualMountPage /> : <StoragePage />}</main></div>;
+  return <div className="mx-auto min-h-screen max-w-7xl px-4 py-6"><header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Discavium</h1><p className="text-sm text-muted-foreground">本地无损音乐档案管理</p></div><nav aria-label="管理入口" className="flex flex-wrap gap-2">{tabs.map(t => <Button key={t} variant={tab === t ? "default" : "outline"} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}>{t}</Button>)}</nav></header><main>{tab === "概览" ? <Overview /> : tab === "原始档案" ? <ArchivePage openRelease={openRelease} /> : tab === "发行版" ? <ReleasesPage initialID={releaseID} /> : tab === "虚拟曲库" ? <VirtualMountPage /> : tab === "系统设置" ? <SystemDiagnostics /> : <StoragePage />}</main></div>;
 }
 createRoot(document.getElementById("root")!).render(<App />);

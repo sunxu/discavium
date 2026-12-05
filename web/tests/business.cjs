@@ -164,6 +164,7 @@ async function run() {
 
   await page.goto(origin);
   await page.getByText("服务状态：ok", { exact: true }).waitFor();
+  await button(page, "系统设置").click();
   const diagnostics = card(page, "运行配置与脱敏诊断");
   await diagnostics.getByText("数据库迁移版本", { exact: true }).waitFor();
   const diagnosticResult = await api("/system/diagnostics");
@@ -171,6 +172,21 @@ async function run() {
   assert.equal(diagnosticResult.virtual_config.naming, "number-title");
   assert.equal(diagnosticResult.mount.state, "idle");
   assert.equal(diagnosticResult.limits.snapshot_preparations, 1);
+  const configDraft = card(page, "启动参数草稿");
+  await configDraft.getByLabel("草稿句柄预算").fill("129");
+  await button(configDraft, "校验启动参数").click();
+  await configDraft.getByRole("alert").waitFor();
+  assert.equal(await configDraft.getByLabel("已校验启动选项").count(), 0);
+  await configDraft.getByLabel("草稿句柄预算").fill("64");
+  await configDraft.getByLabel("草稿文件命名").selectOption("title-only");
+  await button(configDraft, "校验启动参数").click();
+  await configDraft.getByLabel("已校验启动选项").waitFor();
+  const flags = await configDraft.getByLabel("已校验启动选项").inputValue();
+  assert.ok(flags.includes("-virtual-handles 64") && flags.includes("-virtual-naming title-only"));
+  assert.deepEqual((await api("/system/diagnostics")).virtual_config, diagnosticResult.virtual_config);
+  await configDraft.getByLabel("草稿句柄预算").fill("32");
+  assert.equal(await configDraft.getByLabel("已校验启动选项").count(), 0);
+  console.log("V08_BROWSER_CONFIG_PASS validation=true current_unchanged=true restart_explicit=true stale_draft_reset=true");
   await button(page, "存储管理").click();
   const storagePanel = card(page, "存储状态");
   page.once("dialog", dialog => dialog.accept());

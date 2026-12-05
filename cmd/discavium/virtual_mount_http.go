@@ -28,7 +28,7 @@ func isCoverPreviewRequest(r *http.Request) bool {
 
 func markMountChanges(next http.Handler, mount *virtualmount.Manager, previews *virtualPreviewCache) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, mountAPI) && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !isCoverPreviewRequest(r) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, mountAPI) && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !isCoverPreviewRequest(r) && !(r.Method == http.MethodPost && r.URL.Path == "/api/system/config/validate") {
 			previews.clear()
 			defer previews.clear()
 			// 即使响应不确定，管理修改也可能已经提交。
