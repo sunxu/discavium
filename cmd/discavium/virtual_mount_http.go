@@ -19,9 +19,16 @@ const mountAPI = "/api/virtual-mount"
 // 仅挂载选择入口使用，普通管理请求仍为 1 MiB。
 const maxMountSelectionBytes = 4 << 20
 
+// 封面预览使用受同源校验保护的 POST，但不修改管理数据或挂载状态。
+func isCoverPreviewRequest(r *http.Request) bool {
+	p := strings.Split(r.URL.Path, "/")
+	return r.Method == http.MethodPost && len(p) == 6 && p[0] == "" && p[1] == "api" &&
+		(p[2] == "releases" || p[2] == "release-tracks") && p[3] != "" && p[4] == "cover" && p[5] == "preview"
+}
+
 func markMountChanges(next http.Handler, mount *virtualmount.Manager, previews *virtualPreviewCache) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, mountAPI) && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+		if strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, mountAPI) && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !isCoverPreviewRequest(r) {
 			previews.clear()
 			defer previews.clear()
 			// 即使响应不确定，管理修改也可能已经提交。
