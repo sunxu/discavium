@@ -112,13 +112,25 @@ func TestRealMountAcceptance(t *testing.T) {
 	if status := m.Status(); status.State != "mounted" || status.Published != snapshot.ID() {
 		t.Fatal(status)
 	}
+	// A WinFsp directory mount is a reparse point. WalkDir starts with
+	// Lstat and does not traverse such a root. Open the explicitly
+	// authorized mount root as a directory, then walk its children.
+	rootInfo, err := os.Stat(point)
+	must(err)
+	if !rootInfo.IsDir() {
+		t.Fatal("挂载根不是可访问目录", rootInfo.Mode())
+	}
+	children, err := os.ReadDir(point)
+	must(err)
 	var seen []string
-	must(filepath.WalkDir(point, func(path string, entry os.DirEntry, err error) error {
-		if err == nil && !entry.IsDir() {
-			seen = append(seen, path)
-		}
-		return err
-	}))
+	for _, child := range children {
+		must(filepath.WalkDir(filepath.Join(point, child.Name()), func(path string, entry os.DirEntry, err error) error {
+			if err == nil && !entry.IsDir() {
+				seen = append(seen, path)
+			}
+			return err
+		}))
+	}
 	if len(seen) != 1 || seen[0] != path {
 		t.Fatal("目录输出不一致", seen)
 	}
