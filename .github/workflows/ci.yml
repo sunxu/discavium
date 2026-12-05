@@ -89,3 +89,15 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
           node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install --with-deps chromium
           NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" node web/tests/business.cjs ./discavium.exe
+      - name: 原生候选包与隔离运行验证
+        run: |
+          set -euxo pipefail
+          node scripts/package-candidate.cjs ./discavium.exe "$RUNNER_TEMP/discavium-candidate"
+          echo "candidate_name=discavium-candidate-$(go env GOOS)-$(go env GOARCH)-$GITHUB_SHA" >> "$GITHUB_ENV"
+      - name: 保存候选验收产物（不发布 Release）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.candidate_name }}
+          path: ${{ runner.temp }}/discavium-candidate/
+          if-no-files-found: error
+          retention-days: 7
