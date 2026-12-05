@@ -113,15 +113,24 @@ Owner 回传 15 首全部挂载、Navidrome 识别虚拟标题与 15 首、59:21
 阶段 C0（本增量仅测试）：复用 TestVirtualAttributeCache 的合法 Store/固定来源操作，100/1000 轨（10 轨/发行版）分别测 cold/warm/Validate 及文件清单 JSON 字节、Go heap；同一合成源被明确关联，不能外推独立磁盘文件或独立解码。另复用 buildTree 和 gofs.NewNodeFS 测 1000/10000/100000 条合成目录文件的构建、inode 注册及完整目录枚举、随机分布属性、资源与归还；非 OS 实挂，不是容量通过。两个专项默认跳过，以 DISCAVIUM_TEST_CAPACITY=1 显式启用；不访问用户曲库、现有管理库或挂载，不调整产品限制。不设任意性能 PASS 阈值，记录固定 HEAD、硬件、Go、平台及测量值。
 
 ```bash
-DISCAVIUM_TEST_CAPACITY=1 CGO_ENABLED=0 go test -mod=readonly -count=1 -v -timeout 30m ./internal/archive -run '^TestVirtualCapacityBaseline
-
-§2 与 §3.1 已取得 Owner 有限 PASS；下一步由 Owner 明确 §3.2–4 的实际软件、BT 环境及备份目标，补录驱动版本。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。记录证据及未验差距后，由 Owner 决定是否收口第五阶段。
-
-DISCAVIUM_TEST_CAPACITY=1 CGO_ENABLED=0 go test -mod=readonly -count=1 -v -timeout 10m ./internal/virtualmount -run '^TestVirtualTreeCapacity
-
-§2 与 §3.1 已取得 Owner 有限 PASS；下一步由 Owner 明确 §3.2–4 的实际软件、BT 环境及备份目标，补录驱动版本。无现场授权/数据不推断或伪造 PASS；不启动发行发布、生产迁移或全库导入。记录证据及未验差距后，由 Owner 决定是否收口第五阶段。
-
+DISCAVIUM_TEST_CAPACITY=1 CGO_ENABLED=0 go test -mod=readonly -count=1 -v -timeout 30m ./internal/archive -run '^TestVirtualCapacityBaseline$'
+DISCAVIUM_TEST_CAPACITY=1 CGO_ENABLED=0 go test -mod=readonly -count=1 -v -timeout 10m ./internal/virtualmount -run '^TestVirtualTreeCapacity$'
 ```
+
+2026-12-05 Owner 回传 C0 两专项 PASS（Store 3.24 s / 包 3.955 s；目录树 0.10 s / 包 0.529 s），对应 PR #100 的测试输出，未回传独立 git HEAD/本次工具环境。CI 47492658787 三平台成功（默认跳过规模专项）。实测：
+
+| Store 曲目/发行版 | cold ms | warm ms | validate ms | JSON bytes | Heap 前/双快照后 bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100/10 | 117 | 114 | 33 | 26289 | 2229528/2637216 |
+| 1000/100 | 1183 | 1145 | 330 | 268413 | 2427120/5100496 |
+
+| 内存树曲目 | build ms | inode ms | walk ms | Heap 前/索引后 bytes | active |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1000 | 0 | 0 | 0 | 2312296/2919408 | 0 |
+| 10000 | 3 | 1 | 1 | 3612952/9755864 | 0 |
+| 100000 | 36 | 19 | 18 | 16592904/77779592 | 0 |
+
+C0 CLOSED（有限基线）：100→1000 Store 基本线性，暖快照仅比冷快照快约 3.2%，额外 Validate 占单次冷准备约 28% 的量级（Prepare 本身已含 Validate，不重复累计）。仅作线性风险估算，100000 冷准备约 118 秒、另一次 Validate 约 33 秒，初次挂载可能超现有 HTTP 120 秒；未实际测量 100000 Store，不视为性能预测或 SLA。内存树十万条新增约 58.35 MiB、构建/注册/遍历合计 73 ms；不含真实 OS、完整快照、音频、刷新峰值，保留现有目录树。下一步 C1 先测量逐轨计划/派生属性阶段及热点，避免依据共享单源夹具直接猜测独立源 I/O 或删除安全复核。当前不改变生产容量、资源预算、超时或 API。
 
 C1：根据 C0 找最大耗时；优先复用 SQL/索引与已存在依赖缓存、删除有证明等价的重复工作，或按批次读/写；不能用过期依赖、跨会话长事务、放宽源现场检查换速度。按 1k→10k→100k 分级，固定有界发行选择，独立短 FLAC 源和管理关系夹具，控制样本磁盘开销；测冷/暖/局部修改、超限、取消、故障回滚及刷新时峰值。选择合理发行版数量并保留曲目硬界；100000 个单轨发行版是否需要支持、实际分布待测试，不擅自限制真实目标。
 
