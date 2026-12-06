@@ -1,0 +1,121 @@
+name: Publish approved frozen v0.2.0-beta.1
+on:
+  push:
+    branches: [delivery/v020-beta1-frozen]
+    paths: ['.github/workflows/publish-v020-beta1-frozen.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: discavium-v020-beta1-frozen-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'sunxu/discavium' && github.ref == 'refs/heads/delivery/v020-beta1-frozen'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: sunxu/discavium
+      TAG: v0.2.0-beta.1
+      REV: 010373776a77b43134becb1fbf40f9e1ba0e8b63
+      RUN_ID: '47613964415'
+    steps:
+      - name: Verify approved source and immutable candidate artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir frozen-release
+          cd frozen-release
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" > run.json
+          jq -e --arg rev "$REV" '.head_sha == $rev and .head_branch == "main" and .event == "workflow_dispatch" and .status == "completed" and .conclusion == "success"' run.json
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts" > artifacts.json
+          jq -e '.total_count == 3' artifacts.json
+          gh api "repos/$GH_REPO/releases?per_page=100" > releases.json
+          jq -e --arg tag "$TAG" 'all(.[]; .tag_name != $tag)' releases.json
+          if git ls-remote --exit-code --tags "https://github.com/$GH_REPO.git" "refs/tags/$TAG"; then
+            echo "Existing tag; refusing publication"; exit 1
+          else
+            test "$?" = 2
+          fi
+          cat > expected.tsv <<'EOF'
+          darwin-arm64 15972128360 10545755 7ea6dd73d6d5f501c066148c46484c401534717f8e3ee73513bb5a869ffaae7f 64dd28ebbc178673c7c0a9bad55c1a35bd88682e27bacb3eeba53d8bdb0a9bb3
+          linux-amd64 15973080713 10810459 8b758df319b3d5fcca70b799d5471617e4e9971272071ac918ab4f4daddd2428 1206dc4ccda7edb6479075e1af8018586baa4e71e05ba9a1fef3b7cd5c71e67d
+          windows-amd64 15972956358 11111952 755437edab4e6e641d1376d60504529f611d0cdf77d543fe38a2c38587c85000 3ff92eb107d774b855d2d85490ffc7e93b2eb35072060dd35e7baec4c24fc78d
+          EOF
+          while read -r platform id bytes hash binaryhash; do
+            name="discavium-$platform-$TAG.zip"
+            jq -e --argjson id "$id" --arg name "discavium-candidate-$platform-$REV" --arg digest "sha256:$hash" --argjson bytes "$bytes" '.artifacts | any(.id == $id and .name == $name and .digest == $digest and .size_in_bytes == $bytes and .expired == false)' artifacts.json
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$name"
+            test "$(wc -c < "$name" | tr -d ' ')" = "$bytes"
+            printf '%s  %s\n' "$hash" "$name" | sha256sum -c -
+            python3 - "$name" "$platform" "$binaryhash" <<'PY'
+          import hashlib, json, os, sys, zipfile
+          name, platform, digest = sys.argv[1:]
+          with zipfile.ZipFile(name) as z:
+              assert z.testzip() is None
+              assert len(z.namelist()) == len(set(z.namelist()))
+              m = json.loads(z.read("manifest.json"))
+              assert m["revision"] == os.environ["REV"]
+              assert m["os"]+"-"+m["arch"] == platform
+              assert m["modified"] is False and m["embedded_web"] is True and m["cgo_enabled"] == "0"
+              assert m["go_version"] == "go1.26.11"
+              data = z.read(m["filename"])
+              assert len(data) == m["bytes"]
+              assert hashlib.sha256(data).hexdigest() == digest == m["sha256"]
+          PY
+          done < expected.tsv
+          sha256sum discavium-*.zip > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          echo "FROZEN_ARTIFACTS_PASS count=3 revision=$REV"
+      - name: Create draft and verify all attached bytes before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/frozen-release"
+          cat > notes.md <<'EOF'
+          ## Discavium v0.2.0-beta.1
+
+          第二个公开预览版本。基于已验收的冻结候选，保留无损音乐原件不变、管理数据与虚拟曲库独立的设计。
+
+          ### 主要变化
+          - 多根目录顺序扫描、未归组候选及明确批量归档。
+          - 本地发行候选比较、人工确认归属及固定音频来源。
+          - MusicBrainz 文字资料查询、审核导入、明确身份绑定及字段来源保护。
+          - 跨发行版批量编辑、预览、历史与原子恢复。
+          - 管理查询及交付 CI 优化；保留原生验收与安全边界。
+
+          ### 平台与升级
+          - macOS ARM64：有限实际使用；Linux AMD64、Windows AMD64：工程预览。
+          - 管理库 Schema 25 → 31；升级前须备份并验证，在独立恢复副本中验收。回退使用旧版与升级前独立恢复库，禁止旧程序直接打开已迁移新库。
+          - 不自动升级或部署；暂不签名、公证。实际挂载仍需兼容系统驱动。
+
+          ### 验收证据与限制
+          - [最终三平台冷构建](https://github.com/sunxu/discavium/actions/runs/47613964415)：全部通过；候选包、许可清单及实际原生二进制已知 Go 漏洞扫描通过。
+          - macOS ARM64 / macFUSE 5.5.0 独立现场跨版本恢复与回退：34 张旧业务表一致、15 首虚拟 FLAC SHA-256 一致、原件及备份不变、正常卸载。
+          - 十万规模管理查询与 30 分钟活跃并发有限验收通过。有限合成样本本地候选 Top-5 为 4/4，不外推真实收藏识别准确率。
+          - 总体真人效率尚未验证，不宣称达到整体 50% 目标。
+          - 请下载对应平台 ZIP，核对 SHA256SUMS.txt 与包内 manifest.json。SHA-256 不等于数字签名。
+
+          冻结提交：`010373776a77b43134becb1fbf40f9e1ba0e8b63`。
+          EOF
+          gh release create "$TAG" discavium-*.zip SHA256SUMS.txt --repo "$GH_REPO" --target "$REV" --draft --prerelease --title "$TAG" --notes-file notes.md
+          gh api "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG)' > draft.json
+          jq -e --arg rev "$REV" '.draft == true and .prerelease == true and .target_commitish == $rev and (.assets | length == 4)' draft.json
+          id="$(jq -r '.id' draft.json)"
+          while read -r hash name; do
+            bytes="$(wc -c < "$name" | tr -d ' ')"
+            jq -e --arg name "$name" --arg digest "sha256:$hash" --argjson bytes "$bytes" '.assets | any(.name == $name and .state == "uploaded" and .size == $bytes and .digest == $digest)' draft.json
+          done < <(sha256sum discavium-*.zip SHA256SUMS.txt)
+          echo "RELEASE_DRAFT_ASSETS_PASS release_id=$id count=4"
+          gh release edit "$TAG" --repo "$GH_REPO" --draft=false --prerelease
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > published.json
+          jq -e --argjson id "$id" '.id == $id and .draft == false and .prerelease == true and (.assets | length == 4)' published.json
+          test "$(git ls-remote "https://github.com/$GH_REPO.git" "refs/tags/$TAG" | cut -f1)" = "$REV"
+          while read -r hash name; do
+            bytes="$(wc -c < "$name" | tr -d ' ')"
+            jq -e --arg name "$name" --arg digest "sha256:$hash" --argjson bytes "$bytes" '.assets | any(.name == $name and .state == "uploaded" and .size == $bytes and .digest == $digest)' published.json
+          done < <(sha256sum discavium-*.zip SHA256SUMS.txt)
+          echo "RELEASE_PUBLISHED_PASS release_id=$id tag=$TAG revision=$REV assets=4"
