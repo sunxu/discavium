@@ -40,8 +40,15 @@ func virtualAttributeDependency(p virtualTrackPlan, comments []string) (string, 
 		return "", err
 	}
 	if p.cue != nil {
-		raw, err = json.Marshal(struct { Base json.RawMessage; Rule int; Evidence *virtualCUEEvidence; Observation any }{raw, 1, p.cue, previewObservationToken(p.cue.observed)})
-		if err != nil { return "", err }
+		raw, err = json.Marshal(struct {
+			Base        json.RawMessage
+			Rule        int
+			Evidence    *virtualCUEEvidence
+			Observation any
+		}{raw, 1, p.cue, previewObservationToken(p.cue.observed)})
+		if err != nil {
+			return "", err
+		}
 	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:]), nil
@@ -118,24 +125,43 @@ func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virt
 	}
 	if p.cue != nil {
 		m, err := flac.Parse(observed.file, p.detail.Size)
-		if err != nil || !reflect.DeepEqual(m,*p.detail.Metadata) { return out, ErrReleaseConflict }
-		if err := s.checkVirtualCUE(p.cue); err != nil { return out, err }
+		if err != nil || !reflect.DeepEqual(m, *p.detail.Metadata) {
+			return out, ErrReleaseConflict
+		}
+		if err := s.checkVirtualCUE(p.cue); err != nil {
+			return out, err
+		}
 		// 暖属性仍核对固定 CUE 与已验证音频索引；冷属性只保留精确派生数值。
-		select { case resources.builders <- struct{}{}: defer func(){ <-resources.builders }(); case <-ctx.Done(): return out, ctx.Err() }
+		select {
+		case resources.builders <- struct{}{}:
+			defer func() { <-resources.builders }()
+		case <-ctx.Done():
+			return out, ctx.Err()
+		}
 		idx, drop, err := resources.acquireFrameIndex(ctx, observed)
-		if err != nil { return out, err }
+		if err != nil {
+			return out, err
+		}
 		defer drop()
-		if !p.cue.matchesIndex(idx) { return out, ErrReleaseConflict }
+		if !p.cue.matchesIndex(idx) {
+			return out, ErrReleaseConflict
+		}
 		if !out.Reused {
-			entry := frozenVirtualTrack{file:VirtualFile{HeaderSize:1}, cover:p.cover.Effective.Image, cue:p.cue, comments:comments}
-			if entry.cover != nil { entry.file.HeaderSize += entry.cover.ByteLength }
+			entry := frozenVirtualTrack{file: VirtualFile{HeaderSize: 1}, cover: p.cover.Effective.Image, cue: p.cue, comments: comments}
+			if entry.cover != nil {
+				entry.file.HeaderSize += entry.cover.ByteLength
+			}
 			cover, release, err := resources.reserve(ctx, s, entry)
-			if err != nil { return out, err }
+			if err != nil {
+				return out, err
+			}
 			defer release()
 			view, releaseView, err := resources.buildCUESampleView(ctx, observed, idx, p.cue, comments, cover)
-			if err != nil { return out, err }
+			if err != nil {
+				return out, err
+			}
 			defer releaseView()
-			out.Layout = flac.ViewLayout{HeaderSize:view.HeaderSize(), Size:view.Size(), FrameOffset:p.detail.Metadata.FrameOffset, FrameBytes:view.Size()-view.HeaderSize()}
+			out.Layout = flac.ViewLayout{HeaderSize: view.HeaderSize(), Size: view.Size(), FrameOffset: p.detail.Metadata.FrameOffset, FrameBytes: view.Size() - view.HeaderSize()}
 		}
 	} else if !out.Reused {
 		m, err := flac.ValidateViewSource(observed.file, p.detail.Size)
@@ -166,7 +192,9 @@ func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virt
 		return out, ErrReleaseConflict
 	}
 	if p.cue != nil {
-		if err := s.checkVirtualCUE(p.cue); err != nil { return out, err }
+		if err := s.checkVirtualCUE(p.cue); err != nil {
+			return out, err
+		}
 	}
 	// 并发的同依赖准备已完成时复用，不重复写；缓存丢失可安全重建。
 	if existing, ok, err := readVirtualAttribute(ctx, tx, p, out.Dependency); err != nil {

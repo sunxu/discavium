@@ -40,7 +40,7 @@ type virtualTrackPlan struct {
 	detail   VersionDetail
 	metadata EffectiveMetadata
 	cover    CoverView
-	cue *virtualCUEEvidence
+	cue      *virtualCUEEvidence
 }
 
 // 先完整核对有效人工关联，再核对当前固定版本。即使另一候选离线，
@@ -141,8 +141,12 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 	}
 	if hasCUE {
 		p.cue, err = readVirtualCUEEvidence(ctx, tx, p, start, end)
-		if err != nil { return p, err }
-		if p.cue == nil { return p, ErrReleaseConflict }
+		if err != nil {
+			return p, err
+		}
+		if p.cue == nil {
+			return p, ErrReleaseConflict
+		}
 	}
 	if p.cue == nil && (start != 0 || uint64(end) != p.detail.Metadata.TotalSamples) {
 		return p, errVirtualInvalidRange
@@ -278,13 +282,19 @@ func (s *Store) OpenVirtualTrack(ctx context.Context, trackID int64) (*VirtualTr
 	if p.cue != nil {
 		resources := newVirtualResources(s.virtualConfig)
 		a, err := s.prepareVirtualAttributeWithResources(ctx, p, resources)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		comments, err := virtualComments(p.metadata)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		hash, err := metadataHash(*p.detail.Metadata)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		entry := frozenVirtualTrack{file: VirtualFile{TrackID: trackID, Source: p.ref, Size: a.Layout.Size, HeaderSize: a.Layout.HeaderSize, Dependency: a.Dependency}, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue}
-		v := &VirtualSnapshot{store:s, resources:resources, entries:map[string]frozenVirtualTrack{"":entry}}
+		v := &VirtualSnapshot{store: s, resources: resources, entries: map[string]frozenVirtualTrack{"": entry}}
 		return v.Open(ctx, "")
 	}
 	comments, err := virtualComments(p.metadata)

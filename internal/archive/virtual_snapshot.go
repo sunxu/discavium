@@ -60,7 +60,7 @@ type frozenVirtualTrack struct {
 	metadataHash [32]byte
 	comments     []string
 	cover        *CoverImage
-	cue *virtualCUEEvidence
+	cue          *virtualCUEEvidence
 }
 
 type VirtualSnapshot struct {
@@ -429,7 +429,7 @@ func (s *Store) prepareVirtualSnapshot(ctx context.Context, releaseIDs []int64, 
 					if _, exists := v.entries[file.Path]; exists {
 						return nil, ErrReleaseConflict
 					}
-					v.entries[file.Path] = frozenVirtualTrack{file: file, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue:p.cue}
+					v.entries[file.Path] = frozenVirtualTrack{file: file, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue}
 					v.files = append(v.files, file)
 					if attr.Reused {
 						v.stats.Reused++
@@ -527,21 +527,43 @@ func (v *VirtualSnapshot) Open(ctx context.Context, path string) (*VirtualTrack,
 		}
 	}()
 	if entry.cue != nil {
-		if err := v.store.checkVirtualCUE(entry.cue); err != nil { return nil, err }
+		if err := v.store.checkVirtualCUE(entry.cue); err != nil {
+			return nil, err
+		}
 		m, err := flac.Parse(source.file, entry.observation.size)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		hash, err := metadataHash(m)
-		if err != nil || hash != entry.metadataHash { return nil, ErrReleaseConflict }
+		if err != nil || hash != entry.metadataHash {
+			return nil, ErrReleaseConflict
+		}
 		idx, dropIndex, err := v.resources.acquireFrameIndex(ctx, source)
-		if err != nil { return nil, err }
-		defer func(){ if !keep { dropIndex() } }()
-		if !entry.cue.matchesIndex(idx) { return nil, ErrReleaseConflict }
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if !keep {
+				dropIndex()
+			}
+		}()
+		if !entry.cue.matchesIndex(idx) {
+			return nil, ErrReleaseConflict
+		}
 		view, dropView, err := v.resources.buildCUESampleView(ctx, source, idx, entry.cue, entry.comments, cover)
-		if err != nil { return nil, err }
-		defer func(){ if !keep { dropView() } }()
-		if view.Size()!=entry.file.Size || view.HeaderSize()!=entry.file.HeaderSize || !virtualObservationStable(source) { return nil, ErrReleaseConflict }
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if !keep {
+				dropView()
+			}
+		}()
+		if view.Size() != entry.file.Size || view.HeaderSize() != entry.file.HeaderSize || !virtualObservationStable(source) {
+			return nil, ErrReleaseConflict
+		}
 		keep = true
-		return &VirtualTrack{ref:entry.file.Source, observation:source, view:view, size:view.Size(), headerSize:view.HeaderSize(), release:func(){dropView(); dropIndex(); release()}}, nil
+		return &VirtualTrack{ref: entry.file.Source, observation: source, view: view, size: view.Size(), headerSize: view.HeaderSize(), release: func() { dropView(); dropIndex(); release() }}, nil
 	}
 	view, m, err := flac.NewViewPrepared(source.file, entry.observation.size, entry.comments, cover)
 	if err != nil {
