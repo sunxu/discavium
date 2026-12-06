@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"io"
 )
 
@@ -259,82 +258,10 @@ func (s *Store) replaceReleaseProjection(ctx context.Context, releaseID int64, e
 // 仅加载当前代际的完整投影；缺失或过期为 miss，损坏为错误。
 // 这里不证明外部文件未变，尚未接入挂载。P0-C 另行保留现场核查。
 func (s *Store) loadReleaseProjection(ctx context.Context, releaseID int64) ([]projectionRecord, bool, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	items, err := s.loadReleaseProjections(ctx, []int64{releaseID})
 	if err != nil {
 		return nil, false, err
 	}
-	defer tx.Rollback()
-	g, err := readProjectionGeneration(ctx, tx, releaseID)
-	if err != nil {
-		return nil, false, err
-	}
-	var count int
-	err = tx.QueryRowContext(ctx, `SELECT track_count FROM virtual_projection_manifest
- WHERE release_id=? AND global_generation=? AND release_generation=?
- AND format_version=? AND output_version=? AND naming=?`, releaseID, g.global, g.release,
-		frozenProjectionVersion, VirtualOutputVersion, s.virtualConfig.Naming).Scan(&count)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	ids, err := readVirtualSnapshotIDs(ctx, tx, []int64{releaseID}, MaxVirtualSnapshotTracks)
-	if err != nil {
-		return nil, false, err
-	}
-	if len(ids) != count {
-		return nil, false, ErrReleaseConflict
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT track_id,
- CASE WHEN length(payload) BETWEEN 1 AND ? THEN payload END,digest
- FROM virtual_projection_record WHERE release_id=? ORDER BY track_id`, maxProjectionRecordBytes, releaseID)
-	if err != nil {
-		return nil, false, err
-	}
-	defer rows.Close()
-	records := make([]projectionRecord, 0, count)
-	files := 0
-	for rows.Next() {
-		var id int64
-		var raw, hash []byte
-		if err := rows.Scan(&id, &raw, &hash); err != nil {
-			return nil, false, err
-		}
-		if len(records) >= len(ids) || id != ids[len(records)] || len(hash) != 32 {
-			return nil, false, ErrReleaseConflict
-		}
-		var digest [32]byte
-		copy(digest[:], hash)
-		r, err := decodeProjectionRecord(raw, digest, s.virtualConfig.Naming)
-		if err != nil {
-			return nil, false, err
-		}
-		if r.state.TrackID != id {
-			return nil, false, ErrReleaseConflict
-		}
-		if r.normal != nil {
-			files++
-		}
-		if r.hidden != nil {
-			files++
-		}
-		if files > MaxVirtualSnapshotTracks {
-			return nil, false, ErrReleaseConflict
-		}
-		records = append(records, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, false, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, false, err
-	}
-	if len(records) != len(ids) {
-		return nil, false, ErrReleaseConflict
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, false, err
-	}
-	return records, true, nil
+	item := items[releaseID]
+	return item.records, item.hit, nil
 }
