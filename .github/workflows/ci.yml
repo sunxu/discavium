@@ -80,7 +80,7 @@ jobs:
             non_docs=true
             # archive 实现/测试、外部资料与音频依赖、数据库迁移及虚拟接口变更均全量原生。
             case "$file" in
-              go.mod|go.sum|internal/archive/*|internal/musicbrainz/*|internal/flac/*|internal/virtualmount/*|cmd/discavium/mount_ids*.go|cmd/discavium/virtual_*.go)
+              go.mod|go.sum|internal/archive/*|internal/musicbrainz/*|internal/cue/*|internal/flac/*|internal/virtualmount/*|cmd/discavium/mount_ids*.go|cmd/discavium/virtual_*.go)
                 full database-sensitive ;;
             esac
           done < "$changes"
