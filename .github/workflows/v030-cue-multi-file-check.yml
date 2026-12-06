@@ -1,0 +1,35 @@
+name: fixed multi-FILE CUE check
+on:
+  push:
+    branches: [experiment/v030-cue-multi-file-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fadc690dbfdbf4971807ce7c8e741dd572db0d0b
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+      - name: 格式与固定来源业务验证
+        shell: bash
+        run: |
+          set -euo pipefail
+          gofmt -w internal/archive/cue_preview.go internal/archive/cue_confirm.go internal/archive/virtual_cue.go internal/archive/cue_multi_file_test.go
+          for p in internal/archive/cue_preview.go internal/archive/cue_confirm.go internal/archive/virtual_cue.go internal/archive/cue_multi_file_test.go; do
+            echo "MULTIFILE_FORMAT_FILE=$p"
+            sha256sum "$p"
+            base64 -w 76 "$p"
+            echo "MULTIFILE_FORMAT_END"
+          done
+          git diff --check
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestCUE'
+          go test -mod=readonly -count=1 -v ./cmd/discavium -run '^TestCUEHTTP$'
+          go vet -mod=readonly ./internal/archive ./cmd/discavium
