@@ -1,0 +1,38 @@
+name: Actual HTTP composite capacity gate
+on:
+  push:
+    branches: [experiment/v030-http-capacity-gate]
+permissions:
+  contents: read
+jobs:
+  gate:
+    strategy:
+      fail-fast: false
+      matrix:
+        count: ['1000','100000']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: ${{ matrix.count }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Actual FUSE
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fuse3
+      - name: Official confirmation fixture and real HTTP service
+        run: |
+          set -euxo pipefail
+          export DISCAVIUM_HTTP_CAPACITY_WORKSPACE="$(mktemp -d "$RUNNER_TEMP/cue-http.XXXXXX")"
+          go test -mod=readonly -count=1 -v -timeout 30m ./internal/archive -run '^TestCUECompositeCapacity$/^independent$' | tee "$RUNNER_TEMP/fixture.log"
+          grep -q "CUE_HTTP_FIXTURE_PASS tracks=${DISCAVIUM_TEST_CUE_CAPACITY} " "$RUNNER_TEMP/fixture.log"
+          go build -mod=readonly -o "$RUNNER_TEMP/discavium" ./cmd/discavium
+          if [ "$DISCAVIUM_TEST_CUE_CAPACITY" = 1000 ]; then export DISCAVIUM_EXPECT_HTTP_PASS=1; fi
+          python3 scripts/experiment-v030-http-capacity.py "$RUNNER_TEMP/discavium" "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE" | tee "$RUNNER_TEMP/http.log"
+          grep -q CUE_HTTP_CLEANUP_PASS "$RUNNER_TEMP/http.log"
