@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 555ab8a6adf4d63e4e77591684b766a773b793d6
+          ref: 25d1b90a7620d45ee13d3ef748a02eef327a3a3e
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.11'
@@ -30,5 +30,5 @@ jobs:
             echo "CONFIRM_FORMAT_END"
           done
           git diff --check
-          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestCUE(ConfirmRanges|PreviewAuthorizedSource)$'
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestCUE(ConfirmRanges|ConfirmStaleBytes|PreviewAuthorizedSource)$'
           go vet -mod=readonly ./internal/archive
