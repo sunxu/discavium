@@ -23,11 +23,16 @@ func TestCUEPreviewAuthorizedSource(t *testing.T) {
 
 func cueAuthorizedFixture(t *testing.T, enc cue.Encoding) (*Store, CUEPreviewRequest, string, string, []byte, []byte) {
 	t.Helper()
+	return cueAuthorizedFixtureText(t, enc, "REM 中文音樂\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:01\n")
+}
+
+func cueAuthorizedFixtureText(t *testing.T, enc cue.Encoding, sourceText string) (*Store, CUEPreviewRequest, string, string, []byte, []byte) {
+	t.Helper()
 	ctx := t.Context()
 	root, data := t.TempDir(), t.TempDir()
 	audio, err := hex.DecodeString("664c614380000022024c024c0000000000000ac442f0000006e400000000000000000000000000000000fff8701000024b1100000100ffffd197fff8701001024b7a00000200fffe6036fff8701002024bc700000300fffde2d3")
 	check(t, err)
-	cueData := []byte("REM 中文音樂\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:01\n")
+	cueData := []byte(sourceText)
 	if enc == cue.EncodingUTF16LE {
 		data := []byte{0xff, 0xfe}
 		for _, r := range utf16.Encode([]rune(string(cueData))) {

@@ -165,6 +165,52 @@ func SingleSpanViewBudgetHint(idx *FrameIndex, span cue.Span, comments []string,
 	return (64 << 10) + 4*(boundary*6+metadata+18*points+descriptor), nil
 }
 
+// SinglePhysicalSilenceSupported 以现有布局 run 上限限制声明静音，
+// 不额外提高资源上限。保留物理边界及连续复用 run 的空间。
+func SinglePhysicalSilenceSupported(spans []cue.Span) bool {
+	if len(spans) == 0 || len(spans) > maxSampleViewSpans {
+		return false
+	}
+	var physical int
+	var runs int64
+	for _, span := range spans {
+		if span.Start < 0 || span.End <= span.Start || span.End >= 1<<36 {
+			return false
+		}
+		if span.Source >= 0 {
+			physical++
+		} else if span.Source == -1 && span.Start == 0 {
+			runs += (span.End + 4095) / 4096
+		} else {
+			return false
+		}
+	}
+	return physical == 1 && runs <= maxSampleViewRuns-8
+}
+
+// SingleSourceViewBudgetHint 沿用原单物理上界；声明静音使用常量帧，
+// 只增加每段的 run/帧及扩容和 seek 余量，不按静音 PCM 大小预留。
+func SingleSourceViewBudgetHint(idx *FrameIndex, spans []cue.Span, comments []string, cover *PreparedCover) (int64, error) {
+	if !SinglePhysicalSilenceSupported(spans) {
+		return 0, ErrSampleViewBudget
+	}
+	var physical cue.Span
+	var silenceRuns int64
+	for _, span := range spans {
+		if span.Source >= 0 {
+			physical = span
+		} else {
+			silenceRuns += (span.End + 4095) / 4096
+		}
+	}
+	base, err := SingleSpanViewBudgetHint(idx, physical, comments, cover)
+	if err != nil || silenceRuns == 0 {
+		return base, err
+	}
+	// 最多4096条 seek 记录；512字节/run覆盖常量帧及描述符扩容。
+	return base + silenceRuns*512 + 4*18*4096, nil
+}
+
 // NewSampleView 直接接收已确认的采样区间，不解析文件路径。
 // budget 是该布局的保留逻辑字节上限；临时工作区由调用方另行预留。
 func NewSampleView(ctx context.Context, sources []IndexedSource, spans []cue.Span, comments []string, cover *PreparedCover, budget int64) (*SampleView, error) {

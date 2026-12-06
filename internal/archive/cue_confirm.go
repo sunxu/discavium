@@ -178,10 +178,13 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 					break
 				}
 			}
-			if track == nil || !track.Confirmable || len(track.Spans) != 1 || track.Spans[0].Source < 0 || track.Spans[0].Source >= len(audio) {
+			if track == nil || !track.Confirmable {
 				return ErrReleaseConflict
 			}
-			span := track.Spans[0]
+			span, ok := cuePhysicalSpan(*track)
+			if !ok || span.Source >= len(audio) {
+				return ErrReleaseConflict
+			}
 			binding := input.Preview.audioBindings()[span.Source]
 			// 同一归属下同版本重叠区间不能再关联另一曲目；不自动解除历史。
 			var conflict bool
