@@ -35,6 +35,7 @@ func backupURI(path, mode string) string {
 	q := u.Query()
 	q.Set("mode", mode)
 	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "recursive_triggers(1)")
 	u.RawQuery = q.Encode()
 	return u.String()
 }
