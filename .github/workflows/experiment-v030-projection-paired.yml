@@ -1,0 +1,30 @@
+name: V303 paired writes and real cold chunk recovery
+on:
+  push:
+    branches: [experiment/v030-projection-paired-and-chunk]
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: '1000'
+      DISCAVIUM_PROBE_PAIRED_COMMIT: '1'
+      DISCAVIUM_PROBE_BATCH_COMMIT: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Actual mixed frozen records same-runner ABBA and chunk failure
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 10m ./internal/archive -run '^TestCUECompositeCapacity$/^independent$' | tee "$RUNNER_TEMP/paired.log"
+          test "$(grep -c 'PROJECTION_PAIRED_COMMIT_PASS round=' "$RUNNER_TEMP/paired.log")" = 4
+          grep -q 'PROJECTION_COLD_CHUNK_RESUME_PASS releases=500 tracks=1000 ' "$RUNNER_TEMP/paired.log"
