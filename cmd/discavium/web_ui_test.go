@@ -21,6 +21,9 @@ func TestEmbeddedWeb(t *testing.T) {
 		return w
 	}
 	w := request("/")
+	if os.Getenv("DISCAVIUM_REQUIRE_WEB") == "0" && w.Code != http.StatusServiceUnavailable {
+		t.Fatal("无前端专项必须实际返回 503", w.Code)
+	}
 	if w.Code == http.StatusServiceUnavailable {
 		if os.Getenv("DISCAVIUM_REQUIRE_WEB") == "1" {
 			t.Fatal("正式 CI 必须内嵌实际前端产物")

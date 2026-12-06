@@ -136,6 +136,22 @@ jobs:
           node-version: '22'
           cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
           cache-dependency-path: web/package-lock.json
+      - name: Common 无前端产物的源码构建回归
+        if: needs.scope.outputs.full_native == 'false' && github.event_name != 'workflow_dispatch'
+        env:
+          DISCAVIUM_REQUIRE_WEB: '0'
+        run: |
+          set -euxo pipefail
+          start=$SECONDS
+          test ! -f cmd/discavium/web/dist/index.html
+          test -z "$(git status --porcelain --untracked-files=all)"
+          go test -mod=readonly -count=1 -v ./cmd/discavium -run '^TestEmbeddedWeb$' | tee "$RUNNER_TEMP/discavium-no-web.log"
+          test "$(grep -cE '^--- PASS: TestEmbeddedWeb \(' "$RUNNER_TEMP/discavium-no-web.log")" = 1
+          echo "CI_NO_WEB_PASS platform=$RUNNER_OS"
+          echo "CI_PHASE phase=common_no_web elapsed_seconds=$((SECONDS-start)) exit=0"
+      - name: 全量原生无前端专项委托
+        if: needs.scope.outputs.full_native != 'false' || github.event_name == 'workflow_dispatch'
+        run: echo "CI_NO_WEB mode=full-native-delegated"
       - name: 公共前端锁定依赖与构建
         working-directory: web
         run: |
@@ -235,12 +251,19 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: 无前端产物的源码构建回归
+        if: needs.scope.outputs.full_native != 'false' || github.event_name == 'workflow_dispatch'
         env:
           DISCAVIUM_REQUIRE_WEB: '0'
         run: |
-          set -eu
+          set -euxo pipefail
           test ! -f cmd/discavium/web/dist/index.html
-          go test -mod=readonly -count=1 -v ./cmd/discavium -run '^TestEmbeddedWeb$'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          go test -mod=readonly -count=1 -v ./cmd/discavium -run '^TestEmbeddedWeb$' | tee "$RUNNER_TEMP/discavium-no-web.log"
+          test "$(grep -cE '^--- PASS: TestEmbeddedWeb \(' "$RUNNER_TEMP/discavium-no-web.log")" = 1
+          echo "CI_NO_WEB_PASS platform=$RUNNER_OS"
+      - name: 普通分层无前端专项委托 Common
+        if: needs.scope.outputs.full_native == 'false' && github.event_name != 'workflow_dispatch'
+        run: echo "CI_NO_WEB mode=common-delegated platform=$RUNNER_OS"
       - name: 前端锁定依赖与构建
         working-directory: web
         run: |
