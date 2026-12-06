@@ -83,6 +83,9 @@ func TestVirtualFrameIndexResources(t *testing.T){
 	if v.stats().IndexCount!=0||v.stats().HeaderBytes!=1{t.Fatal("空闲索引未释放预算",v.stats())}
 	drop()
 	if v.stats().ActiveHandles!=0||v.stats().HeaderBytes!=0||v.stats().IndexBytes!=0||v.stats().IndexReservedBytes!=0{t.Fatal("最终预算未归零",v.stats())}
+	v.maxHeaders=stats.IndexBytes-1
+	if _,_,e:=acquire(ctx,a);!errors.Is(e,ErrVirtualResourceLimit){t.Fatal("构建中预算不足未拒绝",e)}
+	if v.stats().IndexCount!=0||v.stats().IndexReservedBytes!=0||v.stats().IndexBytes!=0{t.Fatal("失败构建预留未释放",v.stats())}
 	for _,name:=range []string{"A.flac","B.flac"}{after,e:=os.ReadFile(filepath.Join(root,name));check(t,e);if !bytes.Equal(after,original){t.Fatal("原件变化")}}
-	t.Logf("VIRTUAL_FRAME_INDEX_RESOURCE_PASS shared=true index_bytes=%d cue_tracks=2 active_pin=true combined_budget=true version_key=true canceled=true idle_eviction=true release=true source_unchanged=true",stats.IndexBytes)
+	t.Logf("VIRTUAL_FRAME_INDEX_RESOURCE_PASS shared=true index_bytes=%d cue_tracks=2 active_pin=true combined_budget=true version_key=true canceled=true idle_eviction=true release=true failed_build_release=true source_unchanged=true",stats.IndexBytes)
 }
