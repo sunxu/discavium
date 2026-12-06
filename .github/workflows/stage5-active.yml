@@ -1,0 +1,36 @@
+name: Stage 5 active management concurrency
+on:
+  pull_request:
+    paths:
+      - 'internal/archive/stage5_active_concurrent_test.go'
+      - '.github/workflows/stage5-active.yml'
+permissions:
+  contents: read
+jobs:
+  active-concurrent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: true
+          cache-dependency-path: go.sum
+      - name: 短时前置核验
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git rev-parse HEAD
+          go version
+          uname -a
+          test -z "$(gofmt -l internal/archive/stage5_active_concurrent_test.go)"
+          DISCAVIUM_STAGE5_CONCURRENT_MODE=smoke go test -mod=readonly -count=1 -v -timeout 2m ./internal/archive -run '^TestStage5ActiveConcurrent$'
+      - name: 30分钟真实活跃管理及虚拟读取
+        shell: bash
+        run: |
+          set -euxo pipefail
+          DISCAVIUM_STAGE5_CONCURRENT_MODE=full go test -mod=readonly -count=1 -v -timeout 38m ./internal/archive -run '^TestStage5ActiveConcurrent$'
