@@ -240,16 +240,44 @@ async function run() {
   assert.equal((await api("/archives/" + group.id + "/collection-changes")).length, 1);
   const memberCard = card(page, "档案成员 #" + group.id);
   const sourceCard = card(page, "选择登记文件版本");
-  for (const file of files) {
-    const member = members.find(v => v.original_file_id === file.original_file_id);
-    assert.ok(member);
-    // 行中存在多个数字字段，以明确按钮和路径共同定位。
-    const memberRow = memberCard.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(String(member.id), { exact: true }) });
-    await button(memberRow, "选择成员").click();
-    const fileRow = sourceCard.getByRole("row").filter({ hasText: file.relative_path });
-    await button(fileRow, "选择版本").click();
-  }
+  await memberCard.getByRole("heading", { name: "档案成员 #" + group.id }).waitFor();
+  await sourceCard.getByRole("heading", { name: "选择登记文件版本" }).waitFor();
+  // 同一档案保存收藏后保持选择；未选成员时不展示全库版本。
+  assert.equal(await button(sourceCard, "选择版本").count(), 0);
+  const firstMember = members.find(v => v.original_file_id === files[0].original_file_id);
+  const memberRow = memberCard.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(String(firstMember.id), { exact: true }) });
+  await button(memberRow, "选择成员").click();
+  await button(sourceCard, "选择版本").waitFor();
+  assert.equal(await button(sourceCard, "选择版本").count(), 1);
+  assert.equal(await sourceCard.getByText(files[1].relative_path, { exact: true }).count(), 0);
+  assert.equal(await sourceCard.getByText("cover.png", { exact: true }).count(), 0);
+  const queried = [];
+  const observeSources = req => { if (req.method() === "GET" && new URL(req.url()).pathname === "/api/files") queried.push(new URL(req.url()).searchParams.get("original_file_id")); };
+  page.on("request", observeSources);
+  await button(sourceCard, "批量选择明确音频来源").click();
+  await sourceCard.getByRole("heading", { name: "已选来源（2/50）", exact: true }).waitFor();
+  page.off("request", observeSources);
+  assert.deepEqual(queried.sort(), members.map(m => String(m.original_file_id)).sort());
+  await sourceCard.getByText(/明确音频 2；非 FLAC 登记文件 1；待人工处理 0/).waitFor();
+  assert.equal((await api("/releases")).length, 0);
+  // 显式排除一轨时必须再确认部分覆盖；不静默创建发行版。
+  await button(sourceCard, "移除").last().click();
   await button(page, "预览原始标签").click();
+  const coverage = card(page, "录入覆盖范围");
+  await coverage.getByText(/拟录入 1 \/ 1 首已选音频/).waitFor();
+  await page.getByLabel("我已审核标题、署名、碟轨、未知值及来源；只创建独立发行资料，不自动确认档案或音频归属。").check();
+  assert.equal(await button(page, "确认录入独立发行版").isEnabled(), false);
+  await coverage.getByLabel("我确认来源覆盖不完整或未知，仅录入所选曲目").check();
+  await page.getByLabel("我已审核标题、署名、碟轨、未知值及来源；只创建独立发行资料，不自动确认档案或音频归属。").check();
+  assert.equal(await button(page, "确认录入独立发行版").isEnabled(), true);
+  assert.equal((await api("/releases")).length, 0);
+  await button(sourceCard, "清空已选来源").click();
+  await button(sourceCard, "批量选择明确音频来源").click();
+  await sourceCard.getByRole("heading", { name: "已选来源（2/50）", exact: true }).waitFor();
+  await button(page, "预览原始标签").click();
+  await card(page, "录入覆盖范围").getByText(/拟录入 2 \/ 2 首已选音频/).waitFor();
+  assert.equal(await page.getByLabel("我确认来源覆盖不完整或未知，仅录入所选曲目").count(), 0);
+  console.log("BETA2_SOURCE_REVIEW_BROWSER_PASS scoped=true batch=true nonflac_excluded=true partial_ack=true collection_selection_retained=true read_only=true");
   const review = card(page, "发行资料审核");
   await review.getByText('"Fixture A"', { exact: true }).waitFor();
   await review.getByText('"Fixture B"', { exact: true }).waitFor();
