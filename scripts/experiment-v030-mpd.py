@@ -43,7 +43,7 @@ def poll(fn, seconds=15):
     raise AssertionError("MPD timeout")
 
 with (state/"log").open("w+b") as log:
-    proc=subprocess.Popen(["mpd","--no-daemon","--stderr",str(conf)],stdout=log,stderr=log)
+    proc=subprocess.Popen(["mpd","--no-daemon","--stderr","--verbose",str(conf)],stdout=log,stderr=log)
     try:
         def connect():
             if proc.poll() is not None:
@@ -76,16 +76,24 @@ with (state/"log").open("w+b") as log:
                 out=fields(command("status"))
                 assert "error" not in out,out
                 return out
-            command("rescan")
-            poll(lambda: "updating_db" not in status())
-            songs=[]
-            for line in command("listallinfo"):
-                if line.startswith("file: "):
-                    songs.append({"file":line[6:]})
-                elif songs and ": " in line:
-                    key,val=line.split(": ",1)
-                    songs[-1][key]=val
-            songs.sort(key=lambda song:song["file"])
+            print("MPD_MOUNT_FILES", sorted(str(p.relative_to(mount)) for p in mount.rglob("*.flac")),flush=True)
+            print("MPD_SCAN_JOB",command("update" if mode=="initial" else "rescan"),flush=True)
+            def library():
+                songs=[]
+                for line in command("listallinfo"):
+                    if line.startswith("file: "):
+                        songs.append({"file":line[6:]})
+                    elif songs and ": " in line:
+                        key,val=line.split(": ",1)
+                        songs[-1][key]=val
+                songs.sort(key=lambda song:song["file"])
+                return songs
+            # status can be idle before the asynchronous update begins.
+            try:
+                songs=poll(lambda: (s if len(s:=library())==3 and all(v.get("Album")==album for v in s) and "updating_db" not in status() else None),30)
+            except AssertionError:
+                print("MPD_SCAN_STATUS",status(),library(),flush=True)
+                raise
             assert len(songs)==3,songs
             assert all(s.get("Album")==album for s in songs),songs
             assert songs[0].get("Title")=="HTOA",songs
