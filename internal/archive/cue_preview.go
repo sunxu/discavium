@@ -34,6 +34,8 @@ type CUEPreviewRequest struct {
 	ArchiveID     int64        `json:"archive_id"`
 	CUE           CUEBinding   `json:"cue"`
 	Audio         CUEBinding   `json:"audio"`
+	// Audio 为第一个明确绑定的来源；AdditionalAudio 仅追加其余来源，旧请求保持兼容。
+	AdditionalAudio []CUEBinding `json:"additional_audio,omitempty"`
 	Mode          cue.GapMode  `json:"mode"`
 	Encoding      cue.Encoding `json:"encoding,omitempty"`
 	ShowShortHTOA bool         `json:"show_short_htoa"`
@@ -47,6 +49,11 @@ type CUETrackPreview struct {
 	Reason      string     `json:"reason,omitempty"`
 }
 
+type CUEAudioEvidence struct {
+	Path string `json:"path"`
+	FrameEvidenceSHA256 string `json:"frame_evidence_sha256"`
+}
+
 type CUEPreview struct {
 	Target              *CUETarget        `json:"target,omitempty"`
 	Request             CUEPreviewRequest `json:"request"`
@@ -55,6 +62,7 @@ type CUEPreview struct {
 	AudioPath           string            `json:"audio_path"`
 	CUESHA256           string            `json:"cue_sha256"`
 	FrameEvidenceSHA256 string            `json:"frame_evidence_sha256"`
+	AdditionalEvidence []CUEAudioEvidence `json:"additional_evidence,omitempty"`
 	Rate                int               `json:"rate"`
 	Bits                int               `json:"bits"`
 	Tracks              []CUETrackPreview `json:"tracks"`
@@ -67,17 +75,43 @@ type cuePreviewSource struct {
 	target     *CUETarget
 	cue, audio verifySource
 	detail     VersionDetail
+	additional []cueAudioSource
+}
+
+type cueAudioSource struct {
+	observed verifySource
+	detail VersionDetail
+}
+
+func (req CUEPreviewRequest) audioBindings() []CUEBinding {
+	return append([]CUEBinding{req.Audio}, req.AdditionalAudio...)
+}
+
+func (f cuePreviewSource) audioSources() []cueAudioSource {
+	return append([]cueAudioSource{{f.audio, f.detail}}, f.additional...)
+}
+
+func cueSourceStable(f cuePreviewSource, c *verifiedObservation, audio []*verifiedObservation) bool {
+	if c.source != f.cue || !virtualObservationStable(c) { return false }
+	sources := f.audioSources()
+	if len(audio)!=len(sources) { return false }
+	for i,a := range audio {
+		if a.source!=sources[i].observed || !virtualObservationStable(a) {return false}
+	}
+	return true
 }
 
 func readCUEPreviewSource(ctx context.Context, tx *sql.Tx, req CUEPreviewRequest) (cuePreviewSource, error) {
 	var out cuePreviewSource
-	if req.ArchiveID <= 0 || req.CUE == req.Audio || req.CUE.MemberID == req.Audio.MemberID || req.CUE.LocationID == req.Audio.LocationID || req.CUE.VersionID == req.Audio.VersionID || req.Mode < cue.AppendGap || req.Mode > cue.OmitGap {
+	if req.ArchiveID <= 0 || len(req.AdditionalAudio) > 98 || req.Mode < cue.AppendGap || req.Mode > cue.OmitGap {
 		return out, ErrInvalidReleaseData
 	}
-	for i, b := range []CUEBinding{req.CUE, req.Audio} {
-		if b.MemberID <= 0 || b.LocationID <= 0 || b.VersionID <= 0 {
+	members, locations, versions := map[int64]bool{}, map[int64]bool{}, map[int64]bool{}
+	for i, b := range append([]CUEBinding{req.CUE}, req.audioBindings()...) {
+		if b.MemberID <= 0 || b.LocationID <= 0 || b.VersionID <= 0 || members[b.MemberID] || locations[b.LocationID] || versions[b.VersionID] {
 			return out, ErrInvalidReleaseData
 		}
+		members[b.MemberID], locations[b.LocationID], versions[b.VersionID] = true,true,true
 		var allowed bool
 		q := `SELECT EXISTS(SELECT 1 FROM archive_member m JOIN content_version v ON v.original_file_id=m.original_file_id
  WHERE m.archive_id=? AND m.id=? AND v.id=? AND m.ended_at IS NULL AND NOT ` + versionConflicted("v.id") + ")"
@@ -96,21 +130,25 @@ func readCUEPreviewSource(ctx context.Context, tx *sql.Tx, req CUEPreviewRequest
 		}
 		if i == 0 {
 			out.cue = observed
+			if !strings.EqualFold(path.Ext(observed.path), ".cue") || observed.size <= 0 || observed.size > cuePreviewMaxBytes {
+				return out, ErrInvalidReleaseData
+			}
+			continue
+		}
+		if out.cue.storage != observed.storage || out.cue.root != observed.root || out.cue.rootKey != observed.rootKey || path.Dir(out.cue.path) != path.Dir(observed.path) {
+			return out, fmt.Errorf("%w: CUE 仅支持同授权目录内明确绑定的 FILE", ErrInvalidReleaseData)
+		}
+		detail, err := readVersionDetail(ctx, tx, b.VersionID)
+		if err != nil { return out, err }
+		if detail.Format != "flac" || detail.ParseState != "metadata_parsed" || detail.Metadata == nil || detail.Size != observed.size || detail.Metadata.TotalSamples == 0 {
+			return out, ErrInvalidReleaseData
+		}
+		if i == 1 {
+			out.audio, out.detail = observed, detail
 		} else {
-			out.audio = observed
+			out.additional = append(out.additional, cueAudioSource{observed, detail})
 		}
 	}
-	if out.cue.storage != out.audio.storage || out.cue.root != out.audio.root || out.cue.rootKey != out.audio.rootKey || path.Dir(out.cue.path) != path.Dir(out.audio.path) || !strings.EqualFold(path.Ext(out.cue.path), ".cue") || out.cue.size <= 0 || out.cue.size > cuePreviewMaxBytes {
-		return out, fmt.Errorf("%w: 首切片仅支持同授权目录内已绑定的单 FILE CUE", ErrInvalidReleaseData)
-	}
-	detail, err := readVersionDetail(ctx, tx, req.Audio.VersionID)
-	if err != nil {
-		return out, err
-	}
-	if detail.Format != "flac" || detail.ParseState != "metadata_parsed" || detail.Metadata == nil || detail.Size != out.audio.size || detail.Metadata.TotalSamples == 0 {
-		return out, ErrInvalidReleaseData
-	}
-	out.detail = detail
 	if req.TargetDiscID != 0 {
 		out.target, err = readCUETarget(ctx, tx, req.TargetDiscID)
 		if err != nil {
@@ -142,7 +180,7 @@ func previewObservationToken(x verifySource) any {
 }
 
 // PreviewCUE 只读已登记源与 CUE，返回可重新计算的证据令牌，不创建任何资产或关系。
-// 首切片同目录单 FILE；多源或声明静音的持久关联暂不接受，不丢弃预览证据。
+// 同目录明确绑定多 FILE；单物理区间可确认，复合或声明静音保留预览证据。
 func (s *Store) PreviewCUE(ctx context.Context, req CUEPreviewRequest) (CUEPreview, error) {
 	if err := ctx.Err(); err != nil {
 		return CUEPreview{}, err
@@ -156,7 +194,7 @@ func (s *Store) PreviewCUE(ctx context.Context, req CUEPreviewRequest) (CUEPrevi
 	return s.previewCUE(ctx, req, nil)
 }
 
-func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply func(CUEPreview, cuePreviewSource, *verifiedObservation, *verifiedObservation) error) (CUEPreview, error) {
+func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply func(CUEPreview, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error) (CUEPreview, error) {
 	frozen, err := s.cuePreviewSource(ctx, req)
 	if err != nil {
 		return CUEPreview{}, err
@@ -166,14 +204,14 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply fun
 		return CUEPreview{}, ErrVirtualSourceUnavailable
 	}
 	defer c.close()
-	a, err := s.openVerifiedObservation(ctx, req.Audio.LocationID)
-	if err != nil {
-		return CUEPreview{}, ErrVirtualSourceUnavailable
+	audio := make([]*verifiedObservation,0,1+len(req.AdditionalAudio))
+	defer func(){ for _, a := range audio { a.close() } }()
+	for _, binding := range req.audioBindings() {
+		a, err := s.openVerifiedObservation(ctx, binding.LocationID)
+		if err != nil { return CUEPreview{}, ErrVirtualSourceUnavailable }
+		audio = append(audio,a)
 	}
-	defer a.close()
-	if c.source != frozen.cue || a.source != frozen.audio || !virtualObservationStable(c) || !virtualObservationStable(a) {
-		return CUEPreview{}, ErrReleaseConflict
-	}
+	if !cueSourceStable(frozen,c,audio) { return CUEPreview{},ErrReleaseConflict }
 	data, err := io.ReadAll(io.NewSectionReader(c.file, 0, frozen.cue.size))
 	if err != nil {
 		return CUEPreview{}, err
@@ -181,37 +219,43 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply fun
 	if int64(len(data)) != frozen.cue.size {
 		return CUEPreview{}, ErrReleaseConflict
 	}
-	m, err := flac.Parse(a.file, frozen.audio.size)
+	sources := frozen.audioSources()
+	specs := make([]cue.Source,0,len(sources))
+	metadata := make([]flac.Metadata,0,len(sources))
+	observations := make([]any,0,len(sources))
+	for i,a := range audio {
+		f := sources[i]
+		m,err := flac.Parse(a.file,f.observed.size)
+		if err != nil { return CUEPreview{},err }
+		if !reflect.DeepEqual(m,*f.detail.Metadata) {return CUEPreview{},ErrReleaseConflict}
+		metadata=append(metadata,m)
+		observations=append(observations,previewObservationToken(a.source))
+		specs=append(specs,cue.Source{Name:path.Base(f.observed.path), Samples:int64(m.TotalSamples), Rate:int(m.SampleRate), Bits:int(m.BitsPerSample), Channels:int(m.Channels)})
+	}
+	plan, actualEncoding, err := cue.DecodePlan(data,req.Encoding,specs,req.Mode,req.ShowShortHTOA)
 	if err != nil {
-		return CUEPreview{}, err
+		if errors.Is(err,cue.ErrEncoding)||errors.Is(err,cue.ErrEncodingAmbiguous) {return CUEPreview{},err}
+		return CUEPreview{},fmt.Errorf("%w: %v",ErrCUEPlan,err)
 	}
-	if !reflect.DeepEqual(m, *frozen.detail.Metadata) {
-		return CUEPreview{}, ErrReleaseConflict
+	// 逐源验证并释放索引，不同时持有多份完整索引。
+	budget:=int64(s.virtualConfig.HeaderMiB)<<20
+	evidence:=make([]CUEAudioEvidence,0,len(sources))
+	for i,a := range audio {
+		idx,err:=flac.BuildFrameIndex(ctx,a.file,sources[i].observed.size,budget)
+		if err!=nil{return CUEPreview{},err}
+		if idx.TotalSamples()!=specs[i].Samples{return CUEPreview{},ErrReleaseConflict}
+		digest:=idx.FrameEvidence()
+		evidence=append(evidence,CUEAudioEvidence{sources[i].observed.path,hex.EncodeToString(digest[:])})
 	}
-	plan, actualEncoding, err := cue.DecodePlan(data, req.Encoding, []cue.Source{{Name: path.Base(frozen.audio.path), Samples: int64(m.TotalSamples), Rate: int(m.SampleRate), Bits: int(m.BitsPerSample), Channels: int(m.Channels)}}, req.Mode, req.ShowShortHTOA)
-	if err != nil {
-		if errors.Is(err, cue.ErrEncoding) || errors.Is(err, cue.ErrEncodingAmbiguous) {
-			return CUEPreview{}, err
-		}
-		return CUEPreview{}, fmt.Errorf("%w: %v", ErrCUEPlan, err)
-	}
-	// 完整逐帧验证实际采样，预览不能只信 STREAMINFO 声明。
-	budget := int64(s.virtualConfig.HeaderMiB) << 20
-	idx, err := flac.BuildFrameIndex(ctx, a.file, frozen.audio.size, budget)
-	if err != nil {
-		return CUEPreview{}, err
-	}
-	if idx.TotalSamples() != int64(m.TotalSamples) {
-		return CUEPreview{}, ErrReleaseConflict
-	}
-	cDigest, fDigest := sha256.Sum256(data), idx.FrameEvidence()
-	out := CUEPreview{Target: frozen.target, Request: req, DecodedEncoding: actualEncoding, CUEPath: frozen.cue.path, AudioPath: frozen.audio.path, CUESHA256: hex.EncodeToString(cDigest[:]), FrameEvidenceSHA256: hex.EncodeToString(fDigest[:]), Rate: int(m.SampleRate), Bits: int(m.BitsPerSample), Hidden: plan.Hidden, Indexes: plan.Indexes}
+	cDigest:=sha256.Sum256(data)
+	out:=CUEPreview{Target:frozen.target,Request:req,DecodedEncoding:actualEncoding,CUEPath:frozen.cue.path,AudioPath:evidence[0].Path,CUESHA256:hex.EncodeToString(cDigest[:]),FrameEvidenceSHA256:evidence[0].FrameEvidenceSHA256,Rate:specs[0].Rate,Bits:specs[0].Bits,Hidden:plan.Hidden,Indexes:plan.Indexes}
+	out.AdditionalEvidence=evidence[1:]
 	for _, track := range plan.Tracks {
 		p := CUETrackPreview{Number: track.Number, Spans: track.Spans, Samples: track.Samples}
 		switch {
 		case track.Number == 0:
 			p.Reason = "HTOA 保留为独立证据，暂不自动录入正式曲目"
-		case len(track.Spans) != 1 || track.Spans[0].Source != 0:
+		case len(track.Spans) != 1 || track.Spans[0].Source < 0:
 			p.Reason = "复合或声明静音区间暂不支持持久确认"
 		default:
 			p.Confirmable = true
@@ -225,7 +269,7 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply fun
 	if err != nil {
 		return CUEPreview{}, err
 	}
-	if !reflect.DeepEqual(now, frozen) || !virtualObservationStable(c) || !virtualObservationStable(a) {
+	if !reflect.DeepEqual(now, frozen) || !cueSourceStable(frozen,c,audio) {
 		return CUEPreview{}, ErrReleaseConflict
 	}
 	token, err := json.Marshal(struct {
@@ -233,14 +277,17 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply fun
 		Preview                          CUEPreview
 		CUEObservation, AudioObservation any
 		Metadata                         flac.Metadata
-	}{cuePreviewRuleVersion, flac.FrameIndexAlgorithmVersion, out, previewObservationToken(c.source), previewObservationToken(a.source), m})
+	}{cuePreviewRuleVersion, flac.FrameIndexAlgorithmVersion, out, previewObservationToken(c.source), observations[0], metadata[0]})
+	if len(req.AdditionalAudio)>0 {
+		token,err=json.Marshal(struct{Rule,FrameAlgorithm int; Preview CUEPreview; CUEObservation any; AudioObservations []any; Metadata []flac.Metadata}{5,flac.FrameIndexAlgorithmVersion,out,previewObservationToken(c.source),observations,metadata})
+	}
 	if err != nil {
 		return CUEPreview{}, err
 	}
 	digest := sha256.Sum256(token)
 	out.Token = hex.EncodeToString(digest[:])
 	if apply != nil {
-		if err := apply(out, frozen, c, a); err != nil {
+		if err := apply(out, frozen, c, audio); err != nil {
 			return CUEPreview{}, err
 		}
 	}
