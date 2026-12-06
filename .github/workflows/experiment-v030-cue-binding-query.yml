@@ -1,0 +1,43 @@
+name: CUE fixed binding query paired comparison
+on:
+  push:
+    branches: [experiment/v030-cue-binding-query]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: '10000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Independent decoder
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends flac
+      - name: Fixed authorization and PCM regressions
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^Test(CUEBindingQueryEquivalence|VirtualCUESourceCache|CUEMultiplePhysicalFiles|VirtualHTOAProjection)$' | tee "$RUNNER_TEMP/correctness.log"
+          grep -q CUE_BINDING_QUERY_PASS "$RUNNER_TEMP/correctness.log"
+      - name: Paired baseline and candidate on one runner
+        run: |
+          set -euxo pipefail
+          git fetch --depth=1 origin 20df7f8e9acc2276da9df1425a52fd06778205cd
+          git restore --source=20df7f8e9acc2276da9df1425a52fd06778205cd -- internal/archive/cue_preview.go
+          go test -mod=readonly -c -o "$RUNNER_TEMP/baseline.test" ./internal/archive
+          git restore --source="$GITHUB_SHA" -- internal/archive/cue_preview.go
+          go test -mod=readonly -c -o "$RUNNER_TEMP/candidate.test" ./internal/archive
+          for mode in baseline candidate candidate baseline; do
+            echo "PAIRED_RUN $mode"
+            "$RUNNER_TEMP/$mode.test" -test.v -test.count=1 -test.timeout=6m -test.run '^TestCUECompositeCapacity$/^independent$' | tee "$RUNNER_TEMP/$mode.log"
+            grep -q 'CUE_COMPOSITE_CAPACITY_PASS tracks=10000 ' "$RUNNER_TEMP/$mode.log"
+            grep -q 'CUE_SCALE_VALIDATE tracks=10000 ' "$RUNNER_TEMP/$mode.log"
+          done

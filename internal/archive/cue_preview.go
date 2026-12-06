@@ -165,16 +165,11 @@ func readCUEPreviewSource(ctx context.Context, tx *sql.Tx, req CUEPreviewRequest
 			return out, ErrInvalidReleaseData
 		}
 		members[b.MemberID], locations[b.LocationID], versions[b.VersionID] = true, true, true
-		var allowed bool
-		q := `SELECT EXISTS(SELECT 1 FROM archive_member m JOIN content_version v ON v.original_file_id=m.original_file_id
- WHERE m.archive_id=? AND m.id=? AND v.id=? AND m.ended_at IS NULL AND NOT ` + versionConflicted("v.id") + ")"
-		if err := tx.QueryRowContext(ctx, q, req.ArchiveID, b.MemberID, b.VersionID).Scan(&allowed); err != nil {
-			return out, err
-		}
-		if !allowed {
-			return out, ErrReleaseConflict
-		}
-		observed, err := readVerifySource(tx.QueryRowContext(ctx, verifyQuery, b.LocationID))
+		// 同一个事务内联合核对原有固定位置与档案授权条件。
+		// 保留 verifyQuery 的全部位置/观察/扫描保护和版本冲突判断。
+		q := verifyQuery + ` AND EXISTS(SELECT 1 FROM archive_member m JOIN content_version cv ON cv.original_file_id=m.original_file_id
+ WHERE m.archive_id=? AND m.id=? AND cv.id=? AND m.ended_at IS NULL AND NOT ` + versionConflicted("cv.id") + ")"
+		observed, err := readVerifySource(tx.QueryRowContext(ctx, q, b.LocationID, req.ArchiveID, b.MemberID, b.VersionID))
 		if err != nil {
 			return out, ErrReleaseConflict
 		}
