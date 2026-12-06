@@ -198,7 +198,15 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       setLocalPending(payload);
       const value = await api<LocalMatchReceipt>("/archives/" + archiveID + "/local-match-confirm", "POST", payload);
       received = true;
-      if (value.request_key !== payload.request_key || value.archive_id !== archiveID || value.release_id !== payload.release_id || value.evidence.evidence_key !== payload.evidence_key || value.coverage !== payload.coverage || !Number.isSafeInteger(value.archive_release_link_id) || value.archive_release_link_id <= 0 || value.mappings.length !== payload.mappings.length || value.mappings.some((v, i) => v.archive_member_id !== payload.mappings[i].archive_member_id || v.content_version_id !== payload.mappings[i].content_version_id || v.track_id !== payload.mappings[i].track_id || !Number.isSafeInteger(v.track_asset_link_id) || v.track_asset_link_id <= 0)) throw new Error("归属凭据不匹配，保留原请求重试");
+      const sameSource = (a: TagSource, b: TagSource) => a.archive_member_id === b.archive_member_id && a.content_version_id === b.content_version_id;
+      const additions = payload.additions ?? [];
+      const created = value.added_tracks ?? [];
+      const matchingAdditions = created.length === additions.length && created.every((v, i) => {
+        const proposal = value.evidence.additions?.find(p => sameSource(p, v));
+        return sameSource(v, additions[i]) && proposal && v.track.id > 0 && Number.isSafeInteger(v.track.id) && v.track.disc_id === proposal.track.disc_id && v.track.number === proposal.track.number && v.track.raw_number === proposal.track.raw_number && v.track.title === proposal.track.title;
+      });
+      const expected = [...payload.mappings, ...created.map(v => ({ archive_member_id: v.archive_member_id, content_version_id: v.content_version_id, track_id: v.track.id }))];
+      if (value.request_key !== payload.request_key || value.archive_id !== archiveID || value.release_id !== payload.release_id || value.evidence.evidence_key !== payload.evidence_key || value.coverage !== payload.coverage || !Number.isSafeInteger(value.archive_release_link_id) || value.archive_release_link_id <= 0 || !matchingAdditions || (additions.length && value.evidence.addition_key !== payload.addition_key) || value.mappings.length !== expected.length || value.mappings.some((v, i) => !sameSource(v, expected[i]) || v.track_id !== expected[i].track_id || !Number.isSafeInteger(v.track_asset_link_id) || v.track_asset_link_id <= 0)) throw new Error("归属或补齐凭据不匹配，保留原请求重试");
       setLocalReceipt(value);
       sessionStorage.removeItem(key);
       setLocalPending(null);
@@ -246,6 +254,7 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       setAudit(rows);
       const clear = rows.filter(row => row.state === "clear");
       if (clear.length > 50) throw new Error("明确音频来源超过50条，请明确分项选择；未批量选择任何来源。");
+      setMember(null);
       setSelected(clear.map(row => sourceOf(row.member, row.files[0])));
     } catch (e) { if (!controller.signal.aborted) setError(String(e)); }
     finally {
@@ -302,7 +311,9 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       <Button type="button" disabled={busy || selected.length > 0} onClick={() => void selectClearSources()}>批量选择明确音频来源</Button>
       {audit && <div className="my-3 space-y-2">
         <p role="status">已核查活动成员 {audit.length}；明确音频 {audit.filter(row => row.state === "clear").length}；非 FLAC 登记文件 {audit.filter(row => row.state === "attachment").length}；待人工处理 {audit.filter(row => row.state === "review" || row.state === "overflow").length}。</p>
+        <details open={audit.some(row => row.state === "review" || row.state === "overflow")}><summary className="cursor-pointer text-sm">查看来源审核明细（{audit.length}）</summary>
         <Table headers={["成员", "登记文件", "审核状态", "操作"]} rows={audit.map(row => [row.member.id, row.files[0]?.relative_path ?? "无当前登记位置", row.state === "clear" ? "唯一明确来源" : row.state === "attachment" ? "非 FLAC 登记文件（不参与录入）" : row.state === "overflow" ? "位置超限" : "需人工核查", <Button type="button" variant="outline" disabled={busy || row.state === "attachment"} onClick={() => setMember(row.member)}>审核成员 #{row.member.id}</Button>])} />
+        </details>
       </div>}
       <p className="my-2 text-sm">{member ? "当前选择成员 #" + member.id + "，文件 #" + member.original_file_id + "。仅显示同一登记文件的版本。" : "需要逐项审核时，在档案成员列表选择指定成员。"}</p>
       {member && <Paged<FileEntry> key={member.id} path={"/files?original_file_id=" + member.original_file_id} id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察", "操作"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button variant="outline" disabled={busy || member.original_file_id !== v.original_file_id || !eligible(v) || (selected.length >= 50 && !selected.some(s => s.archive_member_id === member.id))} onClick={() => choose(v)}>选择版本</Button>]} />}
@@ -311,22 +322,24 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       <p className="mt-2 text-sm text-muted-foreground">{audit ? "未纳入的音频/未知成员：" + audit.filter(row => row.state !== "attachment" && !selected.some(s => s.archive_member_id === row.member.id)).length : "未核查全部档案成员，来源覆盖未知。"}请审核所选范围后预览。</p>
       <div className="mt-3 flex flex-wrap gap-2"><Button disabled={busy || !selected.length} onClick={() => void loadPreview()}>预览原始标签</Button><Button type="button" variant="outline" disabled={busy || !selected.length} onClick={() => { setSelected([]); setPreview(undefined); }}>清空已选来源</Button></div>
     </Card>}
+    {preview && !receipt && !localLocked && <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} submit={payload => void sendLocal(payload)} /><ReviewForm preview={preview} paths={selected} audit={audit} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
     {!pending && !receipt && !localLocked && <Disclosure title="添加或补充档案成员" lazy><ArchiveMemberPicker archiveID={archiveID} disabled={memberEditLocked} onSubmit={ids => editMembers("/archives/" + archiveID + "/members", { original_file_ids: ids })} /></Disclosure>}
+    <details open={!audit && !preview && !localLocked && !receipt && !pending} className="rounded-lg border border-border p-3"><summary className="cursor-pointer font-medium">档案成员及历史记录</summary>
     <Card title={"档案成员 #" + archiveID}>
       <Paged<Member> key={memberRevision} path={"/archives/" + archiveID + "/members"} id={v => v.id} headers={["成员 ID", "文件 ID", "状态", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.original_file_id, v.ended_at ? "已解除" : "已确认", v.confirmed_at, v.ended_at ?? "—", <div className="flex flex-wrap gap-2"><Button disabled={!!pending || localLocked || busy || !!v.ended_at || !!receipt} variant="outline" onClick={() => setMember(v)}>{member?.id === v.id ? "已选择" : "选择成员"}</Button>{!v.ended_at && <Button variant="outline" disabled={memberEditLocked} onClick={() => { if (window.confirm("确认解除成员 #" + v.id + "？保留历史，不删除原件。")) void editMembers("/archives/" + archiveID + "/members/" + v.id + "/end", {}); }}>解除成员</Button>}</div>]} />
       <p className="text-sm text-muted-foreground">标签审核已选来源时暂停成员编辑；解除只结束指定关系，保留历史，已有固定来源不会自动改绑。</p>
-    </Card>
-    {preview && !receipt && !localLocked && <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} submit={payload => void sendLocal(payload)} /><ReviewForm preview={preview} paths={selected} audit={audit} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
+    </Card></details>
+
     {localPending && !localReceipt && <Card title="已冻结归属请求">
-      <p>请求键：{localPending.request_key}；发行版 #{localPending.release_id}；固定关系 {localPending.mappings.length} 条。</p>
+      <p>请求键：{localPending.request_key}；发行版 #{localPending.release_id}；拟新增 {localPending.additions?.length ?? 0} 首；固定关系 {localPending.mappings.length + (localPending.additions?.length ?? 0)} 条。</p>
       <p className="text-sm text-muted-foreground">结果未知时只重试同一请求；同标签页刷新可恢复。已解除的关系不会被原请求重新激活。</p>
       <Button disabled={busy} onClick={() => void sendLocal(localPending)}>重试同一归属请求</Button>
       <Status error={error} loading={busy} />
     </Card>}
     {localReceipt && <Card title="已确认归属及固定音频">
-      <p role="status">档案归属 #{localReceipt.archive_release_link_id}；发行版 #{localReceipt.release_id}；固定关系 {localReceipt.mappings.length} 条。</p>
+      <p role="status">档案归属 #{localReceipt.archive_release_link_id}；发行版 #{localReceipt.release_id}；固定关系 {localReceipt.mappings.length} 条；新增曲目 {localReceipt.added_tracks?.length ?? 0} 首。</p>
       <p className="break-all text-sm">历史凭据：{localReceipt.request_key}；证据：{localReceipt.evidence.evidence_key}。凭据记录确认时事实，不代表当前关系仍活动。</p>
-      <Table headers={["曲目", "成员", "版本", "关系 ID"]} rows={localReceipt.mappings.map(v => [v.track_id, v.archive_member_id, v.content_version_id, v.track_asset_link_id])} />
+      <Table headers={["曲目", "成员", "版本", "关系 ID", "确认时操作"]} rows={localReceipt.mappings.map(v => [v.track_id, v.archive_member_id, v.content_version_id, v.track_asset_link_id, localReceipt.added_tracks?.some(t => t.track.id === v.track_id) ? "新增并关联" : "关联已有曲目"])} />
       <Button onClick={() => openRelease(localReceipt.release_id)}>查看已确认发行版</Button>
     </Card>}
     {pending && !receipt && <Card title="已冻结录入请求">

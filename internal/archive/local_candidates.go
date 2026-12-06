@@ -29,6 +29,13 @@ type LocalTrackEvidence struct {
 	Observed    string    `json:"observation_state"`
 }
 
+// LocalTrackAddition 是有限的已存在碟内缺轨建议；不创建碟、不覆盖已有资料。
+type LocalTrackAddition struct {
+	TagSource
+	Track         ReleaseTrack `json:"track"`
+	DeclaredTotal *int64       `json:"declared_total"`
+}
+
 type LocalReleaseCandidate struct {
 	Release        Release              `json:"release"`
 	Fields         []LocalFieldEvidence `json:"fields"`
@@ -38,6 +45,8 @@ type LocalReleaseCandidate struct {
 	StructureState string               `json:"structure_state"`
 	EvidenceKey    string               `json:"evidence_key"`
 	TargetDiscs    []localDiscEvidence  `json:"target_discs,omitempty"`
+	Additions      []LocalTrackAddition `json:"additions,omitempty"`
+	AdditionKey    string               `json:"addition_key,omitempty"`
 }
 
 const maxLocalEvidenceBytes = 8 << 20
@@ -184,7 +193,68 @@ func readLocalCandidate(ctx context.Context, tx *sql.Tx, preview ArchiveTagPrevi
 	sum := sha256.Sum256(raw)
 	candidate.EvidenceKey = hex.EncodeToString(sum[:])
 	candidate.TargetDiscs = structure
+	if err = proposeLocalAdditions(ctx, tx, preview, &candidate); err != nil {
+		return LocalReleaseCandidate{}, err
+	}
 	return candidate, nil
+}
+
+// 补齐证据独立于旧归属摘要，保持旧版待重试请求及历史兼容。
+// 只对专辑标题一致、明确缺失的现有唯一碟内轨位提供建议。
+func proposeLocalAdditions(ctx context.Context, tx *sql.Tx, preview ArchiveTagPreview, candidate *LocalReleaseCandidate) error {
+	if candidate.EvidenceKey == "" || candidate.Fields[0].State != "equal" {
+		return nil
+	}
+	totals := make(map[int64]*int64)
+	for i, row := range candidate.Tracks {
+		if row.State != "position_absent" || row.Disc == nil || row.Track == nil || row.Observed != "observed_unverified" || row.SourceTitle.State != "single" || !validReleaseText(row.SourceTitle.Values[0]) {
+			continue
+		}
+		var discID int64
+		for _, target := range candidate.TargetDiscs {
+			if target.Disc.Number != nil && *target.Disc.Number == *row.Disc {
+				if discID != 0 {
+					discID = 0
+					break
+				}
+				discID = target.Disc.ID
+			}
+		}
+		if discID == 0 {
+			continue
+		}
+		total, known := totals[discID]
+		if !known {
+			if err := tx.QueryRowContext(ctx, "SELECT track_total FROM disc WHERE id=?", discID).Scan(&total); err != nil {
+				return err
+			}
+			totals[discID] = total
+		}
+		if total != nil && *row.Track > *total {
+			continue
+		}
+		raw := preview.Tracks[i].Track.Raw.Values[0]
+		title := row.SourceTitle.Values[0]
+		candidate.Additions = append(candidate.Additions, LocalTrackAddition{
+			TagSource:     row.Source,
+			Track:         ReleaseTrack{DiscID: discID, Number: row.Track, RawNumber: &raw, Title: &title},
+			DeclaredTotal: total,
+		})
+	}
+	if len(candidate.Additions) == 0 || candidate.KnownTracks+len(candidate.Additions) > 100 {
+		candidate.Additions = nil
+		return nil
+	}
+	raw, err := json.Marshal(struct {
+		Evidence  string               `json:"evidence"`
+		Additions []LocalTrackAddition `json:"additions"`
+	}{candidate.EvidenceKey, candidate.Additions})
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(raw)
+	candidate.AdditionKey = hex.EncodeToString(sum[:])
+	return nil
 }
 
 func localEvidenceCounts(c LocalReleaseCandidate) (equal, different int) {

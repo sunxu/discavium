@@ -1459,6 +1459,95 @@ async function run() {
   assert.equal((await api("/releases?limit=500")).length, releaseCount + 1);
   assert.deepEqual(tenSnapshot(), tenBefore);
   console.log("BETA2_TEN_TRACK_BROWSER_PASS tracks=10 attachments=2 beyond_first_page=true scoped_reads=12 selection_actions=1 preview_actions=1 correct_receipt=true unauthorized_links=0 source_unchanged=true human_time_not_measured=true");
+
+  // 重现实际使用的部分录入：使用相同专辑的独立一轨发行夹具，
+  // 明确选择它而非已完整录入的同名发行；初始凭据不得被补齐改写。
+  const firstTenSource = tenReceipt.sources.find(v => v.content_version_id === tenFiles.find(x => x.relative_path === "beta2-01.flac").version_id);
+  const partialResponse = await cross.request.post(origin + "/api/archives/" + tenArchive.id + "/tag-confirm", { headers: crossHeaders, data: {
+    request_key: "beta2-partial-browser-" + Date.now(),
+    release: { title: tenRelease.title, release_date: "2021" },
+    credits: [],
+    discs: [{ disc: { number: 1, raw_number: "1" }, tracks: [{ track: { number: 1, raw_number: "01", title: "Track 01" }, source: { archive_member_id: firstTenSource.archive_member_id, content_version_id: firstTenSource.content_version_id }, credits: [] }] }]
+  } });
+  assert.equal(partialResponse.status(), 200);
+  const partialID = (await partialResponse.json()).release_id;
+  const partialReleaseBefore = await api("/releases/" + partialID);
+  const partialImportBefore = await api("/releases/" + partialID + "/tag-import");
+  const partialDisc = (await api("/releases/" + partialID + "/discs"))[0];
+  const partialTracks = await api("/discs/" + partialDisc.id + "/tracks");
+  assert.equal(partialTracks.length, 1);
+  assert.equal(partialImportBefore.sources.length, 1);
+  const allBefore = (await api("/releases?limit=500")).length;
+  await cross.reload();
+  await button(cross, "原始档案").click();
+  await button(cross, "Beta2 Ten Track Archive").click();
+  await button(tenSource, "批量选择明确音频来源").click();
+  await tenSource.getByRole("heading", { name: "已选来源（10/50）", exact: true }).waitFor();
+  const auditDetails = cross.locator("summary").filter({ hasText: /^查看来源审核明细（12）$/ });
+  assert.equal(await auditDetails.locator("..").evaluate(el => el.open), false);
+  const memberDetails = cross.locator("summary").filter({ hasText: /^档案成员及历史记录$/ });
+  assert.equal(await memberDetails.locator("..").evaluate(el => el.open), false);
+  await button(tenSource, "预览原始标签").click();
+  const completion = card(cross, "本地已有发行版候选");
+  await completion.getByLabel("本地候选搜索").fill(tenRelease.title);
+  await button(completion, "比较本地候选").click();
+  const partialCandidate = completion.locator("details").filter({ has: cross.locator("summary").filter({ hasText: new RegExp("^发行版 #" + partialID + " · ") }) });
+  await partialCandidate.locator("summary").click();
+  await partialCandidate.getByText(/已知登记曲目 1；位置匹配 1/).waitFor();
+  assert.equal(await partialCandidate.getByRole("checkbox", { name: /补齐缺失曲目，成员 #/ }).count(), 9);
+  assert.equal(await partialCandidate.getByRole("checkbox", { name: /补齐缺失曲目，成员 #/, checked: true }).count(), 0);
+  assert.equal(await partialCandidate.getByLabel("关联目标曲目，成员 #" + firstTenSource.archive_member_id, { exact: true }).inputValue(), "");
+  await button(partialCandidate, "批量选择明确匹配及缺失曲目").click();
+  await partialCandidate.getByRole("status").filter({ hasText: /保留并关联 1 首，新增并关联 9 首，未选来源 0 首/ }).waitFor();
+  assert.equal(await partialCandidate.getByLabel("关联目标曲目，成员 #" + firstTenSource.archive_member_id, { exact: true }).inputValue(), String(partialTracks[0].id));
+  assert.equal(await button(partialCandidate, "确认补齐及所选固定音频").isEnabled(), false);
+  await partialCandidate.getByLabel("声明归属范围").selectOption("whole");
+  const beforeCompletion = await api("/discs/" + partialDisc.id + "/tracks");
+  cross.once("dialog", dialog => dialog.dismiss());
+  await button(partialCandidate, "确认补齐及所选固定音频").click();
+  assert.deepEqual(await api("/discs/" + partialDisc.id + "/tracks"), beforeCompletion);
+  assert.deepEqual(await api("/releases/" + partialID + "/archive-links"), []);
+  let completionPayload, completionReceipt;
+  await cross.route("**/api/archives/*/local-match-confirm", async route => {
+    completionPayload = route.request().postDataJSON();
+    const res = await route.fetch();
+    assert.equal(res.status(), 200);
+    completionReceipt = await res.json();
+    await route.abort("failed");
+  }, { times: 1 });
+  cross.once("dialog", dialog => dialog.accept());
+  await button(partialCandidate, "确认补齐及所选固定音频").click();
+  await card(cross, "已冻结归属请求").getByRole("alert").waitFor();
+  assert.equal(completionPayload.additions.length, 9);
+  assert.equal(completionReceipt.added_tracks.length, 9);
+  assert.equal(completionReceipt.mappings.length, 10);
+  await cross.reload();
+  await button(cross, "原始档案").click();
+  await button(cross, "Beta2 Ten Track Archive").click();
+  const completionReplay = cross.waitForRequest(req => req.url().endsWith("/local-match-confirm") && req.method() === "POST");
+  await button(card(cross, "已冻结归属请求"), "重试同一归属请求").click();
+  assert.deepEqual((await completionReplay).postDataJSON(), completionPayload);
+  await card(cross, "已确认归属及固定音频").getByText(/固定关系 10 条；新增曲目 9 首/).waitFor();
+  const completedTracks = await api("/discs/" + partialDisc.id + "/tracks");
+  assert.equal(completedTracks.length, 10);
+  assert.deepEqual(completedTracks[0], partialTracks[0]);
+  assert.deepEqual(completedTracks.map(x => x.number).sort((a,b) => a-b), Array.from({length:10}, (_,i) => i+1));
+  assert.deepEqual(await api("/releases/" + partialID), partialReleaseBefore);
+  assert.deepEqual(await api("/releases/" + partialID + "/tag-import"), partialImportBefore);
+  assert.equal((await api("/releases?limit=500")).length, allBefore);
+  assert.equal((await api("/releases/" + partialID + "/discs")).length, 1);
+  assert.equal((await api("/releases/" + partialID + "/archive-links")).length, 1);
+  for (const v of completionReceipt.mappings) {
+    const links = await api("/release-tracks/" + v.track_id + "/asset-links");
+    assert.equal(links.length, 1);
+    assert.equal(links[0].content_version_id, v.content_version_id);
+    assert.equal(links[0].archive_member_id, v.archive_member_id);
+  }
+  assert.deepEqual(await api("/releases/" + tenRelease.id + "/tag-import"), tenReceipt);
+  assert.deepEqual(await api("/releases/" + tenRelease.id + "/archive-links"), []);
+  assert.deepEqual(tenSnapshot(), tenBefore);
+  console.log("BETA2_COMPLETE_EXISTING_BROWSER_PASS existing=1 added=9 fixed=10 no_default=true batch=true collapsed=true cancel_no_write=true lost_ack_replay=true old_import_unchanged=true other_release_unchanged=true source_unchanged=true");
+
   assert.deepEqual(snapshot(), before);
   assert.deepEqual(atomicSnapshot(), atomicBefore);
   assert.deepEqual(pageErrors, []);
