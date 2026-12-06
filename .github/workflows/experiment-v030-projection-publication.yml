@@ -1,0 +1,29 @@
+name: V303 publication guard and preparation timing
+on:
+  push:
+    branches: [experiment/v030-projection-publication-guard]
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: '1000'
+      DISCAVIUM_TEST_PROJECTION_PUBLISH: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Actual store guard and timing
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^Test(ProjectionPublicationGuardProbe|CUECompositeCapacity)$' | tee "$RUNNER_TEMP/guard.log"
+          grep -q 'PROJECTION_PUBLICATION_GUARD_PASS cases=' "$RUNNER_TEMP/guard.log"
+          test "$(grep -c 'PROJECTION_PREPARE_TIMING_PASS releases=' "$RUNNER_TEMP/guard.log")" = 2

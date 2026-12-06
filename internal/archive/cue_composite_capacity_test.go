@@ -248,5 +248,8 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 	if count == 32 {
 		checkProjectedSnapshot(t, s, releaseIDs, warm)
 	}
+	if os.Getenv("DISCAVIUM_TEST_PROJECTION_PUBLISH") == "1" {
+		measureProjectionPrepareProbe(t, s, releaseIDs, warm)
+	}
 	t.Logf("CUE_COMPOSITE_CAPACITY_PASS tracks=%d composite=%d releases=%d physical_sources=%d setup_ms=%d cold_ms=%d warm_ms=%d heap_before=%d heap_two_snapshots=%d peak_virtual_handles=%d peak_physical_sources=%d retained_index_bytes=%d retained_header_bytes=%d open_read_ms=%d bounded=true exhaustion=true cancellation=true released=true originals=true", count, count/2, len(releaseIDs), albums*2, setupMS, coldMS, warmMS, before.HeapAlloc, after.HeapAlloc, stats.ActiveHandles, config.MaxHandles, stats.IndexBytes, stats.HeaderBytes, openMS)
 }
