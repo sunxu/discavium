@@ -39,15 +39,16 @@ type BatchHistoryRefs struct {
 }
 
 type MetadataBatchReceipt struct {
-	ID          int64                     `json:"id"`
-	ReleaseID   int64                     `json:"release_id"`
-	RequestKey  string                    `json:"request_key"`
-	Token       string                    `json:"token"`
-	Request     MetadataBatchRequest      `json:"request"`
-	ConfirmedAt string                    `json:"confirmed_at"`
-	RestoredAt  *string                   `json:"restored_at"`
-	Items       []MetadataBatchResultItem `json:"items"`
-	Parent      *ParentBatchReceipt       `json:"parent,omitempty"`
+	ID             int64                     `json:"id"`
+	ReleaseID      int64                     `json:"release_id"`
+	RequestKey     string                    `json:"request_key"`
+	Token          string                    `json:"token"`
+	Request        MetadataBatchRequest      `json:"request"`
+	ConfirmedAt    string                    `json:"confirmed_at"`
+	RestoredAt     *string                   `json:"restored_at"`
+	Items          []MetadataBatchResultItem `json:"items"`
+	Parent         *ParentBatchReceipt       `json:"parent,omitempty"`
+	ReleaseBatchID *int64                    `json:"release_batch_id,omitempty"`
 }
 
 func validBatchKey(key string) bool {
@@ -74,7 +75,7 @@ func batchHistoryID(id *int64) int64 {
 func readMetadataBatchReceipt(ctx context.Context, tx *sql.Tx, releaseID, batchID int64) (MetadataBatchReceipt, error) {
 	var out MetadataBatchReceipt
 	var raw, kind string
-	err := tx.QueryRowContext(ctx, "SELECT id,release_id,request_key,preview_token,request_json,confirmed_at,restored_at,batch_kind FROM metadata_batch WHERE id=? AND release_id=?", batchID, releaseID).Scan(&out.ID, &out.ReleaseID, &out.RequestKey, &out.Token, &raw, &out.ConfirmedAt, &out.RestoredAt, &kind)
+	err := tx.QueryRowContext(ctx, "SELECT id,release_id,request_key,preview_token,request_json,confirmed_at,restored_at,batch_kind,(SELECT release_batch_id FROM metadata_release_batch_member WHERE batch_id=metadata_batch.id) FROM metadata_batch WHERE id=? AND release_id=?", batchID, releaseID).Scan(&out.ID, &out.ReleaseID, &out.RequestKey, &out.Token, &raw, &out.ConfirmedAt, &out.RestoredAt, &kind, &out.ReleaseBatchID)
 	if err != nil {
 		return out, err
 	}
