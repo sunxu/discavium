@@ -42,7 +42,7 @@ func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan,
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) > 1<<20 || audioVersion != p.ref.VersionID {
+	if len(raw) > 1<<20 {
 		return nil, ErrReleaseConflict
 	}
 	var receipt CUEConfirmationReceipt
@@ -52,27 +52,34 @@ func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan,
 	q := receipt.Preview
 	req := q.Request
 	if receipt.ArchiveReleaseLinkID != archiveLink || req.CUE.VersionID != cueVersion || req.Audio.VersionID != audioVersion ||
-		req.Audio.LocationID != p.ref.LocationID || q.DecodedEncoding == cue.EncodingAuto ||
+		q.DecodedEncoding == cue.EncodingAuto ||
 		!validCUEDigest(q.CUESHA256) || !validCUEDigest(q.FrameEvidenceSHA256) {
 		return nil, ErrReleaseConflict
 	}
 	var mapped, spanFound bool
+	source := -1
+	bindings := req.audioBindings()
+	evidence := append([]CUEAudioEvidence{{q.AudioPath, q.FrameEvidenceSHA256}}, q.AdditionalEvidence...)
+	if len(bindings) != len(evidence) {
+		return nil, ErrReleaseConflict
+	}
 	for _, m := range receipt.Mappings {
 		if m.LinkID == p.ref.LinkID && m.TrackID == p.ref.TrackID && m.Number == e.Number {
 			mapped = true
 		}
 	}
 	for _, t := range q.Tracks {
-		if t.Number == e.Number && t.Confirmable && len(t.Spans) == 1 && t.Spans[0] == (cue.Span{Source: 0, Start: start, End: end}) && t.Samples == end-start {
-			spanFound = true
+		if t.Number == e.Number && t.Confirmable && len(t.Spans) == 1 && t.Spans[0].Start == start && t.Spans[0].End == end && t.Samples == end-start {
+			source = t.Spans[0].Source
+			spanFound = source >= 0 && source < len(bindings)
 		}
 	}
-	if !mapped || !spanFound {
+	if !mapped || !spanFound || bindings[source].VersionID != p.ref.VersionID || bindings[source].LocationID != p.ref.LocationID || !validCUEDigest(evidence[source].FrameEvidenceSHA256) {
 		return nil, ErrReleaseConflict
 	}
 	var authorized bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM track_asset_link l JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
- WHERE l.id=? AND l.archive_release_link_id=? AND ar.archive_id=? AND l.archive_member_id=?)`, p.ref.LinkID, archiveLink, req.ArchiveID, req.Audio.MemberID).Scan(&authorized)
+ WHERE l.id=? AND l.archive_release_link_id=? AND ar.archive_id=? AND l.archive_member_id=?)`, p.ref.LinkID, archiveLink, req.ArchiveID, bindings[source].MemberID).Scan(&authorized)
 	if err != nil {
 		return nil, err
 	}
@@ -85,11 +92,11 @@ func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan,
 	if err != nil {
 		return nil, ErrReleaseConflict
 	}
-	if frozen.audio != p.observed || q.CUEPath != frozen.cue.path || q.AudioPath != frozen.audio.path || q.Rate != int(p.detail.Metadata.SampleRate) || q.Bits != int(p.detail.Metadata.BitsPerSample) {
+	if frozen.audioSources()[source].observed != p.observed || q.CUEPath != frozen.cue.path || evidence[source].Path != p.observed.path || q.Rate != int(p.detail.Metadata.SampleRate) || q.Bits != int(p.detail.Metadata.BitsPerSample) {
 		return nil, ErrReleaseConflict
 	}
 	e.Start, e.End = start, end
-	e.CUESHA256, e.FrameSHA256, e.Encoding = q.CUESHA256, q.FrameEvidenceSHA256, q.DecodedEncoding
+	e.CUESHA256, e.FrameSHA256, e.Encoding = q.CUESHA256, evidence[source].FrameEvidenceSHA256, q.DecodedEncoding
 	e.observed = frozen.cue
 	return &e, nil
 }

@@ -133,7 +133,7 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 	default:
 		return out, ErrVirtualPreparationBusy
 	}
-	_, err = s.previewCUE(ctx, input.Preview, func(p CUEPreview, frozen cuePreviewSource, c, a *verifiedObservation) error {
+	_, err = s.previewCUE(ctx, input.Preview, func(p CUEPreview, frozen cuePreviewSource, c *verifiedObservation, audio []*verifiedObservation) error {
 		if p.Token != input.Token || p.Target == nil {
 			return ErrReleaseConflict
 		}
@@ -152,7 +152,7 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 		if err != nil {
 			return err
 		}
-		if !reflect.DeepEqual(now, frozen) || !virtualObservationStable(c) || !virtualObservationStable(a) {
+		if !reflect.DeepEqual(now, frozen) || !cueSourceStable(frozen, c, audio) {
 			return ErrReleaseConflict
 		}
 		link, err := confirmArchiveReleaseTx(ctx, tx, input.Preview.ArchiveID, p.Target.Release.ID, input.Coverage)
@@ -178,22 +178,23 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 					break
 				}
 			}
-			if track == nil || !track.Confirmable || len(track.Spans) != 1 || track.Spans[0].Source != 0 {
+			if track == nil || !track.Confirmable || len(track.Spans) != 1 || track.Spans[0].Source < 0 || track.Spans[0].Source >= len(audio) {
 				return ErrReleaseConflict
 			}
 			span := track.Spans[0]
+			binding := input.Preview.audioBindings()[span.Source]
 			// 同一归属下同版本重叠区间不能再关联另一曲目；不自动解除历史。
 			var conflict bool
 			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id
  WHERE l.archive_release_link_id=? AND l.ended_at IS NULL AND a.content_version_id=? AND a.start_frame<? AND a.end_frame>?)`,
-				link, input.Preview.Audio.VersionID, span.End, span.Start).Scan(&conflict)
+				link, binding.VersionID, span.End, span.Start).Scan(&conflict)
 			if err != nil {
 				return err
 			}
 			if conflict {
 				return ErrReleaseConflict
 			}
-			id, err := confirmTrackAssetRangeTx(ctx, tx, mapping.TrackID, link, input.Preview.Audio.MemberID, input.Preview.Audio.VersionID, &assetSampleRange{span.Start, span.End})
+			id, err := confirmTrackAssetRangeTx(ctx, tx, mapping.TrackID, link, binding.MemberID, binding.VersionID, &assetSampleRange{span.Start, span.End})
 			if err != nil {
 				return err
 			}
@@ -225,7 +226,7 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 			return err
 		}
 		sum := sha256.Sum256(data)
-		if int64(len(data)) != frozen.cue.size || hex.EncodeToString(sum[:]) != p.CUESHA256 || !virtualObservationStable(c) || !virtualObservationStable(a) {
+		if int64(len(data)) != frozen.cue.size || hex.EncodeToString(sum[:]) != p.CUESHA256 || !cueSourceStable(frozen, c, audio) {
 			return ErrReleaseConflict
 		}
 		if err = tx.Commit(); err != nil {
