@@ -18,7 +18,7 @@ function readPending(): ReleaseBatchConfirm | null {
     return typeof v.request_key === "string" && typeof v.token === "string" && Array.isArray(v.request.release_ids) ? v : null;
   } catch { return null; }
 }
-export function ReleaseBatchPanel({ selected, remove, onChange }: { selected: Release[]; remove: (id: number) => void; onChange: () => void }) {
+export function ReleaseBatchPanel({ selected, remove, openRelease, onChange }: { selected: Release[]; remove: (id: number) => void; openRelease: (id: number) => void; onChange: () => void }) {
   const [open, setOpen] = useState(() => readPending() !== null);
   const [pending, setPending] = useState(readPending);
   const [field, setField] = useState("release_date");
@@ -97,7 +97,7 @@ export function ReleaseBatchPanel({ selected, remove, onChange }: { selected: Re
       {pending && <div><p>已冻结跨发行批次请求：{pending.request_key}</p><p>原请求：{JSON.stringify(pending.request)}。响应不确定时只重试原请求，列表勾选不改变该请求。</p><Button disabled={busy} onClick={() => send(pending)}>重试同一跨发行批次</Button></div>}
       <h3>跨发行批次历史</h3>
       <Paged<ReleaseBatchSummary> key={revision} path={path} id={v => v.id} headers={["批次", "发行数", "字段", "操作", "状态", "详情"]} cells={v => [v.id, v.release_count, labels[v.field], operations[v.operation], v.restored_at ? "已恢复" : "已确认", <Button variant="outline" disabled={locked} onClick={() => history(v.id, false)}>查看跨发行批次 #{v.id}</Button>]} />
-      {receipt && <><h3>跨发行批次凭据 #{receipt.id}</h3><p>{receipt.restored_at ? "已恢复" : "已确认"} · {receipt.members.length} 个发行版 · {receipt.confirmed_at}</p>{receipt.members.map(v => <details key={v.id} open><summary>发行版 #{v.release_id}</summary><Receipt receipt={v} /></details>)}<Button variant="outline" disabled={locked || !!receipt.restored_at} onClick={() => history(receipt.id, true)}>恢复跨发行批次 #{receipt.id}</Button></>}
+      {receipt && <><h3>跨发行批次凭据 #{receipt.id}</h3><p>{receipt.restored_at ? "已恢复" : "已确认"} · {receipt.members.length} 个发行版 · {receipt.confirmed_at}</p>{receipt.members.map(v => <details key={v.id} open><summary>发行版 #{v.release_id}</summary><Button variant="outline" disabled={busy} onClick={() => openRelease(v.release_id)}>打开成员发行版 #{v.release_id}</Button><Receipt receipt={v} /></details>)}<Button variant="outline" disabled={locked || !!receipt.restored_at} onClick={() => history(receipt.id, true)}>恢复跨发行批次 #{receipt.id}</Button></>}
     </div>}
   </Card>;
 }
