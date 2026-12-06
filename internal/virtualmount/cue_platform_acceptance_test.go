@@ -20,12 +20,13 @@ import (
 
 // 复用 D03 的实际驱动入口；另用非帧对齐的已确认 CUE 验证分轨，不代替全轨 D03。
 func TestRealCUEMountAcceptance(t *testing.T) {
-	t.Run("single_file", func(t *testing.T) { testRealCUEMount(t, false, false) })
-	t.Run("declared_silence", func(t *testing.T) { testRealCUEMount(t, true, false) })
-	t.Run("composite", func(t *testing.T) { testRealCUEMount(t, false, true) })
+	t.Run("single_file", func(t *testing.T) { testRealCUEMount(t, false, false, false) })
+	t.Run("declared_silence", func(t *testing.T) { testRealCUEMount(t, true, false, false) })
+	t.Run("composite", func(t *testing.T) { testRealCUEMount(t, false, true, false) })
+	t.Run("htoa", func(t *testing.T) { testRealCUEMount(t, false, false, true) })
 }
 
-func testRealCUEMount(t *testing.T, silence, composite bool) {
+func testRealCUEMount(t *testing.T, silence, composite, htoa bool) {
 	if os.Getenv("DISCAVIUM_TEST_MOUNT") != "1" {
 		t.Skip("真实 CUE 挂载需显式 DISCAVIUM_TEST_MOUNT=1 与平台驱动")
 	}
@@ -78,7 +79,12 @@ func testRealCUEMount(t *testing.T, silence, composite bool) {
 	if runtime.GOOS != "windows" {
 		must(os.Mkdir(point, 0700))
 	}
-	const samples, split = 13230, 7 * 588
+	samples, split := 13230, 7*588
+	const hidden = 6*44100 + 588
+	if htoa {
+		samples += hidden
+		split += hidden
+	}
 	pcm := make([]byte, samples*4)
 	for j := 0; j < samples; j++ {
 		binary.LittleEndian.PutUint16(pcm[j*4:], uint16(j*17+j/13))
@@ -118,6 +124,9 @@ func testRealCUEMount(t *testing.T, silence, composite bool) {
 	}
 	if composite {
 		cueText = "REM 中文专辑\r\nFILE \"album.flac\" WAVE\r\nTRACK 01 AUDIO\r\nINDEX 01 00:00:00\r\nFILE \"second.flac\" WAVE\r\nTRACK 02 AUDIO\r\nINDEX 00 00:00:00\r\nINDEX 01 00:00:07\r\n"
+	}
+	if htoa {
+		cueText = "REM 中文专辑\r\nFILE \"album.flac\" WAVE\r\nTRACK 01 AUDIO\r\nINDEX 00 00:00:00\r\nINDEX 01 00:06:01\r\nTRACK 02 AUDIO\r\nINDEX 01 00:06:08\r\n"
 	}
 	for _, r := range utf16.Encode([]rune(cueText)) {
 		cueData = binary.LittleEndian.AppendUint16(cueData, r)
@@ -186,6 +195,9 @@ func testRealCUEMount(t *testing.T, silence, composite bool) {
 		} else {
 			wantPCM[tr.ID] = pcm[split*4:]
 		}
+		if htoa && n == 1 {
+			wantPCM[tr.ID] = pcm[hidden*4 : split*4]
+		}
 		if composite {
 			if n == 1 {
 				wantPCM[tr.ID] = append(bytes.Clone(pcm), secondPCM[:split*4]...)
@@ -197,19 +209,29 @@ func testRealCUEMount(t *testing.T, silence, composite bool) {
 	p, err := store.PreviewCUE(ctx, req)
 	must(err)
 	firstSamples := int64(split)
+	tracks := p.Tracks
+	wantReady := 2
+	if htoa {
+		if len(tracks) != 3 || tracks[0].Number != 0 || tracks[0].Samples != hidden || tracks[0].Confirmable || req.ShowShortHTOA {
+			t.Fatal("默认长 HTOA 预览不符", p)
+		}
+		tracks = tracks[1:]
+		firstSamples -= hidden
+		wantReady++
+	}
 	if silence {
 		firstSamples += gap
 	}
 	if composite {
-		firstSamples = samples + split
+		firstSamples = int64(samples + split)
 	}
-	if p.DecodedEncoding != cue.EncodingUTF16LE || len(p.Tracks) != 2 || p.Tracks[0].Samples != firstSamples || p.Tracks[1].Samples != samples-split {
+	if p.DecodedEncoding != cue.EncodingUTF16LE || len(tracks) != 2 || tracks[0].Samples != firstSamples || tracks[1].Samples != int64(samples-split) {
 		t.Fatal("CUE 区间不符", p)
 	}
-	if silence && (len(p.Tracks[0].Spans) != 2 || p.Tracks[0].Spans[0] != (cue.Span{Source: -1, Start: 0, End: gap}) || p.Tracks[0].Spans[1] != (cue.Span{Source: 0, Start: 0, End: split})) {
+	if silence && (len(p.Tracks[0].Spans) != 2 || p.Tracks[0].Spans[0] != (cue.Span{Source: -1, Start: 0, End: gap}) || p.Tracks[0].Spans[1] != (cue.Span{Source: 0, Start: 0, End: int64(split)})) {
 		t.Fatal("声明静音与物理区间不符", p.Tracks[0])
 	}
-	if composite && (len(p.Tracks[0].Spans) != 2 || p.Tracks[0].Spans[0] != (cue.Span{Source: 0, Start: 0, End: samples}) || p.Tracks[0].Spans[1] != (cue.Span{Source: 1, Start: 0, End: split})) {
+	if composite && (len(p.Tracks[0].Spans) != 2 || p.Tracks[0].Spans[0] != (cue.Span{Source: 0, Start: 0, End: int64(samples)}) || p.Tracks[0].Spans[1] != (cue.Span{Source: 1, Start: 0, End: int64(split)})) {
 		t.Fatal("复合轨顺序与范围不符", p.Tracks[0])
 	}
 	receipt, err := store.ConfirmCUE(ctx, archive.ReviewedCUE{RequestKey: "real-cue-mount-test-001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: mappings})
@@ -220,7 +242,7 @@ func testRealCUEMount(t *testing.T, silence, composite bool) {
 	ids := []int64{release.ID}
 	snap, err := store.PrepareVirtualSnapshot(ctx, ids)
 	must(err)
-	if snap.Stats().Ready != 2 || snap.Stats().Unavailable != 0 {
+	if snap.Stats().Ready != wantReady || snap.Stats().Unavailable != 0 {
 		t.Fatal(snap.Stats(), snap.Issues())
 	}
 	manager = NewManager(store)
@@ -228,6 +250,7 @@ func testRealCUEMount(t *testing.T, silence, composite bool) {
 	if manager.Status().Published != snap.ID() {
 		t.Fatal(manager.Status())
 	}
+	var hiddenFiles int
 	for _, f := range snap.Files() {
 		path := filepath.Join(point, filepath.FromSlash(f.Path))
 		info, err := os.Stat(path)
@@ -247,7 +270,15 @@ func testRealCUEMount(t *testing.T, silence, composite bool) {
 		}
 		got, err := exec.CommandContext(ctx, decoder, "--silent", "--decode", "--stdout", "--force-raw-format", "--endian=little", "--sign=signed", path).Output()
 		must(err)
-		if !bytes.Equal(got, wantPCM[f.TrackID]) {
+		want := wantPCM[f.TrackID]
+		if f.HTOAConfirmationID != 0 {
+			hiddenFiles++
+			if !htoa || f.Source.AssetID != 0 || f.CursorID <= f.TrackID {
+				t.Fatal("00派生身份不符", f)
+			}
+			want = pcm[:hidden*4]
+		}
+		if !bytes.Equal(got, want) {
 			t.Fatal("非对齐分轨独立 PCM 不符", f.TrackID, len(got))
 		}
 		func() {
@@ -267,6 +298,9 @@ func testRealCUEMount(t *testing.T, silence, composite bool) {
 			h.Close()
 			t.Fatal("实挂分轨可写")
 		}
+	}
+	if htoa && hiddenFiles != 1 || !htoa && hiddenFiles != 0 {
+		t.Fatal("00轨数量不符", hiddenFiles)
 	}
 	must(waitUnmount())
 	if manager.Status().State != "idle" {
@@ -288,6 +322,10 @@ func testRealCUEMount(t *testing.T, silence, composite bool) {
 	must(err)
 	if !bytes.Equal(after, cueData) {
 		t.Fatal("源 CUE 被修改")
+	}
+	if htoa {
+		t.Logf("CUE_HTOA_REAL_MOUNT_PASS os=%s tracks=2 files=3 hidden_samples=%d default_long=true independent_decode=true exact_size=true random_read=true read_only=true source_unchanged=true normal_unmount=true", runtime.GOOS, hidden)
+		return
 	}
 	if composite {
 		t.Logf("CUE_COMPOSITE_REAL_MOUNT_PASS os=%s tracks=2 sources=2 samples=%d first_samples=%d second_samples=%d independent_decode=true exact_size=true random_read=true read_only=true source_unchanged=true normal_unmount=true", runtime.GOOS, 2*samples, samples+split, samples-split)
