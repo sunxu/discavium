@@ -92,7 +92,7 @@ function ReviewForm({ preview, paths, audit, submit, busy, error }: { preview: T
   }
   return <form className="space-y-4" onSubmit={confirm}>
     <fieldset disabled={busy} className="space-y-4">
-      <Card title="录入覆盖范围"><p>拟录入 {included.length} / {paths.length} 首已选音频；{audit ? "未纳入或待处理的非明确附属成员：" + uncovered!.length : "尚未核查全部档案成员，整体覆盖未知"}。</p><p className="text-sm text-muted-foreground">登记范围不证明发行版完整。录入只创建所选碟轨，不自动关联档案或音频。</p>{partial && <label className="flex items-start gap-2"><input type="checkbox" checked={partialAck} onChange={e => { setPartialAck(e.target.checked); setAck(false); }} />我确认来源覆盖不完整或未知，仅录入所选曲目</label>}</Card>
+      <Card title="录入覆盖范围"><p>拟录入 {included.length} / {paths.length} 首已选音频；{audit ? "未纳入或待处理的音频/未知成员：" + uncovered!.length : "尚未核查全部档案成员，整体覆盖未知"}。</p><p className="text-sm text-muted-foreground">登记范围不证明发行版完整。录入只创建所选碟轨，不自动关联档案或音频。</p>{partial && <label className="flex items-start gap-2"><input type="checkbox" checked={partialAck} onChange={e => { setPartialAck(e.target.checked); setAck(false); }} />我确认来源覆盖不完整或未知，仅录入所选曲目</label>}</Card>
       <Card title="发行资料审核">
         <Tags fields={preview.fields} />
         <div className="mt-3 grid gap-3 sm:grid-cols-2" onChange={() => setAck(false)}>
@@ -306,14 +306,14 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       <p className="mb-2 text-sm">优先批量选择当前档案中只有一个明确、已解析 FLAC 登记位置的成员；仅生成待审核来源，不确认发行或音频关系。多位置、缺失、异常及超限需人工处理。</p>
       <Button type="button" disabled={busy || selected.length > 0} onClick={() => void selectClearSources()}>批量选择明确音频来源</Button>
       {audit && <div className="my-3 space-y-2">
-        <p role="status">已核查活动成员 {audit.length}；明确音频 {audit.filter(row => row.state === "clear").length}；附属文件 {audit.filter(row => row.state === "attachment").length}；待人工处理 {audit.filter(row => row.state === "review" || row.state === "overflow").length}。</p>
-        <Table headers={["成员", "登记文件", "审核状态", "操作"]} rows={audit.map(row => [row.member.id, row.files[0]?.relative_path ?? "无当前登记位置", row.state === "clear" ? "唯一明确来源" : row.state === "attachment" ? "非 FLAC 附属文件" : row.state === "overflow" ? "位置超限" : "需人工核查", <Button type="button" variant="outline" disabled={busy || row.state === "attachment"} onClick={() => setMember(row.member)}>审核成员 #{row.member.id}</Button>])} />
+        <p role="status">已核查活动成员 {audit.length}；明确音频 {audit.filter(row => row.state === "clear").length}；非 FLAC 登记文件 {audit.filter(row => row.state === "attachment").length}；待人工处理 {audit.filter(row => row.state === "review" || row.state === "overflow").length}。</p>
+        <Table headers={["成员", "登记文件", "审核状态", "操作"]} rows={audit.map(row => [row.member.id, row.files[0]?.relative_path ?? "无当前登记位置", row.state === "clear" ? "唯一明确来源" : row.state === "attachment" ? "非 FLAC 登记文件（不参与录入）" : row.state === "overflow" ? "位置超限" : "需人工核查", <Button type="button" variant="outline" disabled={busy || row.state === "attachment"} onClick={() => setMember(row.member)}>审核成员 #{row.member.id}</Button>])} />
       </div>}
       <p className="my-2 text-sm">{member ? "当前选择成员 #" + member.id + "，文件 #" + member.original_file_id + "。仅显示同一登记文件的版本。" : "需要逐项审核时，在档案成员列表选择指定成员。"}</p>
       {member && <Paged<FileEntry> key={member.id} path={"/files?original_file_id=" + member.original_file_id} id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察", "操作"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button variant="outline" disabled={busy || member.original_file_id !== v.original_file_id || !eligible(v) || (selected.length >= 50 && !selected.some(s => s.archive_member_id === member.id))} onClick={() => choose(v)}>选择版本</Button>]} />}
       <h3 className="mt-3 font-medium">已选来源（{selected.length}/50）</h3>
       <Table headers={["成员", "版本", "路径", "操作"]} rows={selected.map(v => [v.archive_member_id, v.content_version_id, v.path, <Button variant="outline" disabled={busy} onClick={() => { setSelected(old => old.filter(s => s.archive_member_id !== v.archive_member_id)); setPreview(undefined); }}>移除</Button>])} />
-      <p className="mt-2 text-sm text-muted-foreground">{audit ? "未纳入的非明确附属成员：" + audit.filter(row => row.state !== "attachment" && !selected.some(s => s.archive_member_id === row.member.id)).length : "未核查全部档案成员，来源覆盖未知。"}请审核所选范围后预览。</p>
+      <p className="mt-2 text-sm text-muted-foreground">{audit ? "未纳入的音频/未知成员：" + audit.filter(row => row.state !== "attachment" && !selected.some(s => s.archive_member_id === row.member.id)).length : "未核查全部档案成员，来源覆盖未知。"}请审核所选范围后预览。</p>
       <div className="mt-3 flex flex-wrap gap-2"><Button disabled={busy || !selected.length} onClick={() => void loadPreview()}>预览原始标签</Button><Button type="button" variant="outline" disabled={busy || !selected.length} onClick={() => { setSelected([]); setPreview(undefined); }}>清空已选来源</Button></div>
     </Card>}
     {preview && !receipt && !localLocked && <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} submit={payload => void sendLocal(payload)} /><ReviewForm preview={preview} paths={selected} audit={audit} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
