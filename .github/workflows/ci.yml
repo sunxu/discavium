@@ -7,7 +7,23 @@ on:
 permissions:
   contents: read
 env:
-  CI_COMMON_LOGIC: '^(TestMetadataBatchList|TestMetadataBatchNumbers|TestMountReleaseSelection|TestPublicVirtualCapacityBoundary)$'
+  # 唯一精确白名单；普通变更 Common 执行，敏感变更三平台全量。新增测试默认不排除。
+  CI_COMMON_TESTS: >-
+    TestMetadataBatchList
+    TestMetadataBatchNumbers
+    TestMountReleaseSelection
+    TestPublicVirtualCapacityBoundary
+    TestMetadataBatchPreview
+    TestParentImpactPreview
+    TestMusicBrainzFieldPreview
+    TestReleaseBatchSourceRestoration
+    TestReleaseBatchAggregateBound
+    TestCoverValidation
+    TestEffectiveMetadata
+    TestMetadataModes
+    TestMetadataBatchConfirm
+    TestMetadataBatchCovers
+    TestParentImpactConfirmRestore
 jobs:
   scope:
     runs-on: ubuntu-24.04
@@ -62,9 +78,9 @@ jobs:
               README.md|AGENTS.md|LICENSE|LICENSE.md|docs/*.md) continue ;;
             esac
             non_docs=true
-            # 数据库打开、迁移/恢复、公共元数据事务及容量实现/边界均保守保留三平台。
+            # archive 实现/测试、外部资料与音频依赖、数据库迁移及虚拟接口变更均全量原生。
             case "$file" in
-              go.mod|go.sum|internal/archive/*.sql|internal/archive/store*.go|internal/archive/backup*.go|internal/archive/virtual_*.go|internal/archive/release*.go|internal/archive/metadata_*.go|cmd/discavium/mount_ids*.go|cmd/discavium/virtual_*.go)
+              go.mod|go.sum|internal/archive/*|internal/musicbrainz/*|internal/flac/*|internal/virtualmount/*|cmd/discavium/mount_ids*.go|cmd/discavium/virtual_*.go)
                 full database-sensitive ;;
             esac
           done < "$changes"
@@ -130,17 +146,20 @@ jobs:
           npm run build
           test -f ../cmd/discavium/web/dist/index.html
           echo "CI_PHASE phase=common_web elapsed_seconds=$((SECONDS-start)) exit=0"
-      - name: 公共四项 SQLite 逻辑
+      - name: 公共 SQLite 业务逻辑
         if: needs.scope.outputs.full_native == 'false'
         run: |
           set -euxo pipefail
           start=$SECONDS
           log="$RUNNER_TEMP/discavium-common-go.log"
-          go test -mod=readonly -count=1 -v ./internal/archive -run "$CI_COMMON_LOGIC" | tee "$log"
-          for name in TestMetadataBatchList TestMetadataBatchNumbers TestMountReleaseSelection TestPublicVirtualCapacityBoundary; do
-            grep -qE "^--- PASS: ${name} \\(" "$log"
+          read -r -a common_tests <<< "$CI_COMMON_TESTS"
+          test "${#common_tests[@]}" -gt 0
+          common_regex="^($(IFS='|'; echo "${common_tests[*]}"))$"
+          go test -mod=readonly -count=1 -v ./internal/archive -run "$common_regex" | tee "$log"
+          for name in "${common_tests[@]}"; do
+            test "$(grep -cE "^--- PASS: ${name} \\(" "$log")" = 1
           done
-          echo "CI_COMMON_LOGIC_PASS count=4"
+          echo "CI_COMMON_LOGIC_PASS count=${#common_tests[@]}"
           echo "CI_PHASE phase=common_logic elapsed_seconds=$((SECONDS-start)) exit=0"
       - name: 全量原生复核模式
         if: needs.scope.outputs.full_native != 'false'
@@ -272,17 +291,20 @@ jobs:
           }
           go env GOOS GOARCH CGO_ENABLED
           # 默认完整原生复核；只有 scope 明确判定普通变更才排除精确白名单。
+          read -r -a common_tests <<< "$CI_COMMON_TESTS"
+          test "${#common_tests[@]}" -gt 0
+          common_regex="^($(IFS='|'; echo "${common_tests[*]}"))$"
           if [ "$CI_FULL_NATIVE" = false ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
-            echo "CI_TEST_TIER platform=$RUNNER_OS mode=native-partitioned common_logic=macos excluded=$CI_COMMON_LOGIC"
-            timed go_test go test -mod=readonly -count=1 -v -skip "$CI_COMMON_LOGIC" ./...
+            echo "CI_TEST_TIER platform=$RUNNER_OS mode=native-partitioned common_logic=macos excluded=$common_regex"
+            timed go_test go test -mod=readonly -count=1 -v -skip "$common_regex" ./...
           else
             echo "CI_TEST_TIER platform=$RUNNER_OS mode=full"
             log="$RUNNER_TEMP/discavium-native-go.log"
             timed go_test go test -mod=readonly -count=1 -v ./... | tee "$log"
-            for name in TestMetadataBatchList TestMetadataBatchNumbers TestMountReleaseSelection TestPublicVirtualCapacityBoundary; do
-              grep -qE "^--- PASS: ${name} \\(" "$log"
+            for name in "${common_tests[@]}"; do
+              test "$(grep -cE "^--- PASS: ${name} \\(" "$log")" = 1
             done
-            echo "CI_NATIVE_COMMON_LOGIC_PASS count=4"
+            echo "CI_NATIVE_COMMON_LOGIC_PASS count=${#common_tests[@]}"
           fi
           timed go_vet go vet -mod=readonly ./...
           git status --short --untracked-files=all
