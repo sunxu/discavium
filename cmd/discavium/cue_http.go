@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -23,7 +24,9 @@ func registerCUERoutes(mux *http.ServeMux, s *archive.Store) {
 			managementError(w, archive.ErrInvalidReleaseData)
 			return
 		}
-		p, err := s.PreviewCUE(r.Context(), *input)
+		ctx, cancel := mountContext(w, r)
+		defer cancel()
+		p, err := s.PreviewCUE(ctx, *input)
 		if err != nil {
 			cueHTTPError(w, err)
 			return
@@ -43,7 +46,9 @@ func registerCUERoutes(mux *http.ServeMux, s *archive.Store) {
 			managementError(w, archive.ErrInvalidReleaseData)
 			return
 		}
-		p, err := s.ConfirmCUE(r.Context(), *input)
+		ctx, cancel := mountContext(w, r)
+		defer cancel()
+		p, err := s.ConfirmCUE(ctx, *input)
 		if err != nil {
 			cueHTTPError(w, err)
 			return
@@ -54,6 +59,8 @@ func registerCUERoutes(mux *http.ServeMux, s *archive.Store) {
 
 func cueHTTPError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		http.Error(w, "CUE 操作取消或超时；确认结果未知时请重试同一请求", http.StatusRequestTimeout)
 	case errors.Is(err, cue.ErrEncodingAmbiguous):
 		http.Error(w, "CUE 编码存在歧义，请明确选择编码", http.StatusConflict)
 	case errors.Is(err, cue.ErrEncoding):

@@ -1551,6 +1551,98 @@ async function run() {
   assert.deepEqual(tenSnapshot(), tenBefore);
   console.log("BETA2_COMPLETE_EXISTING_BROWSER_PASS existing=1 added=9 fixed=10 no_default=true batch=true collapsed=true cancel_no_write=true lost_ack_replay=true old_import_unchanged=true other_release_unchanged=true source_unchanged=true");
 
+
+  // CUE 使用独立授权根，保留旧浏览器夹具和全部原有断言。
+  const cueRoot = path.join(tmp, "cue-album");
+  fs.mkdirSync(cueRoot);
+  fixture("whole", ["ALBUM=CUE Browser Fixture"], 29, undefined, cueRoot);
+  const cueRaw = Buffer.concat([Buffer.from('TITLE "'), Buffer.from([0xe9]), Buffer.from('"\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n')]);
+  fs.writeFileSync(path.join(cueRoot, "whole.cue"), cueRaw);
+  const cueSnapshot = () => fs.readdirSync(cueRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(cueRoot,name))).digest("hex")]);
+  const cueBefore = cueSnapshot();
+  const cp = await browser.newPage();
+  cp.setDefaultTimeout(15000);
+  cp.on("pageerror", e => pageErrors.push(String(e)));
+  await cp.goto(origin);
+  await button(cp, "存储管理").click();
+  const cueStoragePanel = card(cp, "存储状态");
+  await cueStoragePanel.getByLabel("授权根绝对路径").fill(cueRoot);
+  cp.once("dialog", dialog => dialog.accept());
+  await button(cueStoragePanel, "授权登记并扫描").click();
+  await cueStoragePanel.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+  const cueStorage = (await api("/storages?limit=500")).find(v => v.root_path === cueRoot);
+  assert.ok(cueStorage);
+  const cueFiles = await api("/files?storage_id=" + cueStorage.id + "&dir=.");
+  assert.equal(cueFiles.length, 2);
+  async function cuePost(url, data, want = 201) {
+    const res = await cp.request.post(origin + "/api" + url, {headers:crossHeaders, data});
+    assert.equal(res.status(),want,url + ": " + await res.text());
+    return want === 204 ? null : res.json();
+  }
+  const ca = await cuePost("/archives", {name:"CUE Browser Archive"});
+  await cuePost("/archives/" + ca.id + "/members", {original_file_ids:cueFiles.map(v => v.original_file_id)},204);
+  const cr = await cuePost("/releases",{title:"CUE Browser Release"});
+  const cd = await cuePost("/discs",{release_id:cr.id,number:1});
+  const ct = [];
+  for (const n of [1,2]) ct.push(await cuePost("/release-tracks",{disc_id:cd.id,number:n,title:"Managed " + n}));
+  const cm = await api("/archives/" + ca.id + "/members");
+  await button(cp, "原始档案").click();
+  await button(cp, ca.name).click();
+  await openSection(cp, "CUE 整轨分轨");
+  const panel = card(cp, "CUE 整轨分轨审核");
+  for (const file of cueFiles) {
+    const member = cm.find(v => v.original_file_id === file.original_file_id);
+    await button(panel, "审核 CUE 来源成员 #" + member.id).click();
+    await button(panel, "选择 CUE 固定来源 #" + file.location_id).click();
+  }
+  await button(panel, "选择 CUE 目标发行版 #" + cr.id).click();
+  await button(panel, "选择 CUE 目标碟 #" + cd.id).click();
+  await button(panel, "预览 CUE 采样区间").click();
+  await panel.getByRole("alert").filter({hasText:/编码存在歧义/}).waitFor();
+  await panel.getByLabel("CUE 编码", {exact:true}).selectOption("Windows-1252");
+  await button(panel, "预览 CUE 采样区间").click();
+  await panel.getByRole("status").filter({hasText:/实际编码：Windows-1252/}).waitFor();
+  assert.equal(await panel.getByLabel("CUE 轨 1 目标曲目").inputValue(),"");
+  assert.equal(await button(panel,"确认所选 CUE 分轨").isEnabled(),false);
+  assert.deepEqual(await api("/releases/" + cr.id + "/archive-links"),[]);
+  await panel.getByLabel("CUE 轨 1 目标曲目").selectOption(String(ct[0].id));
+  await panel.getByLabel("CUE 轨 2 目标曲目").selectOption(String(ct[1].id));
+  await panel.getByLabel("CUE 归属范围").selectOption("partial");
+  await panel.getByLabel("我已审核采样区间、编码和目标曲目，仅确认所选固定关系。").check();
+  cp.once("dialog", dialog => dialog.dismiss());
+  await button(panel,"确认所选 CUE 分轨").click();
+  assert.deepEqual(await api("/releases/" + cr.id + "/archive-links"),[]);
+  let cuePayload, cueReceipt;
+  await cp.route("**/api/archives/*/cue-confirm",async route => {
+    cuePayload = route.request().postDataJSON();
+    const res = await route.fetch();
+    assert.equal(res.status(),200);
+    cueReceipt = await res.json();
+    await route.abort("failed");
+  },{times:1});
+  cp.once("dialog",dialog => dialog.accept());
+  await button(panel,"确认所选 CUE 分轨").click();
+  await card(cp,"已冻结 CUE 确认请求").getByRole("alert").waitFor();
+  assert.equal(cueReceipt.mappings.length,2);
+  await cp.reload();
+  await button(cp,"原始档案").click();
+  await button(cp,ca.name).click();
+  const replay = cp.waitForRequest(r => r.url().endsWith("/cue-confirm") && r.method() === "POST");
+  await button(card(cp,"已冻结 CUE 确认请求"),"重试同一 CUE 请求").click();
+  assert.deepEqual((await replay).postDataJSON(),cuePayload);
+  await card(cp,"CUE 分轨确认成功").getByRole("status").filter({hasText:/已确认 2 首/}).waitFor();
+  assert.equal(await cp.evaluate(id => sessionStorage.getItem("discavium:cue-confirm:" + id),ca.id),null);
+  assert.equal((await api("/releases/" + cr.id + "/archive-links")).length,1);
+  assert.deepEqual(await api("/discs/" + cd.id + "/tracks"),ct);
+  for (const [i,v] of ct.entries()) {
+    const links = await api("/release-tracks/" + v.id + "/asset-links");
+    assert.equal(links.length,1);
+    assert.deepEqual([links[0].start_frame,links[0].end_frame],i===0?[0,1764]:[1764,4410]);
+  }
+  assert.deepEqual(cueSnapshot(),cueBefore);
+  await cp.close();
+  console.log("CUE_BROWSER_ACCEPTANCE_PASS ambiguous=true explicit_encoding=true no_default=true cancel_no_write=true lost_ack_replay=true exact_ranges=true metadata_unchanged=true source_unchanged=true");
+
   assert.deepEqual(snapshot(), before);
   assert.deepEqual(atomicSnapshot(), atomicBefore);
   assert.deepEqual(pageErrors, []);

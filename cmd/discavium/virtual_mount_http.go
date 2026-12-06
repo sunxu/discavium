@@ -31,9 +31,15 @@ func isBackupOperation(r *http.Request) bool {
 	return r.Method == http.MethodPost && (r.URL.Path == backupAPI || r.URL.Path == backupAPI+"/verify" || r.URL.Path == backupAPI+"/restore")
 }
 
+// CUE 预览与确认分离：只读预览不使已发布快照变脏。
+func isCUEPreviewRequest(r *http.Request) bool {
+	p := strings.Split(r.URL.Path, "/")
+	return r.Method == http.MethodPost && len(p) == 5 && p[0] == "" && p[1] == "api" && p[2] == "archives" && p[3] != "" && p[4] == "cue-preview"
+}
+
 func markMountChanges(next http.Handler, mount *virtualmount.Manager, previews *virtualPreviewCache) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, mountAPI) && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !isCoverPreviewRequest(r) && !isBackupOperation(r) && !isMusicBrainzQuery(r) && !(r.Method == http.MethodPost && r.URL.Path == releaseBatchAPI+"/preview") && !(r.Method == http.MethodPost && r.URL.Path == "/api/system/config/validate") {
+		if strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, mountAPI) && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !isCoverPreviewRequest(r) && !isCUEPreviewRequest(r) && !isBackupOperation(r) && !isMusicBrainzQuery(r) && !(r.Method == http.MethodPost && r.URL.Path == releaseBatchAPI+"/preview") && !(r.Method == http.MethodPost && r.URL.Path == "/api/system/config/validate") {
 			previews.clear()
 			defer previews.clear()
 			// 即使响应不确定，管理修改也可能已经提交。
