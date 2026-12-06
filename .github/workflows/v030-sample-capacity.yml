@@ -1,0 +1,25 @@
+name: v0.3.0 sample attribute capacity probe
+on:
+  push:
+    branches: [experiment/v030-sample-capacity]
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: 正式读取核心轻量容量对照
+        shell: bash
+        run: |
+          set -euo pipefail
+          go version
+          go test -mod=readonly -count=1 -v -timeout 8m ./internal/flac -run '^TestSampleViewCapacityProbe$'
