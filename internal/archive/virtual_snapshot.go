@@ -61,6 +61,7 @@ type frozenVirtualTrack struct {
 	comments     []string
 	cover        *CoverImage
 	cue          *virtualCUEEvidence
+	composite    *frozenCompositeEvidence
 }
 
 type VirtualSnapshot struct {
@@ -429,7 +430,11 @@ func (s *Store) prepareVirtualSnapshot(ctx context.Context, releaseIDs []int64, 
 					if _, exists := v.entries[file.Path]; exists {
 						return nil, ErrReleaseConflict
 					}
-					v.entries[file.Path] = frozenVirtualTrack{file: file, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue}
+					composite, err := freezeComposite(p.composite)
+					if err != nil {
+						return nil, err
+					}
+					v.entries[file.Path] = frozenVirtualTrack{file: file, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue, composite: composite}
 					v.files = append(v.files, file)
 					if attr.Reused {
 						v.stats.Reused++
@@ -506,6 +511,9 @@ func (v *VirtualSnapshot) Open(ctx context.Context, path string) (*VirtualTrack,
 		defer func() { <-v.resources.builders }()
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	}
+	if entry.composite != nil {
+		return v.openComposite(ctx, entry)
 	}
 	cover, release, err := v.resources.reserve(ctx, v.store, entry)
 	if err != nil {

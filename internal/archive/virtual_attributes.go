@@ -50,6 +50,12 @@ func virtualAttributeDependency(p virtualTrackPlan, comments []string) (string, 
 			return "", err
 		}
 	}
+	if p.composite != nil {
+		raw, err = compositeDependency(raw, p.composite)
+		if err != nil {
+			return "", err
+		}
+	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:]), nil
 }
@@ -74,7 +80,7 @@ func readVirtualAttribute(ctx context.Context, db metadataReader, p virtualTrack
 		return v, false, err
 	}
 	m := p.detail.Metadata
-	valid := version == p.ref.VersionID && v.HeaderSize >= 42 && v.HeaderSize <= flac.MetadataLimit && v.Size > v.HeaderSize && v.Size-v.HeaderSize == v.FrameBytes && v.FrameOffset == m.FrameOffset && (p.cue != nil || v.FrameBytes == m.FrameBytes)
+	valid := version == p.ref.VersionID && v.HeaderSize >= 42 && v.HeaderSize <= flac.MetadataLimit && v.Size > v.HeaderSize && v.Size-v.HeaderSize == v.FrameBytes && v.FrameOffset == m.FrameOffset && (p.cue != nil || p.composite != nil || v.FrameBytes == m.FrameBytes)
 	return v, valid, nil
 }
 
@@ -114,6 +120,9 @@ func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virt
 	out.Layout, out.Reused, err = readVirtualAttribute(ctx, s.db, p, out.Dependency)
 	if err != nil {
 		return out, err
+	}
+	if p.composite != nil {
+		return s.prepareCompositeAttribute(ctx, p, resources, out, comments)
 	}
 	observed, err := s.openVerifiedObservation(ctx, p.ref.LocationID)
 	if err != nil {
@@ -176,7 +185,16 @@ func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virt
 			return out, fmt.Errorf("%w: %v", ErrVirtualLayout, err)
 		}
 	}
-	if !virtualObservationStable(observed) {
+	return s.commitVirtualAttribute(ctx, p, out, func() bool { return virtualObservationStable(observed) }, func() error {
+		if p.cue != nil {
+			return s.checkVirtualCUE(p.cue)
+		}
+		return nil
+	})
+}
+
+func (s *Store) commitVirtualAttribute(ctx context.Context, p virtualTrackPlan, out VirtualAttributes, stable func() bool, checkEvidence func() error) (VirtualAttributes, error) {
+	if !stable() {
 		return out, ErrReleaseConflict
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -188,13 +206,11 @@ func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virt
 	if err != nil {
 		return out, err
 	}
-	if !reflect.DeepEqual(now, p) || !virtualObservationStable(observed) {
+	if !reflect.DeepEqual(now, p) || !stable() {
 		return out, ErrReleaseConflict
 	}
-	if p.cue != nil {
-		if err := s.checkVirtualCUE(p.cue); err != nil {
-			return out, err
-		}
+	if err := checkEvidence(); err != nil {
+		return out, err
 	}
 	// 并发的同依赖准备已完成时复用，不重复写；缓存丢失可安全重建。
 	if existing, ok, err := readVirtualAttribute(ctx, tx, p, out.Dependency); err != nil {
