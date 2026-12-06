@@ -211,11 +211,35 @@ func SingleSourceViewBudgetHint(idx *FrameIndex, spans []cue.Span, comments []st
 	return base + silenceRuns*512 + 4*18*4096, nil
 }
 
+// CompositeSpansSupported 在不打开来源时检查复合布局的有限结构上限。
+func CompositeSpansSupported(spans []cue.Span, sourceCount int) bool {
+	if sourceCount <= 0 || sourceCount > maxSampleViewSources || len(spans) == 0 || len(spans) > maxSampleViewSpans {
+		return false
+	}
+	var total, physical, silenceRuns int64
+	for _, sp := range spans {
+		if sp.Start < 0 || sp.End <= sp.Start || sp.End-sp.Start >= 1<<36-total || sp.Source < -1 || sp.Source >= sourceCount {
+			return false
+		}
+		n := sp.End - sp.Start
+		total += n
+		if sp.Source == -1 {
+			if sp.Start != 0 {
+				return false
+			}
+			silenceRuns += (n + 4095) / 4096
+		} else {
+			physical++
+		}
+	}
+	return physical >= 2 && physical <= maxSampleViewSources && silenceRuns+8*physical <= maxSampleViewRuns
+}
+
 // CompositeViewBudgetHint 为多物理区间提供有限逻辑布局预留。
 // 共享索引及封面正文由调用方单独记账；不包含临时解码 PCM 或 RSS。
 // 保留原单源预算路径，复合区间按各边界、静音 run 和一次元数据/seek 计算。
 func CompositeViewBudgetHint(sources []IndexedSource, spans []cue.Span, comments []string, cover *PreparedCover) (int64, error) {
-	if len(sources) == 0 || len(sources) > maxSampleViewSources || len(spans) == 0 || len(spans) > maxSampleViewSpans || sources[0].Index == nil || len(comments) > 65536 {
+	if !CompositeSpansSupported(spans, len(sources)) || sources[0].Index == nil || len(comments) > 65536 {
 		return 0, ErrSampleViewBudget
 	}
 	format := sources[0].Index.format

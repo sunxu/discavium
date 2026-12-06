@@ -121,9 +121,9 @@ function TrackEditor({ discID, track, done }: { discID: number; track?: Track; d
   </form>;
 }
 
-function EndLink({ path, done }: { path: string; done: () => void }) {
+function EndLink({ path, done, group = false }: { path: string; done: () => void; group?: boolean }) {
   const mutation = useMutation(done);
-  return <div><Button type="button" variant="outline" disabled={mutation.busy} onClick={() => { if (window.confirm("确认解除此关系？保留历史，不删除原件或实体。")) void mutation.run(() => api(path, "DELETE")); }}>解除</Button><Status error={mutation.error} loading={false} /></div>;
+  return <div><Button type="button" variant="outline" disabled={mutation.busy} onClick={() => { if (window.confirm(group ? "确认解除整组 CUE 物理关系？保留历史，不删除原件或实体。" : "确认解除此关系？保留历史，不删除原件或实体。")) void mutation.run(() => api(path, "DELETE")); }}>{group ? "整组解除" : "解除"}</Button><Status error={mutation.error} loading={false} /></div>;
 }
 type LocalMatchHistoryEntry = { id: number; request_key: string; confirmed_at: string };
 function LocalMatchHistory({ linkID }: { linkID: number }) {
@@ -226,7 +226,7 @@ function TrackLinks({ trackID, releaseID }: { trackID: number; releaseID: number
   const sourceReady = !!archiveLink && !!member && !!version;
   return <div className="space-y-3">
     <Card title="音频资产关联（固定内容版本）">
-      <Paged<AssetLink> key={"assets:" + assetRev} path={"/release-tracks/" + trackID + "/asset-links"} id={v => v.id} headers={["关系", "档案关系", "成员", "版本", "采样范围", "登记观察", "解除时间", "操作"]} cells={v => [v.id, v.archive_release_link_id, v.archive_member_id, v.content_version_id, v.start_frame + "–" + v.end_frame, v.observation_state, v.ended_at ?? "—", v.ended_at ? "历史" : <EndLink path={"/track-asset-links/" + v.id} done={refreshAsset} />]} />
+      <Paged<AssetLink> key={"assets:" + assetRev} path={"/release-tracks/" + trackID + "/asset-links"} id={v => v.id} headers={["关系", "档案关系", "成员", "版本", "采样范围", "登记观察", "解除时间", "操作"]} cells={v => [v.id, v.archive_release_link_id, v.archive_member_id, v.content_version_id, v.start_frame + "–" + v.end_frame, v.observation_state, v.ended_at ?? "—", v.ended_at ? "历史" : v.cue_group_anchor_id ? (v.id === v.cue_group_anchor_id ? <EndLink path={"/cue-track-groups/" + v.cue_group_anchor_id} done={refreshAsset} group /> : "随整组解除") : <EndLink path={"/track-asset-links/" + v.id} done={refreshAsset} />]} />
       <p className="mt-3 text-sm text-muted-foreground">依次选择本发行版有效档案关系、已确认成员及当前登记的固定 FLAC 版本。登记观察不证明 PCM 或现场可播放；最终由服务端核查版本和关系。</p>
       <Paged<ArchiveLink> key={"archives:" + assetRev} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["档案关联 ID", "档案 ID", "状态"]} cells={v => [v.ended_at ? v.id : <Button variant="outline" disabled={assetMutation.busy || !Number.isSafeInteger(v.id) || !Number.isSafeInteger(v.archive_id)} onClick={() => selectLink(v)}>选择档案关联 #{v.id}</Button>, v.archive_id, v.ended_at ? "历史" : v.coverage]} />
       {archiveLink && <div className="space-y-2">

@@ -87,6 +87,17 @@ func registerAssociationRoutes(mux *http.ServeMux, s *archive.Store) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("DELETE /api/cue-track-groups/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		if err := s.EndCUECompositeTrack(r.Context(), id); err != nil {
+			managementError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("DELETE /api/track-recording-links/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {
