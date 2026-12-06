@@ -5,8 +5,8 @@ import (
 	"errors"
 	"io"
 	"reflect"
-	"time"
 	"testing"
+	"time"
 )
 
 func checkReleaseProjectionStorage(t *testing.T, s *Store, v *VirtualSnapshot, g projectionGeneration) {
