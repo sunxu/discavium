@@ -91,3 +91,33 @@ CI_COMMON_TESTS 是唯一15项名单，派生同一精确 -run/-skip；Common �
 ## 7. W03 有限并行配对裁决（2026-12-06）
 
 #195 HEAD 43ed29f550f58d8abb79b05c85576c984074f239 / CI47611746913 / Job145962765150 SUCCESS（203s）。实际同 Windows Runner、同编译测试二进制，临时仅为15项隔离测试加入可选择的t.Parallel，当前15项Common排除范围保持，三对交替串行/并发2：19014/19061、18802/19536、18867/20084ms；六次65顶级PASS/9 SKIP完全一致，实验组15项实际PAUSE。中位额外734.5ms（3.91%），三组无收益，未达预定≥2s且≥10%且三组均改善门槛，KEEP_SERIAL。普通CI47611746859成功，关闭不合并。可能有磁盘竞争，未独立证明原因；不扩大并发、不改变SQLite耐久性或原生覆盖。无前端产物构建与正式嵌入内容不同，保留两模式，尚无受控重复编译优化收益证据。
+
+## 8. Windows CI 优化任务书 v2.0（2026-12-06）
+
+Owner 批准 W06→W07→W08；不重复历史 W01–W05、工具调度、缓存拆分、公共15项扩容。阶段0 main 14e6a9e7a510084260dc0f345d14d0e3ecf9a92a、无开放PR；#228 main CI47651549023 SUCCESS（scope13/Common102/Linux83/macOS51/Windows182s；Windows go setup26、no-web10、compile/test92、candidate7、binary scan2s），PR CI47651239433 Windows169/Common115s。历史普通样本 CI47610932829 PR141/Common108s、47611209516 main134/Common118s；不同业务版本，不用这些值声称受控净提速。任务书基线 CI47644858955 Windows170、workflow181s，candidate7s、PASS→下一步约4.93s。服务端 GET branches/main protected=false、rulesets=[]、详细 protection 403 Resource not accessible by integration；未获管理员配置权限，AGENTS 五Job实际核查仍为合并门槛，不冒充强制服务端保护。当前连接无 workflow_dispatch 调用，手动冷候选实际 NOT_RUN。
+
+| 任务 | 状态 | PR/证据 | 裁决 |
+| --- | --- | --- | --- |
+| W06 | PASS | #230 HEAD52331d182123343a2aa5623a88ea1dd9b9ec7689 CI47653025795；main8d5100e68f6642b1102bdfd398d5f681c9dbe712 CI47653313187 SUCCESS | 仅 finally clearTimeout，保留真实 exit、SIGINT/5s/SIGKILL及全部包断言。隔离 Node22.16.0 Linux 正常真实子进程6.9ms/整个进程0.18s、忽略SIGINT超时5013.7ms/实际SIGKILL，整个5.10s。三平台实际包/许可/漏洞PASS；Windows candidate7→2s，PASS→下一步0.123s（基线4.93s），Linux0.018/macOS0.044s。 |
+| W07 | PASS_LIMITED / KEEP | #231 首个HEAD f4f622d 工作流字符串替换异常，纠正固定423e90a77036fb31f75763b8c415322e5d380c75 CI47653450958；main991dce4cc07388b6e50ad8ce08398e5752e515a6 CI47653717323 SUCCESS | 普通 Common 前置真实 no-web 503/未知API404、文件缺失/干净源码及精确PASS marker；原生委托专项、正式前端和所有其余验收保留。全量原生分支由#233/#232实际证实；初步全Workflow改善但Windows净收益不稳定，后续自然暖样本继续测量，不承诺18s。 |
+| W08 | PASS_LIMITED | #233 HEADb8c2e5ced4851e833b42a514faa40b7ab8e91ab8 CI47653844076；main39309665f429af3c9c15717b3c49ae1482458e4e CI47654152004 SUCCESS；#234 32f3188b0f26bbb39a045b4e87c5ea1bf9e7ff4c CI47654241750 SUCCESS，关闭不合并 | 未知路径默认全量。逐文件核查仅5个现有浏览器组件（index.css/ui/common/named-picker/collection）与2个既有隔离外部资料测试 client_test/service_test 为普通；测试本身仍原生三平台。archive/音乐资料产品/CUE/FLAC/虚拟挂载/SQL/构建/CI/未知均全量，增删/重命名保守全量；不扩大15项名单。真实分类器19场景PASS，普通实际#234、敏感#233/#232实际五Job通过，手动仅分类模拟。 |
+| W09 | HOLD | #233 Windows archive49.183s，TestLocalCandidateBoundedTop5 3.83s/FiniteAcceptance1.90s；已读实际夹具 | P0 手动及保护缺口尚未闭合；普通性能稳定性仍不足，先不改测试，保留候选夹具事务化可能性，后续按条件最多2–3个。 |
+| W10 | KEEP | 既有联合142/分离146s暖样本；W06/W07/W08旧锁联合200019547B | 不重复拆分，当前restore约15–23s；新x/text冷样本必须另计，无新机制证据不启动。 |
+
+### API 实际暖样本与性能边界
+
+以下 Windows runner windows-2025 x64；前四项旧Go锁实际200019547B/原始工具包缓存3455975B 命中。Workflow 采用 run_started_at→updated_at（成功Run），Job 采用 started_at→completed_at；不加并行时间。
+
+| Run | 模式 | Windows(s) | Common(s) | Workflow(s) |
+| --- | --- | ---: | ---: | ---: |
+| 47653025795 | W06 普通 PR | 125 | 105 | 145 |
+| 47653313187 | W06 普通 main | 151 | 121 | 169 |
+| 47653450958 | W07 普通 PR | 123 | 96 | 134 |
+| 47653717323 | W07 普通 main | 152 | 109 | 161 |
+| 47653844076 | W08 敏感 PR | 132 | 103 | 见Run API |
+| 47654152004 | W08 敏感 main | 178 | 97 | 187 |
+| 47654241750 | W08 普通隔离PR（不合并） | 158 | 129 | 177 |
+| 47653523979 | 新x/text冷PR，不计暖收益 | 257 | 131 | 270 |
+| 47654206667 | x/text整合PR，不混入旧锁对照 | 144 | 108 | 156 |
+
+W07 旧锁相邻普通 PR/主线对比：Windows 125→123、151→152；全Workflow145→134、169→161；no-web 原生9/12s→委托0，但后续 compile/test44/49→56/69，archive34.033/37.643→35.092/44.047s，不能把局部步骤省时等同净收益。#234 普通实际Common 15项及 no-web marker，三原生委托专项、精确排除原名单、仍执行 N03_SESSION_CACHE_PASS、正式候选/许可/漏洞及适用实挂；Windows archive46.651s。W08 敏感 #233 三原生各15项、各 CI_NO_WEB_PASS、Common 浏览器与候选均通过，main 完整成功。旧锁 W07+W08 普通观测123/152/158中位152（n=3含1个实验，非三个自然样本）；全量132/178中位155（n=2，跨事件）。不能认定普通110–120秒或全量145–160秒稳定达标；W06 有明确因果证据，W07 暂保留完整覆盖下初步workflow改善，W08 安全分类收益优先。后续自然可比暖样本不足，不为凑数反复重跑。实际新依赖冷CI独立；不将 Windows257→144 全部归因优化。P0 工程变更已合并，功能覆盖普通/敏感已实测，实际手动冷交付、服务端保护及稳定性 HOLD；无发布、部署、额外付费资源或安全配置变更。
