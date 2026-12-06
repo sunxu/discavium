@@ -139,7 +139,8 @@ function LocalMatchHistoryDetail({ requestKey }: { requestKey: string }) {
   return <div className="space-y-2"><Status error={result.error} loading={!value && !result.error} />{value && <>
     <p className="text-sm">确认时发行版 #{value.release_id} · {value.evidence.release.title}；档案 #{value.archive_id}；范围 {value.coverage}。不是当前活动状态。</p>
     <Table headers={["字段", "原始标签", "确认时目标", "状态"]} rows={value.evidence.fields.map(v => [v.field, JSON.stringify(v.source.values), JSON.stringify(v.target), v.state])} />
-    <Table headers={["曲目", "成员", "版本", "关联"]} rows={value.mappings.map(v => [v.track_id, v.archive_member_id, v.content_version_id, v.track_asset_link_id])} />
+    <Table headers={["曲目", "成员", "版本", "关联", "确认时操作"]} rows={value.mappings.map(v => [v.track_id, v.archive_member_id, v.content_version_id, v.track_asset_link_id, value.added_tracks?.some(t => t.track.id === v.track_id) ? "新增并关联" : "关联已有曲目"])} />
+    {!!value.added_tracks?.length && <><p>确认时新增曲目（历史资料，不代表当前生效值）：</p><Table headers={["曲目 ID", "碟 ID", "轨号", "原始编号", "标题"]} rows={value.added_tracks.map(v => [v.track.id, v.track.disc_id, v.track.number, v.track.raw_number, v.track.title])} /></>}
   </>}</div>;
 }
 function ArchiveLinks({ releaseID, done }: { releaseID: number; done: () => void }) {
