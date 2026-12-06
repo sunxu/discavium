@@ -149,6 +149,9 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 		t.Fatal("容量快照不符", cold.Stats(), warm.Stats(), warm.Issues())
 	}
 	check(t, warm.Validate(ctx))
+	if count == 32 || os.Getenv("DISCAVIUM_TEST_PROJECTION_STORAGE") == "1" {
+		measureProjectionStorage(t, s, releaseIDs, warm)
+	}
 	if count == 32 {
 		checkFrozenProjectionRoundtrip(t, s, warm)
 	}

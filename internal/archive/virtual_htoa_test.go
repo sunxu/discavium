@@ -41,9 +41,12 @@ func TestVirtualHTOAProjection(t *testing.T) {
 			check(t, err)
 			first, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
 			check(t, err)
+			generation, err := readProjectionGeneration(ctx, s.db, r.ID)
+			check(t, err)
 			warm, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
 			check(t, err)
 			checkFrozenProjectionRoundtrip(t, s, warm)
+			checkReleaseProjectionStorage(t, s, warm, generation)
 			if first.Stats().Ready != spec.ready || first.ID() != warm.ID() || warm.Stats().Reused != 1 {
 				t.Fatal("快照及普通属性不符", first.Stats(), warm.Stats())
 			}
