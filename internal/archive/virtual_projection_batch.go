@@ -69,12 +69,12 @@ func (s *Store) loadReleaseProjections(ctx context.Context, releaseIDs []int64) 
 				return nil, ErrInvalidReleaseData
 			}
 			total += int(current)
+			item.count = int(current)
 			if count.Valid {
 				if !actual.Valid || count.Int64 != actual.Int64 || count.Int64 != current {
 					rows.Close()
 					return nil, ErrReleaseConflict
 				}
-				item.count = int(count.Int64)
 				item.hit, item.reusable = true, true
 				valid = append(valid, id)
 				item.records = make([]projectionRecord, 0, item.count)
