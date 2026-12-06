@@ -39,6 +39,10 @@ func virtualAttributeDependency(p virtualTrackPlan, comments []string) (string, 
 	if err != nil {
 		return "", err
 	}
+	if p.cue != nil {
+		raw, err = json.Marshal(struct { Base json.RawMessage; Rule int; Evidence *virtualCUEEvidence; Observation any }{raw, 1, p.cue, previewObservationToken(p.cue.observed)})
+		if err != nil { return "", err }
+	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:]), nil
 }
@@ -63,7 +67,7 @@ func readVirtualAttribute(ctx context.Context, db metadataReader, p virtualTrack
 		return v, false, err
 	}
 	m := p.detail.Metadata
-	valid := version == p.ref.VersionID && v.HeaderSize >= 42 && v.HeaderSize <= flac.MetadataLimit && v.Size > v.HeaderSize && v.Size-v.HeaderSize == v.FrameBytes && v.FrameOffset == m.FrameOffset && v.FrameBytes == m.FrameBytes
+	valid := version == p.ref.VersionID && v.HeaderSize >= 42 && v.HeaderSize <= flac.MetadataLimit && v.Size > v.HeaderSize && v.Size-v.HeaderSize == v.FrameBytes && v.FrameOffset == m.FrameOffset && (p.cue != nil || v.FrameBytes == m.FrameBytes)
 	return v, valid, nil
 }
 
@@ -87,6 +91,10 @@ func (s *Store) VirtualTrackAttributes(ctx context.Context, trackID int64) (Virt
 }
 
 func (s *Store) prepareVirtualAttribute(ctx context.Context, p virtualTrackPlan) (VirtualAttributes, error) {
+	return s.prepareVirtualAttributeWithResources(ctx, p, newVirtualResources(s.virtualConfig))
+}
+
+func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virtualTrackPlan, resources *virtualResources) (VirtualAttributes, error) {
 	out := VirtualAttributes{Source: p.ref}
 	comments, err := virtualComments(p.metadata)
 	if err != nil {
@@ -108,7 +116,26 @@ func (s *Store) prepareVirtualAttribute(ctx context.Context, p virtualTrackPlan)
 	if observed.source != p.observed {
 		return out, ErrReleaseConflict
 	}
-	if !out.Reused {
+	if p.cue != nil {
+		if err := s.checkVirtualCUE(p.cue); err != nil { return out, err }
+		// 暖属性仍核对固定 CUE 与已验证音频索引；冷属性只保留精确派生数值。
+		select { case resources.builders <- struct{}{}: defer func(){ <-resources.builders }(); case <-ctx.Done(): return out, ctx.Err() }
+		idx, drop, err := resources.acquireFrameIndex(ctx, observed)
+		if err != nil { return out, err }
+		defer drop()
+		if !p.cue.matchesIndex(idx) { return out, ErrReleaseConflict }
+		if !out.Reused {
+			entry := frozenVirtualTrack{file:VirtualFile{HeaderSize:1}, cover:p.cover.Effective.Image, cue:p.cue, comments:comments}
+			if entry.cover != nil { entry.file.HeaderSize += entry.cover.ByteLength }
+			cover, release, err := resources.reserve(ctx, s, entry)
+			if err != nil { return out, err }
+			defer release()
+			view, releaseView, err := resources.buildCUESampleView(ctx, observed, idx, p.cue, comments, cover)
+			if err != nil { return out, err }
+			defer releaseView()
+			out.Layout = flac.ViewLayout{HeaderSize:view.HeaderSize(), Size:view.Size(), FrameOffset:p.detail.Metadata.FrameOffset, FrameBytes:view.Size()-view.HeaderSize()}
+		}
+	} else if !out.Reused {
 		m, err := flac.ValidateViewSource(observed.file, p.detail.Size)
 		if err != nil {
 			return out, fmt.Errorf("%w: %v", ErrVirtualLayout, err)

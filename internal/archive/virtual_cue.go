@@ -1,0 +1,106 @@
+package archive
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+
+	"github.com/sunxu/discavium/internal/cue"
+	"github.com/sunxu/discavium/internal/flac"
+)
+
+// 只冻结确认范围、摘要、编码和当前登记观察，不复制整个历史收据。
+// 原始 CUE 是分轨证据，不是运行时音频字节来源。
+type virtualCUEEvidence struct {
+	ConfirmationID int64
+	Number int
+	Start, End int64
+	CUESHA256, FrameSHA256 string
+	Encoding cue.Encoding
+	observed verifySource
+}
+
+func validCUEDigest(s string) bool {
+	b, err := hex.DecodeString(s)
+	return err == nil && len(b) == 32
+}
+
+func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, start, end int64) (*virtualCUEEvidence,error) {
+	var e virtualCUEEvidence
+	var archiveLink, cueVersion, audioVersion int64
+	var raw string
+	err := tx.QueryRowContext(ctx,`SELECT c.id,t.cue_track_number,c.archive_release_link_id,c.cue_version_id,c.audio_version_id,c.receipt_json
+ FROM cue_confirmation_track t JOIN cue_confirmation c ON c.id=t.confirmation_id
+ WHERE t.track_asset_link_id=?`,p.ref.LinkID).Scan(&e.ConfirmationID,&e.Number,&archiveLink,&cueVersion,&audioVersion,&raw)
+	if errors.Is(err,sql.ErrNoRows) { return nil,nil }
+	if err != nil { return nil,err }
+	if len(raw)>1<<20 || audioVersion!=p.ref.VersionID { return nil,ErrReleaseConflict }
+	var receipt CUEConfirmationReceipt
+	if json.Unmarshal([]byte(raw),&receipt)!=nil { return nil,ErrReleaseConflict }
+	q:=receipt.Preview
+	req:=q.Request
+	if receipt.ArchiveReleaseLinkID!=archiveLink || req.CUE.VersionID!=cueVersion || req.Audio.VersionID!=audioVersion ||
+		req.Audio.LocationID!=p.ref.LocationID || q.DecodedEncoding==cue.EncodingAuto ||
+		!validCUEDigest(q.CUESHA256)||!validCUEDigest(q.FrameEvidenceSHA256) { return nil,ErrReleaseConflict }
+	var mapped, spanFound bool
+	for _,m:=range receipt.Mappings {
+		if m.LinkID==p.ref.LinkID && m.TrackID==p.ref.TrackID && m.Number==e.Number { mapped=true }
+	}
+	for _,t:=range q.Tracks {
+		if t.Number==e.Number && t.Confirmable && len(t.Spans)==1 && t.Spans[0]==(cue.Span{Source:0,Start:start,End:end}) && t.Samples==end-start { spanFound=true }
+	}
+	if !mapped||!spanFound { return nil,ErrReleaseConflict }
+	var authorized bool
+	err=tx.QueryRowContext(ctx,`SELECT EXISTS(SELECT 1 FROM track_asset_link l JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
+ WHERE l.id=? AND l.archive_release_link_id=? AND ar.archive_id=? AND l.archive_member_id=?)`,p.ref.LinkID,archiveLink,req.ArchiveID,req.Audio.MemberID).Scan(&authorized)
+	if err!=nil {return nil,err}
+	if !authorized{return nil,ErrReleaseConflict}
+	// 当前目标标签可独立编辑，不用旧预览的目标结构阻止正常元数据编辑。
+	req.TargetDiscID=0
+	frozen,err:=readCUEPreviewSource(ctx,tx,req)
+	if err!=nil {return nil,ErrReleaseConflict}
+	if frozen.audio!=p.observed || q.CUEPath!=frozen.cue.path || q.AudioPath!=frozen.audio.path || q.Rate!=int(p.detail.Metadata.SampleRate)||q.Bits!=int(p.detail.Metadata.BitsPerSample) {return nil,ErrReleaseConflict}
+	e.Start,e.End=start,end
+	e.CUESHA256,e.FrameSHA256,e.Encoding=q.CUESHA256,q.FrameEvidenceSHA256,q.DecodedEncoding
+	e.observed=frozen.cue
+	return &e,nil
+}
+
+func(e *virtualCUEEvidence)matchesIndex(idx *flac.FrameIndex) bool {
+	sum:=idx.FrameEvidence()
+	return hex.EncodeToString(sum[:])==e.FrameSHA256
+}
+
+func(s *Store)checkVirtualCUE(e *virtualCUEEvidence)error{
+	obs,err:=s.openFixedObservation(e.observed)
+	if err!=nil{return ErrReleaseConflict}
+	defer obs.close()
+	h:=sha256.New()
+	n,err:=io.Copy(h,io.NewSectionReader(obs.file,0,e.observed.size))
+	if err!=nil||n!=e.observed.size||hex.EncodeToString(h.Sum(nil))!=e.CUESHA256||!virtualObservationStable(obs){return ErrReleaseConflict}
+	return nil
+}
+
+// 先预留剩余头部预算，再生成布局；完成后只记实际保留字节。
+// 既有索引租约和封面租约由调用方持有，失败释放所有临时预留。
+// 同时构建争用时允许资源拒绝，不引入额外等待队列。
+func(v *virtualResources)buildCUESampleView(ctx context.Context, source *verifiedObservation, idx *flac.FrameIndex,e *virtualCUEEvidence,comments []string,cover *flac.PreparedCover)(*flac.SampleView,func(),error){
+	v.mu.Lock()
+	budget:=v.indexRoom()
+	if budget<=0 {v.mu.Unlock();return nil,nil,ErrVirtualResourceLimit}
+	v.headerBytes+=budget
+	v.mu.Unlock()
+	view,err:=flac.NewSampleView(ctx,[]flac.IndexedSource{{Index:idx,Reader:source.file}},[]cue.Span{{Source:0,Start:e.Start,End:e.End}},comments,cover,budget)
+	v.mu.Lock()
+	v.headerBytes-=budget
+	if err!=nil {v.mu.Unlock();if errors.Is(err,flac.ErrSampleViewBudget){return nil,nil,ErrVirtualResourceLimit};return nil,nil,err}
+	used:=view.RetainedBytes()
+	v.headerBytes+=used
+	v.mu.Unlock()
+	// 由单个 VirtualTrack.Close 或单次准备 defer 释放。
+	return view,func(){v.mu.Lock();v.headerBytes-=used;v.mu.Unlock()},nil
+}
