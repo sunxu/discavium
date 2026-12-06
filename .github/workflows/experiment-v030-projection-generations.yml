@@ -1,0 +1,26 @@
+name: Projection transaction epoch experiment
+on:
+  push:
+    branches: [experiment/v030-projection-generations]
+permissions:
+  contents: read
+jobs:
+  epoch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Actual Store and SQLite transaction semantics
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestExperimentProjectionEpoch$' | tee "$RUNNER_TEMP/epoch.log"
+          grep -q 'PROJECTION_EPOCH_EXPERIMENT_PASS tables=' "$RUNNER_TEMP/epoch.log"
