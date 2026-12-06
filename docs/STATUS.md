@@ -4,6 +4,12 @@
 
 ## 1. 当前阶段
 
+**v0.2.0-beta.2 第二轮可用性修复（2026-12-06，Owner 已批准 UI-09～11，暂缓发布）：** 实际使用旧候选发现原始档案14个活动成员、10首明确FLAC、4个非FLAC文件、0待处理；原有发行版仅1首，另9首位置缺失，原始DATE多值冲突。此次截图仅证明实际来源选择及本地候选比较，不代表现场已补齐、实挂或总体真人效率已通过。#209（HEAD `fa47ee7acb221f546e01857a257731c2d2eed864`）已合并 `5550374606565b740130faaa6ab09374307968da`；不增加 Schema 迁移、依赖、外部来源或下一版本建设。
+- UI-09 折叠重复来源和档案成员历史，预览后紧接本地候选与录入审核；UI-10 复用既有本地审核和曲目创建事务，仅对专辑标题一致、明确缺失且已有唯一碟内轨位、明确标题、不超声明总数的来源提出新增建议；UI-11 用户主动批量选择位置及标题明确相同的唯一已有目标和缺失建议，默认未选中、可逐项撤选，须声明归属范围和明确确认。不自动创建碟片，不自动推断整版完整，不覆盖发行日期、署名、已有曲目、初始录入凭据或其他发行版。
+- 沿用 ConfirmLocalMatch、createReleaseTrack、confirmArchiveReleaseTx、confirmTrackAssetTx 和 local_match_confirmation：同一事务重算来源及目标结构、补齐证据，拒绝陈旧/重复/冲突来源，新增曲目、归属、固定音频和持久凭据一同提交或回滚。新增字段采用 omitempty 保留旧冻结请求摘要语义；同键重试返回历史凭据，不重新激活已解除关系。来源最多50、目标结构最多50碟/100轨，保持现有上限。
+- PR CI47626152957 五Job全过，scope 明确 full_native=true/database-sensitive，三平台各15项公共测试通过；三原生 Job146008006877/146008006880/146008006962 实际 BETA2_LOCAL_COMPLETION_PASS（atomic、stale、declared_total、exact_sources、no_new_disc、old_receipt、replay、later_edit、backup、source_unchanged），对应新测试 TestReviewedLocalTrackCompletion；Common Job146008006856 实际 BETA2_COMPLETE_EXISTING_BROWSER_PASS（existing=1、added=9、fixed=10、no_default、batch、collapsed、cancel_no_write、lost_ack_replay、old_import_unchanged、other_release_unchanged、source_unchanged），完整既有业务及 MusicBrainz 浏览器通过。首轮 Go 格式失败已修正。PR 原生测试构建为合并测试提交，不是新的冻结交付候选。
+- 原冻结候选 `a733bfeb3b2a2d1f0a2e34632493bbb19d809bf4` / CI47623050155 保留历史完整性核验，不再作为当前发布候选，不重新发布或替换历史附件。新版须先核查合并后 main CI47627376607、文档收口，然后重新触发三平台手动冷候选及独立摘要/许可核验；现场使用独立恢复副本确认保留1首、补齐9首、10条固定音频及实挂、正常卸载、原件不变。当前现场补齐与挂载尚未执行，总体真人效率 NOT_RUN；公开发布、生产切换仍需 Owner 决策。版本号仍为 v0.2.0-beta.2，v0.3.0 暂缓。
+
 **v0.2.0-beta.2 冻结候选冷构建及独立包核验 PASS（2026-12-06）：** Owner 手动触发 CI47623050155，冻结提交 `a733bfeb3b2a2d1f0a2e34632493bbb19d809bf4`，07:28:41–07:32:12 UTC（211s），scope4/Common109/Linux103/macOS117/Windows201s，五 Job 全过。manual-candidate/full_native=true，三原生各15项公共测试、其余 Go test/vet/build、无Web构建、实际候选启动/重启/备份、许可及二进制已知 Go 漏洞扫描通过（均 No vulnerabilities found）；Linux/Windows D03及32轨C3实挂通过，macOS Runner未实挂。Common 新增五项 BETA2 浏览器标记及既有业务/MusicBrainz全过。#206合并后 main CI47622600781五 Job通过，#207文档CI47622705603及main CI47622863488通过。实际下载三个原始ZIP，独立核对外层GitHub大小/摘要、CRC/路径/非符号链接、内层manifest、二进制大小/摘要、Mach-O arm64/ELF x86-64/PE x86-64、go version -m（Go1.26.11、CGO0、revision、modified=false、平台）及Go模块集合、114个许可相关文件摘要（darwin39/Linux37/Windows38）；manifest embedded_web=true已由CI实际启动验收。非数字签名或全面安全审计。
 
 | 平台 | Artifact ID | ZIP bytes | ZIP SHA-256 | 二进制 SHA-256 |
