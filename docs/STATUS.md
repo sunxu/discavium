@@ -4,6 +4,10 @@
 
 ## 1. 当前阶段
 
+**阶段5 N09.3 补充 N01 有限效率证据（2026-12-06）：** #196 HEAD `6472a0cb0534b269c11eff56392492e06b5625f2` / CI47611933026 / Job145963339998 SUCCESS（88s），真实首版与新版浏览器登记并重扫3/5/10根，旧16/26/51→新9/11/16次动作（43.75/57.69/68.63%，中位57.69%）；按每条路径录入保守计数11/15/25次（31.25/42.31/50.98%，中位42.31%）。扫描请求数6/10/20不变，全部任务、未选根、原件SHA-256一致，无自动建档，N09_EFFICIENCY_N01_PASS。首次专项47611908149定位器超时失败，修正精确完成行后通过；普通CI47611933017成功。#196关闭不合并。N01此有限保守中位与N04有限中位45.16%均未达50%，不是总体人工效率或真人耗时，N02/N03同口径证据仍待核查，不减少确认。
+
+**Windows 有限并行裁决：** #195 HEAD `43ed29f550f58d8abb79b05c85576c984074f239` / CI47611746913 / Job145962765150 SUCCESS（203s），同Runner同二进制三对串行/并发2：19014/19061、18802/19536、18867/20084ms，六次均65顶级PASS/9 SKIP，15项实际并行，覆盖一致，中位慢734.5ms（3.91%），KEEP_SERIAL。普通CI47611746859成功；#195关闭不合并，不扩大并发或Common、不改SQLite。未发布或部署。
+
 **阶段5 N09.4 活跃并发有限 PASS（2026-12-06）：** #189 固定 HEAD `b553cb6b7391cd7f9e2a0036a65796c081644be2` / CI47608450347 / Job145952389486 SUCCESS，Job1846s，实际满时测试1800.07s。N09_ACTIVE_CONCURRENT_PASS mode=full seconds=1800 reads=7201 management_cycles=181 scan/candidate/batch_restore/replay/old_snapshot/rebuilt/no_unauthorized_links/source_unchanged=true active_handles=0。七次五分钟采样 Go GC 后 HeapAlloc 402920→507672B（采样峰567600B），HeapSys 11763712→11567104B，goroutines 3→3（采样峰11），FD12→12（采样峰14）；有限观察无明确持续泄漏证据，非RSS/CPU测量或无限期证明。合成样本实际持续管理与进程内虚拟读取，非生产、私人规模或实际挂载现场。普通三平台 CI47608450310 SUCCESS，#189 已关闭不合并。跨版本恢复、规模查询及活跃并发三项有限工程验收通过；整体真人效率与最终手动候选/发布仍未验。
 
 **Common 精确扩容（2026-12-06）：** #193 HEAD `44ff0affdb7c56de5e60eec7f49a8bae96b895ac` / CI47610932829 五 Job 实际成功，scope5/Common108/Linux46/macOS62/Windows141s，合并 `f8ccba1a3dd4cffd59d257bf596e9e1e8e54e2a3`。公共名单由4扩至15，新增11项在前次main Windows实际测试计时合计6.31s；Common 逐项实际一次及35个浏览器标记完整，三原生15项均0，19项重点保留测试均PASS及原生包/许可/漏洞、适用挂载不变。Windows archive25.029s/Go test31s；前次39.769s/47s差异不能全部归因于名单。任意archive/MusicBrainz/FLAC/virtualmount目录变更及原敏感路径/手动候选全量复核；单一名单派生精确匹配，新增测试默认原生。主线CI47611209516 五Job实际成功（scope8/Common118/Linux79/macOS63/Windows134s），15项及35浏览器标记仅Common，原生包/许可/漏洞及适用实挂保持；Windows archive30.504s/Go test37s。详细见 CI_WINDOWS_OPTIMIZATION.md。未改变产品代码、原件、生产或正式发布。

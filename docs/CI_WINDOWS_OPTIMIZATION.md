@@ -87,3 +87,7 @@ Owner 要求核查 archive/SQLite 相关重复执行。审阅实际测试源码�
 CI_COMMON_TESTS 是唯一15项名单，派生同一精确 -run/-skip；Common 与全量原生模式均逐项核对 PASS 恰一次。任意 internal/archive、internal/musicbrainz、internal/flac、internal/virtualmount 路径变化均全量原生；go.mod/go.sum、虚拟接口/挂载 ID 等原敏感触发、手动候选及无法确定范围仍全量，新增测试默认原生。保留 Common 浏览器。实际本地 Bash 片段验证15个精确名称、近似后缀不误排、8个保留名称及13个路径分类，不能替代实际手动候选验收。
 
 #193 HEAD 44ff0affdb7c56de5e60eec7f49a8bae96b895ac / CI47610932829 五 Job 成功：scope5/Common108/Linux46/macOS62/Windows141s。Common Job145960258539 15项各一次 RUN/PASS、35浏览器 marker，N04_BATCH_SOURCE_PASS/N04_BATCH_BOUND_PASS；原生三平台15项0次，19项重点保留测试逐项PASS（迁移、历史、备份、原件/文件身份及虚拟读取），原生候选/许可/漏洞与适用D03/C3实际挂载通过。Windows Job145960258561 archive25.029s/Go test31s，缓存原始MSI/ZIP校验成功且工具/Go退出0。前次main 47609499623 为 archive39.769s/Go test47s/Job147s，新增11项当时各测试报告之和6.31s，不能将总差值全部归因于去重。Common 逻辑步骤10s、Job108s，未成为本轮关键路径；自然暖样本仍不足以宣称稳定提速。合并 f8ccba1a3dd4cffd59d257bf596e9e1e8e54e2a3，main CI47611209516 五Job实际成功（scope8/Common118/Linux79/macOS63/Windows134s），Common 15项各一次及35浏览器标记，原生15项均0、原生包/许可/漏洞及适用实挂通过；Windows archive30.504s/Go test37s。两轮分层成功，不宣称稳定提速。暂不继续扩大至整个 archive 或移除迁移/备份及文件系统测试，避免牺牲原生证据。服务端保护与手动候选权限边界不变。
+
+## 7. W03 有限并行配对裁决（2026-12-06）
+
+#195 HEAD 43ed29f550f58d8abb79b05c85576c984074f239 / CI47611746913 / Job145962765150 SUCCESS（203s）。实际同 Windows Runner、同编译测试二进制，临时仅为15项隔离测试加入可选择的t.Parallel，当前15项Common排除范围保持，三对交替串行/并发2：19014/19061、18802/19536、18867/20084ms；六次65顶级PASS/9 SKIP完全一致，实验组15项实际PAUSE。中位额外734.5ms（3.91%），三组无收益，未达预定≥2s且≥10%且三组均改善门槛，KEEP_SERIAL。普通CI47611746859成功，关闭不合并。可能有磁盘竞争，未独立证明原因；不扩大并发、不改变SQLite耐久性或原生覆盖。无前端产物构建与正式嵌入内容不同，保留两模式，尚无受控重复编译优化收益证据。
