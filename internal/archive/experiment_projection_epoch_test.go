@@ -88,6 +88,7 @@ func TestExperimentProjectionEpoch(t *testing.T) {
 	// REPLACE 会隐式删除旧行。即使新旧作用域不同，也不能漏掉旧发行。
 	ea,eb,ec=experimentReadEpoch(t,s.db,a),experimentReadEpoch(t,s.db,b),experimentReadEpoch(t,s.db,c)
 	exec("INSERT OR REPLACE INTO release_track(id,disc_id,number,title) VALUES(1000000,?,2,'replacement')",da)
+	ea,eb,ec=experimentReadEpoch(t,s.db,a),experimentReadEpoch(t,s.db,b),experimentReadEpoch(t,s.db,c)
 	exec("INSERT OR REPLACE INTO release_track(id,disc_id,number,title) VALUES(1000000,?,2,'replacement moved')",db)
 	if experimentReadEpoch(t,s.db,a).release<=ea.release||experimentReadEpoch(t,s.db,b).release<=eb.release||experimentReadEpoch(t,s.db,c)!=ec{t.Fatal("REPLACE失效错误")}
 	ea,eb=experimentReadEpoch(t,s.db,a),experimentReadEpoch(t,s.db,b)
