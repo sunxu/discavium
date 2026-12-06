@@ -1,0 +1,38 @@
+name: Independent downloaded delivery ZIP verification
+on:
+  push:
+    branches: [experiment/v030-delivery-verify]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: Rehearse against immutable previous published bytes
+        run: |
+          set -euxo pipefail
+          old=2a79f1e2986c7bc3309eb306e04e0306cb73e512
+          git fetch --depth=1 origin "$old"
+          mkdir "$RUNNER_TEMP/previous"
+          git show "$old:LICENSE" > "$RUNNER_TEMP/previous/LICENSE"
+          git show "$old:web/package-lock.json" > "$RUNNER_TEMP/previous/package-lock.json"
+          cd "$RUNNER_TEMP/previous"
+          base=https://github.com/sunxu/discavium/releases/download/v0.2.0-beta.2
+          for platform in darwin-arm64 linux-amd64 windows-amd64; do
+            file="discavium-$platform-v0.2.0-beta.2.zip"
+            curl --fail --location --retry 2 "$base/$file" -o "$file"
+          done
+          curl --fail --location --retry 2 "$base/SHA256SUMS.txt" -o SHA256SUMS.txt
+          echo '00502bdc748d9b6adb2665fc525204cfde48ad4d194beb6886c5eabaf47a1eb9  SHA256SUMS.txt' | sha256sum -c -
+          echo 'd97ba303afb806a01e8537d5764739fa71d6c429f01a80fff72a5cabe186061a  discavium-darwin-arm64-v0.2.0-beta.2.zip' | sha256sum -c -
+          echo 'b80dff49c19267f6432d5109521562d8242eb2793a4676b49fb64998efd799c8  discavium-linux-amd64-v0.2.0-beta.2.zip' | sha256sum -c -
+          echo '2bb1690cd745344d2453adb0635ac1024077be0c72893c7eea2dc32acdfe3ce3  discavium-windows-amd64-v0.2.0-beta.2.zip' | sha256sum -c -
+          python3 "$GITHUB_WORKSPACE/scripts/experiment-verify-delivery.py" --revision "$old" --go-version go1.25.14 --license LICENSE --lock package-lock.json --sums SHA256SUMS.txt discavium-*.zip | tee "$RUNNER_TEMP/verification.log"
+          test "$(grep -c '^DELIVERY_DOWNLOADED_ZIP_PASS ' "$RUNNER_TEMP/verification.log")" = 3
+          grep -q '^DELIVERY_THREE_PLATFORM_BYTES_PASS ' "$RUNNER_TEMP/verification.log"
