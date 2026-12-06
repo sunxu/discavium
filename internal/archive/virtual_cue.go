@@ -31,7 +31,7 @@ func validCUEDigest(s string) bool {
 	return err == nil && len(b) == 32
 }
 
-func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, start, end int64) (*virtualCUEEvidence, error) {
+func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, start, end int64, caches ...*virtualCUESourceCache) (*virtualCUEEvidence, error) {
 	var e virtualCUEEvidence
 	var archiveLink, cueVersion, audioVersion int64
 	var raw string
@@ -108,7 +108,7 @@ func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan,
 	}
 	// 当前目标标签可独立编辑，不用旧预览的目标结构阻止正常元数据编辑。
 	req.TargetDiscID = 0
-	frozen, err := readCUEPreviewSource(ctx, tx, req)
+	frozen, err := readVirtualCUESource(ctx, tx, req, caches...)
 	if err != nil {
 		return nil, ErrReleaseConflict
 	}

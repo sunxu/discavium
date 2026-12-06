@@ -349,17 +349,18 @@ func (s *Store) virtualPlanBatch(ctx context.Context, ids []int64) ([]virtualPla
 	defer tx.Rollback()
 	results := make([]virtualPlanResult, 0, len(ids))
 	var parents effectiveParents
+	var cueSources virtualCUESourceCache
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		plan, err := readVirtualTrackPlanWithParents(ctx, tx, id, &parents)
+		plan, err := readVirtualTrackPlanWithParents(ctx, tx, id, &parents, &cueSources)
 		if err != nil && virtualReason(err) == "" {
 			return nil, err
 		}
 		result := virtualPlanResult{plan: plan, err: err}
 		if err == nil {
-			result.htoa, err = readVirtualHTOA(ctx, tx, plan, s.virtualConfig.Naming)
+			result.htoa, err = readVirtualHTOA(ctx, tx, plan, s.virtualConfig.Naming, &cueSources)
 			if err != nil {
 				return nil, err
 			}
@@ -527,17 +528,18 @@ func (v *VirtualSnapshot) Validate(ctx context.Context) error {
 		return ErrReleaseConflict
 	}
 	var parents effectiveParents
+	var cueSources virtualCUESourceCache
 	for i, id := range ids {
 		if id != v.states[i].TrackID {
 			return ErrReleaseConflict
 		}
-		p, planErr := readVirtualTrackPlanWithParents(ctx, tx, id, &parents)
+		p, planErr := readVirtualTrackPlanWithParents(ctx, tx, id, &parents, &cueSources)
 		state, _, err := snapshotStateFor(id, p, planErr, v.store.virtualConfig.Naming)
 		if err != nil {
 			return err
 		}
 		if planErr == nil {
-			hidden, err := readVirtualHTOA(ctx, tx, p, v.store.virtualConfig.Naming)
+			hidden, err := readVirtualHTOA(ctx, tx, p, v.store.virtualConfig.Naming, &cueSources)
 			if err != nil {
 				return err
 			}

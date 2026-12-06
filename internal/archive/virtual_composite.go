@@ -29,7 +29,7 @@ type virtualCompositeEvidence struct {
 
 // 只核查固定分组，不写业务或现场数据。
 // anchor 必须为收据中的首个物理关系；所有物理区间按收据顺序逐项比对。
-func readVirtualCompositeEvidence(ctx context.Context, tx *sql.Tx, trackID, anchor int64) (*virtualCompositeEvidence, error) {
+func readVirtualCompositeEvidence(ctx context.Context, tx *sql.Tx, trackID, anchor int64, caches ...*virtualCUESourceCache) (*virtualCompositeEvidence, error) {
 	var e virtualCompositeEvidence
 	var archiveLink, cueVersion, audioVersion int64
 	var raw string
@@ -84,7 +84,7 @@ func readVirtualCompositeEvidence(ctx context.Context, tx *sql.Tx, trackID, anch
 		return nil, ErrReleaseConflict
 	}
 	req.TargetDiscID = 0
-	frozen, err := readCUEPreviewSource(ctx, tx, req)
+	frozen, err := readVirtualCUESource(ctx, tx, req, caches...)
 	if err != nil || q.CUEPath != frozen.cue.path {
 		return nil, ErrReleaseConflict
 	}
