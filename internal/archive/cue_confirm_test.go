@@ -74,6 +74,12 @@ func TestCUEConfirmRanges(t *testing.T) {
 	if _, e := s.ConfirmTrackAsset(ctx, tracks[0].ID, out.ArchiveReleaseLinkID, req.Audio.MemberID, req.Audio.VersionID); !errors.Is(e, ErrReleaseConflict) {
 		t.Fatal("旧全轨入口覆盖 CUE 关联", e)
 	}
+	third := int64(3)
+	other, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &third})
+	check(t, err)
+	if _, e := s.ConfirmTrackAsset(ctx, other.ID, out.ArchiveReleaseLinkID, req.Audio.MemberID, req.Audio.VersionID); !errors.Is(e, ErrReleaseConflict) {
+		t.Fatal("旧全轨入口接受同归属重叠来源", e)
+	}
 	retry, err := s.ConfirmCUE(ctx, input)
 	check(t, err)
 	if !reflect.DeepEqual(out, retry) {
@@ -114,7 +120,7 @@ func TestCUEConfirmRanges(t *testing.T) {
 			t.Fatal("原件变化", f.name)
 		}
 	}
-	t.Log("CUE_CONFIRM_RANGES_PASS tracks=2 exact_ranges=true stale_target=true rollback=true idempotent=true history=true legacy_full_rejected=true restart=true metadata_unchanged=true source_unchanged=true")
+	t.Log("CUE_CONFIRM_RANGES_PASS tracks=2 exact_ranges=true stale_target=true rollback=true idempotent=true history=true legacy_full_rejected=true overlapping_full_rejected=true restart=true metadata_unchanged=true source_unchanged=true")
 }
 
 func TestCUEConfirmStaleBytes(t *testing.T) {

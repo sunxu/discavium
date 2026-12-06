@@ -183,7 +183,7 @@ func (s *Store) ConfirmTrackAsset(ctx context.Context, trackID, archiveLinkID, m
 func confirmTrackAssetTx(ctx context.Context, tx *sql.Tx, trackID, archiveLinkID, memberID, versionID int64) (int64, error) {
 	// 已确认的 CUE 区间不能被旧全轨入口静默补成另一活动关联。
 	var confirmedRange bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM track_asset_link l JOIN cue_confirmation_track c ON c.track_asset_link_id=l.id WHERE l.track_id=? AND l.ended_at IS NULL)", trackID).Scan(&confirmedRange); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM track_asset_link l JOIN cue_confirmation_track c ON c.track_asset_link_id=l.id JOIN audio_asset a ON a.id=l.asset_id WHERE l.ended_at IS NULL AND (l.track_id=? OR (l.archive_release_link_id=? AND a.content_version_id=?)))", trackID, archiveLinkID, versionID).Scan(&confirmedRange); err != nil {
 		return 0, err
 	}
 	if confirmedRange {
