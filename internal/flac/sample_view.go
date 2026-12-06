@@ -211,6 +211,62 @@ func SingleSourceViewBudgetHint(idx *FrameIndex, spans []cue.Span, comments []st
 	return base + silenceRuns*512 + 4*18*4096, nil
 }
 
+// CompositeViewBudgetHint 为多物理区间提供有限逻辑布局预留。
+// 共享索引及封面正文由调用方单独记账；不包含临时解码 PCM 或 RSS。
+// 保留原单源预算路径，复合区间按各边界、静音 run 和一次元数据/seek 计算。
+func CompositeViewBudgetHint(sources []IndexedSource, spans []cue.Span, comments []string, cover *PreparedCover) (int64, error) {
+	if len(sources) == 0 || len(sources) > maxSampleViewSources || len(spans) == 0 || len(spans) > maxSampleViewSpans || sources[0].Index == nil || len(comments) > 65536 {
+		return 0, ErrSampleViewBudget
+	}
+	format := sources[0].Index.format
+	if !supportedFrameFormat(format) {
+		return 0, ErrSampleViewBudget
+	}
+	for _, src := range sources {
+		if src.Index == nil || src.Reader == nil || src.Index.format != format || src.Index.total <= 0 || len(src.Index.frames) == 0 || len(src.Index.prefix) != len(src.Index.frames)+1 {
+			return 0, ErrSampleViewBudget
+		}
+	}
+	var total, boundary, silenceRuns, physical int64
+	for _, sp := range spans {
+		if sp.Start < 0 || sp.End <= sp.Start || sp.End-sp.Start >= 1<<36-total || sp.Source < -1 || sp.Source >= len(sources) {
+			return 0, ErrSampleViewBudget
+		}
+		n := sp.End - sp.Start
+		total += n
+		if sp.Source == -1 {
+			if sp.Start != 0 {
+				return 0, ErrSampleViewBudget
+			}
+			silenceRuns += (n + 4095) / 4096
+		} else {
+			if sp.End > sources[sp.Source].Index.total {
+				return 0, ErrSampleViewBudget
+			}
+			physical++
+			boundary += min(n, 2*int64(maxFrameSamples+15))
+		}
+	}
+	// 预留物理边界、复用 run、短块合并和静音常量帧的空间。
+	// 保守拒绝明显超出既有 run 上限的复合输入，不提高上限。
+	if physical < 2 || silenceRuns+8*physical > maxSampleViewRuns {
+		return 0, ErrSampleViewBudget
+	}
+	metadata := int64(8 + len("Discavium"))
+	for _, tag := range comments {
+		metadata += 4 + int64(len(tag))
+		if metadata > 0xffffff {
+			return 0, ErrSampleViewBudget
+		}
+	}
+	descriptor := int64(0)
+	if cover != nil {
+		descriptor = int64(len(cover.descriptor))
+	}
+	points := min(int64(4096), (total-1)/int64(format.rate)+1)
+	return (64 << 10) + 4*(boundary*6+metadata+18*points+descriptor) + 512*(silenceRuns+8*physical), nil
+}
+
 // NewSampleView 直接接收已确认的采样区间，不解析文件路径。
 // budget 是该布局的保留逻辑字节上限；临时工作区由调用方另行预留。
 func NewSampleView(ctx context.Context, sources []IndexedSource, spans []cue.Span, comments []string, cover *PreparedCover, budget int64) (*SampleView, error) {
