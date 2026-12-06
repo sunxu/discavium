@@ -1,0 +1,28 @@
+name: V303 incremental projection probe
+on:
+  push:
+    branches: [experiment/v030-projection-incremental]
+permissions:
+  contents: read
+jobs:
+  incremental:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: '1000'
+      DISCAVIUM_TEST_PROJECTION_STORAGE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Actual store incremental probe
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestCUECompositeCapacity$' | tee "$RUNNER_TEMP/incremental.log"
+          test "$(grep -c 'PROJECTION_INCREMENTAL_PROBE_PASS releases=' "$RUNNER_TEMP/incremental.log")" = 2
