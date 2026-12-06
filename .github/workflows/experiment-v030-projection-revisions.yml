@@ -1,0 +1,26 @@
+name: Projection transactional revision experiment
+on:
+  push:
+    branches: [experiment/v030-projection-revisions]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Transactional invalidation and coverage
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 3m ./internal/archive -run '^TestExperimentProjectionRevision$' | tee "$RUNNER_TEMP/revision.log"
+          grep -q PROJECTION_REVISION_EXPERIMENT_PASS "$RUNNER_TEMP/revision.log"
