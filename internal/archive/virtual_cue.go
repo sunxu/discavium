@@ -152,6 +152,11 @@ func (v *virtualResources) buildCUESampleView(ctx context.Context, source *verif
 	if err != nil {
 		return nil, nil, err
 	}
+	return v.buildReservedSampleView(ctx, []flac.IndexedSource{{Index: idx, Reader: source.file}}, spans, comments, cover, hint)
+}
+
+// 单源与复合源使用同一布局预算预留及失败回收，不新增资源池。
+func (v *virtualResources) buildReservedSampleView(ctx context.Context, sources []flac.IndexedSource, spans []cue.Span, comments []string, cover *flac.PreparedCover, hint int64) (*flac.SampleView, func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -165,7 +170,7 @@ func (v *virtualResources) buildCUESampleView(ctx context.Context, source *verif
 	}
 	v.headerBytes += budget
 	v.mu.Unlock()
-	view, err := flac.NewSampleView(ctx, []flac.IndexedSource{{Index: idx, Reader: source.file}}, spans, comments, cover, budget)
+	view, err := flac.NewSampleView(ctx, sources, spans, comments, cover, budget)
 	v.mu.Lock()
 	v.headerBytes -= budget
 	if err != nil {

@@ -43,6 +43,7 @@ type virtualResources struct {
 	imageBytes                int64
 	headerBytes               int64
 	active                    int
+	activeSources             int
 	tick                      uint64
 	maxImages                 int64
 	maxHeaders                int64
@@ -79,6 +80,12 @@ func (v *virtualResources) evictIdle(need int64) bool {
 // 共享图片只保存一份正文，活跃引用禁止逐出。小前缀/句柄按打开对象记账；
 // 失败或 Close 释放预留，未打开音轨不生成完整头。
 func (v *virtualResources) reserve(ctx context.Context, s *Store, entry frozenVirtualTrack) (*flac.PreparedCover, func(), error) {
+	return v.reserveSources(ctx, s, entry, 1)
+}
+
+// 复合轨按实际持有的物理源数量预留，不扩大既有 MaxHandles。
+// ActiveHandles 保持打开虚拟对象计数，物理源额度内部独立记账。
+func (v *virtualResources) reserveSources(ctx context.Context, s *Store, entry frozenVirtualTrack, sources int) (*flac.PreparedCover, func(), error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -88,7 +95,7 @@ func (v *virtualResources) reserve(ctx context.Context, s *Store, entry frozenVi
 	if entry.cover != nil {
 		header -= entry.cover.ByteLength
 	}
-	if header <= 0 || v.active >= v.maxHandles {
+	if header <= 0 || sources <= 0 || v.active >= v.maxHandles || sources > v.maxHandles-v.activeSources {
 		return nil, nil, ErrVirtualResourceLimit
 	}
 	// 索引与布局共享原有头部预算；空闲索引可逐出，活跃引用不可。
@@ -123,6 +130,7 @@ func (v *virtualResources) reserve(ctx context.Context, s *Store, entry frozenVi
 		image.used, image.refs = v.tick, image.refs+1
 	}
 	v.active++
+	v.activeSources += sources
 	v.headerBytes += header
 	var once sync.Once
 	release := func() {
@@ -130,6 +138,7 @@ func (v *virtualResources) reserve(ctx context.Context, s *Store, entry frozenVi
 			v.mu.Lock()
 			defer v.mu.Unlock()
 			v.active--
+			v.activeSources -= sources
 			v.headerBytes -= header
 			if image != nil {
 				image.refs--
