@@ -181,6 +181,21 @@ func (s *Store) ConfirmTrackAsset(ctx context.Context, trackID, archiveLinkID, m
 
 // 在同一短事务内读取固定版本并复用原关联校验及资产写入。
 func confirmTrackAssetTx(ctx context.Context, tx *sql.Tx, trackID, archiveLinkID, memberID, versionID int64) (int64, error) {
+	// 已确认的 CUE 区间不能被旧全轨入口静默补成另一活动关联。
+	var confirmedRange bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM track_asset_link l JOIN cue_confirmation_track c ON c.track_asset_link_id=l.id JOIN audio_asset a ON a.id=l.asset_id WHERE l.ended_at IS NULL AND (l.track_id=? OR (l.archive_release_link_id=? AND a.content_version_id=?)))", trackID, archiveLinkID, versionID).Scan(&confirmedRange); err != nil {
+		return 0, err
+	}
+	if confirmedRange {
+		return 0, ErrReleaseConflict
+	}
+	return confirmTrackAssetRangeTx(ctx, tx, trackID, archiveLinkID, memberID, versionID, nil)
+}
+
+// 已审核 CUE 确认才提供区间；旧入口 nil 保持全轨语义。
+type assetSampleRange struct{ start, end int64 }
+
+func confirmTrackAssetRangeTx(ctx context.Context, tx *sql.Tx, trackID, archiveLinkID, memberID, versionID int64, span *assetSampleRange) (int64, error) {
 	if trackID <= 0 || archiveLinkID <= 0 || memberID <= 0 || versionID <= 0 {
 		return 0, ErrInvalidReleaseData
 	}
@@ -191,7 +206,13 @@ func confirmTrackAssetTx(ctx context.Context, tx *sql.Tx, trackID, archiveLinkID
 	if v.Format != "flac" || v.ParseState != "metadata_parsed" || v.Metadata == nil || v.Metadata.TotalSamples == 0 || v.Metadata.TotalSamples > uint64(1<<63-1) {
 		return 0, ErrInvalidReleaseData
 	}
-	end := int64(v.Metadata.TotalSamples)
+	start, end := int64(0), int64(v.Metadata.TotalSamples)
+	if span != nil {
+		if span.start < 0 || span.end <= span.start || span.end > end {
+			return 0, ErrInvalidReleaseData
+		}
+		start, end = span.start, span.end
+	}
 	// 精确绑定人工确认的档案关系、成员和版本，不接受跨发行版复用。
 	var allowed bool
 	query := `SELECT EXISTS(SELECT 1 FROM archive_release_link a
@@ -207,12 +228,12 @@ func confirmTrackAssetTx(ctx context.Context, tx *sql.Tx, trackID, archiveLinkID
 	if !allowed {
 		return 0, ErrReleaseConflict
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO audio_asset(content_version_id,start_frame,end_frame) VALUES(?,0,?) ON CONFLICT(content_version_id,start_frame,end_frame) DO NOTHING", versionID, end)
+	_, err = tx.ExecContext(ctx, "INSERT INTO audio_asset(content_version_id,start_frame,end_frame) VALUES(?,?,?) ON CONFLICT(content_version_id,start_frame,end_frame) DO NOTHING", versionID, start, end)
 	if err != nil {
 		return 0, err
 	}
 	var assetID int64
-	if err = tx.QueryRowContext(ctx, "SELECT id FROM audio_asset WHERE content_version_id=? AND start_frame=0 AND end_frame=?", versionID, end).Scan(&assetID); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT id FROM audio_asset WHERE content_version_id=? AND start_frame=? AND end_frame=?", versionID, start, end).Scan(&assetID); err != nil {
 		return 0, err
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO track_asset_link(track_id,asset_id,archive_release_link_id,archive_member_id,confirmed_at) VALUES(?,?,?,?,?) ON CONFLICT(track_id,asset_id,archive_release_link_id,archive_member_id) WHERE ended_at IS NULL DO NOTHING", trackID, assetID, archiveLinkID, memberID, associationStamp())

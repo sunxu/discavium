@@ -16,7 +16,7 @@ import (
 	"github.com/sunxu/discavium/internal/flac"
 )
 
-const cuePreviewRuleVersion = 2
+const cuePreviewRuleVersion = 3
 const cuePreviewMaxBytes = 1 << 20
 
 // CUEBinding 必须由调用者明确选择现有档案成员、当前登记位置和固定版本。
@@ -27,6 +27,7 @@ type CUEBinding struct {
 }
 
 type CUEPreviewRequest struct {
+	TargetDiscID  int64        `json:"target_disc_id,omitempty"`
 	ArchiveID     int64        `json:"archive_id"`
 	CUE           CUEBinding   `json:"cue"`
 	Audio         CUEBinding   `json:"audio"`
@@ -44,6 +45,7 @@ type CUETrackPreview struct {
 }
 
 type CUEPreview struct {
+	Target              *CUETarget        `json:"target,omitempty"`
 	Request             CUEPreviewRequest `json:"request"`
 	DecodedEncoding     cue.Encoding      `json:"decoded_encoding"`
 	CUEPath             string            `json:"cue_path"`
@@ -59,6 +61,7 @@ type CUEPreview struct {
 }
 
 type cuePreviewSource struct {
+	target     *CUETarget
 	cue, audio verifySource
 	detail     VersionDetail
 }
@@ -105,6 +108,12 @@ func readCUEPreviewSource(ctx context.Context, tx *sql.Tx, req CUEPreviewRequest
 		return out, ErrInvalidReleaseData
 	}
 	out.detail = detail
+	if req.TargetDiscID != 0 {
+		out.target, err = readCUETarget(ctx, tx, req.TargetDiscID)
+		if err != nil {
+			return cuePreviewSource{}, err
+		}
+	}
 	return out, nil
 }
 
@@ -141,10 +150,10 @@ func (s *Store) PreviewCUE(ctx context.Context, req CUEPreviewRequest) (CUEPrevi
 	default:
 		return CUEPreview{}, ErrVirtualPreparationBusy
 	}
-	return s.previewCUE(ctx, req)
+	return s.previewCUE(ctx, req, nil)
 }
 
-func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest) (CUEPreview, error) {
+func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply func(CUEPreview, cuePreviewSource, *verifiedObservation, *verifiedObservation) error) (CUEPreview, error) {
 	frozen, err := s.cuePreviewSource(ctx, req)
 	if err != nil {
 		return CUEPreview{}, err
@@ -194,7 +203,7 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest) (CUEPrevi
 		return CUEPreview{}, ErrReleaseConflict
 	}
 	cDigest, fDigest := sha256.Sum256(data), idx.FrameEvidence()
-	out := CUEPreview{Request: req, DecodedEncoding: actualEncoding, CUEPath: frozen.cue.path, AudioPath: frozen.audio.path, CUESHA256: hex.EncodeToString(cDigest[:]), FrameEvidenceSHA256: hex.EncodeToString(fDigest[:]), Rate: int(m.SampleRate), Bits: int(m.BitsPerSample), Hidden: plan.Hidden, Indexes: plan.Indexes}
+	out := CUEPreview{Target: frozen.target, Request: req, DecodedEncoding: actualEncoding, CUEPath: frozen.cue.path, AudioPath: frozen.audio.path, CUESHA256: hex.EncodeToString(cDigest[:]), FrameEvidenceSHA256: hex.EncodeToString(fDigest[:]), Rate: int(m.SampleRate), Bits: int(m.BitsPerSample), Hidden: plan.Hidden, Indexes: plan.Indexes}
 	for _, track := range plan.Tracks {
 		p := CUETrackPreview{Number: track.Number, Spans: track.Spans, Samples: track.Samples}
 		switch {
@@ -228,5 +237,10 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest) (CUEPrevi
 	}
 	digest := sha256.Sum256(token)
 	out.Token = hex.EncodeToString(digest[:])
+	if apply != nil {
+		if err := apply(out, frozen, c, a); err != nil {
+			return CUEPreview{}, err
+		}
+	}
 	return out, nil
 }
