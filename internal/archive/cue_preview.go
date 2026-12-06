@@ -59,7 +59,7 @@ func cuePhysicalSpan(track CUETrackPreview) (cue.Span, bool) {
 		if span.Start < 0 || span.End <= span.Start || span.End-span.Start >= 1<<36-total {
 			return cue.Span{}, false
 		}
-		total += span.End-span.Start
+		total += span.End - span.Start
 		switch {
 		case span.Source == -1:
 			if span.Start != 0 {

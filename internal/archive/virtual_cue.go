@@ -22,8 +22,8 @@ type virtualCUEEvidence struct {
 	CUESHA256, FrameSHA256 string
 	Encoding               cue.Encoding
 	// 仅含声明静音时才额外冻结输出区间，旧单物理依赖保持不变。
-	Spans []cue.Span `json:",omitempty"`
-	observed               verifySource
+	Spans    []cue.Span `json:",omitempty"`
+	observed verifySource
 }
 
 func validCUEDigest(s string) bool {
