@@ -1,0 +1,35 @@
+name: CUE Unicode fixed source check
+on:
+  push:
+    branches: [experiment/v030-cue-unicode-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 54ec0e716e78129f78fc7b0e188ac8bec08f8118
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+      - name: 验证编码与授权预览
+        shell: bash
+        run: |
+          set -euo pipefail
+          gofmt -w internal/cue/encoding.go internal/cue/encoding_test.go internal/archive/cue_preview.go internal/archive/cue_preview_test.go
+          for path in internal/cue/encoding.go internal/cue/encoding_test.go internal/archive/cue_preview.go internal/archive/cue_preview_test.go; do
+            echo "UNICODE_FORMAT_FILE=$path"
+            sha256sum "$path"
+            base64 -w 76 "$path"
+            echo "UNICODE_FORMAT_END"
+          done
+          git diff --check
+          go test -mod=readonly -count=1 -v ./internal/cue
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestCUEPreviewAuthorizedSource$'
+          go vet -mod=readonly ./internal/cue ./internal/archive
