@@ -281,6 +281,14 @@ func (s *Store) ReleaseBatchReceipt(ctx context.Context, id int64) (ReleaseBatch
 	return out, tx.Commit()
 }
 
+// 仅暴露安全的内部发行ID；不将SQL、路径或原始数据泄漏到HTTP。
+type ReleaseBatchRestoreConflict struct {
+	ReleaseID int64
+}
+
+func (e *ReleaseBatchRestoreConflict) Error() string { return "跨发行批次恢复冲突" }
+func (e *ReleaseBatchRestoreConflict) Unwrap() error { return ErrReleaseConflict }
+
 // 复用已有父级恢复事务；任一成员后改均使整个恢复回滚。
 // 子批次只能通过外层集合恢复，不允许部分恢复破坏确认范围。
 func (s *Store) RestoreReleaseBatch(ctx context.Context, id int64) (ReleaseBatchReceipt, error) {
@@ -306,6 +314,9 @@ func (s *Store) RestoreReleaseBatch(ctx context.Context, id int64) (ReleaseBatch
 			return out, ErrReleaseConflict
 		}
 		if err := restoreParentBatchTx(ctx, tx, member); err != nil {
+			if errors.Is(err, ErrReleaseConflict) || errors.Is(err, ErrInvalidReleaseData) || errors.Is(err, sql.ErrNoRows) {
+				return out, &ReleaseBatchRestoreConflict{ReleaseID: member.ReleaseID}
+			}
 			return out, err
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE metadata_batch SET restored_at=? WHERE id=? AND release_id=? AND restored_at IS NULL", stamp, member.ID, member.ReleaseID); err != nil {

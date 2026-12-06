@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/sunxu/discavium/internal/archive"
@@ -71,6 +73,11 @@ func registerReleaseBatchRoutes(mux *http.ServeMux, s *archive.Store) {
 		}
 		out, err := s.RestoreReleaseBatch(r.Context(), id)
 		if err != nil {
+			var conflict *archive.ReleaseBatchRestoreConflict
+			if errors.As(err, &conflict) {
+				http.Error(w, fmt.Sprintf("发行版 #%d 已有后续编辑或影响范围不再有效；整批未恢复，请查看该成员的字段与历史", conflict.ReleaseID), http.StatusConflict)
+				return
+			}
 			managementError(w, err)
 			return
 		}
