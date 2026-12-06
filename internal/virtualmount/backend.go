@@ -59,10 +59,7 @@ func (b *PlatformBackend) Start(ctx context.Context, path string, snapshot Snaps
 	if err = b.store.CheckReservedVirtualMount(ctx, path); err != nil {
 		return nil, errors.Join(ErrUncertain, err)
 	}
-	ttl := time.Second
-	// FUSE root must expose a nonzero stable inode for the scanner's
-	// mounted-device identity check; do not weaken source-path guards.
-	options := &fs.Options{MountOptions: fuse.MountOptions{Name: "discavium", FsName: "Discavium", Options: []string{"ro"}}, EntryTimeout: &ttl, AttrTimeout: &ttl, RootStableAttr: &fs.StableAttr{Ino: 1}}
+	options := virtualMountOptions()
 	wait, stop, err := mountPlatform(path, root, options)
 	if err != nil {
 		root.tree.closeHandles()
@@ -78,4 +75,17 @@ func (b *PlatformBackend) Start(ctx context.Context, path string, snapshot Snaps
 		close(s.done)
 	}()
 	return s, nil
+}
+
+// 只读快照在单次挂载内的节点数量远小于32位。根使用1，其余从2顺序分配。
+// 避免旧播放器把高位自动 inode 截为32位后误判目录递归；不改变快照身份。
+func virtualMountOptions() *fs.Options {
+	ttl := time.Second
+	return &fs.Options{
+		MountOptions:      fuse.MountOptions{Name: "discavium", FsName: "Discavium", Options: []string{"ro"}},
+		EntryTimeout:      &ttl,
+		AttrTimeout:       &ttl,
+		RootStableAttr:    &fs.StableAttr{Ino: 1},
+		FirstAutomaticIno: 2,
+	}
 }
