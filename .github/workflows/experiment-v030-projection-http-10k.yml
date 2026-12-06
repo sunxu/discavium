@@ -1,0 +1,39 @@
+name: V303 actual HTTP FUSE 10000 projection acceptance
+on:
+  push:
+    branches: [experiment/v030-projection-http-10k]
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_REAL_CAPACITY: '10000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Independent decoder and actual FUSE
+        run: sudo apt-get update && sudo apt-get install -y flac fuse3
+      - name: Actual 10000 independent-source HTTP capacity
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 55m ./cmd/discavium -run '^TestRealMountCapacity$' | tee "$RUNNER_TEMP/projection-http-10k.log"
+          grep -q 'PROJECTION_HTTP_COLD_PASS tracks=10000 ' "$RUNNER_TEMP/projection-http-10k.log"
+          grep -q 'PROJECTION_HTTP_WARM_PASS tracks=10000 ' "$RUNNER_TEMP/projection-http-10k.log"
+          grep -q 'PROJECTION_HTTP_UNCHANGED_PASS tracks=10000 ' "$RUNNER_TEMP/projection-http-10k.log"
+          grep -q 'C3_REAL_MOUNT_PASS os=linux mode=10000 tracks=10000 ' "$RUNNER_TEMP/projection-http-10k.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: projection-http-10k-log
+          path: ${{ runner.temp }}/projection-http-10k.log
+          retention-days: 7
+          if-no-files-found: warn

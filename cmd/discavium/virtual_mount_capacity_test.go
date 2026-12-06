@@ -36,10 +36,12 @@ func TestRealMountCapacity(t *testing.T) {
 	case "":
 		t.Skip("显式启用真实挂载容量验收")
 	case "smoke":
+	case "10000":
+		count = 10000
 	case "100000":
 		count = 100000
 	default:
-		t.Fatal("容量验收只允许 smoke 或 100000")
+		t.Fatal("容量验收只允许 smoke、10000 或 100000")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Minute)
 	defer cancel()
