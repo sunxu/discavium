@@ -394,6 +394,11 @@ func (s *Store) prepareVirtualSnapshot(ctx context.Context, releaseIDs []int64, 
 	default:
 		return nil, ErrVirtualPreparationBusy
 	}
+	return s.prepareVirtualSnapshotLocked(ctx, releaseIDs, maxReleases, maxTracks)
+}
+
+// 调用者持有唯一 prepareSlot；增量准备复用同一冷路径及安全门槛。
+func (s *Store) prepareVirtualSnapshotLocked(ctx context.Context, releaseIDs []int64, maxReleases, maxTracks int) (*VirtualSnapshot, error) {
 	releases, err := normalizeVirtualReleases(releaseIDs, maxReleases)
 	if err != nil {
 		return nil, err

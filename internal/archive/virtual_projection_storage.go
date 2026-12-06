@@ -142,6 +142,11 @@ func snapshotProjectionRecords(v *VirtualSnapshot) ([]projectionRecord, error) {
 	if len(v.releaseIDs) != 1 {
 		return nil, ErrInvalidReleaseData
 	}
+	return projectionRecordsForSnapshot(v)
+}
+
+// 批量冷准备仍按原发行版顺序冻结，调用方必须按完整集合拆分后原子写入。
+func projectionRecordsForSnapshot(v *VirtualSnapshot) ([]projectionRecord, error) {
 	records := make([]projectionRecord, len(v.states))
 	byTrack := make(map[int64]*projectionRecord, len(records))
 	for i, state := range v.states {
