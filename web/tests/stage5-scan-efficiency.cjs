@@ -92,6 +92,7 @@ async function scenario(browser, mode, count) {
     const single=card(page,"存储状态");
     const batch=card(page,"多根顺序扫描");
     const targets=roots.slice(0,count);
+    const completedRow=root=>batch.getByRole("row").filter({has:page.getByRole("cell",{name:root,exact:true})}).filter({has:page.getByRole("cell",{name:"完成",exact:true})});
     if(mode==="old"){
       for(const root of targets){
         await fill(single.getByLabel("授权根绝对路径"),root,1);
@@ -105,7 +106,7 @@ async function scenario(browser, mode, count) {
     }else{
       await fill(batch.getByLabel("新增授权根（每行一个绝对路径）"),targets.join("\n"),count);
       await confirmed(button(batch,"确认多根顺序扫描"),targets);
-      for(const root of targets) await batch.getByRole("row").filter({hasText:root}).getByText("完成",{exact:true}).waitFor();
+      for(const root of targets) await completedRow(root).waitFor();
       await batch.getByLabel("新增授权根（每行一个绝对路径）").evaluate(el=>el.value);
     }
     const registered=await api("/storages");
@@ -127,7 +128,7 @@ async function scenario(browser, mode, count) {
       for(const id of ids) await check(batch.getByLabel("批量扫描存储 #"+id,{exact:true}));
       await confirmed(button(batch,"确认多根顺序扫描"),targets);
       for(const root of targets){
-        const row=batch.getByRole("row").filter({hasText:root});
+        const row=completedRow(root);
         await row.getByText("完成",{exact:true}).waitFor();
         // 等待第二次扫描的实际任务和未变化计数，避免匹配第一次结果。
         await row.locator("td").nth(4).getByText("1",{exact:true}).waitFor();
