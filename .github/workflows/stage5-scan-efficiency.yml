@@ -1,0 +1,52 @@
+name: Stage 5 finite N01 multi-root browser efficiency
+on:
+  pull_request:
+    paths:
+      - 'web/tests/stage5-scan-efficiency.cjs'
+      - '.github/workflows/stage5-scan-efficiency.yml'
+permissions:
+  contents: read
+jobs:
+  efficiency:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_WEB: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: current
+      - uses: actions/checkout@v4
+        with:
+          path: previous
+          ref: 9238c65c52a2601291ba15ef7063a19131fe8842
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: true
+          cache-dependency-path: |
+            current/go.sum
+            previous/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            current/web/package-lock.json
+            previous/web/package-lock.json
+      - name: 固定首版和新版实际构建及相同目标浏览器对照
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git -C previous rev-parse HEAD)" = 9238c65c52a2601291ba15ef7063a19131fe8842
+          git -C current rev-parse HEAD
+          node --check current/web/tests/stage5-scan-efficiency.cjs
+          for version in previous current; do
+            (cd "$version/web" && npm ci && git diff --exit-code -- package-lock.json && npm run build)
+            (cd "$version" && go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium-$version" ./cmd/discavium)
+          done
+          npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
+          node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium
+          NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" node current/web/tests/stage5-scan-efficiency.cjs "$RUNNER_TEMP/discavium-previous" "$RUNNER_TEMP/discavium-current"
