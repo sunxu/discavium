@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: fadc690dbfdbf4971807ce7c8e741dd572db0d0b
+          ref: 2bc0da0c9da3a463a34d4da2d97d23aa3a4ec238
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.11'
@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gofmt -w internal/archive/cue_preview.go internal/archive/cue_confirm.go internal/archive/virtual_cue.go internal/archive/cue_multi_file_test.go
+          test -z "$(gofmt -l internal/archive/cue_preview.go internal/archive/cue_confirm.go internal/archive/virtual_cue.go internal/archive/cue_multi_file_test.go)"
           for p in internal/archive/cue_preview.go internal/archive/cue_confirm.go internal/archive/virtual_cue.go internal/archive/cue_multi_file_test.go; do
             echo "MULTIFILE_FORMAT_FILE=$p"
             sha256sum "$p"
