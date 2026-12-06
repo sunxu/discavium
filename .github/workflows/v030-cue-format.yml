@@ -1,0 +1,37 @@
+name: v0.3.0 CUE fixed source check
+on:
+  push:
+    branches: [experiment/v030-cue-format]
+permissions:
+  contents: read
+jobs:
+  cue-format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 24358fb750cc4bd5c411b7e7d62eb637e97e8b81
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: 固定源码格式与定向测试
+        shell: bash
+        run: |
+          set -euo pipefail
+          go version
+          gofmt -w internal/cue
+          for path in internal/cue/plan.go internal/cue/plan_test.go; do
+            echo "CUE_FORMAT_FILE=$path"
+            sha256sum "$path"
+            base64 -w 76 "$path"
+            echo "CUE_FORMAT_END"
+          done
+          git diff --check
+          go test -mod=readonly -count=1 -v ./internal/cue
+          go vet -mod=readonly ./internal/cue
+          go test -mod=readonly -run '^$' -fuzz '^FuzzBuildPlan$' -fuzztime=5s -parallel=2 ./internal/cue
