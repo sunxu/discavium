@@ -2,9 +2,7 @@ package archive
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -67,44 +65,20 @@ func TestCUEMultiplePhysicalFiles(t *testing.T) {
 	req := CUEPreviewRequest{ArchiveID: g.ID, TargetDiscID: d.ID, CUE: bind["album.cue"], Audio: bind["A.flac"], AdditionalAudio: []CUEBinding{bind["B.flac"]}, Mode: cue.AppendGap}
 	p, err := s.PreviewCUE(ctx, req)
 	check(t, err)
-	if len(p.Tracks) != 2 || p.Tracks[0].Confirmable || !p.Tracks[1].Confirmable || len(p.Tracks[0].Spans) != 2 || p.Tracks[0].Samples != 2352 || p.Tracks[1].Spans[0] != (cue.Span{Source: 1, Start: 588, End: 1764}) || len(p.AdditionalEvidence) != 1 || p.AdditionalEvidence[0].Path != "B.flac" {
+	if len(p.Tracks) != 2 || !p.Tracks[0].Confirmable || !p.Tracks[1].Confirmable || len(p.Tracks[0].Spans) != 2 || p.Tracks[0].Samples != 2352 || p.Tracks[1].Spans[0] != (cue.Span{Source: 1, Start: 588, End: 1764}) || len(p.AdditionalEvidence) != 1 || p.AdditionalEvidence[0].Path != "B.flac" {
 		t.Fatal("复合区间证据不符", p)
 	}
 	input := ReviewedCUE{RequestKey: "multi-file-confirm-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: mappings}
-	if _, err = s.ConfirmCUE(ctx, input); !errors.Is(err, ErrReleaseConflict) {
-		t.Fatal("复合区间不得冒充单源资产", err)
+	badInput := input
+	badInput.Mappings = []CUETrackMapping{mappings[0], {2, mappings[1].TrackID + 100000}}
+	if _, err = s.ConfirmCUE(ctx, badInput); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("错误复合映射未拒绝", err)
 	}
 	var count int
 	check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM track_asset_link").Scan(&count))
 	if count != 0 {
 		t.Fatal("复合区间拒绝后发生写入")
 	}
-	// 隔离事务构造与真实预览匹配的未来复合收据，验证组证据；最终回滚。
-	// 公共确认仍保持关闭，原有单物理测试随后照常执行。
-	func() {
-		tx, err := s.db.BeginTx(ctx, nil)
-		check(t, err)
-		defer tx.Rollback()
-		links, q := insertCompositeReadFixture(t, tx, req, r.ID, mappings[0], p)
-		e, err := readVirtualCompositeEvidence(ctx, tx, mappings[0].TrackID, links[0])
-		check(t, err)
-		if len(e.Parts) != 2 || !reflect.DeepEqual(e.Spans, q.Tracks[0].Spans) || e.Parts[1].Ref.VersionID != req.AdditionalAudio[0].VersionID {
-			t.Fatal("复合证据不符", e)
-		}
-		_, err = tx.ExecContext(ctx, "UPDATE cue_confirmation_track SET physical_position=2 WHERE track_asset_link_id=?", links[1])
-		check(t, err)
-		if _, err := readVirtualCompositeEvidence(ctx, tx, mappings[0].TrackID, links[0]); !errors.Is(err, ErrReleaseConflict) {
-			t.Fatal("错误顺序未拒绝", err)
-		}
-		_, err = tx.ExecContext(ctx, "UPDATE cue_confirmation_track SET physical_position=1 WHERE track_asset_link_id=?", links[1])
-		check(t, err)
-		_, err = tx.ExecContext(ctx, "UPDATE track_asset_link SET ended_at='ended' WHERE id=?", links[1])
-		check(t, err)
-		if _, err := readVirtualCompositeEvidence(ctx, tx, mappings[0].TrackID, links[0]); !errors.Is(err, ErrVirtualSourceAmbiguous) {
-			t.Fatal("半组未拒绝", err)
-		}
-		t.Log("CUE_COMPOSITE_EVIDENCE_PASS ordered=true fixed_versions=true partial_rejected=true wrong_position_rejected=true public_confirm_closed=true")
-	}()
 	bad := req
 	bad.AdditionalAudio = nil
 	if _, err = s.PreviewCUE(ctx, bad); err == nil {
@@ -192,6 +166,7 @@ func TestCUEMultiplePhysicalFiles(t *testing.T) {
 			t.Fatal("虚拟采样数不符")
 		}
 	}
+	testCompositeSnapshot(t, s, req, root)
 	for name, want := range original {
 		got, err := os.ReadFile(filepath.Join(root, name))
 		check(t, err)
@@ -199,39 +174,7 @@ func TestCUEMultiplePhysicalFiles(t *testing.T) {
 			t.Fatal("原件被修改", name)
 		}
 	}
-	testCompositeSnapshot(t, s, req, root)
-	t.Log("CUE_MULTI_FILE_PHYSICAL_PASS files=2 tracks=2 composite_rejected=true binding_order=true stale_second_source=true idempotent=true restart=true snapshot=true source_unchanged=true")
-}
-
-// 只在隔离测试库建立与真实预览一致的复合关系；公共确认仍拒绝复合。
-func insertCompositeReadFixture(t *testing.T, tx *sql.Tx, req CUEPreviewRequest, releaseID int64, mapping CUETrackMapping, p CUEPreview) ([]int64, CUEPreview) {
-	t.Helper()
-	ctx := t.Context()
-	ar, err := confirmArchiveReleaseTx(ctx, tx, req.ArchiveID, releaseID, "partial")
-	check(t, err)
-	q := p
-	q.Tracks = append([]CUETrackPreview(nil), p.Tracks...)
-	q.Tracks[0].Confirmable = true
-	q.Tracks[0].Reason = ""
-	var links []int64
-	for _, sp := range q.Tracks[0].Spans {
-		b := req.audioBindings()[sp.Source]
-		id, err := confirmTrackAssetRangeTx(ctx, tx, mapping.TrackID, ar, b.MemberID, b.VersionID, &assetSampleRange{sp.Start, sp.End})
-		check(t, err)
-		links = append(links, id)
-	}
-	receipt := CUEConfirmationReceipt{RequestKey: "composite-evidence-0001", ArchiveReleaseLinkID: ar, Preview: q, Coverage: "partial", ConfirmedAt: associationStamp(), Mappings: []CUEConfirmedTrack{{CUETrackMapping: mapping, LinkID: links[0]}}}
-	raw, err := json.Marshal(receipt)
-	check(t, err)
-	row, err := tx.ExecContext(ctx, "INSERT INTO cue_confirmation(request_key,request_hash,archive_release_link_id,cue_version_id,audio_version_id,receipt_json,confirmed_at) VALUES(?,?,?,?,?,?,?)", receipt.RequestKey, q.Token, ar, req.CUE.VersionID, req.Audio.VersionID, string(raw), receipt.ConfirmedAt)
-	check(t, err)
-	cid, err := row.LastInsertId()
-	check(t, err)
-	for i, id := range links {
-		_, err = tx.ExecContext(ctx, "INSERT INTO cue_confirmation_track(track_asset_link_id,confirmation_id,cue_track_number,physical_position) VALUES(?,?,1,?)", id, cid, i)
-		check(t, err)
-	}
-	return links, q
+	t.Log("CUE_MULTI_FILE_PHYSICAL_PASS files=2 tracks=2 invalid_mapping_rejected=true binding_order=true stale_second_source=true idempotent=true restart=true snapshot=true source_unchanged=true")
 }
 
 func testCompositeSnapshot(t *testing.T, s *Store, req CUEPreviewRequest, root string) {
@@ -247,11 +190,74 @@ func testCompositeSnapshot(t *testing.T, s *Store, req CUEPreviewRequest, root s
 	req.TargetDiscID, req.Mode = d.ID, cue.AppendGap
 	p, err := s.PreviewCUE(ctx, req)
 	check(t, err)
-	tx, err := s.db.BeginTx(ctx, nil)
+	// 第二物理区间与既有全轨冲突：须回滚先插入的第一物理区间。
+	otherNumber := int64(3)
+	other, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &otherNumber})
 	check(t, err)
-	defer tx.Rollback()
-	_, _ = insertCompositeReadFixture(t, tx, req, r.ID, CUETrackMapping{1, track.ID}, p)
-	check(t, tx.Commit())
+	ar, err := s.ConfirmArchiveRelease(ctx, req.ArchiveID, r.ID, "partial")
+	check(t, err)
+	existing, err := s.ConfirmTrackAsset(ctx, other.ID, ar, req.AdditionalAudio[0].MemberID, req.AdditionalAudio[0].VersionID)
+	check(t, err)
+	p, err = s.PreviewCUE(ctx, req)
+	check(t, err)
+	input := ReviewedCUE{RequestKey: "composite-confirm-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, track.ID}}}
+	if _, err := s.ConfirmCUE(ctx, input); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("第二物理区间冲突未拒绝", err)
+	}
+	links, err := s.TrackAssetLinks(ctx, track.ID, 0, 100)
+	check(t, err)
+	if len(links) != 0 {
+		t.Fatal("复合事务留下第一物理区间", links)
+	}
+	old, err := s.TrackAssetLinks(ctx, other.ID, 0, 100)
+	check(t, err)
+	if len(old) != 1 || old[0].ID != existing || old[0].EndedAt != nil {
+		t.Fatal("冲突改变既有关系")
+	}
+	check(t, s.EndTrackAsset(ctx, existing))
+	p, err = s.PreviewCUE(ctx, req)
+	check(t, err)
+	input.Token = p.Token
+	receipt, err := s.ConfirmCUE(ctx, input)
+	check(t, err)
+	if len(receipt.Mappings) != 1 || len(receipt.Mappings[0].AdditionalLinkIDs) != 1 {
+		t.Fatal("复合收据未记录全部物理关联", receipt)
+	}
+	anchor, secondID := receipt.Mappings[0].LinkID, receipt.Mappings[0].AdditionalLinkIDs[0]
+	retry, err := s.ConfirmCUE(ctx, input)
+	check(t, err)
+	if !reflect.DeepEqual(receipt, retry) {
+		t.Fatal("复合重试凭据不符")
+	}
+	links, err = s.TrackAssetLinks(ctx, track.ID, 0, 100)
+	check(t, err)
+	if len(links) != 2 || links[0].ID != anchor || links[1].ID != secondID || links[0].CUEGroupAnchorID == nil || *links[0].CUEGroupAnchorID != anchor || links[1].CUEGroupAnchorID == nil || *links[1].CUEGroupAnchorID != anchor ||
+		links[0].ContentVersionID != req.Audio.VersionID || links[1].ContentVersionID != req.AdditionalAudio[0].VersionID || links[0].StartFrame != 0 || links[0].EndFrame != 1764 || links[1].StartFrame != 0 || links[1].EndFrame != 588 {
+		t.Fatal("复合物理关系不符", links)
+	}
+	func() {
+		tx, err := s.db.BeginTx(ctx, nil)
+		check(t, err)
+		defer tx.Rollback()
+		e, err := readVirtualCompositeEvidence(ctx, tx, track.ID, anchor)
+		check(t, err)
+		if len(e.Parts) != 2 || !reflect.DeepEqual(e.Spans, p.Tracks[0].Spans) {
+			t.Fatal("复合证据不符", e)
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE cue_confirmation_track SET physical_position=2 WHERE track_asset_link_id=?", secondID)
+		check(t, err)
+		if _, err := readVirtualCompositeEvidence(ctx, tx, track.ID, anchor); !errors.Is(err, ErrReleaseConflict) {
+			t.Fatal("错误顺序未拒绝", err)
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE cue_confirmation_track SET physical_position=1 WHERE track_asset_link_id=?", secondID)
+		check(t, err)
+		_, err = tx.ExecContext(ctx, "UPDATE track_asset_link SET ended_at='ended' WHERE id=?", secondID)
+		check(t, err)
+		if _, err := readVirtualCompositeEvidence(ctx, tx, track.ID, anchor); !errors.Is(err, ErrVirtualSourceAmbiguous) {
+			t.Fatal("半组未拒绝", err)
+		}
+	}()
+	t.Log("CUE_COMPOSITE_EVIDENCE_PASS ordered=true fixed_versions=true partial_rejected=true wrong_position_rejected=true public_confirm=true")
 	first, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
 	check(t, err)
 	if first.Stats().Ready != 1 || first.Stats().Recomputed != 1 || first.ResourceStats().IndexCount != 2 {
@@ -319,4 +325,30 @@ func testCompositeSnapshot(t *testing.T, s *Store, req CUEPreviewRequest, root s
 		t.Fatal("失败打开泄漏资源")
 	}
 	t.Log("CUE_COMPOSITE_SNAPSHOT_PASS sources=2 samples=2352 warm_reuse=true exact_size=true direct_equal=true second_conflict=true rollback=true")
+	for _, id := range []int64{anchor, secondID} {
+		if err := s.EndTrackAsset(ctx, id); !errors.Is(err, ErrReleaseConflict) {
+			t.Fatal("旧入口拆散复合组", err)
+		}
+	}
+	if err := s.EndCUECompositeTrack(ctx, secondID); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("非组首解除未拒绝", err)
+	}
+	check(t, s.EndCUECompositeTrack(ctx, anchor))
+	check(t, s.EndCUECompositeTrack(ctx, anchor))
+	retry, err = s.ConfirmCUE(ctx, input)
+	check(t, err)
+	if !reflect.DeepEqual(retry, receipt) {
+		t.Fatal("历史收据变化")
+	}
+	links, err = s.TrackAssetLinks(ctx, track.ID, 0, 100)
+	check(t, err)
+	if len(links) != 2 || links[0].EndedAt == nil || links[1].EndedAt == nil || *links[0].EndedAt != *links[1].EndedAt {
+		t.Fatal("未原子结束整组", links)
+	}
+	after, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	check(t, err)
+	if after.Stats().Ready != 0 {
+		t.Fatal("历史重放重新激活复合轨")
+	}
+	t.Log("CUE_COMPOSITE_CONFIRM_PASS exact_relations=true conflict_rollback=true idempotent=true atomic_end=true history=true")
 }

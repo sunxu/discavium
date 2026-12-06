@@ -1683,28 +1683,40 @@ async function run() {
     await button(mp,"选择 CUE 目标碟 #" + md.id).click();
     await button(mp,"预览 CUE 采样区间").click();
     await mp.getByRole("status").filter({hasText:/实际编码：UTF-8/}).waitFor();
-    await mp.getByText("复合或声明静音区间暂不支持持久确认",{exact:true}).waitFor();
-    assert.equal(await mp.getByLabel("CUE 轨 1 目标曲目").count(),0);
+    await mp.getByText("A.flac [0, 4410)；B.flac [0, 588)",{exact:true}).waitFor();
+    assert.equal(await mp.getByLabel("CUE 轨 1 目标曲目").inputValue(),"");
     await mp.getByLabel("CUE 间隙策略",{exact:true}).selectOption("1");
     await button(mp,"预览 CUE 采样区间").click();
-    await mp.getByLabel("CUE 轨 1 目标曲目").selectOption(String(mt[0].id));
-    await mp.getByLabel("CUE 轨 2 目标曲目").selectOption(String(mt[1].id));
     await mp.getByText("A.flac [0, 4410)",{exact:true}).waitFor();
     await mp.getByText("B.flac [0, 4410)",{exact:true}).waitFor();
+    await mp.getByLabel("CUE 间隙策略",{exact:true}).selectOption("0");
+    await button(mp,"预览 CUE 采样区间").click();
+    await mp.getByText("A.flac [0, 4410)；B.flac [0, 588)",{exact:true}).waitFor();
+    await mp.getByLabel("CUE 轨 1 目标曲目").selectOption(String(mt[0].id));
+    await mp.getByLabel("CUE 轨 2 目标曲目").selectOption(String(mt[1].id));
     await mp.getByLabel("CUE 归属范围").selectOption("partial");
     await mp.getByLabel("我已审核采样区间、编码和目标曲目，仅确认所选固定关系。").check();
     cp.once("dialog",dialog => dialog.accept());
     await button(mp,"确认所选 CUE 分轨").click();
     await card(cp,"CUE 分轨确认成功").getByRole("status").filter({hasText:/已确认 2 首/}).waitFor();
-    for(const [i,v] of mt.entries()){
-      const links=await api("/release-tracks/" + v.id + "/asset-links");
-      const file=mf.find(f=>f.relative_path===(i===0?"A.flac":"B.flac"));
-      assert.equal(links.length,1);
-      assert.equal(links[0].content_version_id,file.version_id);
-      assert.deepEqual([links[0].start_frame,links[0].end_frame],[0,4410]);
-    }
+    const firstLinks=await api("/release-tracks/" + mt[0].id + "/asset-links");
+    const secondLinks=await api("/release-tracks/" + mt[1].id + "/asset-links");
+    assert.equal(firstLinks.length,2);
+    assert.equal(secondLinks.length,1);
+    const af=mf.find(f=>f.relative_path==="A.flac");
+    assert.deepEqual(firstLinks.map(v=>[v.content_version_id,v.start_frame,v.end_frame]),[[af.version_id,0,4410],[bFile.version_id,0,588]]);
+    assert.deepEqual(secondLinks.map(v=>[v.content_version_id,v.start_frame,v.end_frame]),[[bFile.version_id,588,4410]]);
+    assert.equal(firstLinks[0].cue_group_anchor_id,firstLinks[0].id);
+    assert.equal(firstLinks[1].cue_group_anchor_id,firstLinks[0].id);
+    const partialEnd=await cp.request.delete(origin + "/api/track-asset-links/" + firstLinks[1].id,{headers:crossHeaders});
+    assert.equal(partialEnd.status(),409);
+    const groupEnd=await cp.request.delete(origin + "/api/cue-track-groups/" + firstLinks[0].id,{headers:crossHeaders});
+    assert.equal(groupEnd.status(),204);
+    const ended=await api("/release-tracks/" + mt[0].id + "/asset-links");
+    assert.ok(ended.every(v=>v.ended_at && v.ended_at===ended[0].ended_at));
+    assert.deepEqual(await api("/release-tracks/" + mt[1].id + "/asset-links"),secondLinks);
     assert.deepEqual(multiSnapshot(),multiBefore);
-    console.log("CUE_MULTI_FILE_BROWSER_PASS files=2 remove_reselect=true composite_rejected=true exact_source_ranges=true source_unchanged=true");
+    console.log("CUE_MULTI_FILE_BROWSER_PASS files=2 remove_reselect=true composite_confirmed=true atomic_end=true exact_source_ranges=true source_unchanged=true");
   }
   {
     // 声明静音使用独立授权根，确认收据记录完整输出，物理关联仍只覆盖原件采样。
