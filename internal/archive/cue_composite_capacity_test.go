@@ -20,8 +20,16 @@ import (
 // 正式确认、派生属性与快照路径。短合成源只用于规模和配额，不代替独立 PCM 或实际挂载。
 func TestCUECompositeCapacity(t *testing.T) {
 	count := 32
-	if os.Getenv("DISCAVIUM_TEST_CUE_CAPACITY") == "1000" {
+	switch os.Getenv("DISCAVIUM_TEST_CUE_CAPACITY") {
+	case "1000":
 		count = 1000
+	case "10000":
+		count = 10000
+	case "100000":
+		count = 100000
+	case "":
+	default:
+		t.Fatal("未知规模")
 	}
 	for _, independent := range []bool{false, true} {
 		name := "shared"
