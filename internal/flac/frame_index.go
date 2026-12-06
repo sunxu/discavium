@@ -30,11 +30,13 @@ func (i *FrameIndex) FrameCount() int     { return len(i.frames) }
 
 // FrameEvidence 返回有序完整音频帧摘要的 SHA-256，不是整文件 SHA-256。
 // 用于重新核查预览证据，不用 CRC 或文件名替代内容版本。
-func(i *FrameIndex)FrameEvidence()[32]byte{
-	h:=sha256.New()
-	for _,f:=range i.frames{h.Write(f.digest[:])}
+func (i *FrameIndex) FrameEvidence() [32]byte {
+	h := sha256.New()
+	for _, f := range i.frames {
+		h.Write(f.digest[:])
+	}
 	var out [32]byte
-	copy(out[:],h.Sum(nil))
+	copy(out[:], h.Sum(nil))
 	return out
 }
 
