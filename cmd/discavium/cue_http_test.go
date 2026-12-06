@@ -1,0 +1,150 @@
+package main
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/sunxu/discavium/internal/archive"
+	"github.com/sunxu/discavium/internal/cue"
+)
+
+func TestCUEHTTP(t *testing.T) {
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := t.TempDir()
+	audio, err := hex.DecodeString("664c614380000022024c024c0000000000000ac442f0000006e400000000000000000000000000000000fff8701000024b1100000100ffffd197fff8701001024b7a00000200fffe6036fff8701002024bc700000300fffde2d3")
+	must(err)
+	cueData := append([]byte("TITLE \""), 0xe9)
+	cueData = append(cueData, []byte("\"\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:01\n")...)
+	must(os.WriteFile(filepath.Join(root, "A.flac"), audio, 0600))
+	must(os.WriteFile(filepath.Join(root, "A.cue"), cueData, 0600))
+	s, err := archive.Open(ctx, t.TempDir())
+	must(err)
+	defer s.Close()
+	_, err = s.Scan(ctx, root, false)
+	must(err)
+	files, err := s.List(ctx, 0, 100)
+	must(err)
+	g, err := s.CreateGroup(ctx, "CUE HTTP")
+	must(err)
+	for _, f := range files {
+		must(s.AddMember(ctx, g.ID, f.OriginalFileID))
+	}
+	members, err := s.Members(ctx, g.ID, 0, 100)
+	must(err)
+	r, err := s.CreateRelease(ctx, archive.Release{Title: "CUE HTTP"})
+	must(err)
+	d, err := s.CreateDisc(ctx, archive.Disc{ReleaseID: r.ID})
+	must(err)
+	req := archive.CUEPreviewRequest{ArchiveID: g.ID, TargetDiscID: d.ID, Mode: cue.AppendGap}
+	for _, f := range files {
+		for _, m := range members {
+			if m.OriginalFileID != f.OriginalFileID {
+				continue
+			}
+			b := archive.CUEBinding{MemberID: m.ID, LocationID: f.ID, VersionID: f.VersionID}
+			switch f.Path {
+			case "A.flac":
+				req.Audio = b
+			case "A.cue":
+				req.CUE = b
+			}
+		}
+	}
+	var mappings []archive.CUETrackMapping
+	for _, n := range []int64{1, 2} {
+		tr, err := s.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: d.ID, Number: &n})
+		must(err)
+		mappings = append(mappings, archive.CUETrackMapping{Number: int(n), TrackID: tr.ID})
+	}
+	mux := http.NewServeMux()
+	registerReleaseRoutes(mux, s)
+	h := localAPIHandler(mux, "127.0.0.1:18590", "localhost:18590")
+	request := func(path, body, header, origin string, want int) []byte {
+		t.Helper()
+		r := httptest.NewRequest("POST", path, strings.NewReader(body))
+		r.Host = "127.0.0.1:18590"
+		r.Header.Set("X-Discavium-Write", header)
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s: %d want %d: %s", path, w.Code, want, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+	encode := func(v any) string {
+		b, err := json.Marshal(v)
+		must(err)
+		return string(b)
+	}
+	prefix := fmt.Sprintf("/api/archives/%d", g.ID)
+	preview, confirm := prefix+"/cue-preview", prefix+"/cue-confirm"
+	request(preview, encode(req), "", "", 403)
+	request(preview, encode(req), "1", "http://evil.test", 403)
+	request(preview, "null", "1", "", 400)
+	request(preview, encode(req)+" {}", "1", "", 400)
+	request(preview, `{"path":"/etc/passwd"}`, "1", "", 400)
+	request(preview, encode(req)+strings.Repeat(" ", 1<<20), "1", "", 413)
+	request(fmt.Sprintf("/api/archives/%d/cue-preview", g.ID+1), encode(req), "1", "", 400)
+	request(preview, encode(req), "1", "", 409)
+	req.Encoding = cue.EncodingUTF8
+	request(preview, encode(req), "1", "", 422)
+	req.Encoding = cue.EncodingWindows1252
+	var p archive.CUEPreview
+	must(json.Unmarshal(request(preview, encode(req), "1", "", 200), &p))
+	if p.DecodedEncoding != req.Encoding || len(p.Tracks) != 2 || len(p.Token) != 64 {
+		t.Fatal("预览无效", p)
+	}
+	snap, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	must(err)
+	if snap.Stats().Ready != 0 {
+		t.Fatal("预览产生了关联")
+	}
+	input := archive.ReviewedCUE{RequestKey: "cue-http-test-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: mappings}
+	request(confirm, encode(input), "", "", 403)
+	request(confirm, "null", "1", "", 400)
+	bad := input
+	bad.Token = strings.Repeat("0", 64)
+	request(confirm, encode(bad), "1", "", 409)
+	bad = input
+	bad.Preview.ArchiveID++
+	request(confirm, encode(bad), "1", "", 400)
+	var receipt, retry archive.CUEConfirmationReceipt
+	must(json.Unmarshal(request(confirm, encode(input), "1", "", 200), &receipt))
+	must(json.Unmarshal(request(confirm, encode(input), "1", "", 200), &retry))
+	if len(receipt.Mappings) != 2 || !reflect.DeepEqual(receipt, retry) {
+		t.Fatal("确认凭据不符")
+	}
+	snap, err = s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	must(err)
+	if snap.Stats().Ready != 2 {
+		t.Fatal(snap.Stats(), snap.Issues())
+	}
+	for _, f := range []struct {
+		name string
+		want []byte
+	}{{"A.flac", audio}, {"A.cue", cueData}} {
+		b, err := os.ReadFile(filepath.Join(root, f.name))
+		must(err)
+		if !bytes.Equal(b, f.want) {
+			t.Fatal("原件变化", f.name)
+		}
+	}
+	t.Log("CUE_HTTP_ACCEPTANCE_PASS preview=true explicit_encoding=true ambiguity=true same_origin=true bounded_json=true stale_token=true idempotent=true snapshot_ready=2 source_unchanged=true")
+}
