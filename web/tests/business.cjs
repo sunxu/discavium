@@ -1211,6 +1211,106 @@ async function run() {
   console.log("C02_BROWSER_ACCEPTANCE_PASS effective=true suppression=true inheritance=true draft_preserved=true field_restore=true credit_restore=true provenance=true restart=true source_sha256_unchanged=true");
   console.log("C01_BROWSER_ACCEPTANCE_PASS release_fields=true disc_total=true track_fields=true raw_unknown=true ordered_values=true provenance=true credit_provenance=true history=true restart=true source_sha256_unchanged=true");
   console.log("B04_BROWSER_ACCEPTANCE_PASS files=3 flac=2 releases=1 discs=2 tracks=2 lost_ack_replay=true restart=true history=true source_sha256_unchanged=true");
+  // 复用既有真实浏览器/临时库；在旧验收断言之后新建两个独立发行，避免改变旧分母。
+  browser = await chromium.launch({ headless: true });
+  const cross = await browser.newPage();
+  cross.on("pageerror", error => pageErrors.push(String(error)));
+  const crossHeaders = { "X-Discavium-Write": "1" };
+  async function createCross(title, label) {
+    const res = await cross.request.post(origin + "/api/releases", { headers: crossHeaders, data: { title, label } });
+    assert.equal(res.status(), 201);
+    return res.json();
+  }
+  const a = await createCross("Cross Fixture A", "Original A");
+  const b = await createCross("Cross Fixture B", "Original B");
+  const crossPath = "/release-batches";
+  const selectedIDs = [a.id, b.id].sort((x,y) => x-y);
+  const beforeUnselected = await api("/releases/" + firstID);
+  await cross.goto(origin);
+  await button(cross, "发行版").click();
+  const releaseList = card(cross, "发行版");
+  const crossPanel = card(cross, "跨发行版批量元数据");
+  await button(crossPanel, "展开跨发行批量编辑").click();
+  await crossPanel.getByText("已选发行版（0/20）", { exact: true }).waitFor();
+  async function searchCross(title) {
+    await releaseList.getByLabel("搜索发行版").fill(title);
+    await button(releaseList, "搜索").click();
+  }
+  await searchCross(a.title);
+  await releaseList.getByLabel("选择批次发行版 #" + a.id, { exact: true }).check();
+  await searchCross(b.title);
+  await releaseList.getByLabel("选择批次发行版 #" + b.id, { exact: true }).check();
+  await crossPanel.getByText("已选发行版（2/20）", { exact: true }).waitFor();
+  await crossPanel.getByLabel("跨发行批次字段").selectOption("label");
+  await crossPanel.getByLabel("跨发行批次新值（空为未知）").fill("Unified label");
+  await button(crossPanel, "预览跨发行批次").click();
+  await button(crossPanel, "确认跨发行批次").waitFor();
+  assert.equal((await api("/releases/" + a.id)).label, "Original A");
+  assert.deepEqual(await api(crossPath), []);
+  cross.once("dialog", dialog => dialog.dismiss());
+  await button(crossPanel, "确认跨发行批次").click();
+  assert.deepEqual(await api(crossPath), []);
+  let crossPayload, crossReceipt;
+  await cross.route("**/api/release-batches/confirm", async route => {
+    crossPayload = route.request().postDataJSON();
+    const res = await route.fetch();
+    assert.equal(res.status(), 200);
+    crossReceipt = await res.json();
+    await route.abort();
+  }, { times: 1 });
+  cross.once("dialog", dialog => dialog.accept());
+  await button(crossPanel, "确认跨发行批次").click();
+  await crossPanel.getByRole("alert").waitFor();
+  assert.deepEqual(crossPayload.request.release_ids, selectedIDs);
+  assert.ok(crossReceipt);
+  assert.equal((await api("/releases/" + a.id)).label, "Unified label");
+  assert.equal((await api("/releases/" + b.id)).label, "Unified label");
+  await cross.reload();
+  await button(cross, "发行版").click();
+  const retryCross = cross.waitForRequest(req => req.url().endsWith("/release-batches/confirm") && req.method() === "POST");
+  await button(crossPanel, "重试同一跨发行批次").click();
+  assert.deepEqual((await retryCross).postDataJSON(), crossPayload);
+  await crossPanel.getByRole("heading", { name: "跨发行批次凭据 #" + crossReceipt.id, exact: true }).waitFor();
+  assert.equal((await api(crossPath)).length, 1);
+  assert.equal(await cross.evaluate(() => sessionStorage.getItem("discavium:release-batch-confirm")), null);
+  await button(crossPanel, "查看跨发行批次 #" + crossReceipt.id).click();
+  await button(crossPanel, "恢复跨发行批次 #" + crossReceipt.id).waitFor();
+  cross.once("dialog", dialog => dialog.accept());
+  await button(crossPanel, "恢复跨发行批次 #" + crossReceipt.id).click();
+  await eventually(async () => (await api(crossPath + "/" + crossReceipt.id)).restored_at, "跨发行整批恢复");
+  assert.equal((await api("/releases/" + a.id)).label, "Original A");
+  assert.equal((await api("/releases/" + b.id)).label, "Original B");
+  // 第二批中任一目标后来人工修改，整批恢复须拒绝且其他目标保持。
+  await searchCross(a.title);
+  await releaseList.getByLabel("选择批次发行版 #" + a.id, { exact: true }).check();
+  await searchCross(b.title);
+  await releaseList.getByLabel("选择批次发行版 #" + b.id, { exact: true }).check();
+  await crossPanel.getByLabel("跨发行批次字段").selectOption("label");
+  await crossPanel.getByLabel("跨发行批次新值（空为未知）").fill("Second batch");
+  await button(crossPanel, "预览跨发行批次").click();
+  await button(crossPanel, "确认跨发行批次").waitFor();
+  cross.once("dialog", dialog => dialog.accept());
+  await button(crossPanel, "确认跨发行批次").click();
+  await crossPanel.getByRole("heading", { name: "跨发行批次凭据 #2", exact: true }).waitFor();
+  const edit = await cross.request.put(origin + "/api/releases/" + b.id, { headers: crossHeaders, data: { title: b.title, label: "Later manual" } });
+  assert.equal(edit.status(), 204);
+  cross.once("dialog", dialog => dialog.accept());
+  await button(crossPanel, "恢复跨发行批次 #2").click();
+  await crossPanel.getByRole("alert").waitFor();
+  assert.equal((await api("/releases/" + a.id)).label, "Second batch");
+  assert.equal((await api("/releases/" + b.id)).label, "Later manual");
+  assert.equal((await api(crossPath + "/2")).restored_at, null);
+  assert.deepEqual(await api("/releases/" + firstID), beforeUnselected);
+  assert.deepEqual(snapshot(), before);
+  assert.deepEqual(atomicSnapshot(), atomicBefore);
+  assert.deepEqual(pageErrors, []);
+  await browser.close(); browser = undefined;
+  await stop(); await start();
+  assert.equal((await api(crossPath)).length, 2);
+  assert.ok((await api(crossPath + "/" + crossReceipt.id)).restored_at);
+  assert.equal((await api("/releases/" + b.id)).label, "Later manual");
+  console.log("N04_RELEASE_BATCH_BROWSER_PASS explicit_set=true cross_search=true read_only=true cancel_no_write=true lost_ack_replay=true restore=true later_manual_protected=true unselected_protected=true restart=true source_unchanged=true");
+
 }
 run().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   if (browser) await browser.close();
