@@ -86,7 +86,7 @@ func TestCUEVirtualSnapshot(t *testing.T) {
 	paths := next.Files()
 	for round := 0; round < 32; round++ {
 		type result struct {
-			v *VirtualTrack
+			v   *VirtualTrack
 			err error
 		}
 		out := make(chan result, 2)
