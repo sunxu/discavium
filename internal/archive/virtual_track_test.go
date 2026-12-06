@@ -75,6 +75,11 @@ func TestVirtualTrackSource(t *testing.T) {
 	cover := coverFixture(t, "jpeg")
 	_, err = s.UploadCover(ctx, "release", r, cover)
 	check(t, err)
+	snapshot, err := s.PrepareVirtualSnapshot(ctx, []int64{r})
+	check(t, err)
+	if len(snapshot.entries) != 1 { t.Fatal("普通分轨快照不符") }
+	for _, entry := range snapshot.entries { if entry.cover == nil || entry.cue != nil || entry.composite != nil { t.Fatal("普通分轨封面引用不符") } }
+	experimentCheckFrozenRoundtrip(t,s,snapshot)
 	v, err := s.OpenVirtualTrack(ctx, id)
 	check(t, err)
 	defer v.Close()

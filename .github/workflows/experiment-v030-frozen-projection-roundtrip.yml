@@ -22,5 +22,5 @@ jobs:
       - name: Actual frozen plans SQLite roundtrip
         run: |
           set -euxo pipefail
-          go test -mod=readonly -count=1 -v ./internal/archive -run '^Test(VirtualHTOAProjection|CUECompositeCapacity)$' | tee "$RUNNER_TEMP/roundtrip.log"
-          test "$(grep -c 'FROZEN_PROJECTION_ROUNDTRIP_EXPERIMENT_PASS entries=' "$RUNNER_TEMP/roundtrip.log")" = 6
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^Test(VirtualHTOAProjection|CUECompositeCapacity|VirtualTrackSource)$' | tee "$RUNNER_TEMP/roundtrip.log"
+          test "$(grep -c 'FROZEN_PROJECTION_ROUNDTRIP_EXPERIMENT_PASS entries=' "$RUNNER_TEMP/roundtrip.log")" = 7
