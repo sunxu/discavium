@@ -1,8 +1,19 @@
 # 项目当前状态
 
-更新日期：2026-12-06
+更新日期：2026-12-07
 
 ## 1. 当前阶段
+
+**2026-12-07 — V303 P0-A/B/C 正式合并，万首普通分轨 HTTP/FUSE PASS；P0-D 十万首仍 HOLD。** 新架构已接入预览、挂载及刷新，不再使用旧完整准备作为暖发布路径；保留固定来源、实际现场核查、Open/ReadAt、统一安全重挂载及原300秒HTTP预算。不冻结、不部署、不发布，不启动P1。
+
+- P0-A [#269](https://github.com/sunxu/discavium/pull/269) Schema34：18发行版级/25保守全局/6排除表，全部49表分类，事务回滚、REPLACE、跨发行、授权撤销及派生写入中性；[CI47683871100](https://github.com/sunxu/discavium/actions/runs/47683871100)、[真实31→34及失败恢复47684452013](https://github.com/sunxu/discavium/actions/runs/47684452013)、main CI47684577139成功。
+- P0-B [#270](https://github.com/sunxu/discavium/pull/270) 冻结格式 [CI47684625646](https://github.com/sunxu/discavium/actions/runs/47684625646) 三原生各7组往返/精确字节；[#271](https://github.com/sunxu/discavium/pull/271) Schema35 两张可重建投影表，完整发行版代际/格式/规则/命名清单与每轨记录，事务核对完整集合/摘要/陈旧提交，备份恢复副本清除派生投影、正常重启复用；[CI47685747456](https://github.com/sunxu/discavium/actions/runs/47685747456)、[真实31→35故障回滚/恢复47685630640](https://github.com/sunxu/discavium/actions/runs/47685630640)、main CI47686154728成功。真实旧版合成业务库43张旧表及旧投影不变，仍非冻结候选现场验收。
+- P0-C [#272](https://github.com/sunxu/discavium/pull/272) 批量加载 CI47686509370/main47686934729；[#273](https://github.com/sunxu/discavium/pull/273) 共用排序/分页/快照ID、HTOA全局游标及容量 CI47686971385/main47687407867；[#274](https://github.com/sunxu/discavium/pull/274) 正式增量准备 CI47687436505/main47688598918，冷批量、暖零重建、单发行重建、外部原件消失/同stat CUE变化拒绝及恢复，取消/并发准备槽/陈旧代际均通过；[#275](https://github.com/sunxu/discavium/pull/275) 固定f0aa484114b0aec9641ae39f9ad352c7a4255fbf，[CI47688637424](https://github.com/sunxu/discavium/actions/runs/47688637424) 五Job成功，发布代际对照13例旧拒绝10/保守额外拒绝1/漏拒绝0；Linux和Windows32首真实HTTP/FUSE容量及无变化刷新成功，Windows实际冷671/无变化35/局部刷新37ms。旧完整Validate仍保留为非投影快照核查及反证真值。合并07c768aac333f9110fa2bc71fe4c5ce99998ba6a，[main CI47689121816](https://github.com/sunxu/discavium/actions/runs/47689121816) 五Job成功。#275首轮Common因gofmt两测试文件失败，修正后完整CI通过。
+- 千首混合实际Store专项 [CI47687594243](https://github.com/sunxu/discavium/actions/runs/47687594243)：500发行/1000曲目/500复合，共享与独立来源正式内部冷6921/7596ms、暖297/346ms、局部315/371ms；代际1.78/1.61ms、旧完整Validate1693/2031ms。仅内部入口，不是HTTP时间。
+- 普通分轨万首 [CI47688815390](https://github.com/sunxu/discavium/actions/runs/47688815390) job146206362631 固定eaead5e8c88063813cdad3fddb0710233de47942，真实10000发行/10000独立物理文件/正式HTTP/FUSE。C3_FIXTURE setup55225ms；PROJECTION_HTTP_COLD_PASS 54821ms，db56938496B/wal4185952B（整库文件，不是投影净增）；WARM_PASS1023ms正常卸载后同ID；UNCHANGED_PASS973ms；C3_REAL_MOUNT_PASS：完整枚举10000/精确大小、独立PCM32抽样、busy986ms、改后refresh1105ms、walk1993/2057ms、unmount58ms、旧会话/只读/扫描保护/原件不变/active0。采样峰值RSS156454912B/Heap89838488B（含测试夹具和客户端，非独立服务RSS）。短合成普通分轨，不替代50000复合轨的十万首混合门槛。
+- [中断恢复47688899085](https://github.com/sunxu/discavium/actions/runs/47688899085) job146206621060 三空发行确定性注入第二次提交故障：PROJECTION_INTERRUPTED_RESUME_PASS committed1/失败不可见/未发布/重用1重建2/同ID/准备槽释放；仅提交机制，不是十万首真实超时恢复。
+- 普通分轨十万首 [CI47688737946](https://github.com/sunxu/discavium/actions/runs/47688737946) 固定3ac2a9764b09354ea894c177f064adc1c364bdcd 执行中。万首冷54.821s提示冷路径可能超预算（非实测十万首）；已启动分阶段计时与128发行/1024轨有界批量提交对照 [CI47689307786](https://github.com/sunxu/discavium/actions/runs/47689307786) 固定234de988d518e6296915fff7d734af985edb891e，保留逐发行完整核查/批次回滚/旧批次复用，未改变生产SQLite持久性、未合并。分阶段对照两组已成功：逐发行版冷准备45674ms/持久写5884ms/HTTP冷51743ms，有界批次冷准备25302ms/持久写1046ms/HTTP冷26500ms；批次失败回滚、陈旧拒绝和前批次保留均通过。不同Runner的setup56582/23686ms及冷准备差异显著，不能将全部改善归因于批量写；主要成本仍为冷准备，后续先同Runner固定记录对照、验证分批冷准备可恢复性。混合万首实际HTTP独立进程重启 [CI47689456665](https://github.com/sunxu/discavium/actions/runs/47689456665) 固定6a12f174d0b73af89f7211c82765ec29ee845ffd执行中，尚无结果。冷路径若确实超预算，依据实际分项证据选择最小修正；冷建状态/可恢复准备不得通过前移工作隐瞒提速。P0-D仍HOLD，完整十万首普通及混合、最终候选、macOS现场、V312门槛尚未满足。
+
 
 **2026-12-07 — V303 P0-A/B 隔离技术验证有限 PASS，未启用生产投影。** #267 Owner 批准的新方向已合并，main 092cbb2ef6f2156ae0cb11598379266b6d84335c [CI47682077036](https://github.com/sunxu/discavium/actions/runs/47682077036) SUCCESS。#265优化后十万首真实HTTP [CI47680157028](https://github.com/sunxu/discavium/actions/runs/47680157028) job146179090640：setup880991ms，mount 408/300.013s，idle、未发布、0文件、原件不变、正常清理；工作流SUCCESS仅为超时保护，继续HOLD。
 
