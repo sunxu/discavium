@@ -96,7 +96,7 @@ func (s *Store) MetadataModeHistory(ctx context.Context, kind string, id, after 
 	return out, rows.Err()
 }
 
-func readMetadataModes(ctx context.Context, tx *sql.Tx, scope metadataScope, id int64) (map[string]string, error) {
+func readMetadataModes(ctx context.Context, tx virtualPlanReader, scope metadataScope, id int64) (map[string]string, error) {
 	rows, err := tx.QueryContext(ctx, "SELECT field,mode FROM metadata_mode_change WHERE id IN (SELECT max(id) FROM metadata_mode_change WHERE "+scope.key+"=? GROUP BY field)", id)
 	if err != nil {
 		return nil, err

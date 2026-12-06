@@ -1,0 +1,38 @@
+name: Prepared snapshot finite comparison
+on:
+  push:
+    branches: [experiment/v030-prepared-snapshot]
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [baseline, prepared]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: '10000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Baseline uses original transaction queries
+        if: matrix.mode == 'baseline'
+        run: |
+          git fetch --depth=1 origin 714ba32625bd35ff1e57ccd0a6edd3bcb581610d
+          git restore --source=714ba32625bd35ff1e57ccd0a6edd3bcb581610d -- internal/archive/virtual_track.go internal/archive/virtual_cue.go internal/archive/virtual_composite.go internal/archive/virtual_htoa.go internal/archive/cue_preview.go internal/archive/cue_confirm.go internal/archive/metadata_effective.go internal/archive/metadata_modes.go internal/archive/cover.go internal/archive/virtual_snapshot.go
+          rm internal/archive/virtual_prepared.go
+      - name: Finite full Store comparison
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 12m ./internal/archive -run '^TestCUECompositeCapacity$/^independent$' | tee "$RUNNER_TEMP/profile.log"
+          grep -q 'CUE_COMPOSITE_CAPACITY_PASS tracks=10000 ' "$RUNNER_TEMP/profile.log"
+          grep -q 'CUE_SCALE_VALIDATE tracks=10000 ' "$RUNNER_TEMP/profile.log"

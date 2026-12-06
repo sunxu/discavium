@@ -347,19 +347,21 @@ func (s *Store) virtualPlanBatch(ctx context.Context, ids []int64) ([]virtualPla
 		return nil, err
 	}
 	defer tx.Rollback()
+	reader := newVirtualPreparedReader(tx)
+	defer reader.close()
 	results := make([]virtualPlanResult, 0, len(ids))
 	var parents effectiveParents
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		plan, err := readVirtualTrackPlanWithParents(ctx, tx, id, &parents)
+		plan, err := readVirtualTrackPlanWithParents(ctx, reader, id, &parents)
 		if err != nil && virtualReason(err) == "" {
 			return nil, err
 		}
 		result := virtualPlanResult{plan: plan, err: err}
 		if err == nil {
-			result.htoa, err = readVirtualHTOA(ctx, tx, plan, s.virtualConfig.Naming)
+			result.htoa, err = readVirtualHTOA(ctx, reader, plan, s.virtualConfig.Naming)
 			if err != nil {
 				return nil, err
 			}
@@ -526,18 +528,20 @@ func (v *VirtualSnapshot) Validate(ctx context.Context) error {
 	if len(ids) != len(v.states) {
 		return ErrReleaseConflict
 	}
+	reader := newVirtualPreparedReader(tx)
+	defer reader.close()
 	var parents effectiveParents
 	for i, id := range ids {
 		if id != v.states[i].TrackID {
 			return ErrReleaseConflict
 		}
-		p, planErr := readVirtualTrackPlanWithParents(ctx, tx, id, &parents)
+		p, planErr := readVirtualTrackPlanWithParents(ctx, reader, id, &parents)
 		state, _, err := snapshotStateFor(id, p, planErr, v.store.virtualConfig.Naming)
 		if err != nil {
 			return err
 		}
 		if planErr == nil {
-			hidden, err := readVirtualHTOA(ctx, tx, p, v.store.virtualConfig.Naming)
+			hidden, err := readVirtualHTOA(ctx, reader, p, v.store.virtualConfig.Naming)
 			if err != nil {
 				return err
 			}

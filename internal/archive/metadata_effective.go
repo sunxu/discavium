@@ -39,7 +39,7 @@ type effectiveOwner struct {
 	modes   map[string]string
 }
 
-func readEffectiveOwner(ctx context.Context, tx *sql.Tx, kind string, id int64) (effectiveOwner, MetadataFields, error) {
+func readEffectiveOwner(ctx context.Context, tx virtualPlanReader, kind string, id int64) (effectiveOwner, MetadataFields, error) {
 	owner := effectiveOwner{kind: kind, id: id, changes: make(map[string]MetadataChange)}
 	scope, err := metadataTarget(kind)
 	if err != nil {
@@ -116,7 +116,7 @@ func appendEffective(out *EffectiveMetadata, owner effectiveOwner, inherited boo
 	return nil
 }
 
-func appendEffectiveCredits(ctx context.Context, tx *sql.Tx, out *EffectiveMetadata, owner effectiveOwner, name string, inherited bool) error {
+func appendEffectiveCredits(ctx context.Context, tx virtualPlanReader, out *EffectiveMetadata, owner effectiveOwner, name string, inherited bool) error {
 	_, table, key, err := creditTarget(owner.kind)
 	if err != nil {
 		return err
@@ -206,14 +206,14 @@ type effectiveParents struct {
 	discFields     MetadataFields
 }
 
-func (p *effectiveParents) readDisc(ctx context.Context, tx *sql.Tx, id int64) (Disc, error) {
+func (p *effectiveParents) readDisc(ctx context.Context, tx virtualPlanReader, id int64) (Disc, error) {
 	if p != nil && p.discID == id {
 		return p.disc, nil
 	}
 	return readDisc(ctx, tx, id)
 }
 
-func (p *effectiveParents) readRelease(ctx context.Context, tx *sql.Tx, id int64) (Release, effectiveOwner, MetadataFields, []CreditHistory, error) {
+func (p *effectiveParents) readRelease(ctx context.Context, tx virtualPlanReader, id int64) (Release, effectiveOwner, MetadataFields, []CreditHistory, error) {
 	if p != nil && p.releaseID == id {
 		return p.release, p.releaseOwner, p.releaseFields, p.releaseCredits, nil
 	}
@@ -232,7 +232,7 @@ func (p *effectiveParents) readRelease(ctx context.Context, tx *sql.Tx, id int64
 	return r, owner, fields, credits, err
 }
 
-func (p *effectiveParents) readDiscOwner(ctx context.Context, tx *sql.Tx, disc Disc) (effectiveOwner, MetadataFields, error) {
+func (p *effectiveParents) readDiscOwner(ctx context.Context, tx virtualPlanReader, disc Disc) (effectiveOwner, MetadataFields, error) {
 	if p != nil && p.discID == disc.ID {
 		return p.discOwner, p.discFields, nil
 	}
@@ -243,7 +243,7 @@ func (p *effectiveParents) readDiscOwner(ctx context.Context, tx *sql.Tx, disc D
 	return owner, fields, err
 }
 
-func readEffectiveMetadataWithParents(ctx context.Context, tx *sql.Tx, kind string, id int64, parents *effectiveParents) (EffectiveMetadata, error) {
+func readEffectiveMetadataWithParents(ctx context.Context, tx virtualPlanReader, kind string, id int64, parents *effectiveParents) (EffectiveMetadata, error) {
 	out := EffectiveMetadata{Kind: kind, ID: id, Fields: make([]EffectiveField, 0)}
 	if id <= 0 {
 		return out, ErrInvalidReleaseData

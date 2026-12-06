@@ -154,7 +154,7 @@ func cueSourceStable(f cuePreviewSource, c *verifiedObservation, audio []*verifi
 	return true
 }
 
-func readCUEPreviewSource(ctx context.Context, tx *sql.Tx, req CUEPreviewRequest) (cuePreviewSource, error) {
+func readCUEPreviewSource(ctx context.Context, tx virtualPlanReader, req CUEPreviewRequest) (cuePreviewSource, error) {
 	var out cuePreviewSource
 	if req.ArchiveID <= 0 || len(req.AdditionalAudio) > 98 || req.Mode < cue.AppendGap || req.Mode > cue.OmitGap {
 		return out, ErrInvalidReleaseData

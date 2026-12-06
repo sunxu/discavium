@@ -24,7 +24,7 @@ type CUETarget struct {
 }
 
 // 目标结构和当前关联参与预览令牌，不按曲序自动确认。
-func readCUETarget(ctx context.Context, tx *sql.Tx, discID int64) (*CUETarget, error) {
+func readCUETarget(ctx context.Context, tx virtualPlanReader, discID int64) (*CUETarget, error) {
 	d, err := readDisc(ctx, tx, discID)
 	if err != nil {
 		return nil, err

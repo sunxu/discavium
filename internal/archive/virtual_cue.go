@@ -31,7 +31,7 @@ func validCUEDigest(s string) bool {
 	return err == nil && len(b) == 32
 }
 
-func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, start, end int64) (*virtualCUEEvidence, error) {
+func readVirtualCUEEvidence(ctx context.Context, tx virtualPlanReader, p virtualTrackPlan, start, end int64) (*virtualCUEEvidence, error) {
 	var e virtualCUEEvidence
 	var archiveLink, cueVersion, audioVersion int64
 	var raw string

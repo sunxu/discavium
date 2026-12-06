@@ -2,7 +2,6 @@ package archive
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 
 	"github.com/sunxu/discavium/internal/cue"
@@ -29,7 +28,7 @@ type virtualCompositeEvidence struct {
 
 // 只核查固定分组，不写业务或现场数据。
 // anchor 必须为收据中的首个物理关系；所有物理区间按收据顺序逐项比对。
-func readVirtualCompositeEvidence(ctx context.Context, tx *sql.Tx, trackID, anchor int64) (*virtualCompositeEvidence, error) {
+func readVirtualCompositeEvidence(ctx context.Context, tx virtualPlanReader, trackID, anchor int64) (*virtualCompositeEvidence, error) {
 	var e virtualCompositeEvidence
 	var archiveLink, cueVersion, audioVersion int64
 	var raw string

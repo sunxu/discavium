@@ -121,7 +121,7 @@ func coverTarget(kind string) (string, error) {
 	}
 }
 
-func coverReleaseID(ctx context.Context, tx *sql.Tx, kind string, id int64) (int64, error) {
+func coverReleaseID(ctx context.Context, tx virtualPlanReader, kind string, id int64) (int64, error) {
 	if id <= 0 {
 		return 0, ErrInvalidReleaseData
 	}
@@ -164,7 +164,7 @@ func coverQuery(key string) string {
 	return "SELECT " + coverColumns + " FROM cover_change c LEFT JOIN cover_image i ON i.id=c.image_id WHERE c." + key + "=?"
 }
 
-func currentCover(ctx context.Context, tx *sql.Tx, key string, id int64) (CoverChange, error) {
+func currentCover(ctx context.Context, tx virtualPlanReader, key string, id int64) (CoverChange, error) {
 	v, err := scanCoverChange(tx.QueryRowContext(ctx, coverQuery(key)+" ORDER BY c.id DESC LIMIT 1", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return CoverChange{Mode: "default"}, nil
@@ -172,7 +172,7 @@ func currentCover(ctx context.Context, tx *sql.Tx, key string, id int64) (CoverC
 	return v, err
 }
 
-func readCoverView(ctx context.Context, tx *sql.Tx, kind string, id int64) (CoverView, error) {
+func readCoverView(ctx context.Context, tx virtualPlanReader, kind string, id int64) (CoverView, error) {
 	key, err := coverTarget(kind)
 	if err != nil {
 		return CoverView{}, err

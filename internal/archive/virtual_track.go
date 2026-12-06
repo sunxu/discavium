@@ -50,7 +50,7 @@ func readVirtualTrackPlan(ctx context.Context, tx *sql.Tx, trackID int64) (virtu
 	return readVirtualTrackPlanWithParents(ctx, tx, trackID, nil)
 }
 
-func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID int64, parents *effectiveParents) (virtualTrackPlan, error) {
+func readVirtualTrackPlanWithParents(ctx context.Context, tx virtualPlanReader, trackID int64, parents *effectiveParents) (virtualTrackPlan, error) {
 	var p virtualTrackPlan
 	p.ref.TrackID = trackID
 	if _, err := readReleaseTrack(ctx, tx, trackID); err != nil {

@@ -3,7 +3,6 @@ package archive
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -16,7 +15,7 @@ import (
 
 // HTOA 只从已核对且当前有效的第01轨确认收据派生；不是正式曲目或新资产。
 // 首轨未明确确认时不自动推断收藏或输出来源。00轨不占普通属性表的 track_id。
-func readVirtualHTOA(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, naming string) (*frozenVirtualTrack, error) {
+func readVirtualHTOA(ctx context.Context, tx virtualPlanReader, p virtualTrackPlan, naming string) (*frozenVirtualTrack, error) {
 	var id int64
 	switch {
 	case p.cue != nil && p.cue.Number == 1:
