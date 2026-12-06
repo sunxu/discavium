@@ -143,4 +143,56 @@ func TestReviewedMusicBrainzImportHTTP(t *testing.T) {
 	}
 	request("GET", "/api/releases/2/musicbrainz-fields/fixture-field-http-key", "", "", 404)
 	t.Log("N03_FIELD_HTTP_PASS server_evidence=true forged_rejected=true source_stale_rejected=true explicit_intent=true offline_replay=true manual_protected=true scoped_receipt=true no_network=true")
+
+	source.enabled = true
+	source.value.Value.ID = "44444444-4444-4444-8444-444444444444"
+	source.value.Value.Title = "Existing External"
+	local, err := s.CreateRelease(ctx, archive.Release{Title: "Existing Local"})
+	if err != nil || local.ID != 2 {
+		t.Fatal(local, err)
+	}
+	bindingBody := `{"release_id":2,"release_mbid":"` + source.value.Value.ID + `"}`
+	previewPath = "/api/musicbrainz/binding-preview"
+	confirmPath = "/api/musicbrainz/binding-confirm"
+	request("POST", previewPath, bindingBody, "", 403)
+	var bindingPreview archive.MusicBrainzBindingPreview
+	if err := json.Unmarshal([]byte(request("POST", previewPath, bindingBody, "1", 200)), &bindingPreview); err != nil {
+		t.Fatal(err)
+	}
+	bindingInput := struct {
+		ReleaseID int64 `json:"release_id"`
+		archive.ReviewedMusicBrainzBinding
+	}{2, archive.ReviewedMusicBrainzBinding{RequestKey: "fixture-binding-http-key", ReleaseMBID: source.value.Value.ID, Token: bindingPreview.Token}}
+	bindingRaw, err := json.Marshal(bindingInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request("POST", confirmPath, strings.TrimSuffix(string(bindingRaw), "}")+`,"source":{"title":"forged"}`, "1", 400)
+	request("POST", confirmPath, string(bindingRaw), "", 403)
+	source.value.Value.Title = "Changed source"
+	request("POST", confirmPath, string(bindingRaw), "1", 409)
+	source.value.Value.Title = "Existing External"
+	bound := request("POST", confirmPath, string(bindingRaw), "1", 200)
+	current, err = s.Release(ctx, local.ID)
+	if err != nil || current.Title != "Existing Local" {
+		t.Fatal(current, err)
+	}
+	source.enabled = false
+	if again := request("POST", confirmPath, string(bindingRaw), "1", 200); again != bound {
+		t.Fatal("binding replay mismatch")
+	}
+	request("GET", "/api/releases/1/musicbrainz-bindings/1", "", "", 404)
+	request("POST", "/api/releases/2/musicbrainz-bindings/1/end", "{}", "", 403)
+	request("POST", "/api/releases/2/musicbrainz-bindings/1/end", "{}", "1", 204)
+	if again := request("POST", confirmPath, string(bindingRaw), "1", 200); again != bound {
+		t.Fatal("ended binding replay mismatch")
+	}
+	var state struct {
+		Active *archive.MusicBrainzBindingReceipt `json:"active"`
+	}
+	if err := json.Unmarshal([]byte(request("GET", "/api/releases/2/musicbrainz-binding", "", "", 200)), &state); err != nil || state.Active != nil {
+		t.Fatal("ended binding reactivated", state, err)
+	}
+	request("GET", "/api/releases/2/musicbrainz-bindings/1", "", "", 200)
+	t.Log("N03_BINDING_HTTP_PASS explicit_intent=true server_evidence=true stale_rejected=true forged_rejected=true offline_replay=true no_reactivation=true scoped_history=true")
 }
