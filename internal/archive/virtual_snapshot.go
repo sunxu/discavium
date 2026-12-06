@@ -338,7 +338,7 @@ type virtualPlanResult struct {
 	htoa *frozenVirtualTrack
 }
 
-func (s *Store) virtualPlanBatch(ctx context.Context, ids []int64) ([]virtualPlanResult, error) {
+func (s *Store) virtualPlanBatch(ctx context.Context, ids []int64, sets ...*virtualPreparedSet) ([]virtualPlanResult, error) {
 	if len(ids) == 0 || len(ids) > virtualPlanBatchSize {
 		return nil, ErrInvalidReleaseData
 	}
@@ -347,7 +347,7 @@ func (s *Store) virtualPlanBatch(ctx context.Context, ids []int64) ([]virtualPla
 		return nil, err
 	}
 	defer tx.Rollback()
-	reader := newVirtualPreparedReader(tx)
+	reader := newVirtualPreparedReader(tx, sets...)
 	defer reader.close()
 	results := make([]virtualPlanResult, 0, len(ids))
 	var parents effectiveParents
@@ -413,14 +413,19 @@ func (s *Store) prepareVirtualSnapshot(ctx context.Context, releaseIDs []int64, 
 		files: make([]VirtualFile, 0), issues: make([]VirtualIssue, 0),
 		entries: make(map[string]frozenVirtualTrack), resources: newVirtualResources(s.virtualConfig),
 	}
+	prepared := newVirtualPreparedSet(s.db)
+	defer prepared.close()
 	v.stats.Tracks = len(ids)
 	var cursor int64
 	for _, id := range ids {
 		cursor = max(cursor, id)
 	}
 	for start := 0; start < len(ids); start += virtualPlanBatchSize {
-		batch, err := s.virtualPlanBatch(ctx, ids[start:min(start+virtualPlanBatchSize, len(ids))])
+		batch, err := s.virtualPlanBatch(ctx, ids[start:min(start+virtualPlanBatchSize, len(ids))], prepared)
 		if err != nil {
+			return nil, err
+		}
+		if err := prepared.warm(ctx); err != nil {
 			return nil, err
 		}
 		for i, result := range batch {
@@ -439,7 +444,7 @@ func (s *Store) prepareVirtualSnapshot(ctx context.Context, releaseIDs []int64, 
 			v.states = append(v.states, state)
 			reason := state.Reason
 			if reason == "" {
-				attr, err := s.prepareVirtualAttributeWithResources(ctx, p, v.resources)
+				attr, err := s.prepareVirtualAttributeWithResources(ctx, p, v.resources, prepared)
 				if err != nil {
 					reason = virtualReason(err)
 					if reason == "" {

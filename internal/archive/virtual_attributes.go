@@ -107,7 +107,7 @@ func (s *Store) prepareVirtualAttribute(ctx context.Context, p virtualTrackPlan)
 	return s.prepareVirtualAttributeWithResources(ctx, p, newVirtualResources(s.virtualConfig))
 }
 
-func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virtualTrackPlan, resources *virtualResources) (VirtualAttributes, error) {
+func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virtualTrackPlan, resources *virtualResources, sets ...*virtualPreparedSet) (VirtualAttributes, error) {
 	out := VirtualAttributes{Source: p.ref}
 	comments, err := virtualComments(p.metadata)
 	if err != nil {
@@ -122,7 +122,7 @@ func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virt
 		return out, err
 	}
 	if p.composite != nil {
-		return s.prepareCompositeAttribute(ctx, p, resources, out, comments)
+		return s.prepareCompositeAttribute(ctx, p, resources, out, comments, sets...)
 	}
 	observed, err := s.openVerifiedObservation(ctx, p.ref.LocationID)
 	if err != nil {
@@ -190,10 +190,10 @@ func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virt
 			return s.checkVirtualCUE(p.cue)
 		}
 		return nil
-	})
+	}, sets...)
 }
 
-func (s *Store) commitVirtualAttribute(ctx context.Context, p virtualTrackPlan, out VirtualAttributes, stable func() bool, checkEvidence func() error) (VirtualAttributes, error) {
+func (s *Store) commitVirtualAttribute(ctx context.Context, p virtualTrackPlan, out VirtualAttributes, stable func() bool, checkEvidence func() error, sets ...*virtualPreparedSet) (VirtualAttributes, error) {
 	if !stable() {
 		return out, ErrReleaseConflict
 	}
@@ -202,7 +202,13 @@ func (s *Store) commitVirtualAttribute(ctx context.Context, p virtualTrackPlan, 
 		return out, err
 	}
 	defer tx.Rollback()
-	now, err := readVirtualTrackPlan(ctx, tx, p.ref.TrackID)
+	var reader virtualPlanReader = tx
+	if len(sets) != 0 && sets[0] != nil {
+		prepared := newVirtualPreparedReader(tx, sets...)
+		defer prepared.close()
+		reader = prepared
+	}
+	now, err := readVirtualTrackPlanWithParents(ctx, reader, p.ref.TrackID, nil)
 	if err != nil {
 		return out, err
 	}
@@ -213,7 +219,7 @@ func (s *Store) commitVirtualAttribute(ctx context.Context, p virtualTrackPlan, 
 		return out, err
 	}
 	// 并发的同依赖准备已完成时复用，不重复写；缓存丢失可安全重建。
-	if existing, ok, err := readVirtualAttribute(ctx, tx, p, out.Dependency); err != nil {
+	if existing, ok, err := readVirtualAttribute(ctx, reader, p, out.Dependency); err != nil {
 		return out, err
 	} else if ok && existing == out.Layout {
 		out.Reused = true

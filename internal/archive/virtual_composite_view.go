@@ -175,7 +175,7 @@ func (l *compositeLease) build(ctx context.Context, resources *virtualResources,
 	return view, nil
 }
 
-func (s *Store) prepareCompositeAttribute(ctx context.Context, p virtualTrackPlan, resources *virtualResources, out VirtualAttributes, comments []string) (VirtualAttributes, error) {
+func (s *Store) prepareCompositeAttribute(ctx context.Context, p virtualTrackPlan, resources *virtualResources, out VirtualAttributes, comments []string, sets ...*virtualPreparedSet) (VirtualAttributes, error) {
 	e, err := freezeComposite(p.composite)
 	if err != nil {
 		return out, err
@@ -202,7 +202,7 @@ func (s *Store) prepareCompositeAttribute(ctx context.Context, p virtualTrackPla
 		}
 		out.Layout = flac.ViewLayout{HeaderSize: view.HeaderSize(), Size: view.Size(), FrameOffset: p.detail.Metadata.FrameOffset, FrameBytes: view.Size() - view.HeaderSize()}
 	}
-	return s.commitVirtualAttribute(ctx, p, out, l.stable, func() error { return s.checkCompositeCUE(e) })
+	return s.commitVirtualAttribute(ctx, p, out, l.stable, func() error { return s.checkCompositeCUE(e) }, sets...)
 }
 
 func (v *VirtualSnapshot) openComposite(ctx context.Context, entry frozenVirtualTrack) (*VirtualTrack, error) {
