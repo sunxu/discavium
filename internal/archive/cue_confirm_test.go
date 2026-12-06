@@ -51,6 +51,7 @@ func TestCUEConfirmRanges(t *testing.T){
 		tr,e:=s.ReleaseTrack(ctx,m.TrackID);check(t,e)
 		if !reflect.DeepEqual(tr,tracks[j]){t.Fatal("人工字段变化",tr)}
 	}
+	if _,e:=s.ConfirmTrackAsset(ctx,tracks[0].ID,out.ArchiveReleaseLinkID,req.Audio.MemberID,req.Audio.VersionID);!errors.Is(e,ErrReleaseConflict){t.Fatal("旧全轨入口覆盖 CUE 关联",e)}
 	retry,err:=s.ConfirmCUE(ctx,input);check(t,err)
 	if !reflect.DeepEqual(out,retry){t.Fatal("重试凭据不符")}
 	bad=input;bad.Coverage="unknown"
@@ -69,5 +70,30 @@ func TestCUEConfirmRanges(t *testing.T){
 		b,e:=os.ReadFile(filepath.Join(root,f.name));check(t,e)
 		if !bytes.Equal(b,f.b){t.Fatal("原件变化",f.name)}
 	}
-	t.Log("CUE_CONFIRM_RANGES_PASS tracks=2 exact_ranges=true stale_target=true rollback=true idempotent=true history=true restart=true metadata_unchanged=true source_unchanged=true")
+	t.Log("CUE_CONFIRM_RANGES_PASS tracks=2 exact_ranges=true stale_target=true rollback=true idempotent=true history=true legacy_full_rejected=true restart=true metadata_unchanged=true source_unchanged=true")
+}
+
+func TestCUEConfirmStaleBytes(t *testing.T){
+	ctx:=t.Context()
+	s,req,root,_,_,cueData:=cueAuthorizedFixture(t,cue.EncodingUTF8)
+	r,e:=s.CreateRelease(ctx,Release{Title:"stale cue"});check(t,e)
+	d,e:=s.CreateDisc(ctx,Disc{ReleaseID:r.ID});check(t,e)
+	req.TargetDiscID=d.ID
+	n:=int64(1)
+	tr,e:=s.CreateReleaseTrack(ctx,ReleaseTrack{DiscID:d.ID,Number:&n});check(t,e)
+	p,e:=s.PreviewCUE(ctx,req);check(t,e)
+	file:=filepath.Join(root,"A.cue")
+	stat,e:=os.Stat(file);check(t,e)
+	changed:=bytes.Replace(cueData,[]byte("中文"),[]byte("日文"),1)
+	if len(changed)!=len(cueData)||bytes.Equal(changed,cueData){t.Fatal("反证输入错误")}
+	check(t,os.WriteFile(file,changed,0600))
+	check(t,os.Chtimes(file,stat.ModTime(),stat.ModTime()))
+	input:=ReviewedCUE{RequestKey:"cue-stale-bytes-0001",Preview:req,Token:p.Token,Coverage:"partial",Mappings:[]CUETrackMapping{{1,tr.ID}}}
+	if _,e:=s.ConfirmCUE(ctx,input);e==nil{t.Fatal("陈旧原始 CUE 字节未拒绝")}
+	var count int
+	check(t,s.db.QueryRowContext(ctx,"SELECT count(*) FROM audio_asset").Scan(&count))
+	if count!=0{t.Fatal("陈旧确认产生资产")}
+	after,e:=os.ReadFile(file);check(t,e)
+	if !bytes.Equal(after,changed){t.Fatal("确认改写了用户文件")}
+	t.Log("CUE_CONFIRM_STALE_BYTES_PASS changed_cue=true same_size=true restored_mtime=true no_write=true")
 }

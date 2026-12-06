@@ -181,6 +181,14 @@ func (s *Store) ConfirmTrackAsset(ctx context.Context, trackID, archiveLinkID, m
 
 // 在同一短事务内读取固定版本并复用原关联校验及资产写入。
 func confirmTrackAssetTx(ctx context.Context, tx *sql.Tx, trackID, archiveLinkID, memberID, versionID int64) (int64, error) {
+	// 已确认的 CUE 区间不能被旧全轨入口静默补成另一活动关联。
+	var confirmedRange bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM track_asset_link l JOIN cue_confirmation_track c ON c.track_asset_link_id=l.id WHERE l.track_id=? AND l.ended_at IS NULL)", trackID).Scan(&confirmedRange); err != nil {
+		return 0, err
+	}
+	if confirmedRange {
+		return 0, ErrReleaseConflict
+	}
 	return confirmTrackAssetRangeTx(ctx, tx, trackID, archiveLinkID, memberID, versionID, nil)
 }
 
