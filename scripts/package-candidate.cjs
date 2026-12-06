@@ -70,7 +70,15 @@ async function stop() {
   // Windows Node 无法发真正控制台 Ctrl+C；这里只终止隔离的空闲测试进程，
   // 不把此 smoke 视为 Windows 正常卸载/升级验收。
   c.kill("SIGINT");
-  await Promise.race([exited, sleep(5000)]);
+  let timer;
+  try {
+    await Promise.race([
+      exited,
+      new Promise(resolve => { timer = setTimeout(resolve, 5000); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
   if (c.exitCode === null && c.signalCode === null) { c.kill("SIGKILL"); await exited; }
 }
 async function test() {
