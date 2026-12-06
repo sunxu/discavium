@@ -1,0 +1,29 @@
+name: CUE capacity 1000 isolated
+on:
+  push:
+    branches: [experiment/v030-cue-capacity-1000]
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: '1000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Isolated capacity
+        run: |
+          set -euxo pipefail
+          go mod verify
+          test -z "$(gofmt -l internal/archive/cue_composite_capacity_test.go)"
+          go test -mod=readonly -count=1 -v -timeout 12m ./internal/archive -run '^TestCUECompositeCapacity$' | tee "$RUNNER_TEMP/cue-capacity.log"
+          test "$(grep -c 'CUE_COMPOSITE_CAPACITY_PASS tracks=1000 ' "$RUNNER_TEMP/cue-capacity.log")" = 2
