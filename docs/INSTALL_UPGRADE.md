@@ -48,3 +48,5 @@ New-Item -ItemType Directory -Path "$HOME\.discavium-candidate"
 ## 5. 证据边界
 
 CI 候选包检查只证明该原生二进制、内嵌 Web、临时管理库启动及重启、版本和字节核对；现有 Store/CLI/真实挂载回归另行保留。2026-12-05 P1 已在 macOS ARM64、Darwin 25.6.0、macFUSE 5.5.0 完成候选包实际安装、独立空库六入口及 15 轨验收库同 Schema 25 升级/回退，虚拟字节一致、正常卸载；不代表跨 Schema 实际迁移、其他设备或生产库切换已验收。详细证据见 E04 §5.2。Linux/macOS 实挂须预先创建独立、规范、已存在的空目录；Windows 依 WinFsp 路径规则，不复用现有挂载点。P3 现场21轨管理库从内置 APFS 备份至独立 HFS+ 物理磁盘并恢复，36张业务表一致；HFS+ 上挂载点曾发生 FSKit mount(8) returned 69，保留 HFS+ 恢复库改用独立 APFS 挂载点后21轨读取及正常卸载 PASS。macOS 建议优先采用已验证的 APFS 挂载点；不据单次对照断言 HFS+ 全部不兼容。详见 E04 §5.2；不是生产规模或原始音频容灾证明。Owner 已批准 macOS ARM64 有限实际使用、Linux/Windows 工程预览；项目许可证已确定为 [PolyForm Noncommercial 1.0.0](../LICENSE)，v0.1.0-beta.1 的第三方许可文件与候选包完整性已经核验，Owner 批准公开预览分发并明确暂不签名/公证。未获独立授权不自动部署、升级或发布后续版本。
+
+2026-12-06 v0.2.0 阶段5隔离跨版本专项：使用固定首版发布源码实际生成 Schema 25 合成业务库，新版 31 独立恢复及旧版 25 独立回退均通过；35 张旧业务表既有列和一首虚拟文件字节一致，旧库、备份、原件不变。见 [#185 专项 CI](https://github.com/sunxu/discavium/actions/runs/47607624052) 与 STATUS。此证据补充跨 Schema 迁移验证，但不代替实际发布二进制、生产实例或现场 FSKit 升级/回退；仍按上述独立副本及 Owner 授权步骤操作。
