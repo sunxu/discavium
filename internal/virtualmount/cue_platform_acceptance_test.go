@@ -1,0 +1,221 @@
+package virtualmount
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+	"unicode/utf16"
+
+	"github.com/sunxu/discavium/internal/archive"
+	"github.com/sunxu/discavium/internal/cue"
+)
+
+// 复用 D03 的实际驱动入口；另用非帧对齐的已确认 CUE 验证分轨，不代替全轨 D03。
+func TestRealCUEMountAcceptance(t *testing.T) {
+	if os.Getenv("DISCAVIUM_TEST_MOUNT") != "1" {
+		t.Skip("真实 CUE 挂载需显式 DISCAVIUM_TEST_MOUNT=1 与平台驱动")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	temp, err := os.MkdirTemp("", "discavium-cue-mount-")
+	must(err)
+	temp, err = filepath.EvalSymlinks(temp)
+	must(err)
+	root, data, point := filepath.Join(temp, "source"), filepath.Join(temp, "data"), filepath.Join(temp, "mount")
+	var store *archive.Store
+	var manager *Manager
+	waitUnmount := func() error {
+		until := time.Now().Add(5 * time.Second)
+		for {
+			c, stop := context.WithTimeout(context.Background(), 5*time.Second)
+			err := manager.Unmount(c)
+			stop()
+			if !errors.Is(err, ErrBusy) || time.Now().After(until) {
+				return err
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	defer func() {
+		if manager != nil && manager.Status().State != "idle" {
+			if err := waitUnmount(); err != nil || manager.Status().State != "idle" {
+				t.Errorf("CUE 正常卸载未确认，保留隔离目录 %s: %v", temp, err)
+				return
+			}
+		}
+		if store != nil {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+		if err := os.RemoveAll(temp); err != nil {
+			t.Error(err)
+		}
+	}()
+	must(os.Mkdir(root, 0700))
+	must(os.Mkdir(data, 0700))
+	if runtime.GOOS != "windows" {
+		must(os.Mkdir(point, 0700))
+	}
+	const samples, split = 13230, 7 * 588
+	pcm := make([]byte, samples*4)
+	for j := 0; j < samples; j++ {
+		binary.LittleEndian.PutUint16(pcm[j*4:], uint16(j*17+j/13))
+		binary.LittleEndian.PutUint16(pcm[j*4+2:], uint16(j*31+j/19))
+	}
+	rawPath, source, cuePath := filepath.Join(temp, "source.raw"), filepath.Join(root, "album.flac"), filepath.Join(root, "album.cue")
+	must(os.WriteFile(rawPath, pcm, 0600))
+	decoder, err := exec.LookPath("flac")
+	must(err)
+	cmd := exec.CommandContext(ctx, decoder, "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=2", "--bps=16", "--sample-rate=44100", "-b4096", "-o", source, rawPath)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("独立编码失败：%v %s", err, out)
+	}
+	original, err := os.ReadFile(source)
+	must(err)
+	cueData := []byte{0xff, 0xfe}
+	for _, r := range utf16.Encode([]rune("REM 中文专辑\r\nFILE \"album.flac\" WAVE\r\nTRACK 01 AUDIO\r\nINDEX 01 00:00:00\r\nTRACK 02 AUDIO\r\nINDEX 01 00:00:07\r\n")) {
+		cueData = binary.LittleEndian.AppendUint16(cueData, r)
+	}
+	must(os.WriteFile(cuePath, cueData, 0600))
+	store, err = archive.Open(ctx, data)
+	must(err)
+	_, err = store.Scan(ctx, root, false)
+	must(err)
+	files, err := store.List(ctx, 0, 100)
+	must(err)
+	if len(files) != 2 {
+		t.Fatal("扫描源数量不符", files)
+	}
+	group, err := store.CreateGroup(ctx, "CUE 实挂夹具")
+	must(err)
+	for _, f := range files {
+		must(store.AddMember(ctx, group.ID, f.OriginalFileID))
+	}
+	members, err := store.Members(ctx, group.ID, 0, 100)
+	must(err)
+	req := archive.CUEPreviewRequest{ArchiveID: group.ID, Mode: cue.AppendGap}
+	for _, f := range files {
+		var member int64
+		for _, m := range members {
+			if m.OriginalFileID == f.OriginalFileID {
+				member = m.ID
+			}
+		}
+		b := archive.CUEBinding{MemberID: member, LocationID: f.ID, VersionID: f.VersionID}
+		switch f.Path {
+		case "album.flac":
+			req.Audio = b
+		case "album.cue":
+			req.CUE = b
+		default:
+			t.Fatal("意外源路径", f.Path)
+		}
+	}
+	release, err := store.CreateRelease(ctx, archive.Release{Title: "CUE 实挂"})
+	must(err)
+	disc, err := store.CreateDisc(ctx, archive.Disc{ReleaseID: release.ID})
+	must(err)
+	req.TargetDiscID = disc.ID
+	var mappings []archive.CUETrackMapping
+	wantPCM := make(map[int64][]byte)
+	for _, n := range []int64{1, 2} {
+		title := "管理曲目"
+		tr, err := store.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: disc.ID, Number: &n, Title: &title})
+		must(err)
+		mappings = append(mappings, archive.CUETrackMapping{Number: int(n), TrackID: tr.ID})
+		if n == 1 {
+			wantPCM[tr.ID] = pcm[:split*4]
+		} else {
+			wantPCM[tr.ID] = pcm[split*4:]
+		}
+	}
+	p, err := store.PreviewCUE(ctx, req)
+	must(err)
+	if p.DecodedEncoding != cue.EncodingUTF16LE || len(p.Tracks) != 2 || p.Tracks[0].Samples != split || p.Tracks[1].Samples != samples-split {
+		t.Fatal("CUE 区间不符", p)
+	}
+	_, err = store.ConfirmCUE(ctx, archive.ReviewedCUE{RequestKey: "real-cue-mount-test-001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: mappings})
+	must(err)
+	ids := []int64{release.ID}
+	snap, err := store.PrepareVirtualSnapshot(ctx, ids)
+	must(err)
+	if snap.Stats().Ready != 2 || snap.Stats().Unavailable != 0 {
+		t.Fatal(snap.Stats(), snap.Issues())
+	}
+	manager = NewManager(store)
+	must(manager.Mount(ctx, point, ids))
+	if manager.Status().Published != snap.ID() {
+		t.Fatal(manager.Status())
+	}
+	for _, f := range snap.Files() {
+		path := filepath.Join(point, filepath.FromSlash(f.Path))
+		info, err := os.Stat(path)
+		must(err)
+		if info.Size() != f.Size {
+			t.Fatal("实际文件大小不符", info.Size(), f.Size)
+		}
+		v, err := snap.Open(ctx, f.Path)
+		must(err)
+		expected, err := io.ReadAll(io.NewSectionReader(v, 0, v.Size()))
+		must(v.Close())
+		must(err)
+		actual, err := os.ReadFile(path)
+		must(err)
+		if !bytes.Equal(actual, expected) {
+			t.Fatal("实挂字节与快照不符")
+		}
+		got, err := exec.CommandContext(ctx, decoder, "--silent", "--decode", "--stdout", "--force-raw-format", "--endian=little", "--sign=signed", path).Output()
+		must(err)
+		if !bytes.Equal(got, wantPCM[f.TrackID]) {
+			t.Fatal("非对齐分轨独立 PCM 不符", f.TrackID, len(got))
+		}
+		func() {
+			h, err := os.Open(path)
+			must(err)
+			defer h.Close()
+			for _, offset := range []int64{0, f.HeaderSize - 5, f.HeaderSize + 7, f.Size - 3} {
+				buf := make([]byte, 32)
+				n, err := h.ReadAt(buf, offset)
+				want := min(int64(len(buf)), f.Size-offset)
+				if int64(n) != want || !bytes.Equal(buf[:n], expected[offset:offset+want]) || (want < int64(len(buf)) && !errors.Is(err, io.EOF)) || (want == int64(len(buf)) && err != nil) {
+					t.Fatal("实挂随机读取不符", offset, n, err)
+				}
+			}
+		}()
+		if h, err := os.OpenFile(path, os.O_RDWR, 0600); err == nil {
+			h.Close()
+			t.Fatal("实挂分轨可写")
+		}
+	}
+	must(waitUnmount())
+	if manager.Status().State != "idle" {
+		t.Fatal(manager.Status())
+	}
+	after, err := os.ReadFile(source)
+	must(err)
+	if !bytes.Equal(after, original) {
+		t.Fatal("源音频被修改")
+	}
+	after, err = os.ReadFile(cuePath)
+	must(err)
+	if !bytes.Equal(after, cueData) {
+		t.Fatal("源 CUE 被修改")
+	}
+	t.Logf("CUE_REAL_MOUNT_ACCEPTANCE_PASS os=%s tracks=2 samples=%d nonaligned_split=%d encoding=UTF-16LE independent_decode=true exact_size=true random_read=true read_only=true source_unchanged=true normal_unmount=true", runtime.GOOS, samples, split)
+}
