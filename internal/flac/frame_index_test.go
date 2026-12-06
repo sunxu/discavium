@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"unsafe"
 )
 
 const testIndexBudget = 4 << 20
@@ -75,7 +76,7 @@ func TestFrameIndexReject(t *testing.T) {
 	}
 	i,e:=build(b,testIndexBudget)
 	if e!=nil{t.Fatal(e)}
-	if got,e:=build(b,i.RetainedBytes()/2);!errors.Is(e,ErrFrameIndexBudget)||got!=nil{t.Fatal("索引预算拒绝失败",got,e)}
+	if got,e:=build(b,int64(unsafe.Sizeof(FrameIndex{}))+8+2*(int64(unsafe.Sizeof(frameInfo{}))+8));!errors.Is(e,ErrFrameIndexBudget)||got!=nil{t.Fatal("索引预算拒绝失败",got,e)}
 	c:=bytes.Clone(b)
 	f:=i.frames[1]
 	c[f.offset+int64(f.header)+1]^=1
