@@ -111,7 +111,9 @@ func TestCUEVirtualSnapshot(t *testing.T) {
 				leases = append(leases, x.v)
 			}
 			if x.err != nil {
-				for _, v := range leases { v.Close() }
+				for _, v := range leases {
+					v.Close()
+				}
 				t.Fatal("并发 CUE 打开或读取失败", round, x.err)
 			}
 		}
@@ -119,7 +121,9 @@ func TestCUEVirtualSnapshot(t *testing.T) {
 		if stats.ActiveHandles != 2 || stats.IndexCount != 1 || stats.IndexReservedBytes != 0 || stats.HeaderBytes+stats.IndexBytes > next.resources.maxHeaders {
 			t.Fatal("并发资源记账不符", stats)
 		}
-		for _, v := range leases { check(t, v.Close()) }
+		for _, v := range leases {
+			check(t, v.Close())
+		}
 		stats = next.ResourceStats()
 		if stats.ActiveHandles != 0 || stats.HeaderBytes != 0 || stats.IndexReservedBytes != 0 {
 			t.Fatal("并发租约未释放", stats)
@@ -128,7 +132,9 @@ func TestCUEVirtualSnapshot(t *testing.T) {
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	if v, err := next.Open(cancelled, paths[0].Path); !errors.Is(err, context.Canceled) {
-		if v != nil { v.Close() }
+		if v != nil {
+			v.Close()
+		}
 		t.Fatal("取消的打开未拒绝", err)
 	}
 	// 明确耗尽预算：保留已有索引，不允许生成错误或半截虚拟文件。
@@ -137,7 +143,9 @@ func TestCUEVirtualSnapshot(t *testing.T) {
 	next.resources.maxHeaders = 1
 	next.resources.mu.Unlock()
 	if v, err := next.Open(ctx, paths[0].Path); !errors.Is(err, ErrVirtualResourceLimit) {
-		if v != nil { v.Close() }
+		if v != nil {
+			v.Close()
+		}
 		t.Fatal("预算耗尽未拒绝", err)
 	}
 	next.resources.mu.Lock()
