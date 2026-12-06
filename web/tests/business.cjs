@@ -1450,6 +1450,9 @@ async function run() {
   await cross.getByLabel("我已审核标题、署名、碟轨、未知值及来源；只创建独立发行资料，不自动确认档案或音频归属。").check();
   await button(cross, "确认录入独立发行版").click();
   const tenRelease = await eventually(async () => (await api("/releases?limit=500")).find(v => v.title === "Beta2 Ten Track Fixture"), "十轨发行录入");
+  // 数据库可见不等于浏览器已核验凭据并清除冻结请求；刷新前等实际成功状态。
+  await card(cross, "人工录入成功").getByRole("status").filter({ hasText: "已创建独立发行版 #" + tenRelease.id + "，共录入 10 首曲目，未自动建立归属。" }).waitFor();
+  assert.equal(await cross.evaluate(id => sessionStorage.getItem("discavium:tag-confirm:" + id), tenArchive.id), null);
   const tenReceipt = await api("/releases/" + tenRelease.id + "/tag-import");
   assert.equal(tenReceipt.sources.length, 10);
   assert.equal(tenReceipt.archive_id, tenArchive.id);
