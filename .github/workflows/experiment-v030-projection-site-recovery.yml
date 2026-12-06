@@ -1,0 +1,26 @@
+name: V303 external projection source recovery
+on:
+  push:
+    branches: [experiment/v030-projection-site-recovery]
+permissions:
+  contents: read
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: External source mutation and recovery
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestProjectionSiteRecoveryProbe$' | tee "$RUNNER_TEMP/site.log"
+          grep -q 'PROJECTION_SITE_RECOVERY_PROBE_PASS' "$RUNNER_TEMP/site.log"
