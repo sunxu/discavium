@@ -92,6 +92,13 @@ function button(scope, name) {
   return scope.getByRole("button", { name, exact: true });
 }
 
+async function openSection(page, title) {
+  const summary = page.locator("summary").filter({ hasText: new RegExp("^" + title + "$") });
+  await summary.waitFor();
+  if (!(await summary.locator("..").evaluate(el => el.open))) await summary.click();
+  await eventually(async () => summary.locator("..").evaluate(el => el.open), "展开 " + title);
+}
+
 async function run() {
   const originalPNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFUlEQVR4nGM8IWfDwMDAwMDAxAADABUsASY0+3CFAAAAAElFTkSuQmCC", "base64");
   const localPNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFUlEQVR4nGPksjnBwMDAwMDAxAADABJ6ARJzpwwxAAAAAElFTkSuQmCC", "base64");
@@ -138,6 +145,8 @@ async function run() {
   for (const file of allFiles) await ungroupedPanel.getByLabel("候选原始文件 #" + file.original_file_id, { exact: true }).check();
   await button(ungroupedPanel, "比较候选标签与碟轨").click();
   await ungroupedPanel.getByRole("heading", { name: "候选证据（仅登记版本）" }).waitFor();
+  await ungroupedPanel.getByRole("status").filter({ hasText: /下一步：核查下方候选证据/ }).waitFor();
+  assert.ok(await ungroupedPanel.getByRole("button", { name: "确认原子建档" }).evaluate(el => el.getBoundingClientRect().top) < await ungroupedPanel.getByText("登记文件列表（可逐项选择或预览所在目录）", { exact: true }).evaluate(el => el.getBoundingClientRect().top));
   await ungroupedPanel.getByText('single ["Fixture A"]', { exact: true }).waitFor();
   await ungroupedPanel.getByText('single ["Fixture B"]', { exact: true }).waitFor();
   await ungroupedPanel.getByText("碟轨位置未知", { exact: true }).waitFor();
@@ -153,6 +162,7 @@ async function run() {
   const group = await eventually(async () => (await api("/archives")).find(v => v.name === "Browser Fixture"), "Web创建档案");
   assert.equal(group.source_kind, "unknown");
   assert.equal(group.collection_state, "unknown");
+  await openSection(page, "添加或补充档案成员");
   const picker = card(page, "添加档案成员");
   await picker.getByLabel("登记存储").selectOption(String(allFiles[0].storage_id));
   await button(picker, "筛选登记文件").click();
@@ -238,6 +248,12 @@ async function run() {
   await button(collection, "确认收藏事实").click();
   await eventually(async () => (await api("/archives/" + group.id + "/collection")).collection_state === "held", "人工确认收藏");
   assert.equal((await api("/archives/" + group.id + "/collection-changes")).length, 1);
+  await card(page, "当前档案 #" + group.id).getByRole("heading", { name: "当前档案 #" + group.id }).waitFor();
+  await button(page, "概览").click();
+  await button(page, "原始档案").click();
+  await card(page, "当前档案 #" + group.id).getByRole("heading", { name: "当前档案 #" + group.id }).waitFor();
+  assert.equal(await button(page, "Browser Fixture").getAttribute("aria-pressed"), "true");
+  assert.equal(await card(page, "添加档案成员").count(), 0);
   const memberCard = card(page, "档案成员 #" + group.id);
   const sourceCard = card(page, "选择登记文件版本");
   await memberCard.getByRole("heading", { name: "档案成员 #" + group.id }).waitFor();
@@ -278,6 +294,7 @@ async function run() {
   await card(page, "录入覆盖范围").getByText(/拟录入 2 \/ 2 首已选音频/).waitFor();
   assert.equal(await page.getByLabel("我确认来源覆盖不完整或未知，仅录入所选曲目").count(), 0);
   console.log("BETA2_SOURCE_REVIEW_BROWSER_PASS scoped=true batch=true nonflac_excluded=true partial_ack=true collection_selection_retained=true read_only=true");
+  console.log("BETA2_ARCHIVE_NAV_BROWSER_PASS selected_retained=true optional_picker_lazy=true");
   const review = card(page, "发行资料审核");
   await review.getByText('"Fixture A"', { exact: true }).waitFor();
   await review.getByText('"Fixture B"', { exact: true }).waitFor();
@@ -367,6 +384,20 @@ async function run() {
   console.log("N02_LOCAL_CANDIDATE_BROWSER_PASS offline=true explicit_sources=true unknown=true conflict=true read_only=true existing_release_navigation=true source_unchanged=true");
 
   // C01：复用实际录入凭据、同一双碟 fixture 及现有浏览器，不创建测试专用 API。
+  const groups = ["档案归属与固定音频", "碟片与曲目", "发行组与署名", "发行版元数据、封面与批量编辑", "MusicBrainz 外部资料与来源历史"];
+  for (const title of groups) {
+    const summary = page.locator("summary").filter({ hasText: new RegExp("^" + title + "$") });
+    await summary.waitFor();
+    assert.equal(await summary.locator("..").evaluate(el => el.open), title === groups[0]);
+  }
+  await openSection(page, "MusicBrainz 外部资料与来源历史");
+  const noImport = card(page, "MusicBrainz 导入凭据");
+  await button(noImport, "查看导入时证据").click();
+  await noImport.getByRole("status").filter({ hasText: /没有 MusicBrainz 初始导入凭据/ }).waitFor();
+  assert.equal(await noImport.getByRole("alert").count(), 0);
+  await page.locator("summary").filter({ hasText: /^MusicBrainz 外部资料与来源历史$/ }).click();
+  console.log("BETA2_RELEASE_LAYOUT_BROWSER_PASS grouped=true association_first=true no_import_neutral=true");
+  await openSection(page, "发行版元数据、封面与批量编辑");
   const releaseMetadata = card(page, "发行版元数据");
   await button(releaseMetadata, "展开发行版元数据").click();
   await releaseMetadata.getByLabel("声明碟片总数").fill("2");
@@ -518,6 +549,7 @@ async function run() {
   assert.equal((await api("/release-tracks/" + tracks[1][0].id + "/asset-links")).length, 0);
   assert.equal((await api("/release-tracks/" + track.id + "/asset-links"))[0].content_version_id, source.content_version_id);
   async function openTrack() {
+    await openSection(page, "碟片与曲目");
     await button(page, "碟片详情").first().click();
     await button(page, "Track One").click();
   }
@@ -704,6 +736,7 @@ async function run() {
   await button(assets, "解除").click();
   await eventually(async () => (await api("/release-tracks/" + track.id + "/asset-links"))[0].ended_at, "音频关系解除");
   // C04：同一浏览器、同一双碟真实编码 fixture，验证实际批量确认与恢复。
+  await openSection(page, "发行版元数据、封面与批量编辑");
   const batchPanel = card(page, "批量编辑及影响预览");
   await button(batchPanel, "展开批量编辑").click();
   await button(batchPanel, "选择碟片 #" + discs[0].id).click();
@@ -741,6 +774,8 @@ async function run() {
   await page.reload();
   await button(page, "发行版").click();
   await button(page, "Fixture Reviewed").click();
+  await button(batchPanel, "重试同一批次请求").waitFor();
+  assert.equal(await page.locator("summary").filter({ hasText: /^发行版元数据、封面与批量编辑$/ }).locator("..").evaluate(el => el.open), true);
   await button(batchPanel, "重试同一批次请求").click();
   await batchPanel.getByRole("heading", { name: "批次凭据 #" + batchID, exact: true }).waitFor();
   assert.equal((await api(releaseMetaPath + "/batches")).length, 1);
