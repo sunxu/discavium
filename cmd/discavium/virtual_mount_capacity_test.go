@@ -181,6 +181,15 @@ func TestRealMountCapacity(t *testing.T) {
 		t.Fatal("挂载摘要不完整", published)
 	}
 	t.Logf("C3_MOUNT tracks=%d mount_ms=%d", count, mountMS)
+	start = time.Now()
+	var unchanged virtualmount.Status
+	request("POST", mountAPI+"/refresh", struct{}{}, 200, &unchanged)
+	unchangedMS := time.Since(start).Milliseconds()
+	if unchanged.State != "mounted" || unchanged.Published != published.Published || unchanged.Pending || unchanged.FileCount != count {
+		t.Fatal("无变化刷新错误", unchanged)
+	}
+	t.Logf("PROJECTION_HTTP_UNCHANGED_PASS tracks=%d refresh_ms=%d same_id=true old_validate=true", count, unchangedMS)
+
 
 	manifest := func(v virtualmount.Status) []archive.VirtualFile {
 		t.Helper()

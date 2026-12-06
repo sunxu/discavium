@@ -21,7 +21,7 @@ func NewPlatformBackend(store *archive.Store) *PlatformBackend {
 
 func NewManager(store *archive.Store) *Manager {
 	return New(func(ctx context.Context, ids []int64) (Snapshot, error) {
-		return store.PrepareVirtualSnapshot(ctx, ids)
+		return store.PrepareProjectedSnapshotProbe(ctx, ids)
 	}, store.ReserveVirtualMount, NewPlatformBackend(store))
 }
 

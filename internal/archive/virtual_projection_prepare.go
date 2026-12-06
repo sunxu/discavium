@@ -216,3 +216,9 @@ func (s *Store) validatePreparedProjectionGenerations(ctx context.Context, relea
 	}
 	return tx.Commit()
 }
+
+// 实验分支专用：正式 HTTP/FUSE 路径验证，仍保留旧完整 Validate。
+func (s *Store) PrepareProjectedSnapshotProbe(ctx context.Context, releaseIDs []int64) (*VirtualSnapshot, error) {
+	v, _, err := s.prepareProjectedSnapshot(ctx, releaseIDs)
+	return v, err
+}

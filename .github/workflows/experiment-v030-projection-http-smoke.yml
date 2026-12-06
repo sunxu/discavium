@@ -1,0 +1,30 @@
+name: V303 projected HTTP and real FUSE smoke
+on:
+  push:
+    branches: [experiment/v030-projection-http-smoke]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_REAL_CAPACITY: smoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Independent decoder and actual FUSE
+        run: sudo apt-get update && sudo apt-get install -y flac fuse3
+      - name: Existing HTTP and actual mount acceptance
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 5m ./cmd/discavium -run '^TestRealMountCapacity$' | tee "$RUNNER_TEMP/projection-http.log"
+          grep -q 'PROJECTION_HTTP_UNCHANGED_PASS tracks=' "$RUNNER_TEMP/projection-http.log"
+          grep -q 'C3_REAL_MOUNT_PASS os=' "$RUNNER_TEMP/projection-http.log"
