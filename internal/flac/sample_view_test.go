@@ -172,6 +172,8 @@ func TestSampleViewIndependentFLAC(t *testing.T){
 		if runtime.GOOS=="linux"&&os.Getenv("CI")!=""{t.Fatal("Linux CI 必须运行独立 FLAC 验证",e)}
 		t.Skip("未安装独立 flac 工具")
 	}
+	ffmpeg,ffmpegErr:=exec.LookPath("ffmpeg")
+	if ffmpegErr!=nil&&os.Getenv("DISCAVIUM_REQUIRE_FFMPEG")=="1"{t.Fatal("缺少要求的 FFmpeg",ffmpegErr)}
 	for _,spec:=range []struct{rate,bps int}{{44100,16},{96000,24}}{
 		t.Run(fmt.Sprintf("%d_%d",spec.rate,spec.bps),func(t *testing.T){
 			dir:=t.TempDir()
@@ -212,7 +214,13 @@ func TestSampleViewIndependentFLAC(t *testing.T){
 				if e=os.WriteFile(path,readSampleView(t,v),0600);e!=nil{t.Fatal(e)}
 				cmd:=exec.CommandContext(t.Context(),tool,"--silent","--decode","--stdout","--force-raw-format","--endian=little","--sign=signed",path)
 				got,e:=cmd.Output();if e!=nil||!bytes.Equal(got,want){t.Fatal("独立 PCM 对照失败",j,len(got),len(want),e)}
-				t.Logf("FLAC_SAMPLE_VIEW_PCM_PASS rate=%d bps=%d case=%d samples=%d reused=%d size=%d",spec.rate,spec.bps,j,v.TotalSamples(),v.ReusedSamples(),v.Size())
+				decoders:=1
+				if ffmpegErr==nil{
+					cmd:=exec.CommandContext(t.Context(),ffmpeg,"-v","error","-i",path,"-f",fmt.Sprintf("s%dle",spec.bps),"-")
+					got,e:=cmd.Output();if e!=nil||!bytes.Equal(got,want){t.Fatal("FFmpeg PCM 对照失败",j,len(got),len(want),e)}
+					decoders++
+				}
+				t.Logf("FLAC_SAMPLE_VIEW_PCM_PASS rate=%d bps=%d case=%d samples=%d reused=%d size=%d decoders=%d",spec.rate,spec.bps,j,v.TotalSamples(),v.ReusedSamples(),v.Size(),decoders)
 			}
 			for i,path:=range paths{b,e:=os.ReadFile(path);if e!=nil||sha256.Sum256(b)!=hashes[i]{t.Fatal("原件变化",e)}}
 		})
