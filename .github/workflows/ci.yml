@@ -355,7 +355,7 @@ jobs:
         if: runner.os != 'macOS'
         env:
           DISCAVIUM_TEST_MOUNT: '1'
-        run: go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestRealMountAcceptance$'
+        run: go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestReal(CUE)?MountAcceptance$'
 
       - name: C3 真实挂载容量有限回归（32首）
         if: runner.os != 'macOS'

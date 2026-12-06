@@ -120,7 +120,7 @@ func TestCUEHTTP(t *testing.T) {
 	request(confirm, encode(input), "", "", 403)
 	request(confirm, "null", "1", "", 400)
 	bad := input
-	bad.Token = strings.Repeat("0",64)
+	bad.Token = strings.Repeat("0", 64)
 	request(confirm, encode(bad), "1", "", 409)
 	bad = input
 	bad.Preview.ArchiveID++
@@ -134,11 +134,17 @@ func TestCUEHTTP(t *testing.T) {
 	snap, err = s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
 	must(err)
 	if snap.Stats().Ready != 2 {
-		t.Fatal(snap.Stats(),snap.Issues())
+		t.Fatal(snap.Stats(), snap.Issues())
 	}
-	for _, f := range []struct{name string; want []byte}{{"A.flac",audio},{"A.cue",cueData}} {
-		b,err:=os.ReadFile(filepath.Join(root,f.name));must(err)
-		if !bytes.Equal(b,f.want){t.Fatal("原件变化",f.name)}
+	for _, f := range []struct {
+		name string
+		want []byte
+	}{{"A.flac", audio}, {"A.cue", cueData}} {
+		b, err := os.ReadFile(filepath.Join(root, f.name))
+		must(err)
+		if !bytes.Equal(b, f.want) {
+			t.Fatal("原件变化", f.name)
+		}
 	}
 	t.Log("CUE_HTTP_ACCEPTANCE_PASS preview=true explicit_encoding=true ambiguity=true same_origin=true bounded_json=true stale_token=true idempotent=true snapshot_ready=2 source_unchanged=true")
 }
