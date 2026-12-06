@@ -4,6 +4,14 @@
 
 ## 1. 当前阶段
 
+**2026-12-07 — V303 有界冷准备正式收口，万首混合 CUE 独立进程重启 PASS；十万首 P0-D 仍 HOLD。**
+
+- [#277](https://github.com/sunxu/discavium/pull/277) 固定 HEAD 362cdd837370c29495e9f3d7d92e66309bcd0b4e，合并 8c006b540b6089bac740fa2946cadff1c3a06f1b；[PR CI47690103666](https://github.com/sunxu/discavium/actions/runs/47690103666) 与 [main CI47690515405](https://github.com/sunxu/discavium/actions/runs/47690515405) 五 Job 均成功。每批最多128发行或1024正式轨，单大发行完整原子性，沿用完整冷准备、逐发行代际/集合/摘要校验及最终发布核查。无Schema/SQLite持久性/300秒预算调整。
+- 同一Runner实际千首混合投影ABBA [CI47689824417](https://github.com/sunxu/discavium/actions/runs/47689824417)：逐发行149.772/153.977ms，批量82.035/83.344ms，冻结记录完全一致；第二批故障首批128发行保留，重试重建372。正式#277专项 [CI47690187608](https://github.com/sunxu/discavium/actions/runs/47690187608) 两Job成功：千首混合真实确认曲目 PROJECTION_COLD_BATCH_RECOVERY_PASS（复用128/重建372，失败批次不可见、未发布、快照ID/冻结字段与旧Validate一致）；普通独立万首真实HTTP/FUSE冷27256ms、暖748ms、无变化715ms、局部797ms、全枚举10000/独立PCM32、旧会话/只读/扫描保护/原件不变/卸载通过，采样峰值RSS123138048B（含测试夹具）。不同Runner不可把冷时间全部差异归因于分批。
+- 万首独立混合（5000发行、5000复合轨、10000物理来源）[CI47689885604](https://github.com/sunxu/discavium/actions/runs/47689885604) 固定 ee048846c25d：冷HTTP41.109s、正常退出并重开同一库暖1.785s、无变化1.833s、局部1.870s；整库78815232B/WAL4152992B；完整枚举、同ID及原件保护通过。首轮脚本SIGTERM退出码断言失败，按产品已有os.Interrupt改用SIGINT重验通过，未改产品。
+- 十万首普通旧路径 [CI47688737946](https://github.com/sunxu/discavium/actions/runs/47688737946)、有界普通 [CI47690547415](https://github.com/sunxu/discavium/actions/runs/47690547415)、有界混合 [CI47690445090](https://github.com/sunxu/discavium/actions/runs/47690445090) 记录时均执行中，进行中Job日志接口尚不可取，不推断完成曲目数。真实HTTP批次故障旧会话专项 [CI47690660502](https://github.com/sunxu/discavium/actions/runs/47690660502) 首轮失败于测试错误预期500，实际管理层约束冲突409符合既有代码；修正验收脚本后 [CI47691186160](https://github.com/sunxu/discavium/actions/runs/47691186160) 重验中，不宣布通过。P0-D待实际结果，macOS现场与V312冻结候选仍为门槛；不提前部署/发布/P1。
+
+
 **2026-12-07 — V303 P0-A/B/C 正式合并，万首普通分轨 HTTP/FUSE PASS；P0-D 十万首仍 HOLD。** 新架构已接入预览、挂载及刷新，不再使用旧完整准备作为暖发布路径；保留固定来源、实际现场核查、Open/ReadAt、统一安全重挂载及原300秒HTTP预算。不冻结、不部署、不发布，不启动P1。
 
 - P0-A [#269](https://github.com/sunxu/discavium/pull/269) Schema34：18发行版级/25保守全局/6排除表，全部49表分类，事务回滚、REPLACE、跨发行、授权撤销及派生写入中性；[CI47683871100](https://github.com/sunxu/discavium/actions/runs/47683871100)、[真实31→34及失败恢复47684452013](https://github.com/sunxu/discavium/actions/runs/47684452013)、main CI47684577139成功。
