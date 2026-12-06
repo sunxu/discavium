@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
 import { cva } from "class-variance-authority";
 import { clsx } from "clsx";
@@ -17,4 +18,15 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
 }
 export function Card({ title, children }: { title: string; children: ReactNode }) {
   return <section className="rounded-xl border border-border bg-card p-4 shadow-sm"><h2 className="mb-3 text-lg font-semibold">{title}</h2>{children}</section>;
+}
+
+// 原生 details 折叠保留子组件状态；外部明确送审时可重新展开。
+export function Disclosure({ title, children, initialOpen = false, reveal, lazy = false }: { title: string; children: ReactNode; initialOpen?: boolean; reveal?: string; lazy?: boolean }) {
+  const [open, setOpen] = useState(initialOpen || !!reveal);
+  const [mounted, setMounted] = useState(!lazy || initialOpen || !!reveal);
+  useEffect(() => { if (reveal) { setOpen(true); setMounted(true); } }, [reveal]);
+  return <details className="rounded-xl border border-border bg-card p-3" open={open} onToggle={e => { setOpen(e.currentTarget.open); if (e.currentTarget.open) setMounted(true); }}>
+    <summary className="cursor-pointer font-semibold">{title}</summary>
+    {mounted && <div className="mt-3 space-y-4">{children}</div>}
+  </details>;
 }

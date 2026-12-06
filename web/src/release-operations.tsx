@@ -4,7 +4,7 @@ import type { FormEvent, ReactNode } from "react";
 import { api } from "./api";
 import type { Archive, ArchiveLink, ArtistCredit, AssetLink, Disc, FileEntry, Member, RecordingLink, Release, TagReceipt, Track } from "./api";
 import { Field, Paged, Status, Table, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
-import { Button, Card, Input } from "./ui";
+import { Button, Card, Disclosure, Input } from "./ui";
 import { MetadataPanel } from "./metadata-panel";
 import { CoverPanel } from "./cover-panel";
 import { NamedPicker } from "./named-picker";
@@ -151,6 +151,7 @@ function ArchiveLinks({ releaseID, done }: { releaseID: number; done: () => void
   const mutation = useMutation(refresh);
   const receipt = useLoad<TagReceipt>("/releases/" + releaseID + "/tag-import");
   return <Card title="档案归属（人工确认）">
+    <p className="mb-2 text-sm">第 1 步：明确本版与原始档案的关系。先核对档案和声明范围，再确认；完成后在下方选择固定音频来源。</p>
     <Paged<ArchiveLink> key={revision} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["关联 ID", "档案 ID", "声明范围", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.archive_id, v.coverage, v.confirmed_at, v.ended_at ?? "—", <div>{v.ended_at ? <span>历史</span> : <EndLink path={"/archive-release-links/" + v.id} done={refresh} />}<Button variant="outline" onClick={() => setHistoryLink(v.id)}>审核凭据 #{v.id}</Button></div>]} />
     {historyLink !== null && <LocalMatchHistory key={historyLink + ":" + revision} linkID={historyLink} />}
     {receipt.data && <Button type="button" variant="outline" disabled={mutation.busy} onClick={() => setArchive(String(receipt.data!.archive_id))}>选择已审核录入档案 #{receipt.data.archive_id}</Button>}
@@ -191,6 +192,7 @@ function ReviewedSourceSelection({ receipt, done }: { receipt: TagReceipt; done:
     } finally { setBusy(false); }
   }
   return <Card title="从已审核录入凭据确认音频">
+    <p className="mb-2 text-sm">第 2 步：本次标签录入凭据含 {receipt.sources.length} 首曲目；已选择 {selected.length} 首。若凭据仅覆盖部分发行资料，不代表整版音频完整。</p>
     <p className="text-sm text-muted-foreground">先确认档案归属，再选择对应的有效档案关系，勾选确实属于本发行版的完整分轨音频。凭据本身不自动建立关系。每条独立提交，失败项保留待重试；已有相同关系重复确认幂等。其他不同来源不会被自动解除。</p>
     <Paged<ArchiveLink> path={"/releases/" + receipt.release_id + "/archive-links"} id={v => v.id} headers={["档案关系", "档案", "范围", "选择"]} cells={v => [v.id, v.archive_id, v.coverage, v.ended_at || v.archive_id !== receipt.archive_id ? "不适用" : <Button variant="outline" disabled={busy} onClick={() => { setLink(v); setSelected([]); setResults({}); }}>选择凭据对应归属 #{v.id}</Button>]} />
     <p>当前选择档案关系：{link?.id ?? "未选择"}</p>
@@ -289,15 +291,21 @@ export function ReleaseOperations({ release, onChange }: { release: Release; onC
   const [linkRev, setLinkRev] = useState(0);
   const refresh = () => setRevision(v => v + 1);
   return <div className="space-y-4">
-    <GroupEditor release={release} done={onChange} />
-    <Credits path={"/releases/" + release.id + "/credits"} title="发行版署名" onChange={onChange} />
-    <ArchiveLinks releaseID={release.id} done={() => setLinkRev(v => v + 1)} />
-    <ReviewedSources releaseID={release.id} revision={linkRev} done={refresh} />
+    <Disclosure title="档案归属与固定音频" initialOpen>
+      <ArchiveLinks releaseID={release.id} done={() => setLinkRev(v => v + 1)} />
+      <ReviewedSources releaseID={release.id} revision={linkRev} done={refresh} />
+    </Disclosure>
+    <Disclosure title="碟片与曲目">
     <Card title="碟片">
       <Paged<Disc> key={revision} path={"/releases/" + release.id + "/discs"} id={v => v.id} headers={["ID", "编号", "原始编号", "操作"]} cells={v => [v.id, v.number ?? "未知", v.raw_number ?? "—", <Button variant="outline" onClick={() => { setDisc(v.id); setCreating(false); }}>碟片详情</Button>]} />
       <Button className="mt-3" variant="outline" onClick={() => { setCreating(v => !v); setDisc(null); }}>{creating ? "取消" : "新建碟片"}</Button>
       {creating && <div className="mt-3"><DiscEditor releaseID={release.id} done={() => { refresh(); setCreating(false); }} /></div>}
     </Card>
     {disc !== null && !creating && <DiscDetail key={disc + ":" + linkRev} discID={disc} releaseID={release.id} done={refresh} />}
+    </Disclosure>
+    <Disclosure title="发行组与署名">
+      <GroupEditor release={release} done={onChange} />
+      <Credits path={"/releases/" + release.id + "/credits"} title="发行版署名" onChange={onChange} />
+    </Disclosure>
   </div>;
 }

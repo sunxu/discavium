@@ -21,7 +21,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function cli(...args) {
   return execFileSync(binary, ["-data-dir", data, ...args], { encoding: "utf8" });
 }
-function fixture(name, tags, phase, picture) {
+function fixture(name, tags, phase, picture, outputRoot = root) {
   // 使用标准 WAV 输入和独立 flac 命令，不使用伪造压缩帧。
   const frames = 4410;
   const wave = Buffer.alloc(44 + frames * 4);
@@ -38,7 +38,7 @@ function fixture(name, tags, phase, picture) {
   }
   const wav = path.join(tmp, name + ".wav");
   fs.writeFileSync(wav, wave);
-  execFileSync("flac", ["--silent", ...(picture ? ["--picture=" + picture] : []), ...tags.flatMap(tag => ["-T", tag]), "-o", path.join(root, name + ".flac"), wav]);
+  execFileSync("flac", ["--silent", ...(picture ? ["--picture=" + picture] : []), ...tags.flatMap(tag => ["-T", tag]), "-o", path.join(outputRoot, name + ".flac"), wav]);
 }
 function snapshot() {
   return fs.readdirSync(root).sort().map(name => {
@@ -92,6 +92,13 @@ function button(scope, name) {
   return scope.getByRole("button", { name, exact: true });
 }
 
+async function openSection(page, title) {
+  const summary = page.locator("summary").filter({ hasText: new RegExp("^" + title + "$") });
+  await summary.waitFor();
+  if (!(await summary.locator("..").evaluate(el => el.open))) await summary.click();
+  await eventually(async () => summary.locator("..").evaluate(el => el.open), "展开 " + title);
+}
+
 async function run() {
   const originalPNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFUlEQVR4nGM8IWfDwMDAwMDAxAADABUsASY0+3CFAAAAAElFTkSuQmCC", "base64");
   const localPNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFUlEQVR4nGPksjnBwMDAwMDAxAADABJ6ARJzpwwxAAAAAElFTkSuQmCC", "base64");
@@ -138,6 +145,8 @@ async function run() {
   for (const file of allFiles) await ungroupedPanel.getByLabel("候选原始文件 #" + file.original_file_id, { exact: true }).check();
   await button(ungroupedPanel, "比较候选标签与碟轨").click();
   await ungroupedPanel.getByRole("heading", { name: "候选证据（仅登记版本）" }).waitFor();
+  await ungroupedPanel.getByRole("status").filter({ hasText: /下一步：核查下方候选证据/ }).waitFor();
+  assert.ok(await ungroupedPanel.getByRole("button", { name: "确认原子建档" }).evaluate(el => el.getBoundingClientRect().top) < await ungroupedPanel.getByText("登记文件列表（可逐项选择或预览所在目录）", { exact: true }).evaluate(el => el.getBoundingClientRect().top));
   await ungroupedPanel.getByText('single ["Fixture A"]', { exact: true }).waitFor();
   await ungroupedPanel.getByText('single ["Fixture B"]', { exact: true }).waitFor();
   await ungroupedPanel.getByText("碟轨位置未知", { exact: true }).waitFor();
@@ -153,6 +162,7 @@ async function run() {
   const group = await eventually(async () => (await api("/archives")).find(v => v.name === "Browser Fixture"), "Web创建档案");
   assert.equal(group.source_kind, "unknown");
   assert.equal(group.collection_state, "unknown");
+  await openSection(page, "添加或补充档案成员");
   const picker = card(page, "添加档案成员");
   await picker.getByLabel("登记存储").selectOption(String(allFiles[0].storage_id));
   await button(picker, "筛选登记文件").click();
@@ -238,6 +248,12 @@ async function run() {
   await button(collection, "确认收藏事实").click();
   await eventually(async () => (await api("/archives/" + group.id + "/collection")).collection_state === "held", "人工确认收藏");
   assert.equal((await api("/archives/" + group.id + "/collection-changes")).length, 1);
+  await card(page, "当前档案 #" + group.id).getByRole("heading", { name: "当前档案 #" + group.id }).waitFor();
+  await button(page, "概览").click();
+  await button(page, "原始档案").click();
+  await card(page, "当前档案 #" + group.id).getByRole("heading", { name: "当前档案 #" + group.id }).waitFor();
+  assert.equal(await button(page, "Browser Fixture").getAttribute("aria-pressed"), "true");
+  assert.equal(await card(page, "添加档案成员").count(), 0);
   const memberCard = card(page, "档案成员 #" + group.id);
   const sourceCard = card(page, "选择登记文件版本");
   await memberCard.getByRole("heading", { name: "档案成员 #" + group.id }).waitFor();
@@ -278,6 +294,7 @@ async function run() {
   await card(page, "录入覆盖范围").getByText(/拟录入 2 \/ 2 首已选音频/).waitFor();
   assert.equal(await page.getByLabel("我确认来源覆盖不完整或未知，仅录入所选曲目").count(), 0);
   console.log("BETA2_SOURCE_REVIEW_BROWSER_PASS scoped=true batch=true nonflac_excluded=true partial_ack=true collection_selection_retained=true read_only=true");
+  console.log("BETA2_ARCHIVE_NAV_BROWSER_PASS selected_retained=true optional_picker_lazy=true");
   const review = card(page, "发行资料审核");
   await review.getByText('"Fixture A"', { exact: true }).waitFor();
   await review.getByText('"Fixture B"', { exact: true }).waitFor();
@@ -316,7 +333,7 @@ async function run() {
   await button(page, "原始档案").click();
   await button(page, "Browser Fixture").click();
   await button(page, "重试同一请求").click();
-  await page.getByText("已创建独立发行版 #" + firstID + "，未自动建立归属。", { exact: true }).waitFor();
+  await page.getByText("已创建独立发行版 #" + firstID + "，共录入 2 首曲目，未自动建立归属。", { exact: true }).waitFor();
   assert.equal((await api("/releases")).length, 1);
   const receipt = await api("/releases/" + firstID + "/tag-import");
   assert.equal(receipt.request_key, firstKey);
@@ -367,6 +384,20 @@ async function run() {
   console.log("N02_LOCAL_CANDIDATE_BROWSER_PASS offline=true explicit_sources=true unknown=true conflict=true read_only=true existing_release_navigation=true source_unchanged=true");
 
   // C01：复用实际录入凭据、同一双碟 fixture 及现有浏览器，不创建测试专用 API。
+  const groups = ["档案归属与固定音频", "碟片与曲目", "发行组与署名", "发行版元数据、封面与批量编辑", "MusicBrainz 外部资料与来源历史"];
+  for (const title of groups) {
+    const summary = page.locator("summary").filter({ hasText: new RegExp("^" + title + "$") });
+    await summary.waitFor();
+    assert.equal(await summary.locator("..").evaluate(el => el.open), title === groups[0]);
+  }
+  await openSection(page, "MusicBrainz 外部资料与来源历史");
+  const noImport = card(page, "MusicBrainz 导入凭据");
+  await button(noImport, "查看导入时证据").click();
+  await noImport.getByRole("status").filter({ hasText: /没有 MusicBrainz 初始导入凭据/ }).waitFor();
+  assert.equal(await noImport.getByRole("alert").count(), 0);
+  await page.locator("summary").filter({ hasText: /^MusicBrainz 外部资料与来源历史$/ }).click();
+  console.log("BETA2_RELEASE_LAYOUT_BROWSER_PASS grouped=true association_first=true no_import_neutral=true");
+  await openSection(page, "发行版元数据、封面与批量编辑");
   const releaseMetadata = card(page, "发行版元数据");
   await button(releaseMetadata, "展开发行版元数据").click();
   await releaseMetadata.getByLabel("声明碟片总数").fill("2");
@@ -518,6 +549,7 @@ async function run() {
   assert.equal((await api("/release-tracks/" + tracks[1][0].id + "/asset-links")).length, 0);
   assert.equal((await api("/release-tracks/" + track.id + "/asset-links"))[0].content_version_id, source.content_version_id);
   async function openTrack() {
+    await openSection(page, "碟片与曲目");
     await button(page, "碟片详情").first().click();
     await button(page, "Track One").click();
   }
@@ -704,6 +736,7 @@ async function run() {
   await button(assets, "解除").click();
   await eventually(async () => (await api("/release-tracks/" + track.id + "/asset-links"))[0].ended_at, "音频关系解除");
   // C04：同一浏览器、同一双碟真实编码 fixture，验证实际批量确认与恢复。
+  await openSection(page, "发行版元数据、封面与批量编辑");
   const batchPanel = card(page, "批量编辑及影响预览");
   await button(batchPanel, "展开批量编辑").click();
   await button(batchPanel, "选择碟片 #" + discs[0].id).click();
@@ -741,6 +774,8 @@ async function run() {
   await page.reload();
   await button(page, "发行版").click();
   await button(page, "Fixture Reviewed").click();
+  await button(batchPanel, "重试同一批次请求").waitFor();
+  assert.equal(await page.locator("summary").filter({ hasText: /^发行版元数据、封面与批量编辑$/ }).locator("..").evaluate(el => el.open), true);
   await button(batchPanel, "重试同一批次请求").click();
   await batchPanel.getByRole("heading", { name: "批次凭据 #" + batchID, exact: true }).waitFor();
   assert.equal((await api(releaseMetaPath + "/batches")).length, 1);
@@ -1334,6 +1369,96 @@ async function run() {
   await card(cross, "发行版 #" + b.id).getByText("发行版 #" + b.id, { exact: true }).waitFor();
   console.log("N04_CONFLICT_NAV_BROWSER_PASS identified_release=true member_navigation=true zero_partial_restore=true");
   assert.deepEqual(await api("/releases/" + firstID), beforeUnselected);
+  assert.deepEqual(snapshot(), before);
+  assert.deepEqual(atomicSnapshot(), atomicBefore);
+  // 真实十轨独立编码专辑（在既有 50+ 登记位置后创建），保持旧验收分母不变。
+  const tenRoot = path.join(tmp, "beta2-ten-tracks");
+  fs.mkdirSync(tenRoot);
+  for (let i = 1; i <= 10; i++) {
+    const n = String(i).padStart(2, "0");
+    fixture("beta2-" + n, ["ALBUM=Beta2 Ten Track Fixture", "TITLE=Track " + n, "DISCNUMBER=1", "TRACKNUMBER=" + n], i * 7, undefined, tenRoot);
+  }
+  fs.writeFileSync(path.join(tenRoot, "rip.log"), "fixture log");
+  fs.writeFileSync(path.join(tenRoot, "album.cue"), "fixture attachment");
+  const tenSnapshot = () => fs.readdirSync(tenRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(tenRoot, name))).digest("hex")]);
+  const tenBefore = tenSnapshot();
+  const releaseCount = (await api("/releases?limit=500")).length;
+  await button(cross, "存储管理").click();
+  const tenStoragePanel = card(cross, "存储状态");
+  await tenStoragePanel.getByLabel("授权根绝对路径").fill(tenRoot);
+  cross.once("dialog", dialog => dialog.accept());
+  await button(tenStoragePanel, "授权登记并扫描").click();
+  await tenStoragePanel.getByText(/扫描完成：观察 12，未变化 0，新观察 12/).waitFor();
+  const tenStorage = (await api("/storages?limit=500")).find(v => v.root_path === tenRoot);
+  assert.ok(tenStorage);
+  const tenFiles = await api("/files?storage_id=" + tenStorage.id + "&dir=.&limit=50");
+  assert.equal(tenFiles.length, 12);
+  assert.ok(tenFiles.every(v => v.location_id > 50));
+  const tenAudio = tenFiles.filter(v => v.format === "flac");
+  assert.equal(tenAudio.length, 10);
+  await button(cross, "原始档案").click();
+  await button(cross, "查看未归组文件").click();
+  const tenArchivePanel = card(cross, "未归组文件预览");
+  await tenArchivePanel.getByLabel("候选存储").selectOption(String(tenStorage.id));
+  await button(tenArchivePanel, "预览未归组文件").click();
+  await button(tenArchivePanel, "选择已预览目录并比较标签").click();
+  await tenArchivePanel.getByRole("heading", { name: "待审核候选成员（12/50）", exact: true }).waitFor();
+  await tenArchivePanel.getByLabel("审核后档案名称").fill("Beta2 Ten Track Archive");
+  cross.once("dialog", dialog => dialog.accept());
+  await button(tenArchivePanel, "确认原子建档").click();
+  const tenArchive = await eventually(async () => (await api("/archives?limit=500")).find(v => v.name === "Beta2 Ten Track Archive"), "十轨档案已确认");
+  const tenMembers = (await api("/archives/" + tenArchive.id + "/members?limit=50")).filter(v => !v.ended_at);
+  assert.equal(tenMembers.length, 12);
+  const tenSource = card(cross, "选择登记文件版本");
+  const queryFor = (url, file) => url.pathname === "/api/files" && url.searchParams.get("original_file_id") === String(file.original_file_id) && url.searchParams.get("limit") === "51";
+  // 仅在只读响应边界模拟缺失、多位置、超限；不伪造后端成功，不提交任何模拟来源。
+  const fakeRows = new Map([
+    [String(tenAudio[0].original_file_id), []],
+    [String(tenAudio[1].original_file_id), [tenAudio[1], { ...tenAudio[1], location_id: tenAudio[1].location_id + 100000 }]],
+    [String(tenAudio[2].original_file_id), Array.from({length: 51}, (_, i) => ({ ...tenAudio[2], location_id: tenAudio[2].location_id + i * 100000 }))],
+  ]);
+  const abnormal = url => url.pathname === "/api/files" && url.searchParams.get("limit") === "51" && fakeRows.has(url.searchParams.get("original_file_id"));
+  await cross.route(abnormal, route => route.fulfill({ json: fakeRows.get(new URL(route.request().url()).searchParams.get("original_file_id")) }));
+  await button(tenSource, "批量选择明确音频来源").click();
+  await tenSource.getByRole("heading", { name: "已选来源（7/50）", exact: true }).waitFor();
+  await tenSource.getByText(/明确音频 7；非 FLAC 登记文件 2；待人工处理 3/).waitFor();
+  assert.equal(await tenSource.getByText("位置超限", { exact: true }).count(), 1);
+  assert.equal((await api("/releases?limit=500")).length, releaseCount);
+  await cross.unroute(abnormal);
+  await button(tenSource, "清空已选来源").click();
+  const readFailure = url => queryFor(url, tenAudio[0]);
+  await cross.route(readFailure, route => route.fulfill({ status: 500, body: "fixture read failure" }));
+  await button(tenSource, "批量选择明确音频来源").click();
+  await cross.getByRole("alert").filter({ hasText: "fixture read failure" }).waitFor();
+  await tenSource.getByRole("heading", { name: "已选来源（0/50）", exact: true }).waitFor();
+  assert.equal((await api("/releases?limit=500")).length, releaseCount);
+  await cross.unroute(readFailure);
+  console.log("BETA2_SOURCE_BOUNDARY_BROWSER_PASS synthetic_read_faults=true missing=true multiple=true overflow=true failed_read_zero_selected=true no_write=true");
+  // 取消模拟，实际读取十轨全部唯一来源。一键选择+一次预览替代20次逐项成员/版本选择+预览。
+  const tenQueries = [];
+  const recordQuery = req => { if (req.method() === "GET" && new URL(req.url()).pathname === "/api/files") tenQueries.push(new URL(req.url()).searchParams.get("original_file_id")); };
+  cross.on("request", recordQuery);
+  await button(tenSource, "批量选择明确音频来源").click();
+  await tenSource.getByRole("heading", { name: "已选来源（10/50）", exact: true }).waitFor();
+  cross.off("request", recordQuery);
+  assert.deepEqual(tenQueries.sort(), tenMembers.map(m => String(m.original_file_id)).sort());
+  await tenSource.getByText(/明确音频 10；非 FLAC 登记文件 2；待人工处理 0/).waitFor();
+  await button(tenSource, "预览原始标签").click();
+  await card(cross, "录入覆盖范围").getByText(/拟录入 10 \/ 10 首已选音频/).waitFor();
+  assert.equal(await cross.getByLabel("我确认来源覆盖不完整或未知，仅录入所选曲目").count(), 0);
+  assert.equal((await api("/releases?limit=500")).length, releaseCount);
+  await cross.getByLabel("我已审核标题、署名、碟轨、未知值及来源；只创建独立发行资料，不自动确认档案或音频归属。").check();
+  await button(cross, "确认录入独立发行版").click();
+  const tenRelease = await eventually(async () => (await api("/releases?limit=500")).find(v => v.title === "Beta2 Ten Track Fixture"), "十轨发行录入");
+  const tenReceipt = await api("/releases/" + tenRelease.id + "/tag-import");
+  assert.equal(tenReceipt.sources.length, 10);
+  assert.equal(tenReceipt.archive_id, tenArchive.id);
+  assert.deepEqual(tenReceipt.sources.map(v => v.content_version_id).sort((a,b) => a-b), tenAudio.map(v => v.version_id).sort((a,b) => a-b));
+  assert.deepEqual(await api("/releases/" + tenRelease.id + "/archive-links"), []);
+  for (const v of tenReceipt.sources) assert.deepEqual(await api("/release-tracks/" + v.track_id + "/asset-links"), []);
+  assert.equal((await api("/releases?limit=500")).length, releaseCount + 1);
+  assert.deepEqual(tenSnapshot(), tenBefore);
+  console.log("BETA2_TEN_TRACK_BROWSER_PASS tracks=10 attachments=2 beyond_first_page=true scoped_reads=12 selection_actions=1 preview_actions=1 correct_receipt=true unauthorized_links=0 source_unchanged=true human_time_not_measured=true");
   assert.deepEqual(snapshot(), before);
   assert.deepEqual(atomicSnapshot(), atomicBefore);
   assert.deepEqual(pageErrors, []);

@@ -4,6 +4,12 @@ const { chromium } = require("playwright");
 const origin = process.argv[2];
 const id = "11111111-1111-4111-8111-111111111111";
 function card(page, name) { return page.getByRole("heading", { name, exact: true }).locator(".."); }
+async function openSection(page, title) {
+  const summary = page.locator("summary").filter({ hasText: new RegExp("^" + title + "$") });
+  await summary.waitFor();
+  if (!(await summary.locator("..").evaluate(el => el.open))) await summary.click();
+}
+
 function button(scope, name) { return scope.getByRole("button", { name, exact: true }); }
 async function run() {
   const browser = await chromium.launch({ headless: true });
@@ -68,6 +74,7 @@ async function run() {
     assert.deepEqual(await get("/releases/" + receipt.release.id + "/archive-links"), []);
     assert.deepEqual(await get("/release-tracks/" + receipt.discs[0].tracks[0].id + "/asset-links"), []);
     const history = card(page, "MusicBrainz 导入凭据");
+    await openSection(page, "MusicBrainz 外部资料与来源历史");
     await button(history, "查看导入时证据").click();
     await history.getByText(/历史来源 musicbrainz/).waitFor();
     assert.equal(await page.evaluate(() => sessionStorage.getItem("discavium:musicbrainz-import")), null);
@@ -82,6 +89,7 @@ async function run() {
     // 初始导入来源只通过实际导入凭据展示，不伪造修改历史。
     const baselineEffective = await get(localPath + "/metadata/effective");
     assert.ok(baselineEffective.fields.some(v => v.field === "album_title" && v.origin === "musicbrainz_import" && v.musicbrainz_initial.request_key === receipt.request_key));
+    await openSection(page, "发行版元数据、封面与批量编辑");
     const initialMeta = card(page, "发行版元数据");
     await button(initialMeta, "展开发行版元数据").click();
     await button(initialMeta, "查看初始导入字段凭据").first().click();
@@ -100,6 +108,7 @@ async function run() {
     await page.reload();
     await button(page, "发行版").click();
     await button(page, "Browser External Fixture").click();
+    await openSection(page, "MusicBrainz 外部资料与来源历史");
     await button(history, "查看导入时证据").click();
     console.log("N03_INITIAL_BROWSER_PASS actual_import=true same_manual_value_protected=true restored_baseline=true evidence_visible=true offline=true");
     await editTitle("Manually revised title", "Manual label");
@@ -137,6 +146,7 @@ async function run() {
     await page.reload();
     await button(page, "发行版").click();
     await button(page, "Later manual title").click();
+    await openSection(page, "MusicBrainz 外部资料与来源历史");
     await button(history, "查看导入时证据").click();
     const fieldRetry = page.waitForRequest(req => req.url().endsWith("/musicbrainz/field-confirm") && req.method() === "POST");
     await button(history, "重试同一字段采用请求").click();
@@ -152,6 +162,7 @@ async function run() {
     assert.ok(effective.fields.some(v => v.origin === "musicbrainz" && v.musicbrainz_request_key === fieldPayload.request_key));
     const sources = await get(localPath + "/metadata/sources");
     assert.ok(sources.some(v => v.field === "title" && v.musicbrainz_request_key === fieldPayload.request_key));
+    await openSection(page, "发行版元数据、封面与批量编辑");
     const meta = card(page, "发行版元数据");
     await button(meta, "展开发行版元数据").click();
     const currentSource = meta.getByRole("heading", { name: "当前字段来源", exact: true }).locator("..");
@@ -178,6 +189,7 @@ async function run() {
     await button(mb, "查看外部详情 " + secondMBID).click();
     await button(mb, "将此 MBID 送入本地发行 #" + existing.id + " 身份审核").click();
     await binding.locator('input[value="' + secondMBID + '"]').waitFor();
+    assert.equal(await page.locator("summary").filter({ hasText: /^MusicBrainz 外部资料与来源历史$/ }).locator("..").evaluate(el => el.open), true);
     assert.equal(await binding.getByLabel("待审核外部发行 MBID").inputValue(), secondMBID);
     await button(binding, "查询并比较发行身份").click();
     await button(binding, "确认精确发行身份绑定").waitFor();

@@ -24,17 +24,19 @@ function readPendingImport(): ImportRequest | null {
 
 export function MusicBrainzImportHistory({ releaseID, onChange }: { releaseID: number; onChange: () => void }) {
   const [value, setValue] = useState<ImportReceipt>();
+  const [absent, setAbsent] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function read() {
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setAbsent(false); setValue(undefined);
     try { setValue(await api<ImportReceipt>("/releases/" + releaseID + "/musicbrainz-import")); }
-    catch (e) { setError(e instanceof APIError && e.status === 404 ? "没有此发行版的 MusicBrainz 导入凭据。" : String(e)); }
+    catch (e) { if (e instanceof APIError && e.status === 404) setAbsent(true); else setError(String(e)); }
     finally { setBusy(false); }
   }
   return <Card title="MusicBrainz 导入凭据">
     <Button variant="outline" disabled={busy} onClick={() => void read()}>查看导入时证据</Button>
     <Status error={error} loading={busy} />
+    {absent && <p role="status" className="mt-2 text-sm text-muted-foreground">此发行版没有 MusicBrainz 初始导入凭据；可以正常使用本地发行资料，按需审核外部身份。</p>}
     {value && <div className="space-y-2">
       <p>历史来源 {value.namespace} · {value.license} · 获取 {value.preview.fetched_at} · 确认 {value.confirmed_at}。不代表当前生效资料或持有事实。</p>
       <p className="break-all text-sm">发行 MBID：{value.preview.source.id}；证据：{value.preview.evidence_key}</p>

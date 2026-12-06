@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { api, APIError } from "./api";
 import type { FileEntry, Member, ReviewedTagRelease, TagField, TagPreview, TagReceipt, TagSource, TagTrack } from "./api";
 import { Field, Paged, Status, Table, optionalNumber, optionalText, useLoad } from "./common";
-import { Button, Card, Input } from "./ui";
+import { Button, Card, Disclosure, Input } from "./ui";
 import { LocalCandidates, localMatchStorageKey, readLocalMatch } from "./local-candidates";
 import type { LocalMatchReceipt, ReviewedLocalMatch } from "./local-candidates";
 import { CreditFields, creditPayload } from "./release-operations";
@@ -297,11 +297,6 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
     } finally { inFlight.current = false; setBusy(false); }
   }
   return <div className="space-y-4">
-    {!pending && !receipt && !localLocked && <ArchiveMemberPicker archiveID={archiveID} disabled={memberEditLocked} onSubmit={ids => editMembers("/archives/" + archiveID + "/members", { original_file_ids: ids })} />}
-    <Card title={"档案成员 #" + archiveID}>
-      <Paged<Member> key={memberRevision} path={"/archives/" + archiveID + "/members"} id={v => v.id} headers={["成员 ID", "文件 ID", "状态", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.original_file_id, v.ended_at ? "已解除" : "已确认", v.confirmed_at, v.ended_at ?? "—", <div className="flex flex-wrap gap-2"><Button disabled={!!pending || localLocked || busy || !!v.ended_at || !!receipt} variant="outline" onClick={() => setMember(v)}>{member?.id === v.id ? "已选择" : "选择成员"}</Button>{!v.ended_at && <Button variant="outline" disabled={memberEditLocked} onClick={() => { if (window.confirm("确认解除成员 #" + v.id + "？保留历史，不删除原件。")) void editMembers("/archives/" + archiveID + "/members/" + v.id + "/end", {}); }}>解除成员</Button>}</div>]} />
-      <p className="text-sm text-muted-foreground">标签审核已选来源时暂停成员编辑；解除只结束指定关系，保留历史，已有固定来源不会自动改绑。</p>
-    </Card>
     {!receipt && !pending && !localLocked && <Card title="选择登记文件版本">
       <p className="mb-2 text-sm">优先批量选择当前档案中只有一个明确、已解析 FLAC 登记位置的成员；仅生成待审核来源，不确认发行或音频关系。多位置、缺失、异常及超限需人工处理。</p>
       <Button type="button" disabled={busy || selected.length > 0} onClick={() => void selectClearSources()}>批量选择明确音频来源</Button>
@@ -316,6 +311,11 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       <p className="mt-2 text-sm text-muted-foreground">{audit ? "未纳入的音频/未知成员：" + audit.filter(row => row.state !== "attachment" && !selected.some(s => s.archive_member_id === row.member.id)).length : "未核查全部档案成员，来源覆盖未知。"}请审核所选范围后预览。</p>
       <div className="mt-3 flex flex-wrap gap-2"><Button disabled={busy || !selected.length} onClick={() => void loadPreview()}>预览原始标签</Button><Button type="button" variant="outline" disabled={busy || !selected.length} onClick={() => { setSelected([]); setPreview(undefined); }}>清空已选来源</Button></div>
     </Card>}
+    {!pending && !receipt && !localLocked && <Disclosure title="添加或补充档案成员" lazy><ArchiveMemberPicker archiveID={archiveID} disabled={memberEditLocked} onSubmit={ids => editMembers("/archives/" + archiveID + "/members", { original_file_ids: ids })} /></Disclosure>}
+    <Card title={"档案成员 #" + archiveID}>
+      <Paged<Member> key={memberRevision} path={"/archives/" + archiveID + "/members"} id={v => v.id} headers={["成员 ID", "文件 ID", "状态", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.original_file_id, v.ended_at ? "已解除" : "已确认", v.confirmed_at, v.ended_at ?? "—", <div className="flex flex-wrap gap-2"><Button disabled={!!pending || localLocked || busy || !!v.ended_at || !!receipt} variant="outline" onClick={() => setMember(v)}>{member?.id === v.id ? "已选择" : "选择成员"}</Button>{!v.ended_at && <Button variant="outline" disabled={memberEditLocked} onClick={() => { if (window.confirm("确认解除成员 #" + v.id + "？保留历史，不删除原件。")) void editMembers("/archives/" + archiveID + "/members/" + v.id + "/end", {}); }}>解除成员</Button>}</div>]} />
+      <p className="text-sm text-muted-foreground">标签审核已选来源时暂停成员编辑；解除只结束指定关系，保留历史，已有固定来源不会自动改绑。</p>
+    </Card>
     {preview && !receipt && !localLocked && <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} submit={payload => void sendLocal(payload)} /><ReviewForm preview={preview} paths={selected} audit={audit} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
     {localPending && !localReceipt && <Card title="已冻结归属请求">
       <p>请求键：{localPending.request_key}；发行版 #{localPending.release_id}；固定关系 {localPending.mappings.length} 条。</p>
@@ -336,7 +336,8 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       <Status error={error} loading={busy} />
     </Card>}
     {receipt && <Card title="人工录入成功">
-      <p role="status">已创建独立发行版 #{receipt.release_id}，未自动建立归属。</p>
+      <p role="status">已创建独立发行版 #{receipt.release_id}，共录入 {receipt.sources.length} 首曲目，未自动建立归属。</p>
+      <p className="my-2 text-sm">下一步：打开该发行版，在「档案归属（人工确认）」选择本档案、声明覆盖范围，再确认固定音频来源。若只录入部分曲目，先核查范围，勿重复创建发行版。</p>
       <Table headers={["曲目", "成员", "内容版本"]} rows={receipt.sources.map(s => [s.track_id, s.archive_member_id, s.content_version_id])} />
       <Button onClick={() => openRelease(receipt.release_id)}>查看已创建发行版</Button>
     </Card>}
