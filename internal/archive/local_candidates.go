@@ -199,7 +199,6 @@ func readLocalCandidate(ctx context.Context, tx *sql.Tx, preview ArchiveTagPrevi
 	return candidate, nil
 }
 
-
 // 补齐证据独立于旧归属摘要，保持旧版待重试请求及历史兼容。
 // 只对专辑标题一致、明确缺失的现有唯一碟内轨位提供建议。
 func proposeLocalAdditions(ctx context.Context, tx *sql.Tx, preview ArchiveTagPreview, candidate *LocalReleaseCandidate) error {
