@@ -1,0 +1,26 @@
+name: Frozen virtual projection roundtrip
+on:
+  push:
+    branches: [experiment/v030-frozen-projection-roundtrip]
+permissions:
+  contents: read
+jobs:
+  roundtrip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Actual frozen plans SQLite roundtrip
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^Test(VirtualHTOAProjection|CUECompositeCapacity)$' | tee "$RUNNER_TEMP/roundtrip.log"
+          test "$(grep -c 'FROZEN_PROJECTION_ROUNDTRIP_EXPERIMENT_PASS entries=' "$RUNNER_TEMP/roundtrip.log")" = 6
