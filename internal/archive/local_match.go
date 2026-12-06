@@ -22,6 +22,8 @@ type ReviewedLocalMatch struct {
 	Coverage    string               `json:"coverage"`
 	Sources     []TagSource          `json:"sources"`
 	Mappings    []ReviewedLocalTrack `json:"mappings"`
+	AdditionKey string               `json:"addition_key,omitempty"`
+	Additions   []TagSource          `json:"additions,omitempty"`
 }
 
 type LocalMatchTrackReceipt struct {
@@ -38,6 +40,7 @@ type LocalMatchReceipt struct {
 	Evidence    LocalReleaseCandidate    `json:"evidence"`
 	Mappings    []LocalMatchTrackReceipt `json:"mappings"`
 	ConfirmedAt string                   `json:"confirmed_at"`
+	AddedTracks []LocalTrackAddition     `json:"added_tracks,omitempty"`
 }
 
 // ConfirmLocalMatch 只接受明确审核后的归属与逐项选定映射，不自动选择音频。
@@ -45,7 +48,8 @@ type LocalMatchReceipt struct {
 func (s *Store) ConfirmLocalMatch(ctx context.Context, archiveID int64, input ReviewedLocalMatch) (LocalMatchReceipt, error) {
 	var out LocalMatchReceipt
 	if archiveID <= 0 || input.ReleaseID <= 0 || len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey ||
-		len(input.EvidenceKey) != 64 || len(input.Sources) == 0 || len(input.Sources) > 50 || len(input.Mappings) > len(input.Sources) ||
+		len(input.EvidenceKey) != 64 || len(input.Sources) == 0 || len(input.Sources) > 50 || len(input.Mappings)+len(input.Additions) > len(input.Sources) ||
+		(len(input.Additions) > 0 && len(input.AdditionKey) != 64) || (len(input.Additions) == 0 && input.AdditionKey != "") ||
 		(input.Coverage != "unknown" && input.Coverage != "partial" && input.Coverage != "whole") {
 		return out, ErrInvalidReleaseData
 	}
@@ -62,6 +66,12 @@ func (s *Store) ConfirmLocalMatch(ctx context.Context, archiveID int64, input Re
 			return out, ErrInvalidReleaseData
 		}
 		usedMembers[mapping.MemberID], usedTracks[mapping.TrackID] = true, true
+	}
+	for _, addition := range input.Additions {
+		if addition.MemberID <= 0 || addition.VersionID <= 0 || seenSource[addition.MemberID] != addition.VersionID || usedMembers[addition.MemberID] {
+			return out, ErrInvalidReleaseData
+		}
+		usedMembers[addition.MemberID] = true
 	}
 	raw, err := json.Marshal(input)
 	if err != nil {
@@ -115,6 +125,25 @@ func (s *Store) ConfirmLocalMatch(ctx context.Context, archiveID int64, input Re
 	if candidate.EvidenceKey == "" || candidate.EvidenceKey != input.EvidenceKey {
 		return out, ErrReleaseConflict
 	}
+	var additions []LocalTrackAddition
+	if len(input.Additions) > 0 {
+		if candidate.AdditionKey == "" || candidate.AdditionKey != input.AdditionKey {
+			return out, ErrReleaseConflict
+		}
+		for _, source := range input.Additions {
+			found := false
+			for _, proposal := range candidate.Additions {
+				if proposal.TagSource == source {
+					additions = append(additions, proposal)
+					found = true
+					break
+				}
+			}
+			if !found {
+				return out, ErrReleaseConflict
+			}
+		}
+	}
 	link, err := confirmArchiveReleaseTx(ctx, tx, archiveID, release.ID, input.Coverage)
 	if err != nil {
 		return out, err
@@ -123,7 +152,25 @@ func (s *Store) ConfirmLocalMatch(ctx context.Context, archiveID int64, input Re
 		RequestKey: input.RequestKey, ArchiveID: archiveID, ReleaseID: release.ID, LinkID: link, Coverage: input.Coverage,
 		Evidence: candidate, Mappings: []LocalMatchTrackReceipt{}, ConfirmedAt: associationStamp(),
 	}
-	for _, mapping := range input.Mappings {
+	mappings := append([]ReviewedLocalTrack(nil), input.Mappings...)
+	for _, addition := range additions {
+		// 已有同一归属的该来源不得再创建另一曲目；保留现有人工纠错入口。
+		var conflict bool
+		err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id WHERE l.archive_release_link_id=? AND l.ended_at IS NULL AND (l.archive_member_id=? OR a.content_version_id=?))", link, addition.MemberID, addition.VersionID).Scan(&conflict)
+		if err != nil {
+			return LocalMatchReceipt{}, err
+		}
+		if conflict {
+			return LocalMatchReceipt{}, ErrReleaseConflict
+		}
+		addition.Track, err = createReleaseTrack(ctx, tx, addition.Track)
+		if err != nil {
+			return LocalMatchReceipt{}, err
+		}
+		out.AddedTracks = append(out.AddedTracks, addition)
+		mappings = append(mappings, ReviewedLocalTrack{TagSource: addition.TagSource, TrackID: addition.Track.ID})
+	}
+	for _, mapping := range mappings {
 		// 同一归属下已有不同的活动固定来源时拒绝，保留手工纠错入口及历史。
 		var conflict bool
 		err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id WHERE l.archive_release_link_id=? AND l.track_id=? AND l.ended_at IS NULL AND (l.archive_member_id<>? OR a.content_version_id<>?))", link, mapping.TrackID, mapping.MemberID, mapping.VersionID).Scan(&conflict)
