@@ -1,0 +1,34 @@
+name: CUE confirmation fixed source check
+on:
+  push:
+    branches: [experiment/v030-cue-confirm-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 555ab8a6adf4d63e4e77591684b766a773b793d6
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+      - name: 确认事务和迁移定向验收
+        shell: bash
+        run: |
+          set -euo pipefail
+          gofmt -w internal/archive/cue_preview.go internal/archive/associations.go internal/archive/store.go internal/archive/cue_confirm.go internal/archive/cue_preview_test.go internal/archive/cue_confirm_test.go
+          for path in internal/archive/cue_preview.go internal/archive/associations.go internal/archive/store.go internal/archive/cue_confirm.go internal/archive/cue_preview_test.go internal/archive/cue_confirm_test.go; do
+            echo "CONFIRM_FORMAT_FILE=$path"
+            sha256sum "$path"
+            base64 -w 76 "$path"
+            echo "CONFIRM_FORMAT_END"
+          done
+          git diff --check
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestCUE(ConfirmRanges|PreviewAuthorizedSource)$'
+          go vet -mod=readonly ./internal/archive
