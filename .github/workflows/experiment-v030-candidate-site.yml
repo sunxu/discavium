@@ -1,0 +1,38 @@
+name: Real released Schema31 upgrade isolation
+on:
+  push:
+    branches: [experiment/v030-candidate-site]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Native mount and independent decoder
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends flac fuse3
+      - name: Verify frozen public release and build current source
+        run: |
+          set -euxo pipefail
+          curl --fail --location --retry 2 -o "$RUNNER_TEMP/old.zip" 'https://github.com/sunxu/discavium/releases/download/v0.2.0-beta.2/discavium-linux-amd64-v0.2.0-beta.2.zip'
+          echo "b80dff49c19267f6432d5109521562d8242eb2793a4676b49fb64998efd799c8  $RUNNER_TEMP/old.zip" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/old-release"
+          unzip -q "$RUNNER_TEMP/old.zip" -d "$RUNNER_TEMP/old-release"
+          old="$(find "$RUNNER_TEMP/old-release" -type f -name discavium)"
+          test -n "$old"
+          chmod +x "$old"
+          "$old" -version
+          go mod verify
+          go build -mod=readonly -o "$RUNNER_TEMP/new-discavium" ./cmd/discavium
+          "$RUNNER_TEMP/new-discavium" -version
+          DISCAVIUM_SITE_SOURCE_EXPERIMENT=1 python3 scripts/experiment-v030-site.py "$old" "$RUNNER_TEMP/new-discavium" "$GITHUB_SHA"
