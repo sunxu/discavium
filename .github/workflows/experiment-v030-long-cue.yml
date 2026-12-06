@@ -1,0 +1,31 @@
+name: Actual long composite CUE mount
+on:
+  push:
+    branches: [experiment/v030-long-composite-mount]
+permissions:
+  contents: read
+jobs:
+  mount:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_MOUNT: '1'
+      DISCAVIUM_TEST_LONG_CUE_MOUNT: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Native tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends flac fuse3
+      - name: Long native read and independent PCM
+        run: |
+          set -euxo pipefail
+          test -z "$(gofmt -l internal/virtualmount/cue_platform_acceptance_test.go)"
+          /usr/bin/time -v go test -mod=readonly -count=1 -v -timeout 8m ./internal/virtualmount -run '^TestRealCUEMountAcceptance$/^composite$' 2>&1 | tee "$RUNNER_TEMP/long-cue.log"
+          grep -q 'CUE_LONG_REAL_MOUNT_PASS' "$RUNNER_TEMP/long-cue.log"

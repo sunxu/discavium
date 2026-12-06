@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,6 +81,11 @@ func testRealCUEMount(t *testing.T, silence, composite, htoa bool) {
 		must(os.Mkdir(point, 0700))
 	}
 	samples, split := 13230, 7*588
+	long := composite && os.Getenv("DISCAVIUM_TEST_LONG_CUE_MOUNT") == "1"
+	if long {
+		samples = 5 * 60 * 44100
+		split = 2*60*44100 + 7*588
+	}
 	const hidden = 6*44100 + 588
 	if htoa {
 		samples += hidden
@@ -127,6 +133,9 @@ func testRealCUEMount(t *testing.T, silence, composite, htoa bool) {
 	}
 	if htoa {
 		cueText = "REM 中文专辑\r\nFILE \"album.flac\" WAVE\r\nTRACK 01 AUDIO\r\nINDEX 00 00:00:00\r\nINDEX 01 00:06:01\r\nTRACK 02 AUDIO\r\nINDEX 01 00:06:08\r\n"
+	}
+	if long {
+		cueText = "REM 长整轨\r\nFILE \"album.flac\" WAVE\r\nTRACK 01 AUDIO\r\nINDEX 01 00:00:00\r\nFILE \"second.flac\" WAVE\r\nTRACK 02 AUDIO\r\nINDEX 00 00:00:00\r\nINDEX 01 02:00:07\r\n"
 	}
 	for _, r := range utf16.Encode([]rune(cueText)) {
 		cueData = binary.LittleEndian.AppendUint16(cueData, r)
@@ -240,16 +249,21 @@ func testRealCUEMount(t *testing.T, silence, composite, htoa bool) {
 		t.Fatal("复合确认收据不符", receipt.Mappings)
 	}
 	ids := []int64{release.ID}
+	started := time.Now()
 	snap, err := store.PrepareVirtualSnapshot(ctx, ids)
 	must(err)
 	if snap.Stats().Ready != wantReady || snap.Stats().Unavailable != 0 {
 		t.Fatal(snap.Stats(), snap.Issues())
 	}
+	coldElapsed := time.Since(started)
+	started = time.Now()
 	manager = NewManager(store)
 	must(manager.Mount(ctx, point, ids))
 	if manager.Status().Published != snap.ID() {
 		t.Fatal(manager.Status())
 	}
+	mountElapsed := time.Since(started)
+	started = time.Now()
 	var hiddenFiles int
 	for _, f := range snap.Files() {
 		path := filepath.Join(point, filepath.FromSlash(f.Path))
@@ -285,7 +299,14 @@ func testRealCUEMount(t *testing.T, silence, composite, htoa bool) {
 			h, err := os.Open(path)
 			must(err)
 			defer h.Close()
-			for _, offset := range []int64{0, f.HeaderSize - 5, f.HeaderSize + 7, f.Size - 3} {
+			offsets := []int64{0, f.HeaderSize - 5, f.HeaderSize + 7, f.Size - 3}
+			if long {
+				rng := rand.New(rand.NewPCG(1234, 5678))
+				for range 2048 {
+					offsets = append(offsets, rng.Int64N(f.Size))
+				}
+			}
+			for _, offset := range offsets {
 				buf := make([]byte, 32)
 				n, err := h.ReadAt(buf, offset)
 				want := min(int64(len(buf)), f.Size-offset)
@@ -299,6 +320,7 @@ func testRealCUEMount(t *testing.T, silence, composite, htoa bool) {
 			t.Fatal("实挂分轨可写")
 		}
 	}
+	readElapsed := time.Since(started)
 	if htoa && hiddenFiles != 1 || !htoa && hiddenFiles != 0 {
 		t.Fatal("00轨数量不符", hiddenFiles)
 	}
@@ -326,6 +348,9 @@ func testRealCUEMount(t *testing.T, silence, composite, htoa bool) {
 	if htoa {
 		t.Logf("CUE_HTOA_REAL_MOUNT_PASS os=%s tracks=2 files=3 hidden_samples=%d default_long=true independent_decode=true exact_size=true random_read=true read_only=true source_unchanged=true normal_unmount=true", runtime.GOOS, hidden)
 		return
+	}
+	if long {
+		t.Logf("CUE_LONG_REAL_MOUNT_PASS os=%s sources=2 source_samples=%d total_samples=%d first_samples=%d second_samples=%d cold_ms=%d mount_ms=%d read_decode_random_ms=%d random_reads=4096 independent_decode=true exact_size=true originals=true normal_unmount=true", runtime.GOOS, samples, 2*samples, samples+split, samples-split, coldElapsed.Milliseconds(), mountElapsed.Milliseconds(), readElapsed.Milliseconds())
 	}
 	if composite {
 		t.Logf("CUE_COMPOSITE_REAL_MOUNT_PASS os=%s tracks=2 sources=2 samples=%d first_samples=%d second_samples=%d independent_decode=true exact_size=true random_read=true read_only=true source_unchanged=true normal_unmount=true", runtime.GOOS, 2*samples, samples+split, samples-split)
