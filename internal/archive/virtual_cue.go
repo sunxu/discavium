@@ -35,14 +35,20 @@ func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan,
 	var e virtualCUEEvidence
 	var archiveLink, cueVersion, audioVersion int64
 	var raw string
-	err := tx.QueryRowContext(ctx, `SELECT c.id,t.cue_track_number,c.archive_release_link_id,c.cue_version_id,c.audio_version_id,c.receipt_json
+	var physicalCount int
+	err := tx.QueryRowContext(ctx, `SELECT c.id,t.cue_track_number,c.archive_release_link_id,c.cue_version_id,c.audio_version_id,c.receipt_json,
+ (SELECT count(*) FROM cue_confirmation_track sibling WHERE sibling.confirmation_id=t.confirmation_id AND sibling.cue_track_number=t.cue_track_number)
  FROM cue_confirmation_track t JOIN cue_confirmation c ON c.id=t.confirmation_id
- WHERE t.track_asset_link_id=?`, p.ref.LinkID).Scan(&e.ConfirmationID, &e.Number, &archiveLink, &cueVersion, &audioVersion, &raw)
+ WHERE t.track_asset_link_id=?`, p.ref.LinkID).Scan(&e.ConfirmationID, &e.Number, &archiveLink, &cueVersion, &audioVersion, &raw, &physicalCount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	// 组内任一成员失效时也不能退化为单源播放；完整复合读取尚未开放。
+	if physicalCount != 1 {
+		return nil, ErrVirtualSourceAmbiguous
 	}
 	if len(raw) > 1<<20 {
 		return nil, ErrReleaseConflict
