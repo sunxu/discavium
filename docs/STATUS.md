@@ -4,6 +4,8 @@
 
 ## 1. 当前阶段
 
+**阶段5 macOS 现场跨版本升级与回退 PASS（2026-12-06，Owner 实际终端回传）：** P1_V020_ACCEPTANCE_PASS，Darwin 25.6.0 arm64 / macFUSE 5.5.0。已核验公开首版 `9238c65c52a2601291ba15ef7063a19131fe8842`（binary SHA-256 54d5edb78ca8235e61d062f9b421c13d9ddc6f79301fd236ba0b72cead01edd6）和冻结候选 `010373776a77b43134becb1fbf40f9e1ba0e8b63`（binary SHA-256 64dd28ebbc178673c7c0a9bad55c1a35bd88682e27bacb3eeba53d8bdb0a9bb3），均 Go1.26.11、CGO0、modified=false、embedded_web=true。复用已授权 E04 独立旧备份（17个原始文件、15首FLAC），真实新版恢复25→31、旧版独立恢复25→25；35张旧表核验范围含挂载保留表，34张业务表既有字段一致；原备份含1条历史挂载保留，正式恢复安全检查后仅清理恢复副本，挂载保留清空，原备份及原件SHA-256不变。fresh/upgrade/rollback 内嵌HTML及2个资源验证、旧管理API可读、15首实际虚拟FLAC SHA-256一致、正常卸载，PASS。前两次脚本只读预检因表数口径和错误要求旧备份无历史挂载保留而停止，第三版按正式恢复规则通过；不属于产品迁移失败，不改产品。仅脱敏有限现场证据，不发布原始路径、私人收藏或完整日志。#201主线CI47614665173已成功，冻结候选字节未变。阶段5工程与有限现场验收通过，待Owner明确裁决第二个公开预览 v0.2.0-beta.1；总体真人效率NOT_RUN及N01/N04有限中位未达50%仍如实保留，不宣称完整目标达成。不自动发布、打tag或切换生产；建议维持macOS ARM64有限实际使用、Linux/Windows AMD64工程预览及暂不签名/公证。
+
 
 **阶段5 最终手动冷构建与候选包独立核验 PASS（2026-12-06）：** Owner 已手动触发 workflow_dispatch；冻结候选提交 `010373776a77b43134becb1fbf40f9e1ba0e8b63`，CI47613964415 实际成功，05:37:21–05:40:17 UTC（176s），scope4/Common106/Linux115/macOS89/Windows165s。scope full_native=true reason=manual-candidate，三原生各15项白名单与新增 N02 Top-5、其余 Go test/vet/build、无前端构建、依赖锁、实际原生包启动/重启/备份、许可及二进制 govulncheck 全过，Common 35个浏览器标记；Linux/Windows D03/C3真实挂载通过（各32首独立短FLAC采样），macOS真实FSKit挂载未执行。Windows冷安装 WinFsp 3066ms / FLAC 4170ms，Go test32s，冷Job165s不与暖目标直接比较。三个实际ZIP已通过连接下载，并在独立环境核对外层GitHub digest、ZIP CRC及目录安全、内层二进制大小和SHA-256、目标Mach-O/ELF/PE架构、go version -m的Go1.26.11/CGO0/revision/modified=false及平台、manifest embedded_web=true（实际CI启动已验证）、Go依赖集合与许可清单、所有114个许可及相关文件SHA-256（darwin39/Linux37/Windows38）；仅证实完整性与已知Go漏洞扫描，非签名或完整安全/法律审计。冻结产物：
 
