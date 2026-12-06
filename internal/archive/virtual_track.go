@@ -35,12 +35,13 @@ type VirtualTrackSource struct {
 }
 
 type virtualTrackPlan struct {
-	ref      VirtualTrackSource
-	observed verifySource
-	detail   VersionDetail
-	metadata EffectiveMetadata
-	cover    CoverView
-	cue      *virtualCUEEvidence
+	ref       VirtualTrackSource
+	observed  verifySource
+	detail    VersionDetail
+	metadata  EffectiveMetadata
+	cover     CoverView
+	cue       *virtualCUEEvidence
+	composite *virtualCompositeEvidence
 }
 
 // 先完整核对有效人工关联，再核对当前固定版本。即使另一候选离线，
@@ -87,7 +88,30 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 		return p, errVirtualMissingLink
 	}
 	if count != 1 {
-		return p, ErrVirtualSourceAmbiguous
+		var anchor int64
+		err = tx.QueryRowContext(ctx, `SELECT l.id FROM track_asset_link l JOIN cue_confirmation_track c ON c.track_asset_link_id=l.id
+ WHERE l.track_id=? AND l.ended_at IS NULL AND c.physical_position=0 ORDER BY l.id LIMIT 1`, trackID).Scan(&anchor)
+		if errors.Is(err, sql.ErrNoRows) {
+			return p, ErrVirtualSourceAmbiguous
+		}
+		if err != nil {
+			return p, err
+		}
+		p.composite, err = readVirtualCompositeEvidence(ctx, tx, trackID, anchor)
+		if errors.Is(err, ErrReleaseConflict) || errors.Is(err, sql.ErrNoRows) {
+			return p, ErrVirtualSourceAmbiguous
+		}
+		if err != nil {
+			return p, err
+		}
+		first := p.composite.Parts[0]
+		p.ref, p.observed, p.detail = first.Ref, first.observed, first.detail
+		p.metadata, err = readEffectiveMetadataWithParents(ctx, tx, "track", trackID, parents)
+		if err != nil {
+			return p, err
+		}
+		p.cover, err = readCoverView(ctx, tx, "track", trackID)
+		return p, err
 	}
 	p.detail, err = readVersionDetail(ctx, tx, p.ref.VersionID)
 	if err != nil {
@@ -300,7 +324,7 @@ func (s *Store) OpenVirtualTrack(ctx context.Context, trackID int64) (*VirtualTr
 	if err != nil {
 		return nil, err
 	}
-	if p.cue != nil {
+	if p.cue != nil || p.composite != nil {
 		resources := newVirtualResources(s.virtualConfig)
 		a, err := s.prepareVirtualAttributeWithResources(ctx, p, resources)
 		if err != nil {
@@ -315,6 +339,10 @@ func (s *Store) OpenVirtualTrack(ctx context.Context, trackID int64) (*VirtualTr
 			return nil, err
 		}
 		entry := frozenVirtualTrack{file: VirtualFile{TrackID: trackID, Source: p.ref, Size: a.Layout.Size, HeaderSize: a.Layout.HeaderSize, Dependency: a.Dependency}, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue}
+		entry.composite, err = freezeComposite(p.composite)
+		if err != nil {
+			return nil, err
+		}
 		v := &VirtualSnapshot{store: s, resources: resources, entries: map[string]frozenVirtualTrack{"": entry}}
 		return v.Open(ctx, "")
 	}

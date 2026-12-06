@@ -203,8 +203,9 @@ jobs:
           DISCAVIUM_REQUIRE_FLAC: '1'
         run: |
           set -euxo pipefail
-          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestCUEDeclaredSilence$' | tee "$RUNNER_TEMP/discavium-cue-silence.log"
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^(TestCUEDeclaredSilence|TestCUEMultiplePhysicalFiles)$' | tee "$RUNNER_TEMP/discavium-cue-silence.log"
           grep -q 'CUE_DECLARED_SILENCE_PCM_PASS physical_samples=588 silent_samples=588 output_samples=1176 independent_decode=true' "$RUNNER_TEMP/discavium-cue-silence.log"
+          grep -q 'CUE_COMPOSITE_SNAPSHOT_PCM_PASS sources=2 samples=2352 independent_decode=true' "$RUNNER_TEMP/discavium-cue-silence.log"
       - name: Common 原生测试程序
         run: |
           set -euxo pipefail

@@ -27,7 +27,7 @@ type virtualCompositeEvidence struct {
 	observed       verifySource
 }
 
-// 只核查固定分组，不写业务或现场数据。尚未接入确认、快照或输出。
+// 只核查固定分组，不写业务或现场数据。公共确认仍未开放。
 // anchor 必须为收据中的首个物理关系；所有物理区间按收据顺序逐项比对。
 func readVirtualCompositeEvidence(ctx context.Context, tx *sql.Tx, trackID, anchor int64) (*virtualCompositeEvidence, error) {
 	var e virtualCompositeEvidence
@@ -120,7 +120,7 @@ func readVirtualCompositeEvidence(ctx context.Context, tx *sql.Tx, trackID, anch
 	if err != nil {
 		return nil, err
 	}
-	if len(members) < 2 || len(members) > 200 {
+	if len(members) < 2 || len(members) > 100 {
 		return nil, ErrVirtualSourceAmbiguous
 	}
 	var active int
