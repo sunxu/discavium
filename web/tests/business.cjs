@@ -1774,6 +1774,88 @@ async function run() {
     assert.deepEqual(snap(),before);
     console.log("CUE_SILENCE_BROWSER_PASS explicit=true cancel_no_write=true silence_visible=true physical_range=true metadata_unchanged=true source_unchanged=true");
   }
+  {
+    // HTOA 明确短轨选择到正式确认、虚拟预览和分页；不得增加正式曲目或物理资产。
+    const hr = path.join(tmp,"cue-htoa-album");
+    fs.mkdirSync(hr);
+    fixture("whole", ["ALBUM=Hidden Original"], 34, undefined, hr);
+    fs.writeFileSync(path.join(hr,"whole.cue"), 'FILE "whole.flac" WAVE\nTRACK 01 AUDIO\nINDEX 00 00:00:00\nINDEX 01 00:00:01\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n');
+    const snap = () => fs.readdirSync(hr).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(hr,name))).digest("hex")]);
+    const before = snap();
+    await button(cp,"存储管理").click();
+    await cueStoragePanel.getByLabel("授权根绝对路径").fill(hr);
+    cp.once("dialog", dialog => dialog.accept());
+    await button(cueStoragePanel,"授权登记并扫描").click();
+    await cueStoragePanel.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const storage = (await api("/storages?limit=500")).find(v => v.root_path === hr);
+    assert.ok(storage);
+    const hf = await api("/files?storage_id=" + storage.id + "&dir=.");
+    assert.equal(hf.length,2);
+    const ha = await cuePost("/archives",{name:"HTOA CUE Archive"});
+    await cuePost("/archives/" + ha.id + "/members",{original_file_ids:hf.map(v => v.original_file_id)},204);
+    const rel = await cuePost("/releases",{title:"HTOA CUE Release"});
+    const disc = await cuePost("/discs",{release_id:rel.id,number:1});
+    const track = await cuePost("/release-tracks",{disc_id:disc.id,number:1,title:"Managed first track"});
+    const hm = await api("/archives/" + ha.id + "/members");
+    await button(cp,"原始档案").click();
+    await button(cp,ha.name).click();
+    await openSection(cp,"CUE 整轨分轨");
+    const hp = card(cp,"CUE 整轨分轨审核");
+    for(const file of hf) {
+      const member = hm.find(v => v.original_file_id === file.original_file_id);
+      await button(hp,"审核 CUE 来源成员 #" + member.id).click();
+      await button(hp,"选择 CUE 固定来源 #" + file.location_id).click();
+    }
+    await button(hp,"选择 CUE 目标发行版 #" + rel.id).click();
+    await button(hp,"选择 CUE 目标碟 #" + disc.id).click();
+    await hp.getByLabel("CUE 间隙策略",{exact:true}).selectOption("0");
+    const short = hp.getByLabel("显示短 HTOA 独立 00 轨",{exact:true});
+    assert.equal(await short.isChecked(),false);
+    await button(hp,"预览 CUE 采样区间").click();
+    await hp.getByText("whole.flac [588, 1764)",{exact:true}).waitFor();
+    assert.equal(await hp.getByRole("cell",{name:"whole.flac [0, 588)",exact:true}).count(),0);
+    await short.check();
+    await button(hp,"预览 CUE 采样区间").click();
+    await hp.getByRole("cell",{name:"whole.flac [0, 588)",exact:true}).waitFor();
+    assert.equal(await hp.getByLabel("CUE 轨 0 目标曲目").count(),0);
+    assert.equal(await hp.getByLabel("CUE 轨 1 目标曲目").inputValue(),"");
+    await hp.getByLabel("CUE 轨 1 目标曲目").selectOption(String(track.id));
+    await hp.getByLabel("CUE 归属范围").selectOption("partial");
+    await hp.getByLabel("我已审核采样区间、编码和目标曲目，仅确认所选固定关系。").check();
+    cp.once("dialog",dialog => dialog.accept());
+    await button(hp,"确认所选 CUE 分轨").click();
+    await card(cp,"CUE 分轨确认成功").getByRole("status").filter({hasText:/已确认 1 首/}).waitFor();
+    const links = await api("/release-tracks/" + track.id + "/asset-links");
+    assert.equal(links.length,1);
+    assert.deepEqual([links[0].start_frame,links[0].end_frame],[588,1764]);
+    assert.deepEqual(await api("/discs/" + disc.id + "/tracks"),[track]);
+    await button(cp,"虚拟曲库").click();
+    const sel = card(cp,"明确选择挂载范围");
+    await sel.getByLabel("搜索挂载发行版").fill(rel.title);
+    await button(sel,"搜索").click();
+    await sel.getByRole("checkbox",{name:"选择挂载发行版 #" + rel.id,exact:true}).check();
+    const previewResponse = cp.waitForResponse(r=>r.url().endsWith("/api/virtual-mount/preview") && r.request().method()==="POST" && r.ok());
+    await button(sel,"预览虚拟文件").click();
+    const result = await (await previewResponse).json();
+    const vp = card(cp,"候选虚拟文件（未发布）");
+    await vp.getByText(/可用 2；不可用 0/).waitFor();
+    await vp.getByText(/00 - HTOA/).waitFor();
+    await vp.getByText(/HTOA（确认 /).waitFor();
+    const endpoint = "/virtual-mount/previews/" + result.snapshot_id + "/files";
+    const firstPage = await api(endpoint + "?limit=1");
+    assert.equal(firstPage.length,1);
+    assert.equal(firstPage[0].track_id,track.id);
+    assert.equal(firstPage[0].htoa_confirmation_id,undefined);
+    const secondPage = await api(endpoint + "?limit=1&after=" + track.id);
+    assert.equal(secondPage.length,1);
+    assert.equal(secondPage[0].track_id,track.id);
+    assert.ok(secondPage[0].htoa_confirmation_id > 0 && secondPage[0].cursor_id > track.id);
+    assert.equal(secondPage[0].source.asset_id,0);
+    assert.deepEqual(await api(endpoint + "?limit=1&after=" + secondPage[0].cursor_id),[]);
+    assert.equal((await api("/virtual-mount")).state,"idle");
+    assert.deepEqual(snap(),before);
+    console.log("CUE_HTOA_BROWSER_PASS short_explicit=true no_default=true no_collection_write=true exact_physical_range=true distinct_cursor=true no_publication=true source_unchanged=true");
+  }
   await cp.close();
   console.log("CUE_BROWSER_ACCEPTANCE_PASS ambiguous=true explicit_encoding=true no_default=true cancel_no_write=true lost_ack_replay=true exact_ranges=true metadata_unchanged=true source_unchanged=true");
 
