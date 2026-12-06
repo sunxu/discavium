@@ -1,0 +1,30 @@
+name: Composite CUE isolated profile
+on:
+  push:
+    branches: [experiment/v030-composite-profile]
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: '10000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: CPU profile on independent composite store
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 12m -cpuprofile "$RUNNER_TEMP/cpu.prof" -o "$RUNNER_TEMP/archive.test" ./internal/archive -run '^TestCUECompositeCapacity$/^independent$' | tee "$RUNNER_TEMP/cue-profile.log"
+          go tool pprof -top -cum -nodecount=65 "$RUNNER_TEMP/archive.test" "$RUNNER_TEMP/cpu.prof"
+          go tool pprof -top -nodecount=45 "$RUNNER_TEMP/archive.test" "$RUNNER_TEMP/cpu.prof"
+          go tool pprof -list 'github.com/sunxu/discavium/internal/archive\.\(\*Store\)\.prepareVirtualSnapshot' "$RUNNER_TEMP/archive.test" "$RUNNER_TEMP/cpu.prof" || true
+          grep -q 'CUE_COMPOSITE_CAPACITY_PASS tracks=10000 ' "$RUNNER_TEMP/cue-profile.log"
