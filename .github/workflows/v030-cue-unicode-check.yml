@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 54ec0e716e78129f78fc7b0e188ac8bec08f8118
+          ref: 4d2eeb3c85bfc822bf7aeb72fd92c473d6a332ef
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.11'
