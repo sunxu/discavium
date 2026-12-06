@@ -1,29 +1,38 @@
-name: v0.3.0 isolated core probe
+name: v0.3.0 isolated Go toolchain export
 on:
   push:
     branches: [experiment/v030-go126-core-probe]
 permissions:
   contents: read
 jobs:
-  core-probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
+  export-linux-toolchain:
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
-      CGO_ENABLED: '0'
       GOTOOLCHAIN: local
+      CGO_ENABLED: '0'
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.11'
           cache: false
-      - name: Formal toolchain and isolated core probe
-        working-directory: experiments/v030-core-probe
+      - name: Archive fixed official Go installation
+        shell: bash
         run: |
+          set -euo pipefail
           go version
-          go env GOOS GOARCH CGO_ENABLED
-          go test -count=1 -v .
+          root="$(go env GOROOT)"
+          test "$(go env GOOS)/$(go env GOARCH)" = linux/amd64
+          tar -czf "$RUNNER_TEMP/go12611-linux-amd64.tar.gz" -C "$root" .
+          cd "$RUNNER_TEMP"
+          sha256sum go12611-linux-amd64.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go12611-linux-amd64
+          path: |
+            ${{ runner.temp }}/go12611-linux-amd64.tar.gz
+            ${{ runner.temp }}/SHA256SUMS.txt
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
