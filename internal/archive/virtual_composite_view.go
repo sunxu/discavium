@@ -101,7 +101,7 @@ func (l *compositeLease) close() {
 
 func (s *Store) acquireComposite(ctx context.Context, resources *virtualResources, entry frozenVirtualTrack) (*compositeLease, error) {
 	e := entry.composite
-	if e == nil || len(e.Parts) < 2 {
+	if e == nil || len(e.Parts) == 0 || (len(e.Parts) == 1 && entry.file.HTOAConfirmationID == 0) {
 		return nil, ErrReleaseConflict
 	}
 	cover, release, err := resources.reserveSources(ctx, s, entry, len(e.Parts))
@@ -154,7 +154,13 @@ func (s *Store) acquireComposite(ctx context.Context, resources *virtualResource
 }
 
 func (l *compositeLease) build(ctx context.Context, resources *virtualResources, entry frozenVirtualTrack) (*flac.SampleView, error) {
-	hint, err := flac.CompositeViewBudgetHint(l.sources, entry.composite.Spans, entry.comments, l.cover)
+	var hint int64
+	var err error
+	if len(l.sources) == 1 {
+		hint, err = flac.SingleSourceViewBudgetHint(l.sources[0].Index, entry.composite.Spans, entry.comments, l.cover)
+	} else {
+		hint, err = flac.CompositeViewBudgetHint(l.sources, entry.composite.Spans, entry.comments, l.cover)
+	}
 	if errors.Is(err, flac.ErrSampleViewBudget) {
 		return nil, ErrVirtualResourceLimit
 	}
