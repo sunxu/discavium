@@ -4,6 +4,16 @@
 
 ## 1. 当前阶段
 
+**v0.2.0-beta.2 最新冻结候选及独立包核验 PASS（2026-12-06，仍暂缓发布）：** #211 合并后 main CI47630247313 五Job全过，Common Job146020942324 实际15项公共测试、十轨及补齐专项、完整业务/MusicBrainz浏览器通过；三原生补齐专项通过。#210 合并 `2a79f1e2986c7bc3309eb306e04e0306cb73e512`，文档 CI47630305583、main CI47630545953 通过。Owner 手动触发 CI47630937901，冻结该提交，09:01:59–09:05:32 UTC（213s），scope12/Common123/Linux115/macOS105/Windows196s，五Job全过，manual-candidate/full_native=true，三原生各15项公共测试及 BETA2_LOCAL_COMPLETION_PASS，Common Job146023144983 六项 BETA2 浏览器标记（含 existing=1/added=9/fixed=10、取消无写入、丢失响应重试、旧凭据及原件不变）及完整业务/MusicBrainz通过。Linux/Windows D03与32轨C3实挂通过，macOS Runner未实挂；三原生候选启动/重启/备份、许可收集、实际二进制已知Go漏洞扫描（No vulnerabilities found）通过。实际下载三个原始 ZIP，独立核验外层大小/摘要、CRC、安全路径/非符号链接、manifest、二进制大小/摘要、Mach-O arm64/ELF x86-64/PE x86-64、go version -m（Go1.26.11、CGO0、revision、modified=false、平台）、实际Go依赖集合及114个许可文件摘要（darwin39/Linux37/Windows38）；内嵌Web由CI实际启动验收。非数字签名或全面安全审计。
+
+| 平台 | Artifact ID | ZIP bytes | ZIP SHA-256 | 二进制 SHA-256 |
+| --- | ---: | ---: | --- | --- |
+| darwin/arm64 | 15979597276 | 10555173 | d97ba303afb806a01e8537d5764739fa71d6c429f01a80fff72a5cabe186061a | fcf1dabf2a86d1c9fb8a295e7e05fbcafa4969ce3ad7359fdc266ff5eb293901 |
+| linux/amd64 | 15978849593 | 10817578 | b80dff49c19267f6432d5109521562d8242eb2793a4676b49fb64998efd799c8 | c681239df78e5a225c08409e43187ffc2b43039bb7a6a699c425b2ff35d12cfe |
+| windows/amd64 | 15980120596 | 11122753 | 2bb1690cd745344d2453adb0635ac1024077be0c72893c7eea2dc32acdfe3ce3 | 73d94863f631efb83119a842e7353f603b03887d1b1b58785e173d3c7213eeb7 |
+
+原始 artifacts 保留至2026-12-13；后续文档提交不改变冻结候选。旧候选 a733bfeb 已被替代，未重打包。下一步仅本机独立副本验收：新程序目录、现有测试库一致性备份的独立恢复目录、独立端口及APFS挂载点，Schema31不变；明确核对目标已有发行版、保留1首/补齐9首/固定10条关系及原凭据、真实虚拟FLAC解码/读取/正常卸载、原件不变。现场补齐与实挂、总体真人效率尚未验证；不切换生产、不打tag、不发布，v0.3.0暂缓。
+
 **v0.2.0-beta.2 第二轮可用性修复（2026-12-06，Owner 已批准 UI-09～11，暂缓发布）：** 实际使用旧候选发现原始档案14个活动成员、10首明确FLAC、4个非FLAC文件、0待处理；原有发行版仅1首，另9首位置缺失，原始DATE多值冲突。此次截图仅证明实际来源选择及本地候选比较，不代表现场已补齐、实挂或总体真人效率已通过。#209（HEAD `fa47ee7acb221f546e01857a257731c2d2eed864`）已合并 `5550374606565b740130faaa6ab09374307968da`；不增加 Schema 迁移、依赖、外部来源或下一版本建设。
 - UI-09 折叠重复来源和档案成员历史，预览后紧接本地候选与录入审核；UI-10 复用既有本地审核和曲目创建事务，仅对专辑标题一致、明确缺失且已有唯一碟内轨位、明确标题、不超声明总数的来源提出新增建议；UI-11 用户主动批量选择位置及标题明确相同的唯一已有目标和缺失建议，默认未选中、可逐项撤选，须声明归属范围和明确确认。不自动创建碟片，不自动推断整版完整，不覆盖发行日期、署名、已有曲目、初始录入凭据或其他发行版。
 - 沿用 ConfirmLocalMatch、createReleaseTrack、confirmArchiveReleaseTx、confirmTrackAssetTx 和 local_match_confirmation：同一事务重算来源及目标结构、补齐证据，拒绝陈旧/重复/冲突来源，新增曲目、归属、固定音频和持久凭据一同提交或回滚。新增字段采用 omitempty 保留旧冻结请求摘要语义；同键重试返回历史凭据，不重新激活已解除关系。来源最多50、目标结构最多50碟/100轨，保持现有上限。
