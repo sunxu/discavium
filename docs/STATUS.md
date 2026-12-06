@@ -4,6 +4,17 @@
 
 ## 1. 当前阶段
 
+
+**阶段5 最终手动冷构建与候选包独立核验 PASS（2026-12-06）：** Owner 已手动触发 workflow_dispatch；冻结候选提交 `010373776a77b43134becb1fbf40f9e1ba0e8b63`，CI47613964415 实际成功，05:37:21–05:40:17 UTC（176s），scope4/Common106/Linux115/macOS89/Windows165s。scope full_native=true reason=manual-candidate，三原生各15项白名单与新增 N02 Top-5、其余 Go test/vet/build、无前端构建、依赖锁、实际原生包启动/重启/备份、许可及二进制 govulncheck 全过，Common 35个浏览器标记；Linux/Windows D03/C3真实挂载通过（各32首独立短FLAC采样），macOS真实FSKit挂载未执行。Windows冷安装 WinFsp 3066ms / FLAC 4170ms，Go test32s，冷Job165s不与暖目标直接比较。三个实际ZIP已通过连接下载，并在独立环境核对外层GitHub digest、ZIP CRC及目录安全、内层二进制大小和SHA-256、目标Mach-O/ELF/PE架构、go version -m的Go1.26.11/CGO0/revision/modified=false及平台、manifest embedded_web=true（实际CI启动已验证）、Go依赖集合与许可清单、所有114个许可及相关文件SHA-256（darwin39/Linux37/Windows38）；仅证实完整性与已知Go漏洞扫描，非签名或完整安全/法律审计。冻结产物：
+
+| 平台 | Artifact ID | ZIP bytes | ZIP SHA-256 | 二进制 SHA-256 |
+| --- | ---: | ---: | --- | --- |
+| darwin/arm64 | 15972128360 | 10545755 | 7ea6dd73d6d5f501c066148c46484c401534717f8e3ee73513bb5a869ffaae7f | 64dd28ebbc178673c7c0a9bad55c1a35bd88682e27bacb3eeba53d8bdb0a9bb3 |
+| linux/amd64 | 15973080713 | 10810459 | 8b758df319b3d5fcca70b799d5471617e4e9971272071ac918ab4f4daddd2428 | 1206dc4ccda7edb6479075e1af8018586baa4e71e05ba9a1fef3b7cd5c71e67d |
+| windows/amd64 | 15972956358 | 11111952 | 755437edab4e6e641d1376d60504529f611d0cdf77d543fe38a2c38587c85000 | 3ff92eb107d774b855d2d85490ffc7e93b2eb35072060dd35e7baec4c24fc78d |
+
+原始 artifacts 保留至2026-12-13；候选文件未重新构建或改变ZIP字节。后续纯文档证据提交不改变该冻结候选身份；若批准发布，必须使用上述候选commit及核验字节，不自动采用更新main或重新构建。#199最终普通CI47613397029已成功。N01/N04有限保守中位未达50%、N03有限中位达标，N02无可比真人基线，整体真人效率NOT_RUN；不将工程候选PASS视为整体目标完成。阶段5工程候选证据已齐，真实macOS现场跨Schema升级/回退、真实人工耗时、支持范围及最终发布裁决由Owner决定；不自动部署、切换、打tag或创建Release。建议维持预览性质及首版平台支持边界，等待Owner明确批准。
+
 **阶段5 N09.3 补充 N03 有限导入效率 PASS（2026-12-06）：** #199 最终HEAD `e37322df15de3a1fa9cb5db2eaa1e8ba8de167c2` / CI47613397263 / Job145967972717 SUCCESS；先前实际专项CI47613232163 / Job145967447401亦成功（130s），两轮结果完全一致。1/3/10轨固定同一外部文字清单，旧版手工录入16/26/61→新版启用、搜索、查看、预览、确认导入10/10/10次（37.50/61.54/83.61%，中位61.54%）；实际填值8/14/35→2，POST请求3/5/12→5/5/5。真实Chromium、固定首版实际构建、新版真实Store及测试专用离线MusicBrainz来源，四发行标量、碟号、规范/原始轨号及标题一致，未授权档案归属及音频关系为0；新版额外外部身份/录音关联不算旧版等价对象，不测外部资料取得、人工阅读及真人耗时。首次专项工作流引号失败，后普通CI格式失败均修复，最终专项通过；普通CI47613397029收口时仍执行。#199已关闭不合并。N01保守中位42.31%、N04中位45.16%、N03本有限场景61.54%；任务口径不同，不汇总伪造N01–N04整体≥50%，N02无可比人工阅读基线、真人时间NOT_RUN。保持必要确认及最小范围，不为跑分扩大产品。下一门槛为固定main手动冷候选、三平台包清单及真实Owner裁决，当前连接无workflow_dispatch动作，未执行生产/发布。
 
 **阶段5 N02 有限真值补充 PASS（2026-12-06）：** #198 HEAD `f17d0519609b0b5db1f47168620ec2df37f60876` / CI47612959894 五Job全过（scope14/Common105/Linux52/macOS50/Windows146s），合并 `bee1996923d0c9474320f7eac0e1b366f665d00d`。新增永久回归 TestLocalCandidateBoundedTop5：单碟10轨、双碟各1轨多语言/原始编号、无目录号数字3轨，各7个同名实际候选，六个干扰先登记、真值最后；同证据干扰保留，正确对象三例均第3名，三平台一致，N02_BOUNDED_TOP5_PASS known_truth_top5=3/3 candidates_per_case=7 unauthorized_links=0 source_unchanged=true；先前独立1/1仍过，合计有限4/4，不外推真实收藏准确率或自动身份确认。源文件数/内容不变、未知目录号不推定。仅测试代码，archive变更触发三平台全量；合并后 main CI47613259774 五Job全部成功（scope14/Common99/Linux83/macOS66/Windows149s）；三原生各实际通过15项名单及新增Top-5，Common浏览器35标记，适用挂载及交付漏洞扫描保持。N02 候选比较主要减少人工阅读/比对，首版没有等价自动证据比较，未构造虚假的真人操作基线。N03有限同文字/结构导入效率实验#199已实际完成，见下条。总体真人效率、冷候选与正式发布仍待验。
