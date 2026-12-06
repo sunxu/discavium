@@ -79,6 +79,29 @@ async function run() {
       const result = await page.request.put(origin + "/api" + localPath, { headers, data: { title, label, group_id: current.group_id, edition: current.edition, release_date: current.release_date, catalog_number: current.catalog_number } });
       assert.equal(result.status(), 204);
     }
+    // 初始导入来源只通过实际导入凭据展示，不伪造修改历史。
+    const baselineEffective = await get(localPath + "/metadata/effective");
+    assert.ok(baselineEffective.fields.some(v => v.field === "album_title" && v.origin === "musicbrainz_import" && v.musicbrainz_initial.request_key === receipt.request_key));
+    const initialMeta = card(page, "发行版元数据");
+    await button(initialMeta, "展开发行版元数据").click();
+    await button(initialMeta, "查看初始导入字段凭据").first().click();
+    await initialMeta.getByText(/历史来源 MusicBrainz/).first().waitFor();
+    await editTitle("Manual temporary title", "Manual label");
+    await editTitle("Browser External Fixture", "Manual label");
+    assert.ok((await get(localPath + "/metadata/effective")).fields.some(v => v.field === "album_title" && v.origin === "manual" && !v.musicbrainz_initial));
+    const manualHistory = await get(localPath + "/metadata/history");
+    const firstTitle = manualHistory.find(v => v.field === "title");
+    assert.ok(firstTitle);
+    const initialRestore = await page.request.post(origin + "/api" + localPath + "/metadata/restore", { headers, data: { history_id: firstTitle.id, side: "baseline" } });
+    assert.equal(initialRestore.status(), 204);
+    assert.ok((await get(localPath + "/metadata/effective")).fields.some(v => v.field === "album_title" && v.origin === "musicbrainz_import"));
+    assert.ok((await get(localPath + "/metadata/sources")).some(v => v.field === "title" && v.musicbrainz_initial.request_key === receipt.request_key));
+    // 重载避免已有展开面板的缓存影响后续字段采用测试。
+    await page.reload();
+    await button(page, "发行版").click();
+    await button(page, "Browser External Fixture").click();
+    await button(history, "查看导入时证据").click();
+    console.log("N03_INITIAL_BROWSER_PASS actual_import=true same_manual_value_protected=true restored_baseline=true evidence_visible=true offline=true");
     await editTitle("Manually revised title", "Manual label");
     await mb.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
     page.once("dialog", dialog => dialog.accept());
