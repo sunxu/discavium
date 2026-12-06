@@ -1,6 +1,7 @@
 package archive
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -93,6 +94,9 @@ func readReleaseBatchPreview(ctx context.Context, tx *sql.Tx, input ReleaseBatch
 		if err != nil {
 			return ReleaseBatchPreview{}, err
 		}
+		if err := annotateReleaseBatchInitialSource(ctx, tx, id, &p); err != nil {
+			return ReleaseBatchPreview{}, err
+		}
 		out.ObjectCount += len(p.Items)
 		if out.ObjectCount > MaxReleaseBatchObjects {
 			return ReleaseBatchPreview{}, ErrInvalidReleaseData
@@ -111,6 +115,52 @@ func readReleaseBatchPreview(ctx context.Context, tx *sql.Tx, input ReleaseBatch
 	sum := sha256.Sum256(raw)
 	out.Token = hex.EncodeToString(sum[:])
 	return out, nil
+}
+
+// 只装饰跨发行审核预览，复用 N03 原始凭据；一次解析发行证据，
+// 不对每首继承曲目重新查库。实际修改为同文字时不能冒充原始来源。
+func annotateReleaseBatchInitialSource(ctx context.Context, tx *sql.Tx, id int64, p *ParentImpactPreview) error {
+	if len(p.Items) == 0 || len(p.Items[0].Before) != 1 || len(p.Items[0].After) != 1 {
+		return ErrReleaseConflict
+	}
+	receipt, err := readMusicBrainzInitialReceipt(ctx, tx, "release", id)
+	if err != nil || receipt == nil {
+		return err
+	}
+	root := &p.Items[0]
+	resolve := func(v EffectiveField) (*MusicBrainzInitialSource, error) {
+		if v.Origin != "registered" && v.Origin != "manual" {
+			return nil, nil
+		}
+		return initialMusicBrainzReference(ctx, tx, receipt, v.OwnerKind, v.OwnerID, v.OwnerField, v.Value, v.ChangeID)
+	}
+	before, err := resolve(root.Before[0])
+	if err != nil {
+		return err
+	}
+	var after *MusicBrainzInitialSource
+	if p.Request.Operation != "set" || bytes.Equal(root.Before[0].Managed, root.After[0].Managed) {
+		after, err = resolve(root.After[0])
+		if err != nil {
+			return err
+		}
+	}
+	apply := func(fields []EffectiveField, source *MusicBrainzInitialSource) {
+		if source == nil {
+			return
+		}
+		for i := range fields {
+			v := &fields[i]
+			if v.OwnerKind == "release" && v.OwnerID == id && v.OwnerField == p.Request.Field && (v.Origin == "registered" || v.Origin == "manual") {
+				v.Origin, v.MusicBrainzInitial = "musicbrainz_import", source
+			}
+		}
+	}
+	for i := range p.Items {
+		apply(p.Items[i].Before, before)
+		apply(p.Items[i].After, after)
+	}
+	return nil
 }
 
 func (s *Store) PreviewReleaseBatch(ctx context.Context, input ReleaseBatchRequest) (ReleaseBatchPreview, error) {

@@ -6,6 +6,8 @@ import { Button, Card, Input } from "./ui";
 import { CreditFields, creditPayload } from "./release-operations";
 import type { CreditDraft } from "./release-operations";
 import { ListEditor } from "./metadata-panel";
+import { MusicBrainzInitialEvidence } from "./musicbrainz-initial-evidence";
+import { MusicBrainzFieldEvidence } from "./musicbrainz-fields";
 
 const fields: Record<string, string> = { title: "标题", edition: "版本说明", release_date: "发行日期", label: "厂牌", catalog_number: "目录号", number: "规范编号", raw_number: "原始编号", declared_total: "声明总数", genres: "流派", composers: "作曲家", comment: "备注", credits: "署名", cover: "封面" };
 const choices = { track: ["title", "number", "raw_number", "genres", "composers", "comment", "credits", "cover"], release: ["title", "edition", "release_date", "label", "catalog_number", "declared_total", "genres", "composers", "comment", "credits", "cover"], disc: ["number", "raw_number", "declared_total"] };
@@ -18,7 +20,7 @@ type Pending = { kind: "track" | "parent"; payload: { request_key: string; token
 
 function show(v: unknown) { return v == null ? "未知/无" : JSON.stringify(v); }
 function projection(v: EffectiveField) {
-  return <div key={v.field} className="space-y-1"><p>{v.field} · {ops[v.mode] ?? v.mode}</p><p>管理：{show(v.managed)}</p><p>生效：{show(v.value)}</p><p>{v.inherited ? "继承" : "归属"} {kinds[v.owner_kind]} #{v.owner_id} · {v.origin}{v.change_id ? " · 历史 #" + v.change_id : ""}</p>{v.source && <p>来源版本 #{v.source.content_version_id} · 成员 #{v.source.archive_member_id}</p>}{v.credit_evidence?.length ? <p>署名历史：{v.credit_evidence.map(x => x.id).join(", ")}</p> : null}</div>;
+  return <div key={v.field} className="space-y-1"><p>{v.field} · {ops[v.mode] ?? v.mode}</p><p>管理：{show(v.managed)}</p><p>生效：{show(v.value)}</p><p>{v.inherited ? "继承" : "归属"} {kinds[v.owner_kind]} #{v.owner_id} · {v.origin}{v.change_id ? " · 历史 #" + v.change_id : ""}</p>{v.source && <p>来源版本 #{v.source.content_version_id} · 成员 #{v.source.archive_member_id}</p>}{v.musicbrainz_initial && <MusicBrainzInitialEvidence source={v.musicbrainz_initial} kind={v.owner_kind} id={v.owner_id} field={v.owner_field} />}{v.musicbrainz_request_key && <MusicBrainzFieldEvidence releaseID={v.owner_id} requestKey={v.musicbrainz_request_key} />}{v.credit_evidence?.length ? <p>署名历史：{v.credit_evidence.map(x => x.id).join(", ")}</p> : null}</div>;
 }
 function coverProjection(v: CoverView) {
   return <div><p>{v.inherited ? "继承" : "归属"} {kinds[v.owner_kind]} #{v.owner_id} · {v.current.mode}</p><p>本地选择 #{v.current.id || "—"}；生效图片 #{v.effective.image?.id ?? "—"}</p>{v.effective.image && <img alt="预览生效封面" className="max-h-20" src={"/api/cover-images/" + v.effective.image.id} />}<p>{v.effective.source_kind ?? "无来源"}{v.effective.source && " · 版本 #" + v.effective.source.content_version_id}</p></div>;
