@@ -1,0 +1,45 @@
+name: Stage 5 isolated cross-version acceptance
+on:
+  pull_request:
+    paths:
+      - 'internal/archive/stage5_upgrade_acceptance_test.go'
+      - '.github/workflows/stage5-upgrade.yml'
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: current
+      - uses: actions/checkout@v4
+        with:
+          ref: 9238c65c52a2601291ba15ef7063a19131fe8842
+          path: previous
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: true
+          cache-dependency-path: current/go.sum
+      - name: 首版代码生成验收库，新版独立恢复，首版独立回退
+        run: |
+          set -euxo pipefail
+          test "$(git -C previous rev-parse HEAD)" = 9238c65c52a2601291ba15ef7063a19131fe8842
+          git -C current rev-parse HEAD
+          go version
+          stage="$(mktemp -d "$RUNNER_TEMP/discavium-stage5.XXXXXX")"
+          testfile=internal/archive/stage5_upgrade_acceptance_test.go
+          test -z "$(gofmt -l "current/$testfile")"
+          cp "current/$testfile" "previous/$testfile"
+          export DISCAVIUM_STAGE5_UPGRADE_ROOT="$stage"
+          (cd previous && DISCAVIUM_STAGE5_UPGRADE_MODE=old go test -mod=readonly -count=1 -v -timeout 4m ./internal/archive -run '^TestStage5CrossVersionRestore$')
+          (cd current && DISCAVIUM_STAGE5_UPGRADE_MODE=upgrade go test -mod=readonly -count=1 -v -timeout 4m ./internal/archive -run '^TestStage5CrossVersionRestore$')
+          (cd previous && DISCAVIUM_STAGE5_UPGRADE_MODE=rollback go test -mod=readonly -count=1 -v -timeout 4m ./internal/archive -run '^TestStage5CrossVersionRestore$')
