@@ -1,0 +1,33 @@
+name: CUE mount source fixed check
+on:
+  push:
+    branches: [experiment/v030-cue-mount-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 21856b1adfd152ea8fc78197768de933690c5869
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+      - name: 固定真实挂载测试源码格式及编译
+        shell: bash
+        run: |
+          set -euo pipefail
+          path=internal/virtualmount/cue_platform_acceptance_test.go
+          gofmt -w "$path"
+          echo "MOUNT_FORMAT_FILE=$path"
+          sha256sum "$path"
+          base64 -w 76 "$path"
+          echo "MOUNT_FORMAT_END"
+          git diff --check
+          go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestRealCUEMountAcceptance$'
+          go vet -mod=readonly ./internal/virtualmount
