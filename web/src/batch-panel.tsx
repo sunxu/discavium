@@ -24,7 +24,7 @@ function coverProjection(v: CoverView) {
   return <div><p>{v.inherited ? "继承" : "归属"} {kinds[v.owner_kind]} #{v.owner_id} · {v.current.mode}</p><p>本地选择 #{v.current.id || "—"}；生效图片 #{v.effective.image?.id ?? "—"}</p>{v.effective.image && <img alt="预览生效封面" className="max-h-20" src={"/api/cover-images/" + v.effective.image.id} />}<p>{v.effective.source_kind ?? "无来源"}{v.effective.source && " · 版本 #" + v.effective.source.content_version_id}</p></div>;
 }
 function hasConflict(v: Preview) { return v.kind === "parent" ? v.data.conflicts.length > 0 : v.data.items.some(x => !!x.number_check?.conflicts.length); }
-function PreviewTable({ preview }: { preview: Preview }) {
+export function PreviewTable({ preview }: { preview: Preview }) {
   return <div className="space-y-2"><h3 className="font-medium">批次影响预览（{preview.data.items.length} 个对象）</h3>
     {preview.kind === "parent" && preview.data.conflicts.length > 0 && <p role="alert">{preview.data.conflicts.map(x => conflicts[x] ?? x).join("；")}</p>}
     <Table headers={["对象", "修改前", "修改后", "检查"]} rows={preview.kind === "track" ? preview.data.items.map(v => [ "曲目 #" + v.track_id + " · 碟片 #" + v.disc_id, v.cover_before ? coverProjection(v.cover_before) : projection(v.before), v.cover_after ? coverProjection(v.cover_after) : projection(v.after), v.number_check?.conflicts.length ? <span role="alert">{v.number_check.conflicts.map(x => conflicts[x] ?? x).join("；")}{v.number_check.occupant_id && " · 占位 #" + v.number_check.occupant_id}</span> : "无已知冲突" ]) : preview.data.items.map(v => [kinds[v.kind] + " #" + v.id, v.cover_before ? coverProjection(v.cover_before) : v.before.map(projection), v.cover_after ? coverProjection(v.cover_after) : v.after.map(projection), v.changed ? "受影响" : "不受影响"])} />
@@ -36,7 +36,7 @@ function refText(refs: BatchHistoryRefs) {
   const ids = (a?: number | null, b?: number | null, c?: number | null) => [a, b, c].map(v => v ?? "—").join(" → ");
   return <div><p>字段历史：{ids(refs.before_value_id, refs.after_value_id, refs.restore_value_id)}</p><p>状态历史：{ids(refs.before_mode_id, refs.after_mode_id, refs.restore_mode_id)}</p>{(refs.before_cover_id || refs.after_cover_id || refs.restore_cover_id) && <p>封面历史：{ids(refs.before_cover_id, refs.after_cover_id, refs.restore_cover_id)}</p>}{refs.before_credits && <p>署名历史：{[refs.before_credits, refs.after_credits, refs.restored_credits].map(v => v ? "[" + v.active_ids.join(", ") + "]" : "—").join(" → ")}</p>}</div>;
 }
-function Receipt({ receipt: v }: { receipt: BatchReceipt }) {
+export function Receipt({ receipt: v }: { receipt: BatchReceipt }) {
   const req = v.parent?.request ?? v.request;
   return <div className="space-y-2"><h3 className="font-medium">批次凭据 #{v.id}</h3><p>{fields[req.field] ?? req.field} · {ops[req.operation] ?? req.operation} · {v.restored_at ? "已恢复" : "已确认"}</p><p>请求值：{show(req.value)}；确认：{v.confirmed_at}{v.restored_at && "；恢复：" + v.restored_at}</p>
     {v.parent ? <><p>{kinds[v.parent.request.kind]} #{v.parent.request.parent_id}；确认时影响范围 {v.parent.impact.length} 个对象</p>{refText(v.parent)}<Table headers={["对象", "确认时影响"]} rows={v.parent.impact.map(x => [kinds[x.kind] + " #" + x.id, x.changed ? "受影响" : "不受影响"])} /></> : <Table headers={["曲目", "实际变更", "原/新/恢复历史"]} rows={v.items.map(x => [x.track_id, x.changed ? "已修改" : "无变化", refText(x)])} />}
@@ -133,7 +133,7 @@ function BatchContent({ releaseID, onChange }: { releaseID: number; onChange: ()
     {pending && <div className="space-y-2 rounded border border-border p-3"><h3>已冻结批次请求</h3><p>请求键：{pending.payload.request_key}</p><p>{fields[pending.payload.request.field]} · {ops[pending.payload.request.operation]} · {show(pending.payload.request)}</p><p>结果不确定时不得换键重提。</p><Button disabled={busy} onClick={() => void send(pending)}>重试同一批次请求</Button></div>}
     <h3 className="font-medium">批次历史</h3>
     <Paged<BatchSummary> key={revision} path={path + "/batches"} id={v => v.id} headers={["批次", "类型", "字段", "操作", "状态", "详情"]} cells={v => [v.id, v.kind === "parent" ? "父级" : "曲目", fields[v.field] ?? v.field, ops[v.operation] ?? v.operation, v.restored_at ? "已恢复" : "已确认", <Button variant="outline" disabled={locked} onClick={() => void history(v.id, false)}>查看批次 #{v.id}</Button>]} />
-    {receipt && <><Receipt receipt={receipt} /><Button variant="outline" disabled={locked || receipt.restored_at !== null} onClick={() => void history(receipt.id, true)}>恢复批次 #{receipt.id}</Button></>}
+    {receipt && <><Receipt receipt={receipt} />{receipt.release_batch_id ? <p>属于跨发行批次 #{receipt.release_batch_id}，请在发行版页的跨发行批次历史中整批恢复。</p> : <Button variant="outline" disabled={locked || receipt.restored_at !== null} onClick={() => void history(receipt.id, true)}>恢复批次 #{receipt.id}</Button>}</>}
   </div>;
 }
 
