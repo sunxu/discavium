@@ -28,6 +28,18 @@ type FrameIndex struct {
 func (i *FrameIndex) TotalSamples() int64 { return i.total }
 func (i *FrameIndex) FrameCount() int     { return len(i.frames) }
 
+// FrameEvidence 返回有序完整音频帧摘要的 SHA-256，不是整文件 SHA-256。
+// 用于重新核查预览证据，不用 CRC 或文件名替代内容版本。
+func (i *FrameIndex) FrameEvidence() [32]byte {
+	h := sha256.New()
+	for _, f := range i.frames {
+		h.Write(f.digest[:])
+	}
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out
+}
+
 // RetainedBytes 统计索引本体和切片容量，不是整个进程的 heap/RSS。
 func (i *FrameIndex) RetainedBytes() int64 {
 	return int64(unsafe.Sizeof(*i)) + int64(cap(i.frames))*int64(unsafe.Sizeof(frameInfo{})) + int64(cap(i.prefix))*8
