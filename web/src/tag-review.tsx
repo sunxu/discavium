@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, APIError } from "./api";
 import type { FileEntry, Member, ReviewedTagRelease, TagField, TagPreview, TagReceipt, TagSource, TagTrack } from "./api";
@@ -10,6 +10,9 @@ import { CreditFields, creditPayload } from "./release-operations";
 import type { CreditDraft } from "./release-operations";
 
 type Selected = TagSource & { path: string; original_file_id: number };
+type SourceAudit = { member: Member; files: FileEntry[]; state: "clear" | "attachment" | "review" | "overflow" };
+const eligible = (file: FileEntry) => file.format === "flac" && file.parse_state === "metadata_parsed" && file.observation_state === "observed_unverified";
+const sourceOf = (member: Member, file: FileEntry): Selected => ({ archive_member_id: member.id, content_version_id: file.version_id, original_file_id: file.original_file_id, path: file.relative_path });
 type DiscDraft = { key: number; number: string; raw: string };
 type TrackDraft = { tag: TagTrack; discKey: number; number: string; raw: string; title: string; include: boolean; credits: CreditDraft[] };
 
@@ -36,7 +39,7 @@ function initialStructure(preview: TagPreview) {
   }
   return { discs, tracks };
 }
-function ReviewForm({ preview, paths, submit, busy, error }: { preview: TagPreview; paths: Selected[]; submit: (payload: ReviewedTagRelease) => void; busy: boolean; error: string }) {
+function ReviewForm({ preview, paths, audit, submit, busy, error }: { preview: TagPreview; paths: Selected[]; audit?: SourceAudit[]; submit: (payload: ReviewedTagRelease) => void; busy: boolean; error: string }) {
   const [title, setTitle] = useState(single(preview.fields.ALBUM));
   const [date, setDate] = useState(single(preview.fields.DATE));
   const [label, setLabel] = useState(single(preview.fields.LABEL));
@@ -47,10 +50,14 @@ function ReviewForm({ preview, paths, submit, busy, error }: { preview: TagPrevi
   const [discs, setDiscs] = useState(structure.discs);
   const [tracks, setTracks] = useState(structure.tracks);
   const [ack, setAck] = useState(false);
+  const [partialAck, setPartialAck] = useState(false);
+  const included = tracks.filter(t => t.include);
+  const uncovered = audit?.filter(row => row.state !== "attachment" && !included.some(t => t.tag.source.archive_member_id === row.member.id));
+  const partial = !audit || !!uncovered?.length || included.length !== paths.length;
   const [localError, setLocalError] = useState("");
   function updateTrack(i: number, change: Partial<TrackDraft>) {
     setTracks(old => old.map((v, j) => j === i ? { ...v, ...change } : v));
-    setAck(false);
+    setAck(false); setPartialAck(false);
   }
   function updateDisc(key: number, change: Partial<DiscDraft>) {
     setDiscs(old => old.map(v => v.key === key ? { ...v, ...change } : v));
@@ -63,6 +70,7 @@ function ReviewForm({ preview, paths, submit, busy, error }: { preview: TagPrevi
       if (!ack || !title.trim()) throw new Error("请审核并明确确认发行资料");
       const chosen = tracks.filter(t => t.include);
       if (!chosen.length) throw new Error("至少选择一条曲目");
+      if (partial && !partialAck) throw new Error("来源覆盖不完整或未知，请明确确认仅录入所选曲目");
       if (chosen.some(t => t.tag.observation_state !== "observed_unverified")) throw new Error("存在非当前登记观察或冲突版本，请排除或重新扫描后预览");
       const used = discs.filter(d => chosen.some(t => t.discKey === d.key));
       const knownDiscs = new Set<number>();
@@ -84,6 +92,7 @@ function ReviewForm({ preview, paths, submit, busy, error }: { preview: TagPrevi
   }
   return <form className="space-y-4" onSubmit={confirm}>
     <fieldset disabled={busy} className="space-y-4">
+      <Card title="录入覆盖范围"><p>拟录入 {included.length} / {paths.length} 首已选音频；{audit ? "未纳入或待处理的音频/未知成员：" + uncovered!.length : "尚未核查全部档案成员，整体覆盖未知"}。</p><p className="text-sm text-muted-foreground">登记范围不证明发行版完整。录入只创建所选碟轨，不自动关联档案或音频。</p>{partial && <label className="flex items-start gap-2"><input type="checkbox" checked={partialAck} onChange={e => { setPartialAck(e.target.checked); setAck(false); }} />我确认来源覆盖不完整或未知，仅录入所选曲目</label>}</Card>
       <Card title="发行资料审核">
         <Tags fields={preview.fields} />
         <div className="mt-3 grid gap-3 sm:grid-cols-2" onChange={() => setAck(false)}>
@@ -116,7 +125,7 @@ function ReviewForm({ preview, paths, submit, busy, error }: { preview: TagPrevi
       </Card>)}
       <label className="flex items-start gap-2"><input type="checkbox" checked={ack} onChange={e => setAck(e.target.checked)} />我已审核标题、署名、碟轨、未知值及来源；只创建独立发行资料，不自动确认档案或音频归属。</label>
       <Status error={localError || error} loading={false} />
-      <Button type="submit" disabled={!ack || busy}>{busy ? "提交中…" : "确认录入独立发行版"}</Button>
+      <Button type="submit" disabled={!ack || busy || (partial && !partialAck) || !included.length}>{busy ? "提交中…" : "确认录入独立发行版"}</Button>
     </fieldset>
   </form>;
 }
@@ -162,6 +171,9 @@ function ArchiveMemberPicker({ archiveID, disabled, onSubmit }: { archiveID: num
 export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: number; openRelease: (id: number) => void }) {
   const [member, setMember] = useState<Member | null>(null);
   const [memberRevision, setMemberRevision] = useState(0);
+  const [audit, setAudit] = useState<SourceAudit[]>();
+  const auditController = useRef<AbortController | null>(null);
+  useEffect(() => () => auditController.current?.abort(), []);
   const [selected, setSelected] = useState<Selected[]>([]);
   const [preview, setPreview] = useState<TagPreview>();
   const [busy, setBusy] = useState(false);
@@ -204,17 +216,48 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
     try { await api(path, "POST", body); return true; }
     catch (e) { setError(String(e) + "；请核查成员状态后再操作。"); return false; }
     finally {
-      setMember(null); setPreview(undefined); setMemberRevision(v => v + 1);
+      setMember(null); setPreview(undefined); setAudit(undefined); setMemberRevision(v => v + 1);
       inFlight.current = false; setBusy(false);
     }
   }
   const memberEditLocked = busy || !!pending || localLocked || selected.length > 0 || !!receipt;
+  async function selectClearSources() {
+    if (inFlight.current || pending || localLocked || receipt || selected.length) return;
+    const controller = new AbortController();
+    auditController.current = controller;
+    inFlight.current = true; setBusy(true); setError(""); setPreview(undefined); setAudit(undefined);
+    try {
+      // 只读取当前档案的有界成员及各自登记位置；不遍历全库，不静默截断。
+      const members = await api<Member[]>("/archives/" + archiveID + "/members?after=0&limit=500", "GET", undefined, controller.signal);
+      if (members.length === 500 && (await api<Member[]>("/archives/" + archiveID + "/members?after=" + members[499].id + "&limit=1", "GET", undefined, controller.signal)).length) throw new Error("成员历史超过500条，请使用下方逐项审核；未批量选择任何来源。");
+      const active = members.filter(v => !v.ended_at);
+      const rows: SourceAudit[] = [];
+      for (let i = 0; i < active.length; i += 4) {
+        rows.push(...await Promise.all(active.slice(i, i + 4).map(async member => {
+          const files = await api<FileEntry[]>("/files?original_file_id=" + member.original_file_id + "&after=0&limit=51", "GET", undefined, controller.signal);
+          if (files.some(v => v.original_file_id !== member.original_file_id)) throw new Error("成员与登记文件身份不一致");
+          const state: SourceAudit["state"] = files.length > 50 ? "overflow" :
+            files.length === 1 && eligible(files[0]) ? "clear" :
+            files.length > 0 && files.every(v => v.format !== "flac") ? "attachment" : "review";
+          return { member, files, state };
+        })));
+      }
+      if (controller.signal.aborted) return;
+      setAudit(rows);
+      const clear = rows.filter(row => row.state === "clear");
+      if (clear.length > 50) throw new Error("明确音频来源超过50条，请明确分项选择；未批量选择任何来源。");
+      setSelected(clear.map(row => sourceOf(row.member, row.files[0])));
+    } catch (e) { if (!controller.signal.aborted) setError(String(e)); }
+    finally {
+      if (auditController.current === controller) { auditController.current = null; inFlight.current = false; setBusy(false); }
+    }
+  }
   function choose(file: FileEntry) {
-    if (localLocked || !member || member.ended_at || member.original_file_id !== file.original_file_id || file.format !== "flac" || file.parse_state !== "metadata_parsed") return;
+    if (localLocked || !member || member.ended_at || member.original_file_id !== file.original_file_id || !eligible(file)) return;
     setSelected(old => {
       const next = old.filter(v => v.archive_member_id !== member.id);
       if (next.length >= 50) return old;
-      return [...next, { archive_member_id: member.id, content_version_id: file.version_id, original_file_id: file.original_file_id, path: file.relative_path }];
+      return [...next, sourceOf(member, file)];
     });
     setPreview(undefined);
     setError("");
@@ -260,13 +303,20 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       <p className="text-sm text-muted-foreground">标签审核已选来源时暂停成员编辑；解除只结束指定关系，保留历史，已有固定来源不会自动改绑。</p>
     </Card>
     {!receipt && !pending && !localLocked && <Card title="选择登记文件版本">
-      <p className="mb-2 text-sm">{member ? "当前选择成员 #" + member.id + "，文件 #" + member.original_file_id + "。仅可选择同一登记文件的版本。" : "先选择档案成员，再从登记文件中明确选择 FLAC 版本。"}</p>
-      <Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察", "操作"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button variant="outline" disabled={busy || member?.original_file_id !== v.original_file_id || v.format !== "flac" || v.parse_state !== "metadata_parsed" || (selected.length >= 50 && !selected.some(s => s.archive_member_id === member?.id))} onClick={() => choose(v)}>选择版本</Button>]} />
+      <p className="mb-2 text-sm">优先批量选择当前档案中只有一个明确、已解析 FLAC 登记位置的成员；仅生成待审核来源，不确认发行或音频关系。多位置、缺失、异常及超限需人工处理。</p>
+      <Button type="button" disabled={busy || selected.length > 0} onClick={() => void selectClearSources()}>批量选择明确音频来源</Button>
+      {audit && <div className="my-3 space-y-2">
+        <p role="status">已核查活动成员 {audit.length}；明确音频 {audit.filter(row => row.state === "clear").length}；非 FLAC 登记文件 {audit.filter(row => row.state === "attachment").length}；待人工处理 {audit.filter(row => row.state === "review" || row.state === "overflow").length}。</p>
+        <Table headers={["成员", "登记文件", "审核状态", "操作"]} rows={audit.map(row => [row.member.id, row.files[0]?.relative_path ?? "无当前登记位置", row.state === "clear" ? "唯一明确来源" : row.state === "attachment" ? "非 FLAC 登记文件（不参与录入）" : row.state === "overflow" ? "位置超限" : "需人工核查", <Button type="button" variant="outline" disabled={busy || row.state === "attachment"} onClick={() => setMember(row.member)}>审核成员 #{row.member.id}</Button>])} />
+      </div>}
+      <p className="my-2 text-sm">{member ? "当前选择成员 #" + member.id + "，文件 #" + member.original_file_id + "。仅显示同一登记文件的版本。" : "需要逐项审核时，在档案成员列表选择指定成员。"}</p>
+      {member && <Paged<FileEntry> key={member.id} path={"/files?original_file_id=" + member.original_file_id} id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察", "操作"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button variant="outline" disabled={busy || member.original_file_id !== v.original_file_id || !eligible(v) || (selected.length >= 50 && !selected.some(s => s.archive_member_id === member.id))} onClick={() => choose(v)}>选择版本</Button>]} />}
       <h3 className="mt-3 font-medium">已选来源（{selected.length}/50）</h3>
       <Table headers={["成员", "版本", "路径", "操作"]} rows={selected.map(v => [v.archive_member_id, v.content_version_id, v.path, <Button variant="outline" disabled={busy} onClick={() => { setSelected(old => old.filter(s => s.archive_member_id !== v.archive_member_id)); setPreview(undefined); }}>移除</Button>])} />
-      <Button className="mt-3" disabled={busy || !selected.length} onClick={() => void loadPreview()}>预览原始标签</Button>
+      <p className="mt-2 text-sm text-muted-foreground">{audit ? "未纳入的音频/未知成员：" + audit.filter(row => row.state !== "attachment" && !selected.some(s => s.archive_member_id === row.member.id)).length : "未核查全部档案成员，来源覆盖未知。"}请审核所选范围后预览。</p>
+      <div className="mt-3 flex flex-wrap gap-2"><Button disabled={busy || !selected.length} onClick={() => void loadPreview()}>预览原始标签</Button><Button type="button" variant="outline" disabled={busy || !selected.length} onClick={() => { setSelected([]); setPreview(undefined); }}>清空已选来源</Button></div>
     </Card>}
-    {preview && !receipt && !localLocked && <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} submit={payload => void sendLocal(payload)} /><ReviewForm preview={preview} paths={selected} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
+    {preview && !receipt && !localLocked && <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} submit={payload => void sendLocal(payload)} /><ReviewForm preview={preview} paths={selected} audit={audit} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
     {localPending && !localReceipt && <Card title="已冻结归属请求">
       <p>请求键：{localPending.request_key}；发行版 #{localPending.release_id}；固定关系 {localPending.mappings.length} 条。</p>
       <p className="text-sm text-muted-foreground">结果未知时只重试同一请求；同标签页刷新可恢复。已解除的关系不会被原请求重新激活。</p>
