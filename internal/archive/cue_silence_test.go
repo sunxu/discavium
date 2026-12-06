@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"reflect"
 	"testing"
 
@@ -74,23 +75,31 @@ func TestCUEDeclaredSilence(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "virtual.flac")
 	check(t, os.WriteFile(path, got, 0600))
-	decoder, err := exec.LookPath("flac")
-	check(t, err)
-	decode := func(path string) []byte {
-		t.Helper()
-		pcm, err := exec.CommandContext(ctx, decoder, "--silent", "--decode", "--stdout", "--force-raw-format", "--endian=little", "--sign=signed", path).Output()
-		check(t, err)
-		return pcm
-	}
-	originalPCM := decode(filepath.Join(root, "A.flac"))
-	// 16-bit 双声道，每采样帧4字节。先588静音，再588真实PCM。
-	if len(originalPCM) != 1764*4 {
-		t.Fatal("原始PCM长度错误")
-	}
-	expected := append(make([]byte, 588*4), originalPCM[:588*4]...)
-	if pcm := decode(path); !bytes.Equal(pcm, expected) {
-		t.Fatal("声明静音或物理PCM不一致", len(pcm))
-	}
+	t.Run("independent_pcm", func(t *testing.T) {
+		decoder, err := exec.LookPath("flac")
+		if err != nil {
+			if os.Getenv("DISCAVIUM_REQUIRE_FLAC") == "1" || (runtime.GOOS == "linux" && os.Getenv("CI") != "") {
+				t.Fatal(err)
+			}
+			t.Skip("独立 FLAC 解码由已安装工具的平台或 Common 强制执行")
+		}
+		decode := func(path string) []byte {
+			t.Helper()
+			pcm, err := exec.CommandContext(ctx, decoder, "--silent", "--decode", "--stdout", "--force-raw-format", "--endian=little", "--sign=signed", path).Output()
+			check(t, err)
+			return pcm
+		}
+		originalPCM := decode(filepath.Join(root, "A.flac"))
+		// 16-bit 双声道，每采样帧4字节。先588静音，再588真实PCM。
+		if len(originalPCM) != 1764*4 {
+			t.Fatal("原始PCM长度错误")
+		}
+		expected := append(make([]byte, 588*4), originalPCM[:588*4]...)
+		if pcm := decode(path); !bytes.Equal(pcm, expected) {
+			t.Fatal("声明静音或物理PCM不一致", len(pcm))
+		}
+		t.Log("CUE_DECLARED_SILENCE_PCM_PASS physical_samples=588 silent_samples=588 output_samples=1176 independent_decode=true")
+	})
 	for name, want := range map[string][]byte{"A.flac": audio, "A.cue": cueData} {
 		current, err := os.ReadFile(filepath.Join(root, name))
 		check(t, err)
@@ -98,5 +107,5 @@ func TestCUEDeclaredSilence(t *testing.T) {
 			t.Fatal("原件变化", name)
 		}
 	}
-	t.Log("CUE_DECLARED_SILENCE_PASS physical_samples=588 silent_samples=588 output_samples=1176 assets=1 independent_decode=true warm_reuse=true restart=true source_unchanged=true")
+	t.Log("CUE_DECLARED_SILENCE_PASS physical_samples=588 silent_samples=588 output_samples=1176 assets=1 warm_reuse=true restart=true source_unchanged=true")
 }
