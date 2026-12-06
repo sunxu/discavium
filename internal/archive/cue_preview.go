@@ -27,12 +27,12 @@ type CUEBinding struct {
 }
 
 type CUEPreviewRequest struct {
-	ArchiveID     int64       `json:"archive_id"`
-	CUE           CUEBinding  `json:"cue"`
-	Audio         CUEBinding  `json:"audio"`
-	Mode          cue.GapMode `json:"mode"`
+	ArchiveID     int64        `json:"archive_id"`
+	CUE           CUEBinding   `json:"cue"`
+	Audio         CUEBinding   `json:"audio"`
+	Mode          cue.GapMode  `json:"mode"`
 	Encoding      cue.Encoding `json:"encoding,omitempty"`
-	ShowShortHTOA bool        `json:"show_short_htoa"`
+	ShowShortHTOA bool         `json:"show_short_htoa"`
 }
 
 type CUETrackPreview struct {
@@ -45,7 +45,7 @@ type CUETrackPreview struct {
 
 type CUEPreview struct {
 	Request             CUEPreviewRequest `json:"request"`
-	DecodedEncoding     cue.Encoding `json:"decoded_encoding"`
+	DecodedEncoding     cue.Encoding      `json:"decoded_encoding"`
 	CUEPath             string            `json:"cue_path"`
 	AudioPath           string            `json:"audio_path"`
 	CUESHA256           string            `json:"cue_sha256"`

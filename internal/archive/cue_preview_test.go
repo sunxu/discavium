@@ -3,14 +3,14 @@ package archive
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/binary"
-	"unicode/utf16"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/sunxu/discavium/internal/cue"
 )
