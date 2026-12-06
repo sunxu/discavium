@@ -1,0 +1,124 @@
+import { useRef, useState } from "react";
+import { api, APIError } from "./api";
+import type { Disc, FileEntry, Member, Release, Track } from "./api";
+import { Field, Paged, Status, Table } from "./common";
+import { Button, Card } from "./ui";
+
+type Binding = { member_id: number; location_id: number; version_id: number };
+type Selected = { binding: Binding; file: FileEntry };
+type Request = { archive_id: number; target_disc_id: number; cue: Binding; audio: Binding; mode: number; encoding: string; show_short_htoa: boolean };
+type Span = { Source: number; Start: number; End: number };
+type PreviewTrack = { number: number; spans: Span[]; samples: number; confirmable: boolean; reason?: string };
+type Target = { release: Release; disc: Disc; tracks: { track: Track; active_links: number }[] };
+type Preview = { request: Request; target: Target; decoded_encoding: string; cue_path: string; audio_path: string; cue_sha256: string; frame_evidence_sha256: string; rate: number; bits: number; tracks: PreviewTrack[]; hidden: Span[] | null; token: string };
+type Mapping = { number: number; track_id: number };
+type Reviewed = { request_key: string; preview: Request; token: string; coverage: string; mappings: Mapping[] };
+type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; mappings: (Mapping & { track_asset_link_id: number })[]; coverage: string; confirmed_at: string };
+const encodings = ["UTF-8", "UTF-16LE", "UTF-16BE", "UTF-32LE", "UTF-32BE", "GB18030", "GBK", "Big5", "Shift_JIS", "EUC-JP", "EUC-KR", "Windows-1251", "Windows-1252"];
+const key = (id: number) => "discavium:cue-confirm:" + id;
+export function readCUEPending(id: number): Reviewed | null {
+  try { const raw = sessionStorage.getItem(key(id)); return raw ? JSON.parse(raw) as Reviewed : null; } catch { return null; }
+}
+const validID = (id: number) => Number.isSafeInteger(id) && id > 0;
+const bindingEqual = (a: Binding, b: Binding) => a.member_id === b.member_id && a.location_id === b.location_id && a.version_id === b.version_id;
+const requestEqual = (a: Request, b: Request) => a.archive_id === b.archive_id && a.target_disc_id === b.target_disc_id && bindingEqual(a.cue, b.cue) && bindingEqual(a.audio, b.audio) && a.mode === b.mode && (a.encoding ?? "") === (b.encoding ?? "") && a.show_short_htoa === b.show_short_htoa;
+const dir = (name: string) => name.slice(0, name.lastIndexOf("/") + 1);
+const eligible = (v: FileEntry) => v.observation_state === "observed_unverified" && validID(v.location_id) && validID(v.version_id);
+const range = (span: Span) => (span.Source === -1 ? "声明静音 " : "") + "[" + span.Start + ", " + span.End + ")";
+
+export function CUEReview({ archiveID, openRelease }: { archiveID: number; openRelease: (id: number) => void }) {
+  const [member, setMember] = useState<Member>();
+  const [cue, setCUE] = useState<Selected>();
+  const [audio, setAudio] = useState<Selected>();
+  const [release, setRelease] = useState<Release>();
+  const [disc, setDisc] = useState<Disc>();
+  const [encoding, setEncoding] = useState("");
+  const [mode, setMode] = useState(0);
+  const [short, setShort] = useState(false);
+  const [preview, setPreview] = useState<Preview>();
+  const [mappings, setMappings] = useState<Record<number, number>>({});
+  const [coverage, setCoverage] = useState("");
+  const [ack, setAck] = useState(false);
+  const [pending, setPending] = useState(() => readCUEPending(archiveID));
+  const [receipt, setReceipt] = useState<Receipt>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+  function invalidate() { setPreview(undefined); setMappings({}); setCoverage(""); setAck(false); setError(""); }
+  function choose(v: FileEntry, kind: "cue" | "audio") {
+    if (inFlight.current || !member || member.ended_at || member.original_file_id !== v.original_file_id || !eligible(v)) return;
+    const s = { file: v, binding: { member_id: member.id, location_id: v.location_id, version_id: v.version_id } };
+    if (kind === "cue") setCUE(s); else setAudio(s);
+    invalidate();
+  }
+  const compatible = !!cue && !!audio && cue.file.storage_id === audio.file.storage_id && dir(cue.file.relative_path) === dir(audio.file.relative_path) && cue.binding.member_id !== audio.binding.member_id;
+  async function load() {
+    if (inFlight.current || pending || !cue || !audio || !disc || !release || !compatible) return;
+    const request: Request = { archive_id: archiveID, target_disc_id: disc.id, cue: cue.binding, audio: audio.binding, mode, encoding, show_short_htoa: short };
+    invalidate(); inFlight.current = true; setBusy(true);
+    try {
+      const p = await api<Preview>("/archives/" + archiveID + "/cue-preview", "POST", request);
+      if (!requestEqual(p.request, request) || p.target?.disc.id !== disc.id || p.target.release.id !== release.id || !/^[0-9a-f]{64}$/.test(p.token)) throw new Error("预览身份不匹配，请重新审核");
+      setPreview(p);
+    } catch (e) { setError(String(e)); }
+    finally { inFlight.current = false; setBusy(false); }
+  }
+  async function send(payload: Reviewed) {
+    if (inFlight.current || receipt) return;
+    inFlight.current = true; setBusy(true); setError("");
+    const retry = pending !== null;
+    let received = false;
+    try {
+      sessionStorage.setItem(key(archiveID), JSON.stringify(payload));
+      setPending(payload);
+      const value = await api<Receipt>("/archives/" + archiveID + "/cue-confirm", "POST", payload);
+      received = true;
+      if (value.request_key !== payload.request_key || value.preview.token !== payload.token || !requestEqual(value.preview.request, payload.preview) || value.coverage !== payload.coverage || !validID(value.archive_release_link_id) || value.mappings.length !== payload.mappings.length || value.mappings.some((v, i) => v.number !== payload.mappings[i].number || v.track_id !== payload.mappings[i].track_id || !validID(v.track_asset_link_id))) throw new Error("确认凭据不匹配，请保留同一请求重试");
+      setReceipt(value); sessionStorage.removeItem(key(archiveID)); setPending(null); setPreview(undefined);
+    } catch (e) {
+      // 首次明确拒绝才解冻；网络、超时、服务端异常或重试结果未知时保留原请求。
+      if (!retry && !received && e instanceof APIError && [400,403,404,409,413,415,422].includes(e.status)) {
+        sessionStorage.removeItem(key(archiveID)); setPending(null); invalidate();
+      }
+      setError(String(e));
+    } finally { inFlight.current = false; setBusy(false); }
+  }
+  const choices = (t: PreviewTrack) => preview?.target.tracks.filter(v => v.track.number === t.number && v.active_links === 0) ?? [];
+  const selected = preview?.tracks.filter(t => t.confirmable && mappings[t.number] && choices(t).some(v => v.track.id === mappings[t.number])).map(t => ({ number: t.number, track_id: mappings[t.number] })) ?? [];
+  function confirm() {
+    if (!preview || !ack || !coverage || !selected.length || inFlight.current || pending || new Set(selected.map(v => v.track_id)).size !== selected.length) return;
+    if (!window.confirm("确认所选 " + selected.length + " 首 CUE 固定采样关系？不修改发行资料或原件。")) return;
+    void send({ request_key: crypto.randomUUID(), preview: preview.request, token: preview.token, coverage, mappings: selected });
+  }
+  if (receipt) return <Card title="CUE 分轨确认成功"><p role="status">已确认 {receipt.mappings.length} 首 CUE 分轨；档案归属 #{receipt.archive_release_link_id}。</p><p className="text-sm break-all">历史凭据：{receipt.request_key}；实际编码：{receipt.preview.decoded_encoding}。历史凭据不代表关系仍活动。</p><Table headers={["CUE 轨号", "目标曲目", "音频关系"]} rows={receipt.mappings.map(v => [v.number, v.track_id, v.track_asset_link_id])}/><div className="mt-2 flex gap-2"><Button onClick={() => openRelease(receipt.preview.target.release.id)}>查看 CUE 目标发行版</Button><Button variant="outline" onClick={() => { setReceipt(undefined); invalidate(); }}>继续审核其他 CUE</Button></div></Card>;
+  if (pending) return <Card title="已冻结 CUE 确认请求"><p className="break-all">请求键：{pending.request_key}；碟 #{pending.preview.target_disc_id}；{pending.mappings.length} 首。</p><p className="text-sm">结果未知时只重试同一请求。当前标签页刷新后仍可恢复；不重新生成请求键。</p><Button disabled={busy} onClick={() => void send(pending)}>重试同一 CUE 请求</Button><Status error={error} loading={busy}/></Card>;
+  return <Card title="CUE 整轨分轨审核">
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">选择同一授权目录内已登记的 CUE 和整轨 FLAC，明确关联已有发行碟。当前只确认单源物理区间；HTOA、复合或静音区间只展示证据。不会自动采用标签、创建曲目或认定整版完整。</p>
+      <Paged<Member> path={"/archives/" + archiveID + "/members"} id={v => v.id} headers={["成员", "文件", "状态", "选择"]} cells={v => [v.id,v.original_file_id,v.ended_at ? "已解除" : "已确认",<Button variant="outline" disabled={busy || !!v.ended_at} onClick={() => setMember(v)}>审核 CUE 来源成员 #{v.id}</Button>]}/>
+      {member && <Paged<FileEntry> key={member.id} path={"/files?original_file_id=" + member.original_file_id} id={v => v.location_id} headers={["路径","位置","版本","选择"]} cells={v => [v.relative_path,v.location_id,v.version_id,<Button variant="outline" disabled={busy || !eligible(v) || v.original_file_id !== member.original_file_id || !(v.relative_path.toLowerCase().endsWith(".cue") || (v.format === "flac" && v.parse_state === "metadata_parsed"))} onClick={() => choose(v,v.relative_path.toLowerCase().endsWith(".cue") ? "cue" : "audio")}>选择 CUE 固定来源 #{v.location_id}</Button>]}/>}
+      <Table headers={["来源","路径","成员 / 位置 / 版本"]} rows={[["CUE",cue?.file.relative_path ?? "未选",cue ? Object.values(cue.binding).join(" / ") : "—"],["FLAC",audio?.file.relative_path ?? "未选",audio ? Object.values(audio.binding).join(" / ") : "—"]]}/>
+      {cue && audio && !compatible && <p role="alert">请选择同一授权目录的两个不同成员。</p>}
+      <Paged<Release> path="/releases" id={v => v.id} headers={["发行版","标题","选择"]} cells={v => [v.id,v.title,<Button variant="outline" disabled={busy} onClick={() => {setRelease(v);setDisc(undefined);invalidate();}}>选择 CUE 目标发行版 #{v.id}</Button>]}/>
+      {release && <Paged<Disc> key={release.id} path={"/releases/" + release.id + "/discs"} id={v => v.id} headers={["碟片","编号","选择"]} cells={v => [v.id,v.number ?? v.raw_number ?? "未知",<Button variant="outline" disabled={busy} onClick={() => {setDisc(v);invalidate();}}>选择 CUE 目标碟 #{v.id}</Button>]}/>}
+      <p>目标：{release ? release.title + " (#" + release.id + ")" : "未选发行版"}；{disc ? "碟 #" + disc.id : "未选碟"}。</p>
+      <div className="flex flex-wrap gap-3">
+        <Field label="CUE 编码"><select className="rounded-md border border-border p-2" value={encoding} disabled={busy} onChange={e => {setEncoding(e.target.value);invalidate();}}><option value="">自动（歧义时明确选择）</option>{encodings.map(e => <option key={e}>{e}</option>)}</select></Field>
+        <Field label="CUE 间隙策略"><select className="rounded-md border border-border p-2" value={mode} disabled={busy} onChange={e => {setMode(Number(e.target.value));invalidate();}}><option value={0}>追加到前一轨（默认）</option><option value={1}>附加到后一轨</option><option value={2}>排除间隙</option></select></Field>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={short} disabled={busy} onChange={e => {setShort(e.target.checked);invalidate();}}/>显示短 HTOA 证据</label>
+      </div>
+      <Button disabled={busy || !compatible || !disc} onClick={() => void load()}>预览 CUE 采样区间</Button>
+      {preview && <div className="space-y-2 border-t border-border pt-3">
+        <p role="status">实际编码：{preview.decoded_encoding}；{preview.rate} Hz / {preview.bits} bit；{preview.tracks.length} 条轨道证据。</p>
+        <p className="text-sm break-all">CUE SHA-256：{preview.cue_sha256}；音频帧证据：{preview.frame_evidence_sha256}</p>
+        <Table headers={["轨号","半开采样区间","采样数 / 秒","明确选择目标曲目"]} rows={preview.tracks.map(t => [t.number,t.spans.map(range).join("；"),t.samples + " / " + (t.samples/preview.rate).toFixed(3),t.confirmable ? <select className="max-w-full rounded-md border border-border p-2" aria-label={"CUE 轨 " + t.number + " 目标曲目"} disabled={busy || !choices(t).length} value={mappings[t.number] ?? ""} onChange={e => {setMappings(old => ({...old,[t.number]:Number(e.target.value)}));setAck(false);}}><option value="">不关联</option>{choices(t).map(v => <option key={v.track.id} value={v.track.id}>#{v.track.id} · {v.track.title ?? "未知"}</option>)}</select> : t.reason ?? "暂不支持确认"])}/>
+        <p className="text-sm">隐藏区间：{preview.hidden?.map(range).join("；") || "无"}。目标已有关联或轨号不符时不可选择。</p>
+        <Field label="CUE 归属范围"><select className="rounded-md border border-border p-2" disabled={busy} value={coverage} onChange={e => {setCoverage(e.target.value);setAck(false);}}><option value="">请选择</option><option value="partial">部分</option><option value="unknown">未知</option></select></Field>
+        <p role="status">拟确认 {selected.length} 首，未选区间不写入。</p>
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={ack} disabled={busy} onChange={e => setAck(e.target.checked)}/>我已审核采样区间、编码和目标曲目，仅确认所选固定关系。</label>
+        <Button disabled={busy || !ack || !coverage || !selected.length} onClick={confirm}>确认所选 CUE 分轨</Button>
+      </div>}
+      <Status error={error} loading={busy}/>
+    </div>
+  </Card>;
+}
