@@ -117,6 +117,8 @@ func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virt
 		return out, ErrReleaseConflict
 	}
 	if p.cue != nil {
+		m, err := flac.Parse(observed.file, p.detail.Size)
+		if err != nil || !reflect.DeepEqual(m,*p.detail.Metadata) { return out, ErrReleaseConflict }
 		if err := s.checkVirtualCUE(p.cue); err != nil { return out, err }
 		// 暖属性仍核对固定 CUE 与已验证音频索引；冷属性只保留精确派生数值。
 		select { case resources.builders <- struct{}{}: defer func(){ <-resources.builders }(); case <-ctx.Done(): return out, ctx.Err() }
@@ -162,6 +164,9 @@ func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virt
 	}
 	if !reflect.DeepEqual(now, p) || !virtualObservationStable(observed) {
 		return out, ErrReleaseConflict
+	}
+	if p.cue != nil {
+		if err := s.checkVirtualCUE(p.cue); err != nil { return out, err }
 	}
 	// 并发的同依赖准备已完成时复用，不重复写；缓存丢失可安全重建。
 	if existing, ok, err := readVirtualAttribute(ctx, tx, p, out.Dependency); err != nil {

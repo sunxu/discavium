@@ -55,7 +55,7 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 	if _, err := readReleaseTrack(ctx, tx, trackID); err != nil {
 		return p, err
 	}
-	const links = `SELECT l.id,l.asset_id,a.content_version_id,a.start_frame,a.end_frame
+	const links = `SELECT l.id,l.asset_id,a.content_version_id,a.start_frame,a.end_frame,EXISTS(SELECT 1 FROM cue_confirmation_track c WHERE c.track_asset_link_id=l.id)
  FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id
  JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
  JOIN archive_member m ON m.id=l.archive_member_id
@@ -69,10 +69,11 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 		return p, err
 	}
 	var start, end int64
+	var hasCUE bool
 	count := 0
 	for rows.Next() {
 		count++
-		if err = rows.Scan(&p.ref.LinkID, &p.ref.AssetID, &p.ref.VersionID, &start, &end); err != nil {
+		if err = rows.Scan(&p.ref.LinkID, &p.ref.AssetID, &p.ref.VersionID, &start, &end, &hasCUE); err != nil {
 			rows.Close()
 			return p, err
 		}
@@ -138,8 +139,11 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 	if p.observed.version != p.ref.VersionID || p.observed.size != p.detail.Size {
 		return p, ErrReleaseConflict
 	}
-	p.cue, err = readVirtualCUEEvidence(ctx, tx, p, start, end)
-	if err != nil { return p, err }
+	if hasCUE {
+		p.cue, err = readVirtualCUEEvidence(ctx, tx, p, start, end)
+		if err != nil { return p, err }
+		if p.cue == nil { return p, ErrReleaseConflict }
+	}
 	if p.cue == nil && (start != 0 || uint64(end) != p.detail.Metadata.TotalSamples) {
 		return p, errVirtualInvalidRange
 	}
