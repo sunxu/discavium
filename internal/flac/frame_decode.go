@@ -67,9 +67,9 @@ func frameCRC8(b []byte) byte {
 }
 
 type frameBits struct {
-	r *bufio.Reader
-	raw []byte
-	b byte
+	r    *bufio.Reader
+	raw  []byte
+	b    byte
 	left int
 }
 
@@ -267,18 +267,18 @@ func supportedFrameFormat(f frameFormat) bool {
 }
 
 type frameInfo struct {
-	sample, offset int64
+	sample, offset        int64
 	count, header, length int
-	channels byte
-	payloadCRC uint16
-	digest [32]byte
+	channels              byte
+	payloadCRC            uint16
+	digest                [32]byte
 }
 
 type decodedFrame struct {
-	info frameInfo
-	number uint64
+	info     frameInfo
+	number   uint64
 	variable bool
-	pcm [2][]int64
+	pcm      [2][]int64
 }
 
 func parseIndexedFrame(r *bufio.Reader, format frameFormat) (d decodedFrame, err error) {

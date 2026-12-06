@@ -19,14 +19,14 @@ var ErrFrameIndexBudget = errors.New("FLAC 帧索引超出资源预算")
 // FrameIndex 只保存已验证帧的位置、摘要及共享长度前缀，不持有 PCM 或源句柄。
 // 调用方负责授权、固定内容版本、索引生命周期以及每次读前后的源身份保护。
 type FrameIndex struct {
-	total int64
+	total  int64
 	format frameFormat
 	frames []frameInfo
 	prefix []int64
 }
 
 func (i *FrameIndex) TotalSamples() int64 { return i.total }
-func (i *FrameIndex) FrameCount() int { return len(i.frames) }
+func (i *FrameIndex) FrameCount() int     { return len(i.frames) }
 
 // RetainedBytes 统计索引本体和切片容量，不是整个进程的 heap/RSS。
 func (i *FrameIndex) RetainedBytes() int64 {
