@@ -5,7 +5,7 @@ import { api } from "./api";
 import { confirmArchive, rejectedArchive, readArchiveBatch, useArchiveBatch } from "./archive-batch";
 import type { ReviewedArchive } from "./archive-batch";
 import type { Archive, FileEntry, Release, TagField, TagNumber } from "./api";
-import { Button, Card, Input } from "./ui";
+import { Button, Card, Disclosure, Input } from "./ui";
 import { Field, Paged, Status, Table, useLoad } from "./common";
 import { ReleaseOperations, IdentityManagement } from "./release-operations";
 import { TagReviewWorkflow } from "./tag-review";
@@ -136,20 +136,23 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
       <Button type="submit" variant="outline" disabled={locked || (!!storage && !dir)}>预览未归组文件</Button>
     </form>
     {filter && <div className="mb-3 space-y-1"><p className="text-sm text-muted-foreground">已预览范围：存储 #{new URLSearchParams(filter).get("storage_id")} / {new URLSearchParams(filter).get("dir")}（含子目录）。只生成明确候选，不证明完整档案。</p><Button type="button" variant="outline" disabled={locked || chosen.size > 0} onClick={() => void selectDirectory()}>选择已预览目录并比较标签</Button></div>}
-    <Paged<FileEntry> key={filter} path={"/archives/ungrouped-files" + filter} id={v => v.location_id} headers={["存储", "文件", "版本", "路径", "观察", "候选范围", "选择"]} cells={v => [v.storage_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button type="button" variant="outline" disabled={locked} onClick={() => preview(String(v.storage_id), v.relative_path.slice(0, Math.max(0, v.relative_path.lastIndexOf("/"))) || ".")}>预览所在目录</Button>, <input type="checkbox" aria-label={"候选原始文件 #" + v.original_file_id} checked={chosen.has(v.original_file_id)} disabled={busy || batch.reserved.has(v.original_file_id) || (!chosen.has(v.original_file_id) && chosen.size >= 50)} onChange={() => toggle(v)} />]} />
     <h3 className="my-2 font-medium">待审核候选成员（{chosen.size}/50）</h3>
-    {chosen.size > 0 && <Table headers={["文件", "版本", "存储", "路径", "操作"]} rows={Array.from(chosen.values(), v => [v.original_file_id, v.version_id, v.storage_id, v.relative_path, <Button variant="outline" disabled={busy} onClick={() => toggle(v)}>移除候选</Button>])} />}
+    <p role="status" className="text-sm text-muted-foreground">{evidence ? "下一步：核查下方候选证据、填写档案名称并确认建档。" : chosen.size ? "下一步：比较候选标签与碟轨，完成审核后才可建档。" : "下一步：选择文件或使用已预览目录批量比较标签。"}</p>
     <div className="mt-3 flex gap-2"><Button disabled={busy || !chosen.size} onClick={() => void inspect()}>比较候选标签与碟轨</Button><Button variant="outline" disabled={busy || !chosen.size} onClick={() => { setChosen(new Map()); setEvidence(undefined); setError(""); }}>清空候选</Button></div>
     <Status error={error} loading={busy} />
     {evidence && <><h3 className="my-2 font-medium">候选证据（仅登记版本）</h3><p className="text-sm text-muted-foreground">逐项比较原始标签，缺失不补猜；重复碟轨位置只是冲突提示，非自动拆分或归属。候选集合不证明完整档案或现场可读。</p><Table headers={["路径", "观察", "专辑", "专辑艺术家", "标题", "碟号", "轨号", "提示"]} rows={evidence.map(v => [v.file.relative_path, v.file.observation_state, evidenceField(v.fields?.ALBUM), evidenceField(v.fields?.ALBUMARTIST), evidenceField(v.fields?.TITLE), evidenceField(v.fields?.DISCNUMBER), evidenceField(v.fields?.TRACKNUMBER), v.tag_state !== "parsed" ? "无可用 FLAC 标签" : v.duplicate_position ? "重复碟轨位置" : v.disc.number === null || v.track.number === null ? "碟轨位置未知" : "有明确碟轨编号"])} /></>}
     {evidence && <div className="mt-3 flex flex-wrap items-end gap-2"><Field label="审核后档案名称"><Input value={archiveName} disabled={locked} onChange={e => setArchiveName(e.target.value)} /></Field><Button disabled={locked || batch.hasDrafts || !archiveName.trim()} onClick={confirm}>确认原子建档</Button><Button variant="outline" disabled={locked || batch.full || !archiveName.trim()} onClick={stageArchive}>加入多档案审核队列</Button></div>}
+    <p className="mt-3 text-sm font-medium">登记文件列表（可逐项选择或预览所在目录）</p>
+    <Paged<FileEntry> key={filter} path={"/archives/ungrouped-files" + filter} id={v => v.location_id} headers={["存储", "文件", "版本", "路径", "观察", "候选范围", "选择"]} cells={v => [v.storage_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state, <Button type="button" variant="outline" disabled={locked} onClick={() => preview(String(v.storage_id), v.relative_path.slice(0, Math.max(0, v.relative_path.lastIndexOf("/"))) || ".")}>预览所在目录</Button>, <input type="checkbox" aria-label={"候选原始文件 #" + v.original_file_id} checked={chosen.has(v.original_file_id)} disabled={busy || batch.reserved.has(v.original_file_id) || (!chosen.has(v.original_file_id) && chosen.size >= 50)} onChange={() => toggle(v)} />]} />
+    {chosen.size > 0 && <details className="mt-2"><summary>查看已选成员明细（{chosen.size}）</summary>
+    {chosen.size > 0 && <Table headers={["文件", "版本", "存储", "路径", "操作"]} rows={Array.from(chosen.values(), v => [v.original_file_id, v.version_id, v.storage_id, v.relative_path, <Button variant="outline" disabled={busy} onClick={() => toggle(v)}>移除候选</Button>])} />}
+    </details>}
     </>}
     {!frozen && batch.panel}
   </Card>;
 }
 
-function ArchivePage({ openRelease }: { openRelease: (id: number) => void }) {
-  const [selected, setSelected] = useState<number | null>(null);
+function ArchivePage({ openRelease, selected, setSelected }: { openRelease: (id: number) => void; selected: number | null; setSelected: (id: number | null) => void }) {
   const [previewOpen, setPreviewOpen] = useState(() => readArchiveRequest() !== null || readArchiveBatch() !== null);
   const [revision, setRevision] = useState(0);
   const [batchRevision, setBatchRevision] = useState(0);
@@ -168,10 +171,10 @@ function ArchivePage({ openRelease }: { openRelease: (id: number) => void }) {
     finally { creatingRef.current = false; setCreating(false); setRevision(v => v + 1); }
   }
   return <div className="space-y-4">
-    <Card title="原始档案"><form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={createArchive}><Field label="新档案名称"><Input required value={name} disabled={creating} onChange={e => setName(e.target.value)} /></Field><Button type="submit" disabled={creating || !name.trim()}>创建独立档案</Button></form><Status error={error} loading={creating} /><p className="mb-3 text-sm text-muted-foreground">仅创建逻辑档案；来源与持有事实保持未知，不移动文件、不自动关联发行版。</p><Paged<Archive> key={revision + ":" + batchRevision} path="/archives" id={v => v.id} headers={["ID", "名称", "来源", "持有事实"]} cells={v => [v.id, <Button variant="outline" disabled={creating} onClick={() => setSelected(v.id)}>{v.name}</Button>, sourceLabel(v.source_kind), holdingLabel(v.collection_state)]} /></Card>
+    <Card title="原始档案"><form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={createArchive}><Field label="新档案名称"><Input required value={name} disabled={creating} onChange={e => setName(e.target.value)} /></Field><Button type="submit" disabled={creating || !name.trim()}>创建独立档案</Button></form><Status error={error} loading={creating} /><p className="mb-3 text-sm text-muted-foreground">仅创建逻辑档案；来源与持有事实保持未知，不移动文件、不自动关联发行版。</p><Paged<Archive> key={revision + ":" + batchRevision} path="/archives" id={v => v.id} headers={["ID", "名称", "来源", "持有事实"]} cells={v => [v.id, <Button variant="outline" disabled={creating} aria-pressed={selected === v.id} onClick={() => setSelected(v.id)}>{v.name}</Button>, sourceLabel(v.source_kind), holdingLabel(v.collection_state)]} /></Card>
     <div><Button variant="outline" onClick={() => setPreviewOpen(v => !v)}>{previewOpen ? "收起未归组预览" : "查看未归组文件"}</Button></div>
     {previewOpen && <UngroupedPreview key={revision} onBatchChanged={() => setBatchRevision(v => v + 1)} onConfirmed={id => { setSelected(id); setPreviewOpen(false); setRevision(v => v + 1); }} />}
-    {selected !== null ? <><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={() => setRevision(v => v + 1)} /><TagReviewWorkflow key={selected} archiveID={selected} openRelease={openRelease} /></> : <Card title="登记文件"><Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state]} /></Card>}
+    {selected !== null ? <><Card title={"当前档案 #" + selected}><p className="mb-2 text-sm">先核查收藏事实，再批量审核音频来源；保存后保留当前档案。</p><Button type="button" variant="outline" onClick={() => setSelected(null)}>返回档案列表</Button></Card><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={() => setRevision(v => v + 1)} /><TagReviewWorkflow key={selected} archiveID={selected} openRelease={openRelease} /></> : <Card title="登记文件"><Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state]} /></Card>}
   </div>;
 }
 function ReleaseEditor({ current, done }: { current?: Release; done: (id: number) => void }) {
@@ -192,17 +195,25 @@ function ReleaseEditor({ current, done }: { current?: Release; done: (id: number
   }
   return <form onSubmit={submit} className="space-y-3"><Field label="发行版标题"><Input required value={title} onChange={e => setTitle(e.target.value)} /></Field><div className="grid gap-3 sm:grid-cols-2"><Field label="版本说明"><Input value={edition} onChange={e => setEdition(e.target.value)} /></Field><Field label="发行日期（年、月或日精度）"><Input placeholder="2021-03" value={date} onChange={e => setDate(e.target.value)} /></Field><Field label="厂牌"><Input value={label} onChange={e => setLabel(e.target.value)} /></Field><Field label="目录号"><Input value={catalog} onChange={e => setCatalog(e.target.value)} /></Field></div><Status error={error} loading={false} /><Button disabled={busy || !title.trim()} type="submit">{busy ? "提交中…" : current ? "保存" : "创建独立发行版"}</Button></form>;
 }
+function hasFrozen(key: string) {
+  try { return sessionStorage.getItem(key) !== null; } catch { return false; }
+}
 function ReleaseDetail({ id, bindingCandidate, onChange }: { id: number; bindingCandidate?: string; onChange: () => void }) {
   const detail = useLoad<Release>("/releases/" + id);
   return <div className="space-y-4">
     <Card title={"发行版 #" + id}><Status error={detail.error} loading={!detail.data} />{detail.data && <ReleaseEditor key={id} current={detail.data} done={() => { detail.reload(); onChange(); }} />}</Card>
     <ReleaseCollectionPanel releaseID={id} />
-    <MusicBrainzImportHistory releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
-    <MusicBrainzBindingPanel releaseID={id} candidate={bindingCandidate} onChange={() => { detail.reload(); onChange(); }} />
-    <BatchPanel releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
-    {detail.data && <CoverPanel kind="release" id={id} releaseID={id} />}
-    {detail.data && <MetadataPanel kind="release" id={id} releaseID={id} onChange={() => { detail.reload(); onChange(); }} />}
+    <p className="text-sm text-muted-foreground">整理顺序：核查发行资料 → 明确档案归属 → 确认固定音频来源 → 检查碟轨、封面及标签 → 在虚拟曲库选择挂载。外部资料按需采用。</p>
     {detail.data && <ReleaseOperations release={detail.data} onChange={() => { detail.reload(); onChange(); }} />}
+    <Disclosure title="发行版元数据、封面与批量编辑" initialOpen={hasFrozen("discavium:batch-confirm:" + id)}>
+      <BatchPanel releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
+      {detail.data && <CoverPanel kind="release" id={id} releaseID={id} />}
+      {detail.data && <MetadataPanel kind="release" id={id} releaseID={id} onChange={() => { detail.reload(); onChange(); }} />}
+    </Disclosure>
+    <Disclosure title="MusicBrainz 外部资料与来源历史" reveal={bindingCandidate} initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id)}>
+      <MusicBrainzImportHistory releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
+      <MusicBrainzBindingPanel releaseID={id} candidate={bindingCandidate} onChange={() => { detail.reload(); onChange(); }} />
+    </Disclosure>
   </div>;
 }
 function ReleasesPage({ initialID }: { initialID: number | null }) {
@@ -221,7 +232,8 @@ const tabs = ["概览", "原始档案", "发行版", "存储管理", "虚拟曲�
 function App() {
   const [tab, setTab] = useState<typeof tabs[number]>("概览");
   const [releaseID, setReleaseID] = useState<number | null>(null);
+  const [archiveID, setArchiveID] = useState<number | null>(null);
   function openRelease(id: number) { setReleaseID(id); setTab("发行版"); }
-  return <div className="mx-auto min-h-screen max-w-7xl px-4 py-6"><header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Discavium</h1><p className="text-sm text-muted-foreground">本地无损音乐档案管理</p></div><nav aria-label="管理入口" className="flex flex-wrap gap-2">{tabs.map(t => <Button key={t} variant={tab === t ? "default" : "outline"} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}>{t}</Button>)}</nav></header><main>{tab === "概览" ? <Overview /> : tab === "原始档案" ? <ArchivePage openRelease={openRelease} /> : tab === "发行版" ? <ReleasesPage initialID={releaseID} /> : tab === "虚拟曲库" ? <VirtualMountPage /> : tab === "系统设置" ? <SystemDiagnostics /> : <StoragePage />}</main></div>;
+  return <div className="mx-auto min-h-screen max-w-7xl px-4 py-6"><header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Discavium</h1><p className="text-sm text-muted-foreground">本地无损音乐档案管理</p></div><nav aria-label="管理入口" className="flex flex-wrap gap-2">{tabs.map(t => <Button key={t} variant={tab === t ? "default" : "outline"} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}>{t}</Button>)}</nav></header><main>{tab === "概览" ? <Overview /> : tab === "原始档案" ? <ArchivePage openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} /> : tab === "发行版" ? <ReleasesPage initialID={releaseID} /> : tab === "虚拟曲库" ? <VirtualMountPage /> : tab === "系统设置" ? <SystemDiagnostics /> : <StoragePage />}</main></div>;
 }
 createRoot(document.getElementById("root")!).render(<App />);
