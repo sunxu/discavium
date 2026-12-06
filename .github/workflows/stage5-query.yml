@@ -1,0 +1,33 @@
+name: Stage 5 management query scale
+on:
+  pull_request:
+    paths:
+      - 'cmd/discavium/stage5_query_scale_test.go'
+      - '.github/workflows/stage5-query.yml'
+permissions:
+  contents: read
+jobs:
+  query-scale:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_STAGE5_QUERY_SCALE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: true
+          cache-dependency-path: go.sum
+      - name: 实际管理查询规模测量
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git rev-parse HEAD
+          go version
+          uname -a
+          sysctl -n hw.memsize
+          test -z "$(gofmt -l cmd/discavium/stage5_query_scale_test.go)"
+          go test -mod=readonly -count=1 -v -timeout 8m ./cmd/discavium -run '^TestStage5ManagementQueryScale$'
