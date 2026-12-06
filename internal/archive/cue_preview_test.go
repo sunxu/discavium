@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/binary"
+	"unicode/utf16"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,11 +16,24 @@ import (
 )
 
 func TestCUEPreviewAuthorizedSource(t *testing.T) {
+	for _, enc := range []cue.Encoding{cue.EncodingUTF8, cue.EncodingUTF16LE} {
+		t.Run(string(enc), func(t *testing.T) { testCUEPreviewAuthorizedSource(t, enc) })
+	}
+}
+
+func testCUEPreviewAuthorizedSource(t *testing.T, enc cue.Encoding) {
 	ctx := t.Context()
 	root, data := t.TempDir(), t.TempDir()
 	audio, err := hex.DecodeString("664c614380000022024c024c0000000000000ac442f0000006e400000000000000000000000000000000fff8701000024b1100000100ffffd197fff8701001024b7a00000200fffe6036fff8701002024bc700000300fffde2d3")
 	check(t, err)
-	cueData := []byte("FILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:01\n")
+	cueData := []byte("REM 中文音樂\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:01\n")
+	if enc == cue.EncodingUTF16LE {
+		data := []byte{0xff, 0xfe}
+		for _, r := range utf16.Encode([]rune(string(cueData))) {
+			data = binary.LittleEndian.AppendUint16(data, r)
+		}
+		cueData = data
+	}
 	check(t, os.WriteFile(filepath.Join(root, "A.flac"), audio, 0600))
 	check(t, os.WriteFile(filepath.Join(root, "A.cue"), cueData, 0600))
 	s, err := Open(ctx, data)
@@ -57,7 +72,7 @@ func TestCUEPreviewAuthorizedSource(t *testing.T) {
 	}
 	p, err := s.PreviewCUE(ctx, req)
 	check(t, err)
-	if len(p.Token) != 64 || len(p.CUESHA256) != 64 || len(p.FrameEvidenceSHA256) != 64 || p.DecodedEncoding != cue.EncodingUTF8 || p.Rate != 44100 || len(p.Tracks) != 2 || !p.Tracks[0].Confirmable || !p.Tracks[1].Confirmable || p.Tracks[0].Samples != 588 || p.Tracks[1].Samples != 1176 || p.Tracks[1].Spans[0].Start != 588 || p.Tracks[1].Spans[0].End != 1764 {
+	if len(p.Token) != 64 || len(p.CUESHA256) != 64 || len(p.FrameEvidenceSHA256) != 64 || p.DecodedEncoding != enc || p.Rate != 44100 || len(p.Tracks) != 2 || !p.Tracks[0].Confirmable || !p.Tracks[1].Confirmable || p.Tracks[0].Samples != 588 || p.Tracks[1].Samples != 1176 || p.Tracks[1].Spans[0].Start != 588 || p.Tracks[1].Spans[0].End != 1764 {
 		t.Fatal("预览不符", p)
 	}
 	again, err := s.PreviewCUE(ctx, req)
@@ -66,6 +81,13 @@ func TestCUEPreviewAuthorizedSource(t *testing.T) {
 		t.Fatal("固定预览非确定")
 	}
 	bad := req
+	if enc == cue.EncodingUTF16LE {
+		bad.Encoding = cue.EncodingUTF8
+		if _, err = s.PreviewCUE(ctx, bad); !errors.Is(err, cue.ErrEncoding) {
+			t.Fatal("BOM 冲突未拒绝", err)
+		}
+		bad = req
+	}
 	bad.Audio.VersionID++
 	if _, err = s.PreviewCUE(ctx, bad); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("陈旧版本未拒绝", err)

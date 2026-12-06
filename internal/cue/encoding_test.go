@@ -11,7 +11,10 @@ import (
 
 func unicodeFixture(s string, enc Encoding, bom bool) []byte {
 	var b []byte
-	var order binary.ByteOrder = binary.LittleEndian
+	var order interface {
+		binary.ByteOrder
+		binary.AppendByteOrder
+	} = binary.LittleEndian
 	if enc == EncodingUTF16BE || enc == EncodingUTF32BE {
 		order = binary.BigEndian
 	}
