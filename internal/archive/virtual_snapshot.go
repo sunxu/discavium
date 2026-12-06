@@ -493,6 +493,17 @@ func (s *Store) prepareVirtualSnapshot(ctx context.Context, releaseIDs []int64, 
 			}
 		}
 	}
+	if err := v.finalize(); err != nil {
+		return nil, err
+	}
+	if err := v.Validate(ctx); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// 两种准备路径共享排序、分页和身份算法；这里只组装，不进行现场核查。
+func (v *VirtualSnapshot) finalize() error {
 	v.stats.Ready, v.stats.Unavailable = len(v.files), len(v.issues)
 	slices.SortFunc(v.files, func(a, b VirtualFile) int { return strings.Compare(a.Path, b.Path) })
 	v.buildPageIndexes()
@@ -500,16 +511,13 @@ func (s *Store) prepareVirtualSnapshot(ctx context.Context, releaseIDs []int64, 
 		Releases []int64
 		Files    []VirtualFile
 		Issues   []VirtualIssue
-	}{releases, v.files, v.issues})
+	}{v.releaseIDs, v.files, v.issues})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	sum := sha256.Sum256(raw)
 	v.id = hex.EncodeToString(sum[:])
-	if err = v.Validate(ctx); err != nil {
-		return nil, err
-	}
-	return v, nil
+	return nil
 }
 
 // Validate 核对准备时的完整集合及实际输出依赖；供正式发布前复用。
