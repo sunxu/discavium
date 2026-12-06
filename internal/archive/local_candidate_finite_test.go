@@ -119,3 +119,165 @@ func TestLocalCandidateFiniteAcceptance(t *testing.T) {
 	}
 	t.Log("N02_FINITE_ACCEPTANCE_PASS same_title_10_11=true known_truth_top5=1/1 partial=true unknown=true duplicate=true shared_recording=true overflow_rejected=true unauthorized_links=0 source_unchanged=true")
 }
+
+// 真实检验前五排序：每例先冻结来源及目标结构，六个干扰发行先登记，
+// 目标发行最后登记。仅合成已知真值，不将同标签、同结构视为身份确认。
+func TestLocalCandidateBoundedTop5(t *testing.T) {
+	type track struct {
+		disc, number int64
+		title        string
+	}
+	single := make([]track, 10)
+	for i := range single {
+		single[i] = track{1, int64(i + 1), fmt.Sprintf("曲目 %02d", i+1)}
+	}
+	cases := []struct {
+		name, album, catalog string
+		tracks               []track
+	}{
+		{"single_disc", "Known Truth Album", "CD-001", single},
+		{"double_disc", "双碟 Édition", "CD-002", []track{{1, 1, "第一楽章"}, {2, 1, "Deuxième"}}},
+		{"digital_without_catalog", "Digital Fixture", "", []track{{1, 1, "Opening"}, {1, 2, "Closing"}, {1, 3, "Encore"}}},
+	}
+	hits := 0
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			root := t.TempDir()
+			original := map[string][]byte{}
+			for i, row := range tc.tracks {
+				name := fmt.Sprintf("%02d.flac", i+1)
+				tags := []string{"ALBUM=" + tc.album, "TITLE=" + row.title,
+					fmt.Sprintf("DISCNUMBER=%02d", row.disc), fmt.Sprintf("TRACKNUMBER=%02d", row.number)}
+				if tc.catalog != "" {
+					tags = append(tags, "CATALOGNUMBER="+tc.catalog)
+				}
+				original[name] = tagFixture(t, tags)
+				check(t, os.WriteFile(filepath.Join(root, name), original[name], 0600))
+			}
+			s, err := Open(ctx, t.TempDir())
+			check(t, err)
+			defer s.Close()
+			_, err = s.Scan(ctx, root, false)
+			check(t, err)
+			files, err := s.List(ctx, 0, 50)
+			check(t, err)
+			if len(files) != len(tc.tracks) {
+				t.Fatal("来源文件数不符", len(files))
+			}
+			g, err := s.CreateGroup(ctx, "known truth fixture")
+			check(t, err)
+			for _, f := range files {
+				check(t, s.AddMember(ctx, g.ID, f.OriginalFileID))
+			}
+			members, err := s.Members(ctx, g.ID, 0, 50)
+			check(t, err)
+			sources := make([]TagSource, 0, len(files))
+			for _, f := range files {
+				for _, m := range members {
+					if m.OriginalFileID == f.OriginalFileID {
+						sources = append(sources, TagSource{MemberID: m.ID, VersionID: f.VersionID})
+					}
+				}
+			}
+			if len(sources) != len(files) {
+				t.Fatal("来源成员数不符")
+			}
+			create := func(catalog string, rows []track) Release {
+				t.Helper()
+				r := Release{Title: tc.album}
+				if catalog != "" {
+					r.CatalogNumber = &catalog
+				}
+				r, err := s.CreateRelease(ctx, r)
+				check(t, err)
+				discs := map[int64]int64{}
+				for _, row := range rows {
+					d, exists := discs[row.disc]
+					if !exists {
+						disc, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID, Number: &row.disc})
+						check(t, err)
+						d = disc.ID
+						discs[row.disc] = d
+					}
+					_, err = s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d, Number: &row.number, Title: &row.title})
+					check(t, err)
+				}
+				return r
+			}
+			changed := append([]track(nil), tc.tracks...)
+			changed[len(changed)-1].title += " (alternate)"
+			extra := append(append([]track(nil), tc.tracks...), track{99, 1, "Bonus"})
+			shifted := append([]track(nil), tc.tracks...)
+			for i := range shifted {
+				shifted[i].disc += 10
+			}
+			// 同名、同目录号、缺轨、额外曲目及不同碟位均为实际候选。
+			// 第一干扰项可与目标拥有完全相同的可观察证据，保留歧义。
+			distractors := []Release{
+				create(tc.catalog, tc.tracks),
+				create(tc.catalog, changed),
+				create("OTHER", tc.tracks[:len(tc.tracks)-1]),
+				create(tc.catalog, extra),
+				create("OTHER", shifted),
+				create("", changed),
+			}
+			want := create(tc.catalog, tc.tracks)
+			p, err := s.LocalReleaseCandidates(ctx, g.ID, sources, tc.album)
+			check(t, err)
+			if len(p.Candidates) != 7 {
+				t.Fatal("候选分母错误", len(p.Candidates))
+			}
+			rank := 0
+			seen := map[int64]bool{}
+			for i, candidate := range p.Candidates {
+				if seen[candidate.Release.ID] || len(candidate.EvidenceKey) != 64 {
+					t.Fatal("候选重复或缺失证据", candidate.Release.ID)
+				}
+				seen[candidate.Release.ID] = true
+				if candidate.Release.ID == want.ID {
+					rank = i + 1
+					if candidate.StructureState != "positions_equal" || candidate.MatchedTracks != len(tc.tracks) {
+						t.Fatal("真值结构不符", candidate)
+					}
+					if tc.catalog == "" && candidate.Fields[4].State != "unknown" {
+						t.Fatal("未知目录号被推定", candidate.Fields[4])
+					}
+				}
+			}
+			for _, d := range distractors {
+				if !seen[d.ID] || d.ID >= want.ID {
+					t.Fatal("干扰项未实际参与或真值登记顺序错误", d.ID)
+				}
+			}
+			if rank == 0 || rank > 5 {
+				t.Fatal("已知真值未进入前五", rank)
+			}
+			for _, table := range []string{"archive_release_link", "track_asset_link", "audio_asset"} {
+				var count int
+				check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count))
+				if count != 0 {
+					t.Fatal("只读比较产生未授权关系", table, count)
+				}
+			}
+			entries, err := os.ReadDir(root)
+			check(t, err)
+			if len(entries) != len(original) {
+				t.Fatal("原始目录内容数量变化")
+			}
+			for name, raw := range original {
+				got, err := os.ReadFile(filepath.Join(root, name))
+				check(t, err)
+				if !bytes.Equal(raw, got) {
+					t.Fatal("原件变化", name)
+				}
+			}
+			hits++
+			t.Logf("N02_TOP5_CASE name=%s candidates=7 distractors=6 truth_last=true rank=%d ambiguous_identity_retained=true unauthorized_links=0 source_unchanged=true", tc.name, rank)
+		})
+	}
+	if hits != len(cases) {
+		t.Fatal("有限真值分母不完整", hits)
+	}
+	t.Logf("N02_BOUNDED_TOP5_PASS known_truth_top5=%d/%d candidates_per_case=7 unauthorized_links=0 source_unchanged=true", hits, len(cases))
+}
