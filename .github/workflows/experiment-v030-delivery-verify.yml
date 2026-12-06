@@ -33,6 +33,6 @@ jobs:
           echo 'd97ba303afb806a01e8537d5764739fa71d6c429f01a80fff72a5cabe186061a  discavium-darwin-arm64-v0.2.0-beta.2.zip' | sha256sum -c -
           echo 'b80dff49c19267f6432d5109521562d8242eb2793a4676b49fb64998efd799c8  discavium-linux-amd64-v0.2.0-beta.2.zip' | sha256sum -c -
           echo '2bb1690cd745344d2453adb0635ac1024077be0c72893c7eea2dc32acdfe3ce3  discavium-windows-amd64-v0.2.0-beta.2.zip' | sha256sum -c -
-          python3 "$GITHUB_WORKSPACE/scripts/experiment-verify-delivery.py" --revision "$old" --go-version go1.25.14 --license LICENSE --lock package-lock.json --sums SHA256SUMS.txt discavium-*.zip | tee "$RUNNER_TEMP/verification.log"
+          python3 "$GITHUB_WORKSPACE/scripts/experiment-verify-delivery.py" --revision "$old" --go-version go1.26.11 --license LICENSE --lock package-lock.json --sums SHA256SUMS.txt discavium-*.zip | tee "$RUNNER_TEMP/verification.log"
           test "$(grep -c '^DELIVERY_DOWNLOADED_ZIP_PASS ' "$RUNNER_TEMP/verification.log")" = 3
           grep -q '^DELIVERY_THREE_PLATFORM_BYTES_PASS ' "$RUNNER_TEMP/verification.log"
