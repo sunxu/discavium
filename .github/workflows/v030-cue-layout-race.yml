@@ -1,0 +1,30 @@
+name: CUE single-span layout race check
+on:
+  push:
+    branches: [experiment/v030-cue-layout-race]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: '1'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e2c220ea1b91fa84a814204f779ec006d11133da
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+      - name: 固定源码并发与资源验收
+        shell: bash
+        run: |
+          set -euo pipefail
+          gofmt -w internal/flac/sample_view.go internal/archive/virtual_cue.go internal/archive/virtual_cue_test.go
+          git diff --check
+          go test -mod=readonly -race -count=3 -v ./internal/archive -run '^TestCUEVirtualSnapshot$'
+          go test -mod=readonly -race -count=1 -v ./internal/flac -run 'Test.*(SampleView|FrameIndex)'
+          go vet -mod=readonly ./internal/flac ./internal/archive
+          git diff --stat
