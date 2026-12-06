@@ -122,35 +122,43 @@ func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64
 	if r := resources.stats(); r.ActiveHandles != 0 || r.HeaderBytes != 0 || r.IndexReservedBytes != 0 {
 		return nil, stats, ErrReleaseConflict
 	}
-	// 共享一次旧批量准备，不为每个冷发行版重新建立资源及父级读取流程。
+	// 冷准备按完整发行版分批；不再等全部失效发行准备完毕才提交。
+	// 每批仍走旧完整准备和完整Validate，不降低原件或业务校验。
 	var coldStats VirtualSnapshotStats
-	if len(misses) != 0 {
-		cold, err := s.prepareVirtualSnapshotLocked(ctx, misses, MaxVirtualSnapshotReleases, MaxVirtualSnapshotTracks)
+	for start := 0; start < len(misses); {
+		if err := ctx.Err(); err != nil {
+			return nil, stats, err
+		}
+		end := projectionColdBatchEnd(misses, start, batch)
+		chunk := misses[start:end]
+		cold, err := s.prepareVirtualSnapshotLocked(ctx, chunk, MaxVirtualSnapshotReleases, MaxVirtualSnapshotTracks)
 		if err != nil {
 			return nil, stats, err
 		}
-		coldStats = cold.stats
+		coldStats.Ready += cold.stats.Ready
+		coldStats.Reused += cold.stats.Reused
+		coldStats.Recomputed += cold.stats.Recomputed
 		rr, err := projectionRecordsForSnapshot(cold)
 		if err != nil {
 			return nil, stats, err
 		}
 		offset := 0
-		for _, id := range misses {
+		for _, id := range chunk {
 			item := batch[id]
 			if item.count > len(rr)-offset {
 				return nil, stats, ErrReleaseConflict
 			}
-			part := rr[offset : offset+item.count]
-			if err := s.replaceReleaseProjection(ctx, id, item.generation, part); err != nil {
-				return nil, stats, err
-			}
-			records[id] = part
+			records[id] = rr[offset : offset+item.count]
 			offset += item.count
-			stats.RebuiltReleases++
 		}
 		if offset != len(rr) {
 			return nil, stats, ErrReleaseConflict
 		}
+		if err := s.replaceProjectionBatch(ctx, chunk, batch, records); err != nil {
+			return nil, stats, err
+		}
+		stats.RebuiltReleases += len(chunk)
+		start = end
 	}
 	v, err := s.assembleReleaseProjections(releases, records, MaxVirtualSnapshotTracks)
 	if err != nil {
@@ -165,6 +173,23 @@ func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64
 		return nil, stats, err
 	}
 	return v, stats, nil
+}
+
+// 上限仅约束准备批次，不拆分单个发行版，也不提高全局轨数限制。
+const projectionColdBatchReleases = 128
+const projectionColdBatchTracks = 1024
+
+func projectionColdBatchEnd(ids []int64, start int, batch map[int64]*releaseProjectionBatch) int {
+	end, tracks := start, 0
+	for end < len(ids) && end-start < projectionColdBatchReleases {
+		n := batch[ids[end]].count
+		if end > start && tracks+n > projectionColdBatchTracks {
+			break
+		}
+		tracks += n
+		end++
+	}
+	return end
 }
 
 // 单一短读事务核对所有初始代际和完整曲目数量，不再次读取投影正文。

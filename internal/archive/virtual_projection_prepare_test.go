@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -91,7 +92,7 @@ func TestProjectionSiteRecovery(t *testing.T) {
 func checkProjectedSnapshot(t *testing.T, s *Store, releases []int64, old *VirtualSnapshot) {
 	t.Helper()
 	ctx := t.Context()
-	// 从真正空投影开始，验证冷路径为一次批量准备。
+	// 从真正空投影开始，验证冷路径的批量准备。
 	_, err := s.db.ExecContext(ctx, "DELETE FROM virtual_projection_manifest")
 	check(t, err)
 	cold, stats, err := s.prepareProjectedSnapshot(ctx, releases)
@@ -135,4 +136,70 @@ func checkProjectedSnapshot(t *testing.T, s *Store, releases []int64, old *Virtu
 		t.Fatal("取消未拒绝", err)
 	}
 	t.Logf("PROJECTION_PREPARE_PASS releases=%d tracks=%d cold_all=true warm_zero=true local_one=true old_validate=true exact_id=true stale_rejected=true busy=true cancelled=true", len(releases), next.Stats().Tracks)
+}
+
+// 真实确认曲目夹具（复合与独立来源）验证第二批写入失败不发布，
+// 完整首批可复用。清除的仅是可重建属性和投影。
+func checkProjectedChunkRecovery(t *testing.T, s *Store, ids []int64, oracle *VirtualSnapshot) {
+	t.Helper()
+	ctx := t.Context()
+	_, err := s.db.ExecContext(ctx, "DELETE FROM virtual_projection_manifest; DELETE FROM virtual_track_attribute")
+	check(t, err)
+	n := projectionColdBatchReleases
+	if len(ids) <= n+1 {
+		t.Fatal("夹具不足")
+	}
+	_, err = s.db.ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER projection_test_abort
+ BEFORE INSERT ON virtual_projection_manifest WHEN NEW.release_id=%d
+ BEGIN SELECT RAISE(ABORT,'injected second chunk failure'); END`, ids[n+1]))
+	check(t, err)
+	v, stats, err := s.prepareProjectedSnapshot(ctx, ids)
+	if err == nil || v != nil || stats.RebuiltReleases != n {
+		t.Fatal("故障批次错误发布或提交数量不符", stats, err)
+	}
+	got, err := s.loadReleaseProjections(ctx, ids)
+	check(t, err)
+	for i, id := range ids {
+		if got[id].hit != (i < n) {
+			t.Fatal("批次提交错误", id)
+		}
+	}
+	_, err = s.db.ExecContext(ctx, "DROP TRIGGER projection_test_abort")
+	check(t, err)
+	v, stats, err = s.prepareProjectedSnapshot(ctx, ids)
+	check(t, err)
+	if stats.ReusedReleases != n || stats.RebuiltReleases != len(ids)-n ||
+		v.ID() != oracle.ID() || !reflect.DeepEqual(v.files, oracle.files) || !reflect.DeepEqual(v.entries, oracle.entries) {
+		t.Fatal("批次恢复与完整准备不一致", stats)
+	}
+	check(t, v.validateFull(ctx))
+	check(t, v.Validate(ctx))
+	t.Logf("PROJECTION_COLD_BATCH_RECOVERY_PASS releases=%d tracks=%d reused=%d rebuilt=%d failed_batch_hidden=true no_partial_publication=true exact_id=true exact_entries=true old_validate=true", len(ids), v.Stats().Tracks, stats.ReusedReleases, stats.RebuiltReleases)
+}
+
+func TestProjectionColdBatchBounds(t *testing.T) {
+	ids := make([]int64, 130)
+	batch := make(map[int64]*releaseProjectionBatch)
+	for i := range ids {
+		ids[i] = int64(i + 1)
+		batch[ids[i]] = &releaseProjectionBatch{count: 8}
+	}
+	if got := projectionColdBatchEnd(ids, 0, batch); got != 128 {
+		t.Fatal("发行与曲目上限", got)
+	}
+	batch[ids[0]].count = 100000
+	if got := projectionColdBatchEnd(ids, 0, batch); got != 1 {
+		t.Fatal("不得拆分大发行版", got)
+	}
+	batch[ids[0]].count = 1020
+	if got := projectionColdBatchEnd(ids, 0, batch); got != 1 {
+		t.Fatal("曲目上限", got)
+	}
+	for _, item := range batch {
+		item.count = 0
+	}
+	if got := projectionColdBatchEnd(ids, 0, batch); got != 128 {
+		t.Fatal("空发行版仍受数量约束", got)
+	}
+	t.Log("PROJECTION_COLD_BATCH_BOUNDS_PASS releases=true tracks=true large_release_atomic=true empty_bounded=true")
 }
