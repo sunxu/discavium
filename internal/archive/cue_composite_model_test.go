@@ -32,7 +32,7 @@ func TestCUECompositeRelationModel(t *testing.T) {
 	check(t, err)
 	first := receipt.Mappings[0].LinkID
 	// 构造含真实既有确认的精确 Schema32 表形状，验证正常升级重放。
-	// 先移除34号迁移的全部触发器及派生代际表，保证旧Schema32夹具真实。
+	// 先移除34/35号迁移的触发器及派生投影表，保证旧Schema32夹具真实。
 	// 仅修改此隔离测试库，不改任何历史迁移文件。
 	rows, err := s.db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='trigger' AND name GLOB 'virtual_projection_*'")
 	check(t, err)
@@ -48,7 +48,7 @@ func TestCUECompositeRelationModel(t *testing.T) {
 		_, err = s.db.ExecContext(ctx, "DROP TRIGGER \""+strings.ReplaceAll(name, "\"", "\"\"")+"\"")
 		check(t, err)
 	}
-	_, err = s.db.ExecContext(ctx, "DROP TABLE virtual_projection_release; DROP TABLE virtual_projection_epoch;")
+	_, err = s.db.ExecContext(ctx, "DROP TABLE virtual_projection_record; DROP TABLE virtual_projection_manifest; DROP TABLE virtual_projection_release; DROP TABLE virtual_projection_epoch;")
 	check(t, err)
 	_, err = s.db.ExecContext(ctx, `CREATE TABLE cue_confirmation_track_v32 (
  track_asset_link_id INTEGER PRIMARY KEY REFERENCES track_asset_link(id),

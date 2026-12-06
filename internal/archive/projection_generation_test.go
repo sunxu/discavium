@@ -36,7 +36,7 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 	for _, name := range strings.Fields("release disc release_track release_group_change release_artist_credit track_artist_credit metadata_change metadata_mode_change cover_change metadata_batch metadata_batch_item metadata_batch_parent tag_import tag_import_source musicbrainz_import musicbrainz_field_adoption musicbrainz_release_binding metadata_release_batch_member") {
 		tables[name] = "release"
 	}
-	for _, name := range strings.Fields("schema_migrations virtual_track_attribute virtual_mount_reservation metadata_release_batch virtual_projection_epoch virtual_projection_release") {
+	for _, name := range strings.Fields("schema_migrations virtual_track_attribute virtual_mount_reservation metadata_release_batch virtual_projection_epoch virtual_projection_release virtual_projection_manifest virtual_projection_record") {
 		tables[name] = "excluded"
 	}
 	rows, err := s.db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
@@ -150,7 +150,7 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 	if recursive != 1 || readProjectionTestEpoch(t, reopened.db, a) != ea {
 		t.Fatal("重启后配置或代际丢失")
 	}
-	t.Logf("PROJECTION_GENERATION_PASS tables=%d scoped=%d global=%d excluded=%d rollback=true old_new_release=true replace=true batch_local=true revoked=true derived_write_neutral=true restart=true", count, 18, 25, 6)
+	t.Logf("PROJECTION_GENERATION_PASS tables=%d scoped=%d global=%d excluded=%d rollback=true old_new_release=true replace=true batch_local=true revoked=true derived_write_neutral=true restart=true", count, 18, 25, 8)
 }
 
 func TestProjectionGenerationUpgrade33(t *testing.T) {
@@ -179,8 +179,8 @@ func TestProjectionGenerationUpgrade33(t *testing.T) {
 	var version int
 	check(t, s.db.QueryRowContext(ctx, "SELECT title FROM release WHERE id=1").Scan(&title))
 	check(t, s.db.QueryRowContext(ctx, "SELECT max(version) FROM schema_migrations").Scan(&version))
-	if title != "old" || version != 34 || readProjectionTestEpoch(t, s.db, 1) != (projectionTestEpoch{1, 0}) {
+	if title != "old" || version != len(schemaMigrations()) || readProjectionTestEpoch(t, s.db, 1) != (projectionTestEpoch{1, 0}) {
 		t.Fatal("Schema33升级或原业务状态错误", title, version)
 	}
-	t.Log("PROJECTION_GENERATION_UPGRADE_PASS old_schema=33 new_schema=34 old_business=true")
+	t.Logf("PROJECTION_GENERATION_UPGRADE_PASS old_schema=33 new_schema=%d old_business=true", version)
 }
