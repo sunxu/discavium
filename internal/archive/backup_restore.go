@@ -323,5 +323,10 @@ func prepareRestoredDatabase(ctx context.Context, path, stage string) error {
 	if _, err = tx.ExecContext(ctx, "DELETE FROM virtual_track_attribute"); err != nil {
 		return err
 	}
+	// 备份中的派生观察不能证明当前外部原件状态；与旧属性一致，
+	// 恢复副本清空可重建投影，保留业务事实和代际，绝不修改原库或备份。
+	if _, err = tx.ExecContext(ctx, "DELETE FROM virtual_projection_manifest"); err != nil {
+		return err
+	}
 	return tx.Commit()
 }

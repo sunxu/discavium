@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"time"
 	"testing"
 )
 
@@ -61,6 +62,39 @@ func checkReleaseProjectionStorage(t *testing.T, s *Store, v *VirtualSnapshot, g
 			t.Fatal("持久投影音频变化", p)
 		}
 	}
+	// 恢复副本不得复用备份现场观察，重新准备须与冻结结果一致。
+	dir, manifest, err := s.CreateBackup(ctx)
+	check(t, err)
+	if manifest.SchemaVersion != 35 {
+		t.Fatal("备份版本不符", manifest.SchemaVersion)
+	}
+	verified, err := VerifyBackup(ctx, dir)
+	check(t, err)
+	if verified != manifest {
+		t.Fatal("备份清单不符")
+	}
+	target, err := RestoreBackup(ctx, dir, t.TempDir())
+	check(t, err)
+	recovered, err := OpenConfigured(ctx, target, s.virtualConfig)
+	check(t, err)
+	defer recovered.Close()
+	if _, hit, err := recovered.loadReleaseProjection(ctx, releaseID); err != nil || hit {
+		t.Fatal("恢复副本不应复用旧现场投影", hit, err)
+	}
+	rebuild, err := recovered.PrepareVirtualSnapshot(ctx, []int64{releaseID})
+	check(t, err)
+	if rebuild.ID() != v.ID() || !reflect.DeepEqual(rebuild.Files(), v.Files()) || !reflect.DeepEqual(rebuild.Issues(), v.Issues()) {
+		t.Fatal("恢复重建结果不一致")
+	}
+	if _, hit, err := s.loadReleaseProjection(ctx, releaseID); err != nil || !hit {
+		t.Fatal("恢复修改原库投影", hit, err)
+	}
+	verified, err = VerifyBackup(ctx, dir)
+	check(t, err)
+	if verified != manifest {
+		t.Fatal("恢复修改原备份")
+	}
+	t.Log("PROJECTION_STORAGE_RESTORE_PASS cold_rebuild=true original_projection=true backup_unchanged=true")
 	t.Logf("PROJECTION_STORAGE_ROUNDTRIP_PASS tracks=%d files=%d restart=true exact_bytes=true generation_neutral=true", len(got), len(entries))
 }
 
@@ -125,4 +159,61 @@ func TestReleaseProjectionStorage(t *testing.T) {
 		t.Fatal("合法空发行未保存", hit, err)
 	}
 	t.Log("PROJECTION_STORAGE_ATOMIC_PASS missing_source_preserved=true corrupt_rejected=true incomplete_rejected=true rollback=true stale_commit_rejected=true empty_release=true")
+}
+
+// 复用已确认的容量夹具，测量完整混合投影的实际 SQLite 页成本。
+// 不用本测试的单发行逐次读写预测未来批量发布性能。
+func measureProjectionStorage(t *testing.T, s *Store, releaseIDs []int64, expected *VirtualSnapshot) {
+	t.Helper()
+	ctx := t.Context()
+	pageBytes := func() int64 {
+		var size, count, free int64
+		check(t, s.db.QueryRowContext(ctx, "PRAGMA page_size").Scan(&size))
+		check(t, s.db.QueryRowContext(ctx, "PRAGMA page_count").Scan(&count))
+		check(t, s.db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&free))
+		return size * (count - free)
+	}
+	before := pageBytes()
+	var writeTime, loadTime time.Duration
+	files := make(map[string]VirtualFile)
+	var issues []VirtualIssue
+	for _, id := range releaseIDs {
+		g, err := readProjectionGeneration(ctx, s.db, id)
+		check(t, err)
+		v, err := s.PrepareVirtualSnapshot(ctx, []int64{id})
+		check(t, err)
+		records, err := snapshotProjectionRecords(v)
+		check(t, err)
+		start := time.Now()
+		check(t, s.replaceReleaseProjection(ctx, id, g, records))
+		writeTime += time.Since(start)
+		start = time.Now()
+		got, hit, err := s.loadReleaseProjection(ctx, id)
+		check(t, err)
+		loadTime += time.Since(start)
+		if !hit || !reflect.DeepEqual(got, records) {
+			t.Fatal("混合投影往返不一致", id)
+		}
+		issues = append(issues, v.Issues()...)
+		for _, f := range v.Files() {
+			if _, exists := files[f.Path]; exists {
+				t.Fatal("重复虚拟路径")
+			}
+			files[f.Path] = f
+		}
+	}
+	if len(files) != len(expected.files) || len(issues) != len(expected.issues) {
+		t.Fatal("投影集合不完整")
+	}
+	for _, f := range expected.files {
+		if files[f.Path] != f {
+			t.Fatal("与全量快照不一致", f.Path)
+		}
+	}
+	var rows, payload int64
+	check(t, s.db.QueryRowContext(ctx, "SELECT count(*),coalesce(sum(length(payload)),0) FROM virtual_projection_record").Scan(&rows, &payload))
+	if rows != int64(len(expected.states)) {
+		t.Fatal("记录数量不符", rows)
+	}
+	t.Logf("PROJECTION_STORAGE_COST_PASS releases=%d tracks=%d payload_bytes=%d net_used_page_bytes=%d write_ms=%d load_ms=%d exact_files=true", len(releaseIDs), rows, payload, pageBytes()-before, writeTime.Milliseconds(), loadTime.Milliseconds())
 }
