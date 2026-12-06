@@ -138,6 +138,33 @@ func (c *sampleCursor) next() (sampleSegment, bool) {
 	return sampleSegment{}, false
 }
 
+// SingleSpanViewBudgetHint 给现有单物理源调用方提供有限布局预留。
+// 一个连续区间至多两端重编码（短首块可并入下一帧）；中间完整帧合并为 run。
+// 预留包含 Go 切片/Buffer 扩容余量，不含共享索引、图片及独立构建槽控制的临时 PCM。
+// 这不是 RSS 上限；NewSampleView 仍严格核查实际保留容量。
+func SingleSpanViewBudgetHint(idx *FrameIndex, span cue.Span, comments []string, cover *PreparedCover) (int64, error) {
+	if idx == nil || span.Source != 0 || span.Start < 0 || span.End <= span.Start || span.End > idx.total || !supportedFrameFormat(idx.format) || len(comments) > 65536 {
+		return 0, ErrSampleViewBudget
+	}
+	var metadata int64 = 8 + int64(len("Discavium"))
+	for _, tag := range comments {
+		metadata += 4 + int64(len(tag))
+		if metadata > 0xffffff {
+			return 0, ErrSampleViewBudget
+		}
+	}
+	total := span.End - span.Start
+	boundary := min(total, 2*int64(maxFrameSamples+15))
+	points := min(int64(4096), (total-1)/int64(idx.format.rate)+1)
+	descriptor := int64(0)
+	if cover != nil {
+		descriptor = int64(len(cover.descriptor))
+	}
+	// 边界 VERBATIM 最多每采样6字节；四倍为保守扩容余量。
+	// 固定余量覆盖帧头、run/引用切片、对象及小块对齐。
+	return (64 << 10) + 4*(boundary*6+metadata+18*points+descriptor), nil
+}
+
 // NewSampleView 直接接收已确认的采样区间，不解析文件路径。
 // budget 是该布局的保留逻辑字节上限；临时工作区由调用方另行预留。
 func NewSampleView(ctx context.Context, sources []IndexedSource, spans []cue.Span, comments []string, cover *PreparedCover, budget int64) (*SampleView, error) {

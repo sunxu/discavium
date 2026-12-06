@@ -113,19 +113,28 @@ func (s *Store) checkVirtualCUE(e *virtualCUEEvidence) error {
 	return nil
 }
 
-// 先预留剩余头部预算，再生成布局；完成后只记实际保留字节。
+// 只预留单物理区间的有限布局预算，不占尽其他构建可用空间。
 // 既有索引租约和封面租约由调用方持有，失败释放所有临时预留。
-// 同时构建争用时允许资源拒绝，不引入额外等待队列。
 func (v *virtualResources) buildCUESampleView(ctx context.Context, source *verifiedObservation, idx *flac.FrameIndex, e *virtualCUEEvidence, comments []string, cover *flac.PreparedCover) (*flac.SampleView, func(), error) {
+	span := cue.Span{Source: 0, Start: e.Start, End: e.End}
+	hint, err := flac.SingleSpanViewBudgetHint(idx, span, comments, cover)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	v.mu.Lock()
-	budget := v.indexRoom()
+	for hint > v.indexRoom() && v.evictIdleIndex() {
+	}
+	budget := min(hint, v.indexRoom())
 	if budget <= 0 {
 		v.mu.Unlock()
 		return nil, nil, ErrVirtualResourceLimit
 	}
 	v.headerBytes += budget
 	v.mu.Unlock()
-	view, err := flac.NewSampleView(ctx, []flac.IndexedSource{{Index: idx, Reader: source.file}}, []cue.Span{{Source: 0, Start: e.Start, End: e.End}}, comments, cover, budget)
+	view, err := flac.NewSampleView(ctx, []flac.IndexedSource{{Index: idx, Reader: source.file}}, []cue.Span{span}, comments, cover, budget)
 	v.mu.Lock()
 	v.headerBytes -= budget
 	if err != nil {

@@ -2,10 +2,12 @@ package archive
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/sunxu/discavium/internal/cue"
@@ -79,6 +81,72 @@ func TestCUEVirtualSnapshot(t *testing.T) {
 	if stats := next.ResourceStats(); stats.ActiveHandles != 0 || stats.HeaderBytes != 0 || stats.IndexReservedBytes != 0 {
 		t.Fatal("资源未释放", stats)
 	}
+	// 两个实际构建槽、同一快照、不同/相同轨，连续并发打开与读取。
+	// 小夹具不是大库 SLA；以结果、预算及租约不变量作为硬断言。
+	paths := next.Files()
+	for round := 0; round < 32; round++ {
+		type result struct {
+			v *VirtualTrack
+			err error
+		}
+		out := make(chan result, 2)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := 0; i < 2; i++ {
+			wg.Go(func() {
+				<-start
+				v, err := next.Open(ctx, paths[(round+i)%len(paths)].Path)
+				if err == nil {
+					_, err = io.Copy(io.Discard, io.NewSectionReader(v, 0, v.Size()))
+				}
+				out <- result{v, err}
+			})
+		}
+		close(start)
+		wg.Wait()
+		close(out)
+		var leases []*VirtualTrack
+		for x := range out {
+			if x.v != nil {
+				leases = append(leases, x.v)
+			}
+			if x.err != nil {
+				for _, v := range leases { v.Close() }
+				t.Fatal("并发 CUE 打开或读取失败", round, x.err)
+			}
+		}
+		stats := next.ResourceStats()
+		if stats.ActiveHandles != 2 || stats.IndexCount != 1 || stats.IndexReservedBytes != 0 || stats.HeaderBytes+stats.IndexBytes > next.resources.maxHeaders {
+			t.Fatal("并发资源记账不符", stats)
+		}
+		for _, v := range leases { check(t, v.Close()) }
+		stats = next.ResourceStats()
+		if stats.ActiveHandles != 0 || stats.HeaderBytes != 0 || stats.IndexReservedBytes != 0 {
+			t.Fatal("并发租约未释放", stats)
+		}
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if v, err := next.Open(cancelled, paths[0].Path); !errors.Is(err, context.Canceled) {
+		if v != nil { v.Close() }
+		t.Fatal("取消的打开未拒绝", err)
+	}
+	// 明确耗尽预算：保留已有索引，不允许生成错误或半截虚拟文件。
+	next.resources.mu.Lock()
+	limit := next.resources.maxHeaders
+	next.resources.maxHeaders = 1
+	next.resources.mu.Unlock()
+	if v, err := next.Open(ctx, paths[0].Path); !errors.Is(err, ErrVirtualResourceLimit) {
+		if v != nil { v.Close() }
+		t.Fatal("预算耗尽未拒绝", err)
+	}
+	next.resources.mu.Lock()
+	next.resources.maxHeaders = limit
+	next.resources.mu.Unlock()
+	v, err := next.Open(ctx, paths[0].Path)
+	check(t, err)
+	check(t, v.Close())
+	t.Log("CUE_CONCURRENT_LAYOUT_PASS rounds=32 opens=64 shared_index=true bounded=true cancelled=true exhaustion_rejected=true retry=true released=true")
 	after, e := os.ReadFile(filepath.Join(root, "A.flac"))
 	check(t, e)
 	if !bytes.Equal(after, audio) {
