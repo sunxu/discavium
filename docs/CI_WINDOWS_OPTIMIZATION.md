@@ -121,3 +121,17 @@ Owner 批准 W06→W07→W08；不重复历史 W01–W05、工具调度、缓存
 | 47654206667 | x/text整合PR，不混入旧锁对照 | 144 | 108 | 156 |
 
 W07 旧锁相邻普通 PR/主线对比：Windows 125→123、151→152；全Workflow145→134、169→161；no-web 原生9/12s→委托0，但后续 compile/test44/49→56/69，archive34.033/37.643→35.092/44.047s，不能把局部步骤省时等同净收益。#234 普通实际Common 15项及 no-web marker，三原生委托专项、精确排除原名单、仍执行 N03_SESSION_CACHE_PASS、正式候选/许可/漏洞及适用实挂；Windows archive46.651s。W08 敏感 #233 三原生各15项、各 CI_NO_WEB_PASS、Common 浏览器与候选均通过，main 完整成功。旧锁 W07+W08 普通观测123/152/158中位152（n=3含1个实验，非三个自然样本）；全量132/178中位155（n=2，跨事件）。不能认定普通110–120秒或全量145–160秒稳定达标；W06 有明确因果证据，W07 暂保留完整覆盖下初步workflow改善，W08 安全分类收益优先。后续自然可比暖样本不足，不为凑数反复重跑。实际新依赖冷CI独立；不将 Windows257→144 全部归因优化。P0 工程变更已合并，功能覆盖普通/敏感已实测，实际手动冷交付、服务端保护及稳定性 HOLD；无发布、部署、额外付费资源或安全配置变更。
+
+## 9. 实际手动冷交付功能验收（2026-12-06）
+
+Owner 触发 [CI47654957244](https://github.com/sunxu/discavium/actions/runs/47654957244)，event=workflow_dispatch，固定 main e036654d063cffcf9b585b43b98b94266276c3cf，五 Job SUCCESS；Workflow181s，scope6s/Common116s/Linux105s/macOS96s/Windows170s。scope19场景PASS，Common浏览器PASS，三个原生实际CI_NO_WEB_PASS、CI_NATIVE_COMMON_LOGIC_PASS count=15、V08_DELIVERY_CANDIDATE_PASS、DELIVERY_NOTICES_PASS、DELIVERY_GO_VULN_SCAN_PASS；Linux/Windows D03/C3实际通过，macOS真实挂载未执行。Windows 候选步骤仍2s，冷样本不与普通暖CI直接比较。
+
+实际 API artifacts（为 GitHub artifact 包摘要，非内层候选ZIP摘要）：
+
+| 平台 | Artifact ID | 字节数 | SHA-256 |
+| --- | ---: | ---: | --- |
+| Linux AMD64 | 15989847311 | 10855243 | 3a4b8dc44665c1c85baa2db8d37c15c19434049a6e51be71373b6704d64d66f3 |
+| Windows AMD64 | 15989743903 | 11161583 | 049cf97758fb6c93fc9fb12e08352c6be63e62a762c99b2b177880688e069963 |
+| macOS ARM64 | 15989643170 | 10596966 | 88bcb32f9e867b7543f5d8ad92238d2eb2b38d504a0db9c9b0db211f69d53575 |
+
+W06/W07/W08 与 P0 手动冷交付功能验收 PASS，取代第8节的 NOT_RUN/HOLD；性能稳定目标未证明，继续自然样本，不为凑数重跑，W09 HOLD/W10 KEEP。分支保护是工程安全增强而非本版本前置条件；暂不配置或新增 ci-gate，AGENTS 已有实际 CI 复核仍须执行。未发布 Release 或部署。返回 v0.3.0 主线。
