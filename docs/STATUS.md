@@ -4,6 +4,16 @@
 
 ## 1. 当前阶段
 
+**v0.2.0-beta.2 冻结候选冷构建及独立包核验 PASS（2026-12-06）：** Owner 手动触发 CI47623050155，冻结提交 `a733bfeb3b2a2d1f0a2e34632493bbb19d809bf4`，07:28:41–07:32:12 UTC（211s），scope4/Common109/Linux103/macOS117/Windows201s，五 Job 全过。manual-candidate/full_native=true，三原生各15项公共测试、其余 Go test/vet/build、无Web构建、实际候选启动/重启/备份、许可及二进制已知 Go 漏洞扫描通过（均 No vulnerabilities found）；Linux/Windows D03及32轨C3实挂通过，macOS Runner未实挂。Common 新增五项 BETA2 浏览器标记及既有业务/MusicBrainz全过。#206合并后 main CI47622600781五 Job通过，#207文档CI47622705603及main CI47622863488通过。实际下载三个原始ZIP，独立核对外层GitHub大小/摘要、CRC/路径/非符号链接、内层manifest、二进制大小/摘要、Mach-O arm64/ELF x86-64/PE x86-64、go version -m（Go1.26.11、CGO0、revision、modified=false、平台）及Go模块集合、114个许可相关文件摘要（darwin39/Linux37/Windows38）；manifest embedded_web=true已由CI实际启动验收。非数字签名或全面安全审计。
+
+| 平台 | Artifact ID | ZIP bytes | ZIP SHA-256 | 二进制 SHA-256 |
+| --- | ---: | ---: | --- | --- |
+| darwin/arm64 | 15976955302 | 10549734 | d5914395a82e51410d832f9b051486ae8d2e9ea2171289e6c3bd8d2270ad3835 | fca318bd28bdd5515229efe7062507b969ca4d4af93fedd8c858ad9199369c54 |
+| linux/amd64 | 15975479605 | 10812860 | 9a4c7156b147027573437105c846b77073bea1c7ffcbf124ccf1f8c20c6fad84 | 0fc405c317967b390b3e50fd0bd450994c901d5aec4aa1dea63c9116ee82a74c |
+| windows/amd64 | 15976551972 | 11114568 | 442094b0b3cf5a1e298509bfcff3174ff1d871c59779abc77b689317fa5aa6d7 | bd18e53fe29f38a3962a1f1b19ea57539577d995091c964f9031c81ed8c24cca |
+
+原始 artifacts 保留至2026-12-13，后续文档提交不改变冻结候选；未重编译或重新打包。下一步 Owner 在本地现有 beta.1 管理库一致性备份的独立恢复副本验收同 Schema31、现有档案/发行资料及十轨来源审核，保留旧实例/原件，不重复录入已有发行版；现场实挂/切换与公开发布尚未授权或完成，总体真人效率仍未验证。v0.3.0 暂缓。
+
 **v0.2.0-beta.2 可用性修复（2026-12-06，Owner 已批准）：** v0.3.0 暂缓，基于 beta.1 实际使用反馈开展有限 Web 修复，不增加业务功能或 Schema 迁移，不改变原件保护、固定音频关系、人工确认、外部查询授权及冻结请求语义。八项修复已合并：
 - UI-01 建档入口前移并提示下一步；UI-02 保存后保留当前档案，App 内跨顶部导航保留档案选择，可明确返回列表（此前保存后选择丢失的根因未复现，不声称已定位）；UI-03 批量选择唯一明确且已解析 FLAC 登记位置；UI-04 仅查询当前成员对应文件版本；UI-05 展示来源覆盖并对部分或未知覆盖另行确认；UI-06 发行详情折叠分组、优先归属与固定音频；UI-07 连续业务引导及凭据曲目数；UI-08 未有 MusicBrainz 初始导入凭据作为中性状态，其他错误正常报告。
 - #205 HEAD `f7a9c0e06de6d90499f75de874200d4c3d1edc1b` / CI47620928090 五 Job 全过，合并 `8abea604e37ef14a88ef767cd17be709baeea633`，main CI47621209845 五 Job 全过；复用现有成员及 original_file_id 筛选 API，成员历史至多500条、每成员位置至多50（探测额外行）、明确来源至多50、读取并发4，超限不静默截断；非 FLAC 不参与录入，多位置/缺失/异常需人工处理。
