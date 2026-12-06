@@ -1,0 +1,29 @@
+name: V303 batched projection read probe
+on:
+  push:
+    branches: [experiment/v030-batched-projection-read]
+permissions:
+  contents: read
+jobs:
+  batch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: '1000'
+      DISCAVIUM_TEST_PROJECTION_STORAGE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Real store batch read comparison
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestCUECompositeCapacity$' | tee "$RUNNER_TEMP/batch.log"
+          test "$(grep -c 'PROJECTION_BATCH_PROBE_PASS releases=' "$RUNNER_TEMP/batch.log")" = 2
+          test "$(grep -c 'PROJECTION_STORAGE_COST_PASS releases=' "$RUNNER_TEMP/batch.log")" = 2
