@@ -153,3 +153,34 @@ func TestDirectoryDrainRejectsOperations(t *testing.T) {
 		t.Fatal("恢复后目录不可定位", errno)
 	}
 }
+
+// 播放器循环检测可能仅保留低32位；实际生产挂载选项必须保证所有节点无冲突。
+func TestMountInodeIdentity(t *testing.T) {
+	files := []archive.VirtualFile{
+		{Path: "A/Disc/00 - HTOA.flac", Size: 100},
+		{Path: "A/Disc/01.flac", Size: 101},
+		{Path: "B/Disc/01.flac", Size: 102},
+	}
+	root, err := buildTree(treeFixture{files: files}, new(Gate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = gofs.NewNodeFS(root, virtualMountOptions())
+	seen := map[uint32]bool{}
+	var walk func(*node)
+	walk = func(n *node) {
+		ino := n.StableAttr().Ino
+		if ino == 0 || ino > 1<<32-1 || seen[uint32(ino)] {
+			t.Fatal("不安全的会话 inode", ino)
+		}
+		seen[uint32(ino)] = true
+		for _, child := range n.children {
+			walk(child)
+		}
+	}
+	walk(root)
+	if root.StableAttr().Ino != 1 || len(seen) != 8 {
+		t.Fatal("根或节点身份不符", seen)
+	}
+	t.Log("MOUNT_INODE_COMPAT_PASS root=1 nodes=8 positive=true low32_unique=true")
+}
