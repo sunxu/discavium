@@ -53,3 +53,29 @@ Owner 已授权日常 PR 公共逻辑去重、FLAC 固定发布包缓存、WinFs
 W01 #158 先检查及独立计时已合并。W03 #161 迁移夹具、#162 备份夹具事务化通过三平台，#162 Windows141s，V24备份测试0.27s（#161 11.57s），archive37.200s；真实旧版升级、恢复、原件哈希及断言不变。#164 冷Windows147s、main冷174s（不同cache scope，main独立建立缓存），缓存原始发布包总约3.46MB。#165 Windows110s、两个包实际cache_hit=True，较原七样本中位190s少80s（42.1%），单次观测而非稳定收益或归因。#168 未应用#165分层的分支完整Windows171s，再次证明runner波动。
 
 上游发布校验依据：[WinFsp v2.2](https://github.com/winfsp/winfsp/releases/tag/v2.2)、[FLAC releases](https://github.com/xiph/flac/releases)，对应Chocolatey 2.2.26323/1.3.4 同版本校验值。手动交付禁用Go与原始包缓存，保留完整测试、原生挂载、候选包验证及漏洞扫描。五项优化工作均已执行、验证并形成裁决（3项采用，2项不采用），不意味着已经达到稳定150s/120s门槛。#165合并后main全量CI47564830623及业务#168合并整合CI47565001391需独立核查。W05过期CI取消不属于Owner本次指定五项，暂不改变。
+
+## 5. macOS Common Job（Owner 2026-12-06 方案授权）
+
+独立于业务，#190 已合并。保留原 `scope` / `test` Job ID 与三原生矩阵，增加 macos-15 ARM64 的 `common-test`，四个执行单元只依赖 scope、并行，不共享候选程序。Common 运行 gofmt、真实嵌入前端构建、四项精确白名单和两套真实浏览器。Linux 浏览器旧步骤已迁移；三平台模块锁、前端无产物及实际构建、Go 其余测试/vet/build、原生 FLAC、适用 D03/C3、Windows 固定原包/校验/重叠、候选包/实际链接许可/实际二进制漏洞扫描及手动上传均保留。只有测试夹具临时目录 realpath 兼容性修复，无业务/依赖变更。
+
+### C01–C03 实际证据
+
+- 旧基线 main 47567900528，原方案日志内 Job 区间 Linux95.8/macOS49.9/Windows136.5s；API Job start→complete 含准备清理为99/52/138s，scope12s。近期可比但未控制变量的 main 47606978880：scope13s，Linux110/macOS62/Windows163s，Workflow约180s，累计348 runner秒。
+- #190 初始 HEAD 2f33d1c454276073f83a075d926154d3efc78248 / 47608715987 文本替换正则损坏失败；修复 3e26c7df6c0d5333abb8c6b546581c57e54a1a12 / 47608775036 四项通过（十万6.83s），Common 浏览器 business.cjs:918 因 macOS 临时目录别名与规范路径不一致失败。只规范化 fixture 根，所有原断言保留；两失败样本不计成功性能。
+- C02 HEAD bf2b1602b595d3d9e23167fb43ceb963909ce94c / CI47608961319 五 Job 全过，Common 91s，四项各实际 PASS（十万5.30s），35个真实浏览器 marker 与旧Linux基线一致，LOCAL_BACKUP_ACCEPTANCE_PASS、TestMusicBrainzPositiveBrowser 实际通过。Common 前端5s、四项8s、FLAC6s、测试构建2s、Chromium12s、浏览器38s。旧 Linux 浏览器仍在运行，原生 Linux103/macOS44/Windows169s。
+- C03 HEAD 308a621c6b5f95cc6707e08fe87178c1e3e7f809 / CI47609175358 五 Job 全过（scope10/Common88/Linux54/macOS55/Windows182s）。实际 scope full=true full_native=false；Common TestMetadataBatchList、TestMetadataBatchNumbers、TestMountReleaseSelection、TestPublicVirtualCapacityBoundary 各一次 RUN/PASS，原生三平台四项均0，35个浏览器 marker 全部只在 Common。三平台 DELIVERY_NOTICES_PASS / V08_DELIVERY_CANDIDATE_PASS / DELIVERY_GO_VULN_SCAN_PASS，Linux/Windows D03/C3及适用独立FLAC断言保持。精确 diff 核查原生包和扫描、安装缓存、挂载步骤未变化。合并 fbc67c4b032e4cc59e2e0046ac27efd0857a2b25。
+
+### C04 触发方式与实际主线
+
+普通 PR/push scope 明确输出 full_native=false，三平台共享同一精确白名单 -skip，Common -run 且逐项 grep 实际 PASS，新增测试默认原生。手动 workflow_dispatch、数据库锁/打开/迁移/恢复/容量及相关元数据事务路径变化、无效SHA/未知事件/空diff/读取失败输出 full_native=true；三平台完整执行并各自确认四项实际 PASS，Common 不重复四项但浏览器必跑。缺失 full_native 保守全量原生。文档快通道继续 git diff --check，仅 scope。分类器用独立临时 Git 仓库实际验证文档、普通PR、普通push、普通+迁移、go.sum、容量边界、手动、空diff、未知事件九场景 PASS；不冒充真实手动冷候选运行。
+
+| 实际成功 Run | 类型 | scope(s) | Common(s) | Linux(s) | macOS(s) | Windows(s) | 累计 runner(s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 47606978880 | 优化前main | 13 | — | 110 | 62 | 163 | 348 |
+| 47608961319 | C02重复覆盖PR | 12 | 91 | 103 | 44 | 169 | 419 |
+| 47609175358 | C03分层PR | 10 | 88 | 54 | 55 | 182 | 389 |
+| 47609499623 | 合并后main | 13 | 90 | 52 | 57 | 147 | 359 |
+
+main CI47609499623 对应实际合并SHA fbc67c4b032e4cc59e2e0046ac27efd0857a2b25 五 Job SUCCESS；scope普通分层；Common四项各实际一次、35个浏览器 marker，三原生四项/浏览器均0，原生包/许可/漏洞全部成功及适用实挂/解码保持。全 Workflow 创建至最后Job结束165s（包含scope和启动等待），较前次约180s少15s；累计359s较348s多11s（不等同费用，macOS计价/并发不同）。实际Go及npm缓存命中，Windows原始MSI/ZIP命中、校验通过且CI_WINDOWS_TOOLS_EXIT=0 GO_EXIT=0，Go test47s。Windows 147s单次达到第一目标，C03 PR182s仍波动；未取得3–5个自然可比暖样本，不认定稳定达标，不增加浏览器缓存或改平台。Common 90s不在本次关键路径。
+
+合并前实际 GET branches/main protected=false，rulesets=[]，详细保护接口403且当前连接无配置权限；本次不冒充GitHub服务端强制保护。AGENTS 明确每个完整PR须五个实际Job同HEAD成功并查日志；仅真正文档scope允许合法跳过，不增聚合Job。管理员服务器端保护仍未配置/核验。当前连接无 workflow_dispatch 动作；最终手动冷候选仍 NOT_RUN，需在合适固定main由有权限操作者触发，不自动发布。优化已工程合并及主线成功，但 C04 的文档快通道（本证据PR实际核查）、手动冷候选和自然样本留证尚待完成。若新 Common 实际失败/取消/漏测，不允许合并；恢复原Linux浏览器和白名单分层后完整CI通过方可裁定回滚。
