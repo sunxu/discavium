@@ -132,12 +132,16 @@ func readVirtualHTOA(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, naming
 		}
 	}
 	file := VirtualFile{Path: path.Join(path.Dir(normalPath), fmt.Sprintf("00 - HTOA [c%d].flac", id)), TrackID: p.ref.TrackID, Source: e.Parts[0].Ref, HTOAConfirmationID: id, HeaderSize: 1}
-	// 当前最小派生投影使用所属碟片封面；不采用01轨的独立封面。
+	// 当前派生投影继承所属发行版封面；不采用01轨的独立封面。
 	tr, err := readReleaseTrack(ctx, tx, p.ref.TrackID)
 	if err != nil {
 		return nil, err
 	}
-	cover, err := readCoverView(ctx, tx, "disc", tr.DiscID)
+	disc, err := readDisc(ctx, tx, tr.DiscID)
+	if err != nil {
+		return nil, err
+	}
+	cover, err := readCoverView(ctx, tx, "release", disc.ReleaseID)
 	if err != nil {
 		return nil, err
 	}
