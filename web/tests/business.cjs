@@ -1412,29 +1412,27 @@ async function run() {
   const tenSource = card(cross, "选择登记文件版本");
   const queryFor = (url, file) => url.pathname === "/api/files" && url.searchParams.get("original_file_id") === String(file.original_file_id) && url.searchParams.get("limit") === "51";
   // 仅在只读响应边界模拟缺失、多位置、超限；不伪造后端成功，不提交任何模拟来源。
-  const abnormal = [0, 1, 2].map(i => url => queryFor(url, tenAudio[i]));
-  await cross.route(abnormal[0], route => route.fulfill({ json: [] }), { times: 1 });
-  await cross.route(abnormal[1], async route => {
-    const response = await route.fetch(), rows = await response.json();
-    assert.equal(rows.length, 1);
-    await route.fulfill({ response, json: [...rows, { ...rows[0], location_id: rows[0].location_id + 100000 }] });
-  }, { times: 1 });
-  await cross.route(abnormal[2], async route => {
-    const response = await route.fetch(), rows = await response.json();
-    assert.equal(rows.length, 1);
-    await route.fulfill({ response, json: Array.from({length: 51}, (_, i) => ({ ...rows[0], location_id: rows[0].location_id + i * 100000 })) });
-  }, { times: 1 });
+  const fakeRows = new Map([
+    [String(tenAudio[0].original_file_id), []],
+    [String(tenAudio[1].original_file_id), [tenAudio[1], { ...tenAudio[1], location_id: tenAudio[1].location_id + 100000 }]],
+    [String(tenAudio[2].original_file_id), Array.from({length: 51}, (_, i) => ({ ...tenAudio[2], location_id: tenAudio[2].location_id + i * 100000 }))],
+  ]);
+  const abnormal = url => url.pathname === "/api/files" && url.searchParams.get("limit") === "51" && fakeRows.has(url.searchParams.get("original_file_id"));
+  await cross.route(abnormal, route => route.fulfill({ json: fakeRows.get(new URL(route.request().url()).searchParams.get("original_file_id")) }));
   await button(tenSource, "批量选择明确音频来源").click();
   await tenSource.getByRole("heading", { name: "已选来源（7/50）", exact: true }).waitFor();
   await tenSource.getByText(/明确音频 7；非 FLAC 登记文件 2；待人工处理 3/).waitFor();
   assert.equal(await tenSource.getByText("位置超限", { exact: true }).count(), 1);
   assert.equal((await api("/releases?limit=500")).length, releaseCount);
+  await cross.unroute(abnormal);
   await button(tenSource, "清空已选来源").click();
-  await cross.route(url => queryFor(url, tenAudio[0]), route => route.fulfill({ status: 500, body: "fixture read failure" }), { times: 1 });
+  const readFailure = url => queryFor(url, tenAudio[0]);
+  await cross.route(readFailure, route => route.fulfill({ status: 500, body: "fixture read failure" }));
   await button(tenSource, "批量选择明确音频来源").click();
   await cross.getByRole("alert").filter({ hasText: "fixture read failure" }).waitFor();
   await tenSource.getByRole("heading", { name: "已选来源（0/50）", exact: true }).waitFor();
   assert.equal((await api("/releases?limit=500")).length, releaseCount);
+  await cross.unroute(readFailure);
   console.log("BETA2_SOURCE_BOUNDARY_BROWSER_PASS synthetic_read_faults=true missing=true multiple=true overflow=true failed_read_zero_selected=true no_write=true");
   // 取消模拟，实际读取十轨全部唯一来源。一键选择+一次预览替代20次逐项成员/版本选择+预览。
   const tenQueries = [];
