@@ -27,7 +27,7 @@ type virtualCompositeEvidence struct {
 	observed       verifySource
 }
 
-// 只核查固定分组，不写业务或现场数据。公共确认仍未开放。
+// 只核查固定分组，不写业务或现场数据。
 // anchor 必须为收据中的首个物理关系；所有物理区间按收据顺序逐项比对。
 func readVirtualCompositeEvidence(ctx context.Context, tx *sql.Tx, trackID, anchor int64) (*virtualCompositeEvidence, error) {
 	var e virtualCompositeEvidence
@@ -53,12 +53,14 @@ func readVirtualCompositeEvidence(ctx context.Context, tx *sql.Tx, trackID, anch
 		return nil, ErrReleaseConflict
 	}
 	mapped := 0
+	var expectedIDs []int64
 	for _, m := range receipt.Mappings {
 		if m.TrackID == trackID || m.Number == e.Number {
 			if m.TrackID != trackID || m.Number != e.Number || m.LinkID != anchor {
 				return nil, ErrReleaseConflict
 			}
 			mapped++
+			expectedIDs = append([]int64{m.LinkID}, m.AdditionalLinkIDs...)
 		}
 	}
 	if mapped != 1 {
@@ -120,7 +122,7 @@ func readVirtualCompositeEvidence(ctx context.Context, tx *sql.Tx, trackID, anch
 	if err != nil {
 		return nil, err
 	}
-	if len(members) < 2 || len(members) > 100 {
+	if len(members) < 2 || len(members) > 100 || len(expectedIDs) != len(members) {
 		return nil, ErrVirtualSourceAmbiguous
 	}
 	var active int
@@ -145,7 +147,7 @@ func readVirtualCompositeEvidence(ctx context.Context, tx *sql.Tx, trackID, anch
 		}
 		i := len(e.Parts)
 		m, b, src, ev := members[i], bindings[span.Source], sources[span.Source], evidence[span.Source]
-		if !m.active || m.position != i || m.ref.TrackID != trackID || m.link != archiveLink || m.member != b.MemberID ||
+		if !m.active || m.position != i || m.ref.LinkID != expectedIDs[i] || m.ref.TrackID != trackID || m.link != archiveLink || m.member != b.MemberID ||
 			m.ref.VersionID != b.VersionID || m.start != span.Start || m.end != span.End || src.observed.path != ev.Path ||
 			!validCUEDigest(ev.FrameEvidenceSHA256) || src.detail.Metadata == nil ||
 			uint64(span.End) > src.detail.Metadata.TotalSamples || int(src.detail.Metadata.SampleRate) != q.Rate ||

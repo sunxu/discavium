@@ -3,6 +3,7 @@ package archive
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -148,6 +149,7 @@ type TrackAssetLink struct {
 	ConfirmedAt          string  `json:"confirmed_at"`
 	EndedAt              *string `json:"ended_at"`
 	ObservationState     string  `json:"observation_state"`
+	CUEGroupAnchorID     *int64  `json:"cue_group_anchor_id,omitempty"`
 }
 
 // 固定版本及范围，仅允许已解析且采样数已知的完整分轨 FLAC。
@@ -268,7 +270,10 @@ func (s *Store) TrackAssetLinks(ctx context.Context, trackID, after int64, limit
  WHEN ` + versionConflicted("a.content_version_id") + ` THEN 'content_conflict'
  WHEN NOT EXISTS(SELECT 1 FROM location_binding b JOIN file_location f ON f.id=b.location_id WHERE b.version_id=a.content_version_id AND b.ended_at IS NULL AND f.retired_at IS NULL) THEN 'historical_version'
  WHEN ` + versionObserved("a.content_version_id") + ` THEN 'observed_unverified'
- ELSE 'not_currently_observed' END
+ ELSE 'not_currently_observed' END,
+ (SELECT first.track_asset_link_id FROM cue_confirmation_track c JOIN cue_confirmation_track first
+ ON first.confirmation_id=c.confirmation_id AND first.cue_track_number=c.cue_track_number AND first.physical_position=0
+ WHERE c.track_asset_link_id=l.id AND EXISTS(SELECT 1 FROM cue_confirmation_track sibling WHERE sibling.confirmation_id=c.confirmation_id AND sibling.cue_track_number=c.cue_track_number AND sibling.track_asset_link_id<>c.track_asset_link_id))
  FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id
  JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
  JOIN archive_member m ON m.id=l.archive_member_id
@@ -281,7 +286,7 @@ func (s *Store) TrackAssetLinks(ctx context.Context, trackID, after int64, limit
 	out := make([]TrackAssetLink, 0)
 	for rows.Next() {
 		var v TrackAssetLink
-		if err = rows.Scan(&v.ID, &v.TrackID, &v.AssetID, &v.ArchiveReleaseLinkID, &v.ArchiveMemberID, &v.ContentVersionID, &v.StartFrame, &v.EndFrame, &v.ConfirmedAt, &v.EndedAt, &v.ObservationState); err != nil {
+		if err = rows.Scan(&v.ID, &v.TrackID, &v.AssetID, &v.ArchiveReleaseLinkID, &v.ArchiveMemberID, &v.ContentVersionID, &v.StartFrame, &v.EndFrame, &v.ConfirmedAt, &v.EndedAt, &v.ObservationState, &v.CUEGroupAnchorID); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -319,6 +324,51 @@ func (s *Store) EndTrackAsset(ctx context.Context, id int64) error {
 		return ErrReleaseConflict
 	}
 	return sql.ErrNoRows
+}
+
+// EndCUECompositeTrack 只解除明确指定的组首及完整物理组，保留其他关系和历史。
+func (s *Store) EndCUECompositeTrack(ctx context.Context, anchor int64) error {
+	if anchor <= 0 {
+		return ErrInvalidReleaseData
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var confirmation, number, track, archiveLink int64
+	err = tx.QueryRowContext(ctx, `SELECT c.confirmation_id,c.cue_track_number,l.track_id,l.archive_release_link_id
+ FROM cue_confirmation_track c JOIN track_asset_link l ON l.id=c.track_asset_link_id
+ WHERE c.track_asset_link_id=? AND c.physical_position=0`, anchor).Scan(&confirmation, &number, &track, &archiveLink)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrReleaseConflict
+	}
+	if err != nil {
+		return err
+	}
+	var count, valid int
+	err = tx.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(l.track_id=? AND l.archive_release_link_id=?),0)
+ FROM cue_confirmation_track c JOIN track_asset_link l ON l.id=c.track_asset_link_id
+ WHERE c.confirmation_id=? AND c.cue_track_number=?`, track, archiveLink, confirmation, number).Scan(&count, &valid)
+	if err != nil {
+		return err
+	}
+	if count < 2 || count != valid {
+		return ErrReleaseConflict
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE track_asset_link SET ended_at=coalesce(ended_at,?)
+ WHERE id IN (SELECT track_asset_link_id FROM cue_confirmation_track WHERE confirmation_id=? AND cue_track_number=?)`, associationStamp(), confirmation, number)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != int64(count) {
+		return ErrReleaseConflict
+	}
+	return tx.Commit()
 }
 
 func (s *Store) EndTrackRecording(ctx context.Context, id int64) error {

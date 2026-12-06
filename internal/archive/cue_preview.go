@@ -50,7 +50,7 @@ type CUETrackPreview struct {
 }
 
 // 仅接受一个真实物理区间，声明静音始终保留在收据中而不创建虚假资产。
-// 复合物理区间及纯静音需要独立的持久关系模型。
+// 复合关系使用下方组内物理区间核查。
 func cuePhysicalSpan(track CUETrackPreview) (cue.Span, bool) {
 	var physical cue.Span
 	var total int64
@@ -72,6 +72,28 @@ func cuePhysicalSpan(track CUETrackPreview) (cue.Span, bool) {
 		}
 	}
 	return physical, found && total == track.Samples && flac.SinglePhysicalSilenceSupported(track.Spans)
+}
+
+// 物理区间按输出顺序保留；声明静音不创建 AudioAsset。
+func cuePhysicalSpans(track CUETrackPreview, sources, maxPhysical int) ([]cue.Span, bool) {
+	if span, ok := cuePhysicalSpan(track); ok {
+		if span.Source >= sources || maxPhysical < 1 {
+			return nil, false
+		}
+		return []cue.Span{span}, true
+	}
+	if !flac.CompositeSpansSupported(track.Spans, sources) {
+		return nil, false
+	}
+	var physical []cue.Span
+	var total int64
+	for _, span := range track.Spans {
+		total += span.End - span.Start
+		if span.Source >= 0 {
+			physical = append(physical, span)
+		}
+	}
+	return physical, len(physical) <= maxPhysical && total == track.Samples
 }
 
 type CUEAudioEvidence struct {
@@ -214,7 +236,7 @@ func previewObservationToken(x verifySource) any {
 }
 
 // PreviewCUE 只读已登记源与 CUE，返回可重新计算的证据令牌，不创建任何资产或关系。
-// 同目录明确绑定多 FILE；一个物理区间与有限声明静音可确认，多个物理区间仍保留证据。
+// 同目录明确绑定多 FILE；一个或多个有限物理区间及声明静音可确认。
 func (s *Store) PreviewCUE(ctx context.Context, req CUEPreviewRequest) (CUEPreview, error) {
 	if err := ctx.Err(); err != nil {
 		return CUEPreview{}, err
@@ -306,12 +328,12 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply fun
 	}
 	for _, track := range plan.Tracks {
 		p := CUETrackPreview{Number: track.Number, Spans: track.Spans, Samples: track.Samples}
-		_, physical := cuePhysicalSpan(p)
+		_, physical := cuePhysicalSpans(p, len(sources), s.virtualConfig.MaxHandles)
 		switch {
 		case track.Number == 0:
 			p.Reason = "HTOA 保留为独立证据，暂不自动录入正式曲目"
 		case !physical:
-			p.Reason = "复合或声明静音区间暂不支持持久确认"
+			p.Reason = "区间或来源数量超出当前确认范围"
 		default:
 			p.Confirmable = true
 		}

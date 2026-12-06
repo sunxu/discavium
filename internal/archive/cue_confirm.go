@@ -70,7 +70,8 @@ type ReviewedCUE struct {
 }
 type CUEConfirmedTrack struct {
 	CUETrackMapping
-	LinkID int64 `json:"track_asset_link_id"`
+	LinkID            int64   `json:"track_asset_link_id"`
+	AdditionalLinkIDs []int64 `json:"additional_track_asset_link_ids,omitempty"`
 }
 type CUEConfirmationReceipt struct {
 	RequestKey           string              `json:"request_key"`
@@ -137,6 +138,9 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 		if p.Token != input.Token || p.Target == nil {
 			return ErrReleaseConflict
 		}
+		if err := s.preflightCUEConfirmation(ctx, p, input.Mappings, audio); err != nil {
+			return err
+		}
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
@@ -181,27 +185,31 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 			if track == nil || !track.Confirmable {
 				return ErrReleaseConflict
 			}
-			span, ok := cuePhysicalSpan(*track)
-			if !ok || span.Source >= len(audio) {
+			spans, ok := cuePhysicalSpans(*track, len(audio), s.virtualConfig.MaxHandles)
+			if !ok {
 				return ErrReleaseConflict
 			}
-			binding := input.Preview.audioBindings()[span.Source]
-			// 同一归属下同版本重叠区间不能再关联另一曲目；不自动解除历史。
-			var conflict bool
-			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id
+			var ids []int64
+			for _, span := range spans {
+				binding := input.Preview.audioBindings()[span.Source]
+				// 包括同事务已写入的区间，不允许任何活动重叠。
+				var conflict bool
+				err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id
  WHERE l.archive_release_link_id=? AND l.ended_at IS NULL AND a.content_version_id=? AND a.start_frame<? AND a.end_frame>?)`,
-				link, binding.VersionID, span.End, span.Start).Scan(&conflict)
-			if err != nil {
-				return err
+					link, binding.VersionID, span.End, span.Start).Scan(&conflict)
+				if err != nil {
+					return err
+				}
+				if conflict {
+					return ErrReleaseConflict
+				}
+				id, err := confirmTrackAssetRangeTx(ctx, tx, mapping.TrackID, link, binding.MemberID, binding.VersionID, &assetSampleRange{span.Start, span.End})
+				if err != nil {
+					return err
+				}
+				ids = append(ids, id)
 			}
-			if conflict {
-				return ErrReleaseConflict
-			}
-			id, err := confirmTrackAssetRangeTx(ctx, tx, mapping.TrackID, link, binding.MemberID, binding.VersionID, &assetSampleRange{span.Start, span.End})
-			if err != nil {
-				return err
-			}
-			receipt.Mappings = append(receipt.Mappings, CUEConfirmedTrack{mapping, id})
+			receipt.Mappings = append(receipt.Mappings, CUEConfirmedTrack{CUETrackMapping: mapping, LinkID: ids[0], AdditionalLinkIDs: append([]int64(nil), ids[1:]...)})
 		}
 		raw, err := json.Marshal(receipt)
 		if err != nil {
@@ -219,8 +227,15 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 			return err
 		}
 		for _, m := range receipt.Mappings {
-			if _, err = tx.ExecContext(ctx, "INSERT INTO cue_confirmation_track(track_asset_link_id,confirmation_id,cue_track_number) VALUES(?,?,?)", m.LinkID, id, m.Number); err != nil {
-				return err
+			for position, linkID := range append([]int64{m.LinkID}, m.AdditionalLinkIDs...) {
+				if _, err = tx.ExecContext(ctx, "INSERT INTO cue_confirmation_track(track_asset_link_id,confirmation_id,cue_track_number,physical_position) VALUES(?,?,?,?)", linkID, id, m.Number, position); err != nil {
+					return err
+				}
+			}
+			if len(m.AdditionalLinkIDs) > 0 {
+				if _, err := readVirtualCompositeEvidence(ctx, tx, m.TrackID, m.LinkID); err != nil {
+					return err
+				}
 			}
 		}
 		// 小型 CUE 再读原字节摘要，音频已在同一持有句柄中逐帧核查。
