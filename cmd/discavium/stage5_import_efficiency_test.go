@@ -44,7 +44,7 @@ func TestStage5ImportEfficiency(t *testing.T) {
 				Value: musicbrainz.Release{
 					ID: "11111111-1111-4111-8111-111111111111", Title: "Browser Import Fixture", Date: &date,
 					LabelInfo: []musicbrainz.LabelInfo{{CatalogNumber: &catalog, Label: &musicbrainz.Label{ID: "44444444-4444-4444-8444-444444444444", Name: label}}},
-					Media: []musicbrainz.Medium{medium},
+					Media:     []musicbrainz.Medium{medium},
 				},
 			}}
 			mux := http.NewServeMux()
