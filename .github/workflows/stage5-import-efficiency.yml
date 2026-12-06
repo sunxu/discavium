@@ -50,5 +50,4 @@ jobs:
           done
           npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
           node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium
-          (cd current && NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" DISCAVIUM_STAGE5_OLD_BINARY="$RUNNER_TEMP/discavium-previous" go test -mod=readonly -count=1 -v -timeout 5m ./cmd/discavium -run '^TestStage5ImportEfficiency
-)
+          (cd current && NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" DISCAVIUM_STAGE5_OLD_BINARY="$RUNNER_TEMP/discavium-previous" go test -mod=readonly -count=1 -v -timeout 5m ./cmd/discavium -run '^TestStage5ImportEfficiency$')
