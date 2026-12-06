@@ -40,6 +40,7 @@ type virtualTrackPlan struct {
 	detail   VersionDetail
 	metadata EffectiveMetadata
 	cover    CoverView
+	cue      *virtualCUEEvidence
 }
 
 // 先完整核对有效人工关联，再核对当前固定版本。即使另一候选离线，
@@ -54,7 +55,7 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 	if _, err := readReleaseTrack(ctx, tx, trackID); err != nil {
 		return p, err
 	}
-	const links = `SELECT l.id,l.asset_id,a.content_version_id,a.start_frame,a.end_frame
+	const links = `SELECT l.id,l.asset_id,a.content_version_id,a.start_frame,a.end_frame,EXISTS(SELECT 1 FROM cue_confirmation_track c WHERE c.track_asset_link_id=l.id)
  FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id
  JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
  JOIN archive_member m ON m.id=l.archive_member_id
@@ -68,10 +69,11 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 		return p, err
 	}
 	var start, end int64
+	var hasCUE bool
 	count := 0
 	for rows.Next() {
 		count++
-		if err = rows.Scan(&p.ref.LinkID, &p.ref.AssetID, &p.ref.VersionID, &start, &end); err != nil {
+		if err = rows.Scan(&p.ref.LinkID, &p.ref.AssetID, &p.ref.VersionID, &start, &end, &hasCUE); err != nil {
 			rows.Close()
 			return p, err
 		}
@@ -91,7 +93,7 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 	if err != nil {
 		return p, err
 	}
-	if p.detail.Format != "flac" || p.detail.ParseState != "metadata_parsed" || p.detail.Metadata == nil || start != 0 || end <= 0 || uint64(end) != p.detail.Metadata.TotalSamples {
+	if p.detail.Format != "flac" || p.detail.ParseState != "metadata_parsed" || p.detail.Metadata == nil || start < 0 || end <= start || uint64(end) > p.detail.Metadata.TotalSamples {
 		return p, errVirtualInvalidRange
 	}
 	var conflict bool
@@ -136,6 +138,18 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 	}
 	if p.observed.version != p.ref.VersionID || p.observed.size != p.detail.Size {
 		return p, ErrReleaseConflict
+	}
+	if hasCUE {
+		p.cue, err = readVirtualCUEEvidence(ctx, tx, p, start, end)
+		if err != nil {
+			return p, err
+		}
+		if p.cue == nil {
+			return p, ErrReleaseConflict
+		}
+	}
+	if p.cue == nil && (start != 0 || uint64(end) != p.detail.Metadata.TotalSamples) {
+		return p, errVirtualInvalidRange
 	}
 	p.metadata, err = readEffectiveMetadataWithParents(ctx, tx, "track", trackID, parents)
 	if err != nil {
@@ -182,13 +196,19 @@ func (s *Store) loadVirtualCover(ctx context.Context, img *CoverImage) (*flac.Fr
 type VirtualTrack struct {
 	ref         VirtualTrackSource
 	observation *verifiedObservation
-	view        *flac.View
+	view        virtualReader
 	size        int64
 	headerSize  int64
 	mu          sync.RWMutex
 	closed      bool
 	failed      atomic.Bool
 	release     func()
+}
+
+type virtualReader interface {
+	io.ReaderAt
+	Size() int64
+	HeaderSize() int64
 }
 
 func (v *VirtualTrack) Source() VirtualTrackSource { return v.ref }
@@ -258,6 +278,24 @@ func (s *Store) OpenVirtualTrack(ctx context.Context, trackID int64) (*VirtualTr
 	p, err := s.virtualPlan(ctx, trackID)
 	if err != nil {
 		return nil, err
+	}
+	if p.cue != nil {
+		resources := newVirtualResources(s.virtualConfig)
+		a, err := s.prepareVirtualAttributeWithResources(ctx, p, resources)
+		if err != nil {
+			return nil, err
+		}
+		comments, err := virtualComments(p.metadata)
+		if err != nil {
+			return nil, err
+		}
+		hash, err := metadataHash(*p.detail.Metadata)
+		if err != nil {
+			return nil, err
+		}
+		entry := frozenVirtualTrack{file: VirtualFile{TrackID: trackID, Source: p.ref, Size: a.Layout.Size, HeaderSize: a.Layout.HeaderSize, Dependency: a.Dependency}, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue}
+		v := &VirtualSnapshot{store: s, resources: resources, entries: map[string]frozenVirtualTrack{"": entry}}
+		return v.Open(ctx, "")
 	}
 	comments, err := virtualComments(p.metadata)
 	if err != nil {
