@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"os"
 	"os/exec"
@@ -81,9 +84,14 @@ func testRealCUEMount(t *testing.T, silence, composite, htoa bool) {
 	}
 	samples, split := 13230, 7*588
 	const hidden = 6*44100 + 588
+	player := htoa && os.Getenv("DISCAVIUM_TEST_WINDOWS_PLAYER_SCRIPT") != ""
 	if htoa {
 		samples += hidden
 		split += hidden
+	}
+	if player {
+		samples += 6 * 44100
+		split += 3 * 44100
 	}
 	pcm := make([]byte, samples*4)
 	for j := 0; j < samples; j++ {
@@ -127,6 +135,9 @@ func testRealCUEMount(t *testing.T, silence, composite, htoa bool) {
 	}
 	if htoa {
 		cueText = "REM 中文专辑\r\nFILE \"album.flac\" WAVE\r\nTRACK 01 AUDIO\r\nINDEX 00 00:00:00\r\nINDEX 01 00:06:01\r\nTRACK 02 AUDIO\r\nINDEX 01 00:06:08\r\n"
+	}
+	if player {
+		cueText = "REM 中文专辑\r\nFILE \"album.flac\" WAVE\r\nTRACK 01 AUDIO\r\nINDEX 00 00:00:00\r\nINDEX 01 00:06:01\r\nTRACK 02 AUDIO\r\nINDEX 01 00:09:08\r\n"
 	}
 	for _, r := range utf16.Encode([]rune(cueText)) {
 		cueData = binary.LittleEndian.AppendUint16(cueData, r)
@@ -180,6 +191,16 @@ func testRealCUEMount(t *testing.T, silence, composite, htoa bool) {
 	disc, err := store.CreateDisc(ctx, archive.Disc{ReleaseID: release.ID})
 	must(err)
 	req.TargetDiscID = disc.ID
+	coverPath := filepath.Join(temp, "cover.png")
+	if player {
+		img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+		img.Set(3, 4, color.RGBA{R: 123, G: 45, B: 67, A: 255})
+		var buf bytes.Buffer
+		must(png.Encode(&buf, img))
+		must(os.WriteFile(coverPath, buf.Bytes(), 0600))
+		_, err := store.UploadCover(ctx, "release", release.ID, buf.Bytes())
+		must(err)
+	}
 	var mappings []archive.CUETrackMapping
 	wantPCM := make(map[int64][]byte)
 	for _, n := range []int64{1, 2} {
@@ -298,6 +319,20 @@ func testRealCUEMount(t *testing.T, silence, composite, htoa bool) {
 			h.Close()
 			t.Fatal("实挂分轨可写")
 		}
+	}
+	if player {
+		runPlayer := func(mode, title string) {
+			cmd := exec.CommandContext(ctx, "python", os.Getenv("DISCAVIUM_TEST_WINDOWS_PLAYER_SCRIPT"), point, temp, coverPath, mode, title)
+			out, err := cmd.CombinedOutput()
+			t.Log(string(out))
+			must(err)
+		}
+		runPlayer("initial", release.Title)
+		release.Title = "CUE 实挂更新"
+		must(store.UpdateRelease(ctx, release))
+		manager.MarkDirty()
+		must(manager.Refresh(ctx))
+		runPlayer("refresh", release.Title)
 	}
 	if htoa && hiddenFiles != 1 || !htoa && hiddenFiles != 0 {
 		t.Fatal("00轨数量不符", hiddenFiles)

@@ -1,0 +1,41 @@
+name: Windows actual FFplay CUE mount
+on:
+  push:
+    branches: [experiment/v030-windows-ffplay]
+permissions:
+  contents: read
+jobs:
+  player:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_MOUNT: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Fixed WinFsp and FLAC tools
+        shell: powershell
+        run: ./scripts/ci-windows-tools.ps1
+      - name: Actual player tools and mounted files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Get-Command ffplay, ffprobe, ffmpeg, python, flac
+          ffplay -version
+          ffprobe -version
+          python --version
+          $env:PYTHONUTF8='1'
+          $env:DISCAVIUM_TEST_WINDOWS_PLAYER_SCRIPT=Join-Path $PWD 'scripts/experiment-v030-windows-player.py'
+          if (gofmt -l internal/virtualmount/cue_platform_acceptance_test.go) { throw 'gofmt failed' }
+          go test -mod=readonly -count=1 -v -timeout 8m ./internal/virtualmount -run '^TestRealCUEMountAcceptance$/^htoa$' | Tee-Object -FilePath "$env:RUNNER_TEMP/player.log"
+          if ($LASTEXITCODE -ne 0) { throw "player test failed: $LASTEXITCODE" }
+          foreach ($marker in @('CUE_WINDOWS_FFPLAY_PASS','CUE_WINDOWS_FFPLAY_REFRESH_PASS','CUE_HTOA_REAL_MOUNT_PASS')) {
+            if (!(Select-String -Path "$env:RUNNER_TEMP/player.log" -SimpleMatch $marker)) { throw "missing $marker" }
+          }
