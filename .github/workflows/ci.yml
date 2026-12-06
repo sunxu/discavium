@@ -355,7 +355,36 @@ jobs:
         if: runner.os != 'macOS'
         env:
           DISCAVIUM_TEST_MOUNT: '1'
-        run: go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestRealMountAcceptance$'
+        run: go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestReal(CUE)?MountAcceptance
+
+      - name: C3 真实挂载容量有限回归（32首）
+        if: runner.os != 'macOS'
+        env:
+          DISCAVIUM_TEST_REAL_CAPACITY: smoke
+        run: go test -mod=readonly -count=1 -v -timeout 5m ./cmd/discavium -run '^TestRealMountCapacity$'
+
+      - name: 原生候选包与隔离运行验证
+        run: |
+          set -euxo pipefail
+          node scripts/package-candidate.cjs ./discavium.exe "$RUNNER_TEMP/discavium-candidate"
+          echo "candidate_name=discavium-candidate-$(go env GOOS)-$(go env GOARCH)-$GITHUB_SHA" >> "$GITHUB_ENV"
+      - name: 扫描实际原生二进制的已知 Go 漏洞
+        run: |
+          set -euxo pipefail
+          test "$(go env GOVERSION)" = "go1.26.11"
+          # 固定独立审计工具版本，不加入产品模块依赖；有漏洞或扫描失败均不交付。
+          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -mode=binary ./discavium.exe
+          git diff --exit-code -- go.mod go.sum
+          echo "DELIVERY_GO_VULN_SCAN_PASS $(go env GOOS) $(go env GOARCH) $(go env GOVERSION)"
+      - name: 保存手动交付候选产物（不发布 Release）
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.candidate_name }}
+          path: ${{ runner.temp }}/discavium-candidate/
+          if-no-files-found: error
+          retention-days: 7
+
 
       - name: C3 真实挂载容量有限回归（32首）
         if: runner.os != 'macOS'
