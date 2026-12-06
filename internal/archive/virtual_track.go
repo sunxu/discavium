@@ -194,15 +194,16 @@ func (s *Store) loadVirtualCover(ctx context.Context, img *CoverImage) (*flac.Fr
 // VirtualTrack 持有只读现场句柄及不可变输出。读取不查询数据库；后续管理编辑
 // 不改变已经构造的输出，源实际变化则明确失败。调用者必须 Close。
 type VirtualTrack struct {
-	ref         VirtualTrackSource
-	observation *verifiedObservation
-	view        virtualReader
-	size        int64
-	headerSize  int64
-	mu          sync.RWMutex
-	closed      bool
-	failed      atomic.Bool
-	release     func()
+	ref                    VirtualTrackSource
+	observation            *verifiedObservation
+	additionalObservations []*verifiedObservation
+	view                   virtualReader
+	size                   int64
+	headerSize             int64
+	mu                     sync.RWMutex
+	closed                 bool
+	failed                 atomic.Bool
+	release                func()
 }
 
 type virtualReader interface {
@@ -231,6 +232,19 @@ func virtualObservationStable(v *verifiedObservation) bool {
 	return err == nil && current.IsDir() && os.SameFile(held, current)
 }
 
+// observationsStable 检查全部冻结来源；不检查可变的管理标签或自动替换位置。
+func (v *VirtualTrack) observationsStable() bool {
+	if v.observation == nil || !virtualObservationStable(v.observation) {
+		return false
+	}
+	for _, source := range v.additionalObservations {
+		if source == nil || !virtualObservationStable(source) {
+			return false
+		}
+	}
+	return true
+}
+
 func (v *VirtualTrack) ReadAt(p []byte, off int64) (int, error) {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
@@ -240,17 +254,20 @@ func (v *VirtualTrack) ReadAt(p []byte, off int64) (int, error) {
 	if off < 0 {
 		return 0, ErrInvalidReleaseData
 	}
-	if v.failed.Load() || !virtualObservationStable(v.observation) {
+	if v.failed.Load() || !v.observationsStable() {
 		v.failed.Store(true)
+		clear(p)
 		return 0, ErrReleaseConflict
 	}
 	n, err := v.view.ReadAt(p, off)
-	if !virtualObservationStable(v.observation) || v.failed.Load() {
+	if !v.observationsStable() || v.failed.Load() {
 		v.failed.Store(true)
+		clear(p)
 		return 0, ErrReleaseConflict
 	}
 	if err != nil && err != io.EOF {
 		v.failed.Store(true)
+		clear(p)
 		return 0, err
 	}
 	return n, err
@@ -262,6 +279,10 @@ func (v *VirtualTrack) Close() error {
 	if !v.closed {
 		v.closed = true
 		v.observation.close()
+		for _, source := range v.additionalObservations {
+			source.close()
+		}
+		v.additionalObservations = nil
 		v.observation, v.view = nil, nil
 		if v.release != nil {
 			v.release()
