@@ -29,22 +29,7 @@ func DecodeText(raw []byte, requested Encoding) (string, Encoding, error) {
 	if len(raw) == 0 || len(raw) > maxBytes {
 		return "", "", ErrEncoding
 	}
-	detected := EncodingAuto
-	for _, b := range []struct {
-		mark []byte
-		name Encoding
-	}{
-		{[]byte{0xff, 0xfe, 0, 0}, EncodingUTF32LE},
-		{[]byte{0, 0, 0xfe, 0xff}, EncodingUTF32BE},
-		{[]byte{0xef, 0xbb, 0xbf}, EncodingUTF8},
-		{[]byte{0xff, 0xfe}, EncodingUTF16LE},
-		{[]byte{0xfe, 0xff}, EncodingUTF16BE},
-	} {
-		if bytes.HasPrefix(raw, b.mark) {
-			detected, raw = b.name, raw[len(b.mark):]
-			break
-		}
-	}
+	detected, raw := cueBOM(raw)
 	if detected != EncodingAuto && requested != EncodingAuto && requested != detected {
 		return "", "", ErrEncoding
 	}
@@ -113,10 +98,36 @@ func DecodeText(raw []byte, requested Encoding) (string, Encoding, error) {
 			}
 		}
 	default:
-		return "", "", ErrEncoding
+		decoded, err := decodeLegacy(raw, actual)
+		if err != nil {
+			return "", "", err
+		}
+		for _, r := range decoded {
+			if !appendRune(r) {
+				return "", "", ErrEncoding
+			}
+		}
 	}
 	if out.Len() == 0 {
 		return "", "", ErrEncoding
 	}
 	return out.String(), actual, nil
+}
+
+func cueBOM(raw []byte) (Encoding, []byte) {
+	for _, b := range []struct {
+		mark []byte
+		name Encoding
+	}{
+		{[]byte{0xff, 0xfe, 0, 0}, EncodingUTF32LE},
+		{[]byte{0, 0, 0xfe, 0xff}, EncodingUTF32BE},
+		{[]byte{0xef, 0xbb, 0xbf}, EncodingUTF8},
+		{[]byte{0xff, 0xfe}, EncodingUTF16LE},
+		{[]byte{0xfe, 0xff}, EncodingUTF16BE},
+	} {
+		if bytes.HasPrefix(raw, b.mark) {
+			return b.name, raw[len(b.mark):]
+		}
+	}
+	return EncodingAuto, raw
 }

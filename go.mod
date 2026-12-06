@@ -4,6 +4,7 @@ go 1.26.11
 
 require (
 	github.com/hanwen/go-fuse/v3 v3.0.0-20261123082201-3bfb9cc9eb57
+	golang.org/x/text v0.44.0
 	modernc.org/sqlite v1.39.1
 )
 
