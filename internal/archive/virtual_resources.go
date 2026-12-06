@@ -22,6 +22,9 @@ type VirtualResourceStats struct {
 	HeaderBytes   int64 `json:"header_bytes"`
 	ImageCount    int   `json:"image_count"`
 	ImageBytes    int64 `json:"image_bytes"`
+	IndexCount int `json:"index_count"`
+	IndexBytes int64 `json:"index_bytes"`
+	IndexReservedBytes int64 `json:"index_reserved_bytes"`
 }
 
 type cachedVirtualCover struct {
@@ -35,6 +38,8 @@ type virtualResources struct {
 	mu          sync.Mutex
 	builders    chan struct{}
 	images      map[int64]*cachedVirtualCover
+	indexes map[virtualFrameIndexKey]*cachedVirtualFrameIndex
+	indexBytes,indexReserved int64
 	imageBytes  int64
 	headerBytes int64
 	active      int
@@ -45,13 +50,13 @@ type virtualResources struct {
 }
 
 func newVirtualResources(config VirtualConfig) *virtualResources {
-	return &virtualResources{builders: make(chan struct{}, config.Builders), images: make(map[int64]*cachedVirtualCover), maxImages: int64(config.ImageMiB) << 20, maxHeaders: int64(config.HeaderMiB) << 20, maxHandles: config.MaxHandles}
+	return &virtualResources{builders: make(chan struct{}, config.Builders), images: make(map[int64]*cachedVirtualCover), indexes: make(map[virtualFrameIndexKey]*cachedVirtualFrameIndex), maxImages: int64(config.ImageMiB) << 20, maxHeaders: int64(config.HeaderMiB) << 20, maxHandles: config.MaxHandles}
 }
 
 func (v *virtualResources) stats() VirtualResourceStats {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return VirtualResourceStats{ActiveHandles: v.active, HeaderBytes: v.headerBytes, ImageCount: len(v.images), ImageBytes: v.imageBytes}
+	return VirtualResourceStats{ActiveHandles: v.active, HeaderBytes: v.headerBytes, ImageCount: len(v.images), ImageBytes: v.imageBytes, IndexCount: len(v.indexes), IndexBytes: v.indexBytes, IndexReservedBytes: v.indexReserved}
 }
 
 func (v *virtualResources) evictIdle(need int64) bool {
@@ -83,7 +88,12 @@ func (v *virtualResources) reserve(ctx context.Context, s *Store, entry frozenVi
 	if entry.cover != nil {
 		header -= entry.cover.ByteLength
 	}
-	if header <= 0 || v.active >= v.maxHandles || header > v.maxHeaders-v.headerBytes {
+	if header <= 0 || v.active >= v.maxHandles {
+		return nil, nil, ErrVirtualResourceLimit
+	}
+	// 索引与布局共享原有头部预算；空闲索引可逐出，活跃引用不可。
+	for header > v.indexRoom() && v.evictIdleIndex() {}
+	if header > v.indexRoom() {
 		return nil, nil, ErrVirtualResourceLimit
 	}
 	var image *cachedVirtualCover

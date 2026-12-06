@@ -47,6 +47,28 @@ func exactFrameRead(src io.ReaderAt, p []byte, off int64) error {
 	return nil
 }
 
+// FrameIndexAlgorithmVersion 参与冻结内容版本索引键；改变索引语义时递增。
+const FrameIndexAlgorithmVersion = 1
+
+// FrameIndexBudgetHint 只读首个 STREAMINFO，估计合法帧数量的保留字节上界。
+// 实际构建仍由 BuildFrameIndex 完整核验；该提示不是内容验证证据。
+func FrameIndexBudgetHint(src io.ReaderAt,size int64)(int64,error){
+	if size<42{return 0,errors.New("FLAC 头部过短")}
+	var b [42]byte
+	if err:=exactFrameRead(src,b[:],0);err!=nil{return 0,err}
+	if string(b[:4])!="fLaC"||b[4]&127!=0||b[5]!=0||b[6]!=0||b[7]!=34{return 0,errors.New("无效 STREAMINFO")}
+	minBlock:=int64(binary.BigEndian.Uint16(b[8:10]))
+	maxBlock:=int64(binary.BigEndian.Uint16(b[10:12]))
+	v:=binary.BigEndian.Uint64(b[18:26])
+	format:=frameFormat{int(v>>44),int((v>>36)&31)+1}
+	total:=int64(v&0xfffffffff)
+	if minBlock<16||maxBlock<minBlock||maxBlock>maxFrameSamples||(v>>41)&7!=1||!supportedFrameFormat(format)||total<=0{return 0,errors.New("不支持的 STREAMINFO")}
+	count:=min(int64(maxIndexFrames),1+(total-1)/minBlock)
+	unit:=int64(unsafe.Sizeof(frameInfo{}))+8
+	fixed:=int64(unsafe.Sizeof(FrameIndex{}))+8
+	return fixed+count*unit,nil
+}
+
 // BuildFrameIndex 复用 Parse 的元数据及边界检查，逐帧校验容器、编号和 PCM。
 // budget 是保留索引逻辑字节上限；调用方还需为单帧解码工作区及构建并发预留资源。
 func BuildFrameIndex(ctx context.Context, src io.ReaderAt, size, budget int64) (*FrameIndex, error) {
