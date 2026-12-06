@@ -52,94 +52,122 @@ func TestCUEMultiplePhysicalFiles(t *testing.T) {
 	}
 	r, err := s.CreateRelease(ctx, Release{Title: "多 FILE"})
 	check(t, err)
-	d, err := s.CreateDisc(ctx, Disc{ReleaseID:r.ID})
+	d, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID})
 	check(t, err)
 	var mappings []CUETrackMapping
-	for _, n := range []int64{1,2} {
-		tr, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID:d.ID, Number:&n})
+	for _, n := range []int64{1, 2} {
+		tr, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &n})
 		check(t, err)
-		mappings=append(mappings,CUETrackMapping{int(n),tr.ID})
+		mappings = append(mappings, CUETrackMapping{int(n), tr.ID})
 	}
-	req:=CUEPreviewRequest{ArchiveID:g.ID,TargetDiscID:d.ID,CUE:bind["album.cue"],Audio:bind["A.flac"],AdditionalAudio:[]CUEBinding{bind["B.flac"]},Mode:cue.AppendGap}
-	p,err:=s.PreviewCUE(ctx,req)
-	check(t,err)
-	if len(p.Tracks)!=2 || p.Tracks[0].Confirmable || !p.Tracks[1].Confirmable || len(p.Tracks[0].Spans)!=2 || p.Tracks[0].Samples!=2352 || p.Tracks[1].Spans[0]!=(cue.Span{Source:1,Start:588,End:1764}) || len(p.AdditionalEvidence)!=1 || p.AdditionalEvidence[0].Path!="B.flac" {
-		t.Fatal("复合区间证据不符",p)
+	req := CUEPreviewRequest{ArchiveID: g.ID, TargetDiscID: d.ID, CUE: bind["album.cue"], Audio: bind["A.flac"], AdditionalAudio: []CUEBinding{bind["B.flac"]}, Mode: cue.AppendGap}
+	p, err := s.PreviewCUE(ctx, req)
+	check(t, err)
+	if len(p.Tracks) != 2 || p.Tracks[0].Confirmable || !p.Tracks[1].Confirmable || len(p.Tracks[0].Spans) != 2 || p.Tracks[0].Samples != 2352 || p.Tracks[1].Spans[0] != (cue.Span{Source: 1, Start: 588, End: 1764}) || len(p.AdditionalEvidence) != 1 || p.AdditionalEvidence[0].Path != "B.flac" {
+		t.Fatal("复合区间证据不符", p)
 	}
-	input:=ReviewedCUE{RequestKey:"multi-file-confirm-0001",Preview:req,Token:p.Token,Coverage:"partial",Mappings:mappings}
-	if _,err=s.ConfirmCUE(ctx,input);!errors.Is(err,ErrReleaseConflict){t.Fatal("复合区间不得冒充单源资产",err)}
+	input := ReviewedCUE{RequestKey: "multi-file-confirm-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: mappings}
+	if _, err = s.ConfirmCUE(ctx, input); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("复合区间不得冒充单源资产", err)
+	}
 	var count int
-	check(t,s.db.QueryRowContext(ctx,"SELECT count(*) FROM track_asset_link").Scan(&count))
-	if count!=0{t.Fatal("复合区间拒绝后发生写入")}
-	bad:=req
-	bad.AdditionalAudio=nil
-	if _,err=s.PreviewCUE(ctx,bad);err==nil{t.Fatal("缺少 FILE 未拒绝")}
-	bad.AdditionalAudio=[]CUEBinding{req.Audio}
-	if _,err=s.PreviewCUE(ctx,bad);err==nil{t.Fatal("重复 FILE 绑定未拒绝")}
-	bad.AdditionalAudio=[]CUEBinding{req.AdditionalAudio[0]}
-	bad.AdditionalAudio[0].VersionID++
-	if _,err=s.PreviewCUE(ctx,bad);!errors.Is(err,ErrReleaseConflict){t.Fatal("陈旧额外源未拒绝",err)}
-	req.Mode=cue.PrependGap
-	p,err=s.PreviewCUE(ctx,req)
-	check(t,err)
-	if !p.Tracks[0].Confirmable||!p.Tracks[1].Confirmable||p.Tracks[0].Spans[0]!=(cue.Span{Source:0,Start:0,End:1764})||p.Tracks[1].Spans[0]!=(cue.Span{Source:1,Start:0,End:1764}) {t.Fatal("前置策略不符",p)}
-	reversed:=req
-	reversed.Audio=req.AdditionalAudio[0]
-	reversed.AdditionalAudio=[]CUEBinding{req.Audio}
-	q,err:=s.PreviewCUE(ctx,reversed)
-	check(t,err)
-	if q.Token==p.Token||q.Tracks[0].Spans[0].Source!=1||q.Tracks[1].Spans[0].Source!=0{t.Fatal("FILE 顺序与绑定索引混淆",q)}
-	input.Preview,input.Token=req,p.Token
-	path:=filepath.Join(root,"B.flac")
-	st,err:=os.Stat(path)
-	check(t,err)
-	changed:=bytes.Clone(b)
-	changed[len(changed)-1]^=1
-	check(t,os.WriteFile(path,changed,0600))
-	check(t,os.Chtimes(path,st.ModTime(),st.ModTime()))
-	if _,err=s.ConfirmCUE(ctx,input);err==nil{t.Fatal("额外源实际帧变化未拒绝")}
-	check(t,os.WriteFile(path,b,0600))
-	check(t,os.Chtimes(path,st.ModTime(),st.ModTime()))
+	check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM track_asset_link").Scan(&count))
+	if count != 0 {
+		t.Fatal("复合区间拒绝后发生写入")
+	}
+	bad := req
+	bad.AdditionalAudio = nil
+	if _, err = s.PreviewCUE(ctx, bad); err == nil {
+		t.Fatal("缺少 FILE 未拒绝")
+	}
+	bad.AdditionalAudio = []CUEBinding{req.Audio}
+	if _, err = s.PreviewCUE(ctx, bad); err == nil {
+		t.Fatal("重复 FILE 绑定未拒绝")
+	}
+	bad.AdditionalAudio = []CUEBinding{req.AdditionalAudio[0]}
+	bad.AdditionalAudio[0].VersionID += 100000
+	if _, err = s.PreviewCUE(ctx, bad); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("陈旧额外源未拒绝", err)
+	}
+	req.Mode = cue.PrependGap
+	p, err = s.PreviewCUE(ctx, req)
+	check(t, err)
+	if !p.Tracks[0].Confirmable || !p.Tracks[1].Confirmable || p.Tracks[0].Spans[0] != (cue.Span{Source: 0, Start: 0, End: 1764}) || p.Tracks[1].Spans[0] != (cue.Span{Source: 1, Start: 0, End: 1764}) {
+		t.Fatal("前置策略不符", p)
+	}
+	reversed := req
+	reversed.Audio = req.AdditionalAudio[0]
+	reversed.AdditionalAudio = []CUEBinding{req.Audio}
+	q, err := s.PreviewCUE(ctx, reversed)
+	check(t, err)
+	if q.Token == p.Token || q.Tracks[0].Spans[0].Source != 1 || q.Tracks[1].Spans[0].Source != 0 {
+		t.Fatal("FILE 顺序与绑定索引混淆", q)
+	}
+	input.Preview, input.Token = req, p.Token
+	path := filepath.Join(root, "B.flac")
+	st, err := os.Stat(path)
+	check(t, err)
+	changed := bytes.Clone(b)
+	changed[len(changed)-1] ^= 1
+	check(t, os.WriteFile(path, changed, 0600))
+	check(t, os.Chtimes(path, st.ModTime(), st.ModTime()))
+	if _, err = s.ConfirmCUE(ctx, input); err == nil {
+		t.Fatal("额外源实际帧变化未拒绝")
+	}
+	check(t, os.WriteFile(path, b, 0600))
+	check(t, os.Chtimes(path, st.ModTime(), st.ModTime()))
 	// 重新扫描/预览由当前实际观察决定，不猜测旧令牌仍有效。
-	_,err=s.Scan(ctx,root,false)
-	check(t,err)
-	p,err=s.PreviewCUE(ctx,req)
-	check(t,err)
-	input.Token=p.Token
-	out,err:=s.ConfirmCUE(ctx,input)
-	check(t,err)
-	retry,err:=s.ConfirmCUE(ctx,input)
-	check(t,err)
-	if !reflect.DeepEqual(out,retry){t.Fatal("幂等收据不一致")}
-	for i,m:=range out.Mappings{
-		var version,start,end int64
-		check(t,s.db.QueryRowContext(ctx,"SELECT a.content_version_id,a.start_frame,a.end_frame FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id WHERE l.id=?",m.LinkID).Scan(&version,&start,&end))
-		if version!=req.audioBindings()[i].VersionID||start!=0||end!=1764{t.Fatal("物理资产版本/区间不符",version,start,end)}
+	_, err = s.Scan(ctx, root, false)
+	check(t, err)
+	p, err = s.PreviewCUE(ctx, req)
+	check(t, err)
+	input.Token = p.Token
+	out, err := s.ConfirmCUE(ctx, input)
+	check(t, err)
+	retry, err := s.ConfirmCUE(ctx, input)
+	check(t, err)
+	if !reflect.DeepEqual(out, retry) {
+		t.Fatal("幂等收据不一致")
 	}
-	check(t,s.Close())
-	s,err=Open(ctx,data)
-	check(t,err)
+	for i, m := range out.Mappings {
+		var version, start, end int64
+		check(t, s.db.QueryRowContext(ctx, "SELECT a.content_version_id,a.start_frame,a.end_frame FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id WHERE l.id=?", m.LinkID).Scan(&version, &start, &end))
+		if version != req.audioBindings()[i].VersionID || start != 0 || end != 1764 {
+			t.Fatal("物理资产版本/区间不符", version, start, end)
+		}
+	}
+	check(t, s.Close())
+	s, err = Open(ctx, data)
+	check(t, err)
 	defer s.Close()
-	retry,err=s.ConfirmCUE(ctx,input)
-	check(t,err)
-	if !reflect.DeepEqual(out,retry){t.Fatal("重启幂等不符")}
-	snap,err:=s.PrepareVirtualSnapshot(ctx,[]int64{r.ID})
-	check(t,err)
-	if snap.Stats().Ready!=2||snap.ResourceStats().IndexCount!=2{t.Fatal(snap.Stats(),snap.ResourceStats(),snap.Issues())}
-	for _,f:=range snap.Files(){
-		v,err:=snap.Open(ctx,f.Path)
-		check(t,err)
-		got,err:=io.ReadAll(io.NewSectionReader(v,0,v.Size()))
-		check(t,v.Close())
-		check(t,err)
-		idx,err:=flac.BuildFrameIndex(ctx,bytes.NewReader(got),int64(len(got)),1<<20)
-		check(t,err)
-		if idx.TotalSamples()!=1764{t.Fatal("虚拟采样数不符")}
+	retry, err = s.ConfirmCUE(ctx, input)
+	check(t, err)
+	if !reflect.DeepEqual(out, retry) {
+		t.Fatal("重启幂等不符")
 	}
-	for name,want:=range original{
-		got,err:=os.ReadFile(filepath.Join(root,name))
-		check(t,err)
-		if !bytes.Equal(want,got){t.Fatal("原件被修改",name)}
+	snap, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	check(t, err)
+	if snap.Stats().Ready != 2 || snap.ResourceStats().IndexCount != 2 {
+		t.Fatal(snap.Stats(), snap.ResourceStats(), snap.Issues())
+	}
+	for _, f := range snap.Files() {
+		v, err := snap.Open(ctx, f.Path)
+		check(t, err)
+		got, err := io.ReadAll(io.NewSectionReader(v, 0, v.Size()))
+		check(t, v.Close())
+		check(t, err)
+		idx, err := flac.BuildFrameIndex(ctx, bytes.NewReader(got), int64(len(got)), 1<<20)
+		check(t, err)
+		if idx.TotalSamples() != 1764 {
+			t.Fatal("虚拟采样数不符")
+		}
+	}
+	for name, want := range original {
+		got, err := os.ReadFile(filepath.Join(root, name))
+		check(t, err)
+		if !bytes.Equal(want, got) {
+			t.Fatal("原件被修改", name)
+		}
 	}
 	t.Log("CUE_MULTI_FILE_PHYSICAL_PASS files=2 tracks=2 composite_rejected=true binding_order=true stale_second_source=true idempotent=true restart=true snapshot=true source_unchanged=true")
 }

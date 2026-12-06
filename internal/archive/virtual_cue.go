@@ -59,8 +59,10 @@ func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan,
 	var mapped, spanFound bool
 	source := -1
 	bindings := req.audioBindings()
-	evidence := append([]CUEAudioEvidence{{q.AudioPath,q.FrameEvidenceSHA256}},q.AdditionalEvidence...)
-	if len(bindings)!=len(evidence) {return nil,ErrReleaseConflict}
+	evidence := append([]CUEAudioEvidence{{q.AudioPath, q.FrameEvidenceSHA256}}, q.AdditionalEvidence...)
+	if len(bindings) != len(evidence) {
+		return nil, ErrReleaseConflict
+	}
 	for _, m := range receipt.Mappings {
 		if m.LinkID == p.ref.LinkID && m.TrackID == p.ref.TrackID && m.Number == e.Number {
 			mapped = true
@@ -68,8 +70,8 @@ func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan,
 	}
 	for _, t := range q.Tracks {
 		if t.Number == e.Number && t.Confirmable && len(t.Spans) == 1 && t.Spans[0].Start == start && t.Spans[0].End == end && t.Samples == end-start {
-			source=t.Spans[0].Source
-			spanFound = source>=0 && source<len(bindings)
+			source = t.Spans[0].Source
+			spanFound = source >= 0 && source < len(bindings)
 		}
 	}
 	if !mapped || !spanFound || bindings[source].VersionID != p.ref.VersionID || bindings[source].LocationID != p.ref.LocationID || !validCUEDigest(evidence[source].FrameEvidenceSHA256) {
