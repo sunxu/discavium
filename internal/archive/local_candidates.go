@@ -236,8 +236,8 @@ func proposeLocalAdditions(ctx context.Context, tx *sql.Tx, preview ArchiveTagPr
 		raw := preview.Tracks[i].Track.Raw.Values[0]
 		title := row.SourceTitle.Values[0]
 		candidate.Additions = append(candidate.Additions, LocalTrackAddition{
-			TagSource: row.Source,
-			Track: ReleaseTrack{DiscID: discID, Number: row.Track, RawNumber: &raw, Title: &title},
+			TagSource:     row.Source,
+			Track:         ReleaseTrack{DiscID: discID, Number: row.Track, RawNumber: &raw, Title: &title},
 			DeclaredTotal: total,
 		})
 	}
