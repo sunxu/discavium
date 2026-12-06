@@ -100,7 +100,7 @@ with (root/"service.log").open("w+b") as log:
             # 关闭服务并重新打开同一数据库，验证真正进程重启后的持久投影。
             state=checked("/virtual-mount/unmount",{})
             assert state["state"]=="idle" and not list(point.iterdir()),state
-            proc.send_signal(signal.SIGTERM)
+            proc.send_signal(signal.SIGINT)
             assert proc.wait(15)==0
             proc=subprocess.Popen([str(binary),"-data-dir",str(data),"-port",str(port)],stdout=log,stderr=log)
             for _ in range(200):
@@ -139,7 +139,7 @@ with (root/"service.log").open("w+b") as log:
             if state["state"]!="idle":
                 state=checked("/virtual-mount/unmount",{})
             assert state["state"]=="idle" and not list(point.iterdir()),state
-            proc.send_signal(signal.SIGTERM)
-            proc.wait(15)
+            proc.send_signal(signal.SIGINT)
+            assert proc.wait(15)==0
             assert originals()==before
             print("CUE_HTTP_CLEANUP_PASS idle=true original_unchanged=true",flush=True)
