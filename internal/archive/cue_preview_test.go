@@ -21,7 +21,8 @@ func TestCUEPreviewAuthorizedSource(t *testing.T) {
 	}
 }
 
-func testCUEPreviewAuthorizedSource(t *testing.T, enc cue.Encoding) {
+func cueAuthorizedFixture(t *testing.T, enc cue.Encoding) (*Store, CUEPreviewRequest, string, string, []byte, []byte) {
+	t.Helper()
 	ctx := t.Context()
 	root, data := t.TempDir(), t.TempDir()
 	audio, err := hex.DecodeString("664c614380000022024c024c0000000000000ac442f0000006e400000000000000000000000000000000fff8701000024b1100000100ffffd197fff8701001024b7a00000200fffe6036fff8701002024bc700000300fffde2d3")
@@ -38,7 +39,7 @@ func testCUEPreviewAuthorizedSource(t *testing.T, enc cue.Encoding) {
 	check(t, os.WriteFile(filepath.Join(root, "A.cue"), cueData, 0600))
 	s, err := Open(ctx, data)
 	check(t, err)
-	defer s.Close()
+	t.Cleanup(func() { s.Close() })
 	_, err = s.Scan(ctx, root, false)
 	check(t, err)
 	files, err := s.List(ctx, 0, 100)
@@ -70,6 +71,12 @@ func testCUEPreviewAuthorizedSource(t *testing.T, enc cue.Encoding) {
 			req.Audio = b
 		}
 	}
+	return s, req, root, data, audio, cueData
+}
+
+func testCUEPreviewAuthorizedSource(t *testing.T, enc cue.Encoding) {
+	ctx := t.Context()
+	s, req, root, _, audio, cueData := cueAuthorizedFixture(t, enc)
 	p, err := s.PreviewCUE(ctx, req)
 	check(t, err)
 	if len(p.Token) != 64 || len(p.CUESHA256) != 64 || len(p.FrameEvidenceSHA256) != 64 || p.DecodedEncoding != enc || p.Rate != 44100 || len(p.Tracks) != 2 || !p.Tracks[0].Confirmable || !p.Tracks[1].Confirmable || p.Tracks[0].Samples != 588 || p.Tracks[1].Samples != 1176 || p.Tracks[1].Spans[0].Start != 588 || p.Tracks[1].Spans[0].End != 1764 {

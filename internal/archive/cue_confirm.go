@@ -1,0 +1,157 @@
+package archive
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"reflect"
+	"strings"
+)
+
+type CUETargetTrack struct {
+	Track ReleaseTrack `json:"track"`
+	ActiveLinks int `json:"active_links"`
+}
+
+type CUETarget struct {
+	Release Release `json:"release"`
+	Disc Disc `json:"disc"`
+	Tracks []CUETargetTrack `json:"tracks"`
+}
+
+// 目标结构和当前关联参与预览令牌，不按曲序自动确认。
+func readCUETarget(ctx context.Context, tx *sql.Tx, discID int64) (*CUETarget,error) {
+	d,err:=readDisc(ctx,tx,discID)
+	if err!=nil{return nil,err}
+	r,err:=readRelease(ctx,tx,d.ReleaseID)
+	if err!=nil{return nil,err}
+	rows,err:=tx.QueryContext(ctx,`SELECT t.id,t.disc_id,t.number,t.raw_number,t.title,
+ (SELECT count(*) FROM track_asset_link l WHERE l.track_id=t.id AND l.ended_at IS NULL)
+ FROM release_track t WHERE t.disc_id=? ORDER BY t.id LIMIT 100`,discID)
+	if err!=nil{return nil,err}
+	defer rows.Close()
+	out:=&CUETarget{Release:r,Disc:d}
+	for rows.Next(){
+		var v CUETargetTrack
+		if err:=rows.Scan(&v.Track.ID,&v.Track.DiscID,&v.Track.Number,&v.Track.RawNumber,&v.Track.Title,&v.ActiveLinks);err!=nil{return nil,err}
+		out.Tracks=append(out.Tracks,v)
+	}
+	if err:=rows.Err();err!=nil{return nil,err}
+	if len(out.Tracks)==0||len(out.Tracks)>99{return nil,ErrInvalidReleaseData}
+	return out,nil
+}
+
+type CUETrackMapping struct {
+	Number int `json:"number"`
+	TrackID int64 `json:"track_id"`
+}
+type ReviewedCUE struct {
+	RequestKey string `json:"request_key"`
+	Preview CUEPreviewRequest `json:"preview"`
+	Token string `json:"token"`
+	Coverage string `json:"coverage"`
+	Mappings []CUETrackMapping `json:"mappings"`
+}
+type CUEConfirmedTrack struct {
+	CUETrackMapping
+	LinkID int64 `json:"track_asset_link_id"`
+}
+type CUEConfirmationReceipt struct {
+	RequestKey string `json:"request_key"`
+	ArchiveReleaseLinkID int64 `json:"archive_release_link_id"`
+	Preview CUEPreview `json:"preview"`
+	Mappings []CUEConfirmedTrack `json:"mappings"`
+	Coverage string `json:"coverage"`
+	ConfirmedAt string `json:"confirmed_at"`
+}
+
+func readCUEReceipt(ctx context.Context, db metadataReader,key,digest string)(CUEConfirmationReceipt,bool,error){
+	var out CUEConfirmationReceipt
+	var saved,raw string
+	err:=db.QueryRowContext(ctx,"SELECT request_hash,receipt_json FROM cue_confirmation WHERE request_key=?",key).Scan(&saved,&raw)
+	if errors.Is(err,sql.ErrNoRows){return out,false,nil}
+	if err!=nil{return out,false,err}
+	if saved!=digest{return out,false,ErrReleaseConflict}
+	if err:=json.Unmarshal([]byte(raw),&out);err!=nil{return CUEConfirmationReceipt{},false,err}
+	return out,true,nil
+}
+
+// ConfirmCUE 仅接受明确选择的目标碟、曲目及最新令牌，单事务保存原关系和凭据。
+// 历史重试不重建已解除关联；不创建发行资料，不自动选择，不修改任何元数据。
+func(s *Store)ConfirmCUE(ctx context.Context,input ReviewedCUE)(CUEConfirmationReceipt,error){
+	var out CUEConfirmationReceipt
+	if len(input.RequestKey)<16||len(input.RequestKey)>128||strings.TrimSpace(input.RequestKey)!=input.RequestKey||len(input.Token)!=64||input.Preview.TargetDiscID<=0||len(input.Mappings)==0||len(input.Mappings)>99||(input.Coverage!="unknown"&&input.Coverage!="partial"){
+		// 首切片只确认部分/未知归属，避免把单份 CUE 推断为整发行。
+		return out,ErrInvalidReleaseData
+	}
+	seenN,seenT:=map[int]bool{},map[int64]bool{}
+	for _,m:=range input.Mappings{
+		if m.Number<1||m.Number>99||m.TrackID<=0||seenN[m.Number]||seenT[m.TrackID]{return out,ErrInvalidReleaseData}
+		seenN[m.Number],seenT[m.TrackID]=true,true
+	}
+	raw,err:=json.Marshal(input)
+	if err!=nil{return out,err}
+	digest:=sha256.Sum256(raw)
+	hash:=hex.EncodeToString(digest[:])
+	if old,ok,err:=readCUEReceipt(ctx,s.db,input.RequestKey,hash);err!=nil||ok{return old,err}
+	if err:=ctx.Err();err!=nil{return out,err}
+	select{
+	case s.prepareSlot<-struct{}{}:defer func(){<-s.prepareSlot}()
+	default:return out,ErrVirtualPreparationBusy
+	}
+	_,err=s.previewCUE(ctx,input.Preview,func(p CUEPreview,frozen cuePreviewSource,c,a *verifiedObservation)error{
+		if p.Token!=input.Token||p.Target==nil{return ErrReleaseConflict}
+		tx,err:=s.db.BeginTx(ctx,nil)
+		if err!=nil{return err}
+		defer tx.Rollback()
+		if old,ok,err:=readCUEReceipt(ctx,tx,input.RequestKey,hash);err!=nil{return err}else if ok{out=old;return tx.Commit()}
+		now,err:=readCUEPreviewSource(ctx,tx,input.Preview)
+		if err!=nil{return err}
+		if !reflect.DeepEqual(now,frozen)||!virtualObservationStable(c)||!virtualObservationStable(a){return ErrReleaseConflict}
+		link,err:=confirmArchiveReleaseTx(ctx,tx,input.Preview.ArchiveID,p.Target.Release.ID,input.Coverage)
+		if err!=nil{return err}
+		receipt:=CUEConfirmationReceipt{RequestKey:input.RequestKey,ArchiveReleaseLinkID:link,Preview:p,Coverage:input.Coverage,ConfirmedAt:associationStamp()}
+		for _,mapping:=range input.Mappings{
+			var target *CUETargetTrack
+			for i:=range p.Target.Tracks{if p.Target.Tracks[i].Track.ID==mapping.TrackID{target=&p.Target.Tracks[i];break}}
+			if target==nil||target.ActiveLinks!=0||target.Track.Number==nil||*target.Track.Number!=int64(mapping.Number){return ErrReleaseConflict}
+			var track *CUETrackPreview
+			for i:=range p.Tracks{if p.Tracks[i].Number==mapping.Number{track=&p.Tracks[i];break}}
+			if track==nil||!track.Confirmable||len(track.Spans)!=1||track.Spans[0].Source!=0{return ErrReleaseConflict}
+			span:=track.Spans[0]
+			// 同一归属下同版本重叠区间不能再关联另一曲目；不自动解除历史。
+			var conflict bool
+			err=tx.QueryRowContext(ctx,`SELECT EXISTS(SELECT 1 FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id
+ WHERE l.archive_release_link_id=? AND l.ended_at IS NULL AND a.content_version_id=? AND a.start_frame<? AND a.end_frame>?)`,
+				link,input.Preview.Audio.VersionID,span.End,span.Start).Scan(&conflict)
+			if err!=nil{return err}
+			if conflict{return ErrReleaseConflict}
+			id,err:=confirmTrackAssetRangeTx(ctx,tx,mapping.TrackID,link,input.Preview.Audio.MemberID,input.Preview.Audio.VersionID,&assetSampleRange{span.Start,span.End})
+			if err!=nil{return err}
+			receipt.Mappings=append(receipt.Mappings,CUEConfirmedTrack{mapping,id})
+		}
+		raw,err:=json.Marshal(receipt)
+		if err!=nil{return err}
+		if len(raw)>1<<20{return ErrInvalidReleaseData}
+		row,err:=tx.ExecContext(ctx,`INSERT INTO cue_confirmation(request_key,request_hash,archive_release_link_id,cue_version_id,audio_version_id,receipt_json,confirmed_at) VALUES(?,?,?,?,?,?,?)`,input.RequestKey,hash,link,input.Preview.CUE.VersionID,input.Preview.Audio.VersionID,string(raw),receipt.ConfirmedAt)
+		if err!=nil{return err}
+		id,err:=row.LastInsertId();if err!=nil{return err}
+		for _,m:=range receipt.Mappings{
+			if _,err=tx.ExecContext(ctx,"INSERT INTO cue_confirmation_track(track_asset_link_id,confirmation_id,cue_track_number) VALUES(?,?,?)",m.LinkID,id,m.Number);err!=nil{return err}
+		}
+		// 小型 CUE 再读原字节摘要，音频已在同一持有句柄中逐帧核查。
+		data,err:=io.ReadAll(io.NewSectionReader(c.file,0,frozen.cue.size))
+		if err!=nil{return err}
+		sum:=sha256.Sum256(data)
+		if int64(len(data))!=frozen.cue.size||hex.EncodeToString(sum[:])!=p.CUESHA256||!virtualObservationStable(c)||!virtualObservationStable(a){return ErrReleaseConflict}
+		if err=tx.Commit();err!=nil{return err}
+		out=receipt
+		return nil
+	})
+	if err!=nil{return CUEConfirmationReceipt{},err}
+	return out,nil
+}
