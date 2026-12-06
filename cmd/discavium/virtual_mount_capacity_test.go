@@ -346,8 +346,8 @@ func TestRealMountCapacity(t *testing.T) {
 		must(err)
 		firstBytes := read(list[0], false)
 		lastBytes := read(list[len(list)-1], false)
-		// 注入的SQLite错误应由管理错误映射为500，而不是发布半份曲库。
-		request("POST", mountAPI+"/refresh", struct{}{}, 500, nil)
+		// SQLite 约束冲突经既有管理错误映射为409，不发布半份曲库。
+		request("POST", mountAPI+"/refresh", struct{}{}, 409, nil)
 		v := getStatus()
 		if v.State != "mounted" || v.Published != published.Published || !v.Pending || v.FileCount != count {
 			t.Fatal("冷批次失败破坏旧发布", v)
