@@ -1,0 +1,169 @@
+name: One-time beta.2 frozen release
+on:
+  push:
+    branches: [release/beta2-once]
+    paths: [.github/workflows/publish-beta2-once.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: discavium-beta2-one-time-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'sunxu/discavium' && github.ref == 'refs/heads/release/beta2-once'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify frozen artifacts and publish approved pre-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          cat > release-notes.md <<'RELEASE_NOTES'
+          第三个公开预览版（非稳定正式版）。在 v0.2.0-beta.1 基础上修复实际音乐收藏整理中的操作障碍，降低已有发行版补齐及固定音频关联成本，继续保持原始音乐与附属文件不变。
+          
+          ## 本版功能
+          
+          - 建档确认及流程引导前移，保存后保留当前档案选择。
+          - 批量选择唯一明确的已解析 FLAC 来源，按成员限定文件版本查询，排除非 FLAC 附件；部分或未知覆盖需明确审核。
+          - 折叠重复来源审核及成员历史，预览后紧接本地发行候选；发行详情分组展示，MusicBrainz 无初始导入凭据时使用中性提示。
+          - 从已审核标签提出已有唯一碟内明确缺失轨位的补齐建议；主动批量选择明确匹配及缺失曲目，逐项可撤选。新增曲目、归属、固定音频关联及审核凭据整批原子提交，拒绝陈旧及冲突证据，保留既有资料、历史与安全重试机制。
+          - 不自动新增碟片、覆盖发行字段或认定整版完整，不改变原件及 Schema。
+          
+          ## 支持范围与下载
+          
+          | 平台 | 支持状态 | 挂载依赖 | 下载 |
+          | --- | --- | --- | --- |
+          | macOS ARM64 | 有限实际使用 | 兼容 FSKit 的 macFUSE，优先 APFS 挂载点 | [ZIP](https://github.com/sunxu/discavium/releases/download/v0.2.0-beta.2/discavium-darwin-arm64-v0.2.0-beta.2.zip) |
+          | Linux AMD64 | 工程预览 | FUSE3 | [ZIP](https://github.com/sunxu/discavium/releases/download/v0.2.0-beta.2/discavium-linux-amd64-v0.2.0-beta.2.zip) |
+          | Windows AMD64 | 工程预览 | WinFsp | [ZIP](https://github.com/sunxu/discavium/releases/download/v0.2.0-beta.2/discavium-windows-amd64-v0.2.0-beta.2.zip) |
+          
+          [SHA256SUMS.txt](https://github.com/sunxu/discavium/releases/download/v0.2.0-beta.2/SHA256SUMS.txt) · 驱动需自行安装并授权，不随包分发。
+          
+          ## 安装、升级与回退
+          
+          - 与 v0.2.0-beta.1 同为 Schema 31，无新增迁移；从 Schema 25 升级仍须独立恢复及验证。先校验 ZIP 摘要及包内 manifest.json，按[安装、升级与回退](https://github.com/sunxu/discavium/blob/v0.2.0-beta.2/docs/INSTALL_UPGRADE.md)操作。
+          - 升级前暂停管理写入、正常卸载、验证一致性备份，并在独立管理目录、端口及挂载点验收；回退保留旧程序和兼容的升级前独立恢复库，不覆盖运行库，不将旧程序直接用于已迁移的新库。管理库备份不替代原件备份。
+          - 未签名、公证，不自动更新、部署或切换本地实例；不要禁用系统安全机制。
+          
+          ## 构建与验收
+          
+          - 固定构建提交：[2a79f1e2986c7bc3309eb306e04e0306cb73e512](https://github.com/sunxu/discavium/commit/2a79f1e2986c7bc3309eb306e04e0306cb73e512)。
+          - [三平台完整冷构建 CI](https://github.com/sunxu/discavium/actions/runs/47630937901) 五 Job 通过，Go 1.26.11、CGO=0、内嵌 Web；三个原始候选 ZIP 独立核验，不重编译或重打包。
+          - 三平台补齐事务、陈旧证据拒绝、回滚、重试、历史及备份恢复专项通过；真实 Chromium 合成十轨场景保留一首、补齐九首、固定十条关系，取消零写入、原件不变。Linux/Windows 原生实挂及 32 轨容量 smoke 通过。
+          - macOS 本机独立测试库真实专辑完成保留一首、补齐九首、固定十条关系；十首虚拟文件实际挂载，FLAC 1.5.0 独立解码全部通过，Owner 确认原件完整性与正常卸载。见[现场验收记录](https://github.com/sunxu/discavium/pull/213)。未取得现场前后原始摘要清单，不追溯宣称全部历史操作字节不变。
+          - 三个平台候选包、第三方许可清单及实际二进制已知 Go 漏洞扫描通过。非全面安全审计；SHA-256 不等于数字签名。
+          
+          ## 已知限制
+          
+          - 不扩大其他平台、架构、设备或播放器支持承诺；本候选实际播放器播放/跳转及生产规模、总体真人处理耗时尚未验证。
+          - 候选匹配不证明发行或音频身份；保留未知及冲突，补齐仅适用于明确的既有碟内缺失轨位，不自动确认归属或整版完整性。
+          - 整轨 CUE 虚拟分轨、多视图、自动更新及内置播放器等暂不纳入；v0.3.0 尚未启动。
+          
+          ## 许可与反馈
+          
+          项目自身代码采用 [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)，为源码公开的非商业软件；标准条款规定的特别许可及法定权利不受缩减。第三方组件保留原许可证。商业用途须按适用条款另获授权。
+          
+          欢迎通过 [Issues](https://github.com/sunxu/discavium/issues) 提交脱敏复现证据。请勿上传私人音乐、目录、标签或管理数据库。
+          RELEASE_NOTES
+          python3 - <<'PY'
+          import os, json, subprocess, hashlib, zipfile, pathlib, stat, re
+          repo="sunxu/discavium"
+          tag="v0.2.0-beta.2"
+          rev="2a79f1e2986c7bc3309eb306e04e0306cb73e512"
+          run=47630937901
+          items=[
+          ("darwin-arm64",15979597276,10555173,"d97ba303afb806a01e8537d5764739fa71d6c429f01a80fff72a5cabe186061a","fcf1dabf2a86d1c9fb8a295e7e05fbcafa4969ce3ad7359fdc266ff5eb293901",39),
+          ("linux-amd64",15978849593,10817578,"b80dff49c19267f6432d5109521562d8242eb2793a4676b49fb64998efd799c8","c681239df78e5a225c08409e43187ffc2b43039bb7a6a699c425b2ff35d12cfe",37),
+          ("windows-amd64",15980120596,11122753,"2bb1690cd745344d2453adb0635ac1024077be0c72893c7eea2dc32acdfe3ce3","73d94863f631efb83119a842e7353f603b03887d1b1b58785e173d3c7213eeb7",38)]
+          def gh(*args):
+              return subprocess.check_output(["gh",*map(str,args)])
+          def api(p):
+              return json.loads(gh("api","repos/"+repo+p))
+          def digest(b):
+              return hashlib.sha256(b).hexdigest()
+          def histories():
+              return sorted([(r["id"],r["tag_name"],r["published_at"],r["draft"],r["prerelease"],r["name"],r["body"],sorted((a["id"],a["name"],a["size"],a["digest"]) for a in r["assets"])) for r in api("/releases?per_page=100") if r["tag_name"]!=tag])
+          def absent(path):
+              p=subprocess.run(["gh","api","repos/"+repo+path],capture_output=True,text=True)
+              assert p.returncode!=0 and "HTTP 404" in p.stderr, (path,p.returncode,p.stderr)
+          assert os.environ["GITHUB_REPOSITORY"]==repo
+          assert os.environ["GITHUB_REF"]=="refs/heads/release/beta2-once"
+          old=histories()
+          assert {x[1] for x in old}=={"v0.1.0-beta.1","v0.2.0-beta.1"}
+          oldrefs={x[1]:api("/git/ref/tags/"+x[1])["object"] for x in old}
+          absent("/git/ref/tags/"+tag)
+          absent("/releases/tags/"+tag)
+          r=api("/actions/runs/"+str(run))
+          assert r["head_sha"]==rev and r["event"]=="workflow_dispatch" and r["conclusion"]=="success"
+          jobs=api("/actions/runs/"+str(run)+"/jobs")["jobs"]
+          assert len(jobs)==5 and all(j["conclusion"]=="success" for j in jobs)
+          arts={a["id"]:a for a in api("/actions/runs/"+str(run)+"/artifacts")["artifacts"]}
+          assert set(arts)=={x[1] for x in items}
+          expected={}
+          checks=[]
+          for platform,aid,size,sha,binarysha,noticecount in items:
+              a=arts[aid]
+              assert a["name"]=="discavium-candidate-"+platform+"-"+rev and not a["expired"] and a["size_in_bytes"]==size and a["digest"]=="sha256:"+sha
+              name="discavium-"+platform+"-"+tag+".zip"
+              p=pathlib.Path(name)
+              with p.open("wb") as f:
+                  subprocess.run(["gh","api","repos/"+repo+"/actions/artifacts/"+str(aid)+"/zip"],stdout=f,check=True)
+              assert p.stat().st_size==size and digest(p.read_bytes())==sha
+              with zipfile.ZipFile(p) as z:
+                  assert z.testzip() is None
+                  assert len(z.namelist())==len(set(z.namelist()))
+                  for info in z.infolist():
+                      path=pathlib.PurePosixPath(info.filename)
+                      assert not path.is_absolute() and ".." not in path.parts and "\\" not in info.filename and not stat.S_ISLNK(info.external_attr>>16)
+                  m=json.loads(z.read("manifest.json"))
+                  assert m["revision"]==rev and m["modified"] is False and m["embedded_web"] is True and m["go_version"]=="go1.26.11" and str(m["cgo_enabled"])=="0" and m["os"]+"-"+m["arch"]==platform
+                  b=z.read(m["filename"])
+                  assert len(b)==m["bytes"] and digest(b)==m["sha256"]==binarysha
+                  lm=json.loads(z.read("third-party-licenses/manifest.json"))
+                  assert len(lm["files"])==noticecount
+                  for item in lm["files"]:
+                      assert digest(z.read("third-party-licenses/"+item["file"]))==item["sha256"]
+              checks.append(sha+"  "+name+"\n")
+              expected[name]=(size,"sha256:"+sha)
+              print("RELEASE_FROZEN_ZIP_PASS",platform,aid,sha,binarysha,flush=True)
+          p=pathlib.Path("SHA256SUMS.txt")
+          p.write_text("".join(checks),encoding="utf-8")
+          expected[p.name]=(p.stat().st_size,"sha256:"+digest(p.read_bytes()))
+          notes=pathlib.Path("release-notes.md").read_text(encoding="utf-8")
+          assert re.findall(r"^## (.+)$",notes,re.M)==["本版功能","支持范围与下载","安装、升级与回退","构建与验收","已知限制","许可与反馈"]
+          assert not re.search(r"^# ",notes,re.M)
+          assert "| 平台 | 支持状态 | 挂载依赖 | 下载 |" in notes
+          for name in expected:
+              assert "https://github.com/"+repo+"/releases/download/"+tag+"/"+name in notes
+          assert "https://github.com/"+repo+"/blob/"+tag+"/docs/INSTALL_UPGRADE.md" in notes
+          print("RELEASE_FORMAT_PASS",tag,flush=True)
+          gh("release","create",tag,"--repo",repo,"--target",rev,"--title","Discavium "+tag,"--notes-file","release-notes.md","--draft","--prerelease")
+          draft=next(r for r in api("/releases?per_page=100") if r["tag_name"]==tag)
+          rid=draft["id"]
+          assert draft["draft"] is True and draft["prerelease"] is True and draft["target_commitish"]==rev and draft["name"]=="Discavium "+tag and draft["body"].strip()==notes.strip() and not draft["assets"]
+          gh("release","upload",tag,*expected.keys(),"--repo",repo)
+          def verify_assets(r):
+              assert len(r["assets"])==4
+              assert {a["name"]:(a["size"],a["digest"]) for a in r["assets"]}==expected
+              assert all(a["state"]=="uploaded" for a in r["assets"])
+              return {a["name"]:a["id"] for a in r["assets"]}
+          draft=api("/releases/"+str(rid))
+          assert draft["draft"] and draft["prerelease"] and draft["target_commitish"]==rev and draft["body"].strip()==notes.strip()
+          assetids=verify_assets(draft)
+          assert histories()==old
+          assert {k:api("/git/ref/tags/"+k)["object"] for k in oldrefs}==oldrefs
+          print("RELEASE_DRAFT_VERIFIED",rid,json.dumps(expected),flush=True)
+          gh("release","edit",tag,"--repo",repo,"--draft=false","--prerelease")
+          published=api("/releases/"+str(rid))
+          assert published["draft"] is False and published["prerelease"] is True and published["published_at"] and published["name"]=="Discavium "+tag and published["body"].strip()==notes.strip()
+          assert verify_assets(published)==assetids
+          obj=api("/git/ref/tags/"+tag)["object"]
+          assert obj["type"]=="commit" and obj["sha"]==rev
+          assert histories()==old
+          assert {k:api("/git/ref/tags/"+k)["object"] for k in oldrefs}==oldrefs
+          print("RELEASE_PUBLISHED_PASS",json.dumps({"id":rid,"tag":tag,"revision":rev,"published_at":published["published_at"],"assets":assetids,"expected":expected},ensure_ascii=False),flush=True)
+          PY
