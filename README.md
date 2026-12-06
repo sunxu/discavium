@@ -15,7 +15,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 
 ## 技术选型与状态
 
-已确认 Go、Go-FUSE v3、SQLite（modernc.org/sqlite）及统一重挂载设计。核心选型和验证边界以 ADR 0002/0003 及项目文档为准。
+已确认 Go、Go-FUSE v3、SQLite（modernc.org/sqlite）及统一重挂载设计。核心选型和验证边界以 ADR 0002/0003 及项目文档为准。当前 main 源码构建最低 Go 1.26.11（与正式 CI 工具链一致），CGO_ENABLED=0；历史版本的构建环境见各自冻结记录。
 
 当前完整产品业务需求基线 v1.0 已收口（36 项需求、203 项业务决策），[首版建设范围 V01–V09](docs/ROADMAP.md#首版建设范围-v01v09approved) 已批准，Owner 已授权开发。第一至第四阶段基础切片已收口，第五阶段 E01–E03 基础工程与 UI-A–F 最小 Web/交付工程闭环已完成，Owner 已批准首版工程有限收口，macOS ARM64 有限实际使用、Linux/Windows 工程预览，剩余实际场景在使用中补验；完整验收未证项仍 NOT_RUN/HOLD，有限公开预览版已交付。交付准备见 [首版交付终审](docs/FIRST_EDITION_REVIEW.md)。最新证据与剩余事项见 [当前状态](docs/STATUS.md) 和 [E04 验收安排](docs/E04_ACCEPTANCE.md)。首版公开预览 [v0.1.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.1.0-beta.1) 已发布，非稳定版；后续实际使用按已批准范围补验，不启动 V09。
 
@@ -55,7 +55,7 @@ Discavium 项目自身代码采用 [PolyForm Noncommercial License 1.0.0](LICENS
 
 本节记录第一阶段的历史能力与限制；后续 Web、虚拟挂载、备份及容量增量以相应章节和最新 STATUS/E04 为准。
 
-绑定 V01、R-001/R-009/R-101/R-102/R-103、A-001/A-007/A-018/A-028 的适用断言。沿用 Go 1.25.14 与 SQLite 实验驱动 v1.39.1 作为开发基线，不声明正式发行依赖版本。使用 Go 1.25+、CGO_ENABLED=0。管理目录必须预先存在，位于原件授权范围之外；一次扫描一个显式授权根，可重复登记其他根。
+绑定 V01、R-001/R-009/R-101/R-102/R-103、A-001/A-007/A-018/A-028 的适用断言。沿用 Go 1.25.14 与 SQLite 实验驱动 v1.39.1 作为开发基线，不声明正式发行依赖版本。该历史切片使用 Go 1.25+、CGO_ENABLED=0；构建当前 main 需满足上方 Go 版本要求。管理目录必须预先存在，位于原件授权范围之外；一次扫描一个显式授权根，可重复登记其他根。
 
 ```bash
 mkdir -p "$HOME/.discavium"
