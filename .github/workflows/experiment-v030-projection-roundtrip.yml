@@ -1,0 +1,29 @@
+name: Persistent frozen projection round trip
+on:
+  push:
+    branches: [experiment/v030-projection-roundtrip]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Independent decoder
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends flac
+      - name: Existing real confirmation fixtures and persistent plans
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 4m ./internal/archive -run 'Test(CUE.*Composite|VirtualHTOAProjection)' | tee "$RUNNER_TEMP/roundtrip.log"
+          grep -q 'PROJECTION_ROUNDTRIP_EXPERIMENT_PASS .*composite=1' "$RUNNER_TEMP/roundtrip.log"
+          grep -q 'PROJECTION_ROUNDTRIP_EXPERIMENT_PASS .*htoa=1' "$RUNNER_TEMP/roundtrip.log"

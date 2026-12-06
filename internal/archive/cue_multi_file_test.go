@@ -268,6 +268,7 @@ func testCompositeSnapshot(t *testing.T, s *Store, req CUEPreviewRequest, root s
 	if warm.Stats().Reused != 1 || warm.ID() != first.ID() {
 		t.Fatal("复合属性未复用", warm.Stats())
 	}
+	experimentProjectionRoundTrip(t, s, warm)
 	f := warm.Files()[0]
 	v, err := warm.Open(ctx, f.Path)
 	check(t, err)

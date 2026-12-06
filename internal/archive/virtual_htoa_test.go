@@ -58,6 +58,9 @@ func TestVirtualHTOAProjection(t *testing.T) {
 					t.Fatal("派生轨创建收藏事实", table, count)
 				}
 			}
+			if spec.name == "explicit_short" {
+				experimentProjectionRoundTrip(t, s, warm)
+			}
 			page := warm.FilesPage(0, 1)
 			if len(page) != 1 || page[0].TrackID != tr.ID || page[0].CursorID != 0 {
 				t.Fatal("普通游标改变", page)
