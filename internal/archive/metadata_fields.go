@@ -16,15 +16,16 @@ type MetadataFields struct {
 }
 
 type MetadataChange struct {
-	ID                    int64                   `json:"id"`
-	Field                 string                  `json:"field"`
-	Previous              json.RawMessage         `json:"previous"`
-	Value                 json.RawMessage         `json:"value"`
-	ChangedAt             string                  `json:"changed_at"`
-	Source                *MetadataAdoptionSource `json:"source"`
-	RestoredFromID        *int64                  `json:"restored_from_id"`
-	RestoreSide           *string                 `json:"restore_side"`
-	MusicBrainzRequestKey *string                 `json:"musicbrainz_request_key,omitempty"`
+	ID                    int64                     `json:"id"`
+	Field                 string                    `json:"field"`
+	Previous              json.RawMessage           `json:"previous"`
+	Value                 json.RawMessage           `json:"value"`
+	ChangedAt             string                    `json:"changed_at"`
+	Source                *MetadataAdoptionSource   `json:"source"`
+	RestoredFromID        *int64                    `json:"restored_from_id"`
+	RestoreSide           *string                   `json:"restore_side"`
+	MusicBrainzRequestKey *string                   `json:"musicbrainz_request_key,omitempty"`
+	MusicBrainzInitial    *MusicBrainzInitialSource `json:"musicbrainz_initial,omitempty"`
 }
 
 type metadataScope struct {
@@ -173,7 +174,19 @@ func (s *Store) MetadataChanges(ctx context.Context, kind string, id, after int6
 	if err != nil || id <= 0 || after < 0 || limit < 1 || limit > 500 {
 		return nil, ErrInvalidReleaseData
 	}
-	return s.queryMetadataChanges(ctx, "SELECT "+metadataChangeColumns+" FROM metadata_change WHERE "+scope.key+"=? AND id>? ORDER BY id LIMIT ?", id, after, limit)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := queryMetadataChanges(ctx, tx, "SELECT "+metadataChangeColumns+" FROM metadata_change WHERE "+scope.key+"=? AND id>? ORDER BY id LIMIT ?", id, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	if err := annotateMusicBrainzInitialHistory(ctx, tx, kind, id, rows); err != nil {
+		return nil, err
+	}
+	return rows, tx.Commit()
 }
 
 // 每个实际修改过的字段最多返回一条最近事件；没有历史的已有管理值不伪造来源。
@@ -182,10 +195,22 @@ func (s *Store) MetadataCurrentChanges(ctx context.Context, kind string, id int6
 	if err != nil || id <= 0 {
 		return nil, ErrInvalidReleaseData
 	}
-	if _, err = readMetadataFields(ctx, s.db, scope, id); err != nil {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
 		return nil, err
 	}
-	return readCurrentMetadataChanges(ctx, s.db, scope, id)
+	defer tx.Rollback()
+	if _, err = readMetadataFields(ctx, tx, scope, id); err != nil {
+		return nil, err
+	}
+	rows, err := readCurrentMetadataChanges(ctx, tx, scope, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := annotateMusicBrainzInitialHistory(ctx, tx, kind, id, rows); err != nil {
+		return nil, err
+	}
+	return rows, tx.Commit()
 }
 
 const metadataChangeColumns = "id,field,previous_json,value_json,changed_at,source_track_id,source_member_id,source_version_id,source_selections_json,restored_from_id,restore_side,musicbrainz_request_key"
