@@ -57,7 +57,7 @@ func TestCUEPreviewAuthorizedSource(t *testing.T) {
 	}
 	p, err := s.PreviewCUE(ctx, req)
 	check(t, err)
-	if len(p.Token) != 64 || len(p.CUESHA256) != 64 || len(p.FrameEvidenceSHA256) != 64 || p.Rate != 44100 || len(p.Tracks) != 2 || !p.Tracks[0].Confirmable || !p.Tracks[1].Confirmable || p.Tracks[0].Samples != 588 || p.Tracks[1].Samples != 1176 || p.Tracks[1].Spans[0].Start != 588 || p.Tracks[1].Spans[0].End != 1764 {
+	if len(p.Token) != 64 || len(p.CUESHA256) != 64 || len(p.FrameEvidenceSHA256) != 64 || p.DecodedEncoding != cue.EncodingUTF8 || p.Rate != 44100 || len(p.Tracks) != 2 || !p.Tracks[0].Confirmable || !p.Tracks[1].Confirmable || p.Tracks[0].Samples != 588 || p.Tracks[1].Samples != 1176 || p.Tracks[1].Spans[0].Start != 588 || p.Tracks[1].Spans[0].End != 1764 {
 		t.Fatal("预览不符", p)
 	}
 	again, err := s.PreviewCUE(ctx, req)

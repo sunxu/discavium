@@ -16,7 +16,7 @@ import (
 	"github.com/sunxu/discavium/internal/flac"
 )
 
-const cuePreviewRuleVersion = 1
+const cuePreviewRuleVersion = 2
 const cuePreviewMaxBytes = 1 << 20
 
 // CUEBinding 必须由调用者明确选择现有档案成员、当前登记位置和固定版本。
@@ -31,6 +31,7 @@ type CUEPreviewRequest struct {
 	CUE           CUEBinding  `json:"cue"`
 	Audio         CUEBinding  `json:"audio"`
 	Mode          cue.GapMode `json:"mode"`
+	Encoding      cue.Encoding `json:"encoding,omitempty"`
 	ShowShortHTOA bool        `json:"show_short_htoa"`
 }
 
@@ -44,6 +45,7 @@ type CUETrackPreview struct {
 
 type CUEPreview struct {
 	Request             CUEPreviewRequest `json:"request"`
+	DecodedEncoding     cue.Encoding `json:"decoded_encoding"`
 	CUEPath             string            `json:"cue_path"`
 	AudioPath           string            `json:"audio_path"`
 	CUESHA256           string            `json:"cue_sha256"`
@@ -174,7 +176,11 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest) (CUEPrevi
 	if !reflect.DeepEqual(m, *frozen.detail.Metadata) {
 		return CUEPreview{}, ErrReleaseConflict
 	}
-	plan, err := cue.BuildPlan(string(data), []cue.Source{{Name: path.Base(frozen.audio.path), Samples: int64(m.TotalSamples), Rate: int(m.SampleRate), Bits: int(m.BitsPerSample), Channels: int(m.Channels)}}, req.Mode, req.ShowShortHTOA)
+	decoded, actualEncoding, err := cue.DecodeText(data, req.Encoding)
+	if err != nil {
+		return CUEPreview{}, err
+	}
+	plan, err := cue.BuildPlan(decoded, []cue.Source{{Name: path.Base(frozen.audio.path), Samples: int64(m.TotalSamples), Rate: int(m.SampleRate), Bits: int(m.BitsPerSample), Channels: int(m.Channels)}}, req.Mode, req.ShowShortHTOA)
 	if err != nil {
 		return CUEPreview{}, err
 	}
@@ -188,7 +194,7 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest) (CUEPrevi
 		return CUEPreview{}, ErrReleaseConflict
 	}
 	cDigest, fDigest := sha256.Sum256(data), idx.FrameEvidence()
-	out := CUEPreview{Request: req, CUEPath: frozen.cue.path, AudioPath: frozen.audio.path, CUESHA256: hex.EncodeToString(cDigest[:]), FrameEvidenceSHA256: hex.EncodeToString(fDigest[:]), Rate: int(m.SampleRate), Bits: int(m.BitsPerSample), Hidden: plan.Hidden, Indexes: plan.Indexes}
+	out := CUEPreview{Request: req, DecodedEncoding: actualEncoding, CUEPath: frozen.cue.path, AudioPath: frozen.audio.path, CUESHA256: hex.EncodeToString(cDigest[:]), FrameEvidenceSHA256: hex.EncodeToString(fDigest[:]), Rate: int(m.SampleRate), Bits: int(m.BitsPerSample), Hidden: plan.Hidden, Indexes: plan.Indexes}
 	for _, track := range plan.Tracks {
 		p := CUETrackPreview{Number: track.Number, Spans: track.Spans, Samples: track.Samples}
 		switch {
