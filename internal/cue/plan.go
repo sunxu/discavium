@@ -13,16 +13,16 @@ import (
 
 const (
 	maxSamples = int64(1 << 36)
-	maxBytes = 1 << 20
+	maxBytes   = 1 << 20
 	maxSources = 100
-	maxTracks = 99
+	maxTracks  = 99
 )
 
 // Source 由调用方从已授权的固定内容版本提供，Name 必须精确匹配 FILE。
 // Samples 为每声道实际采样数，不能使用 CUE 声明时长。
 type Source struct {
-	Name string
-	Samples int64
+	Name                 string
+	Samples              int64
 	Rate, Bits, Channels int
 }
 
@@ -36,29 +36,29 @@ const (
 
 // Span 使用半开区间；Source=-1 表示声明静音而非原件。
 type Span struct {
-	Source int
+	Source     int
 	Start, End int64
 }
 
 type Track struct {
-	Number int
-	Spans []Span
+	Number  int
+	Spans   []Span
 	Samples int64
 }
 
 type Index struct {
-	Number, Source int
+	Number, Source     int
 	Relative, Absolute int64
-	Declared bool
+	Declared           bool
 }
 
 // Plan 保留源时间轴、索引和首轨前区间，即使策略不输出对应音频。
 // Index.Absolute 包含明确声明的静音，Relative 是物理源内采样位置。
 type Plan struct {
-	Tracks []Track
-	Hidden []Span
+	Tracks   []Track
+	Hidden   []Span
 	Timeline []Span
-	Indexes [][]Index
+	Indexes  [][]Index
 }
 
 func supported(s Source) bool {
@@ -108,7 +108,7 @@ func cueTime(s string, rate int) (int64, error) {
 	if v[1] >= 60 || v[2] >= 75 {
 		return 0, fmt.Errorf("无效 CUE 秒或帧")
 	}
-	return ((v[0]*60+v[1])*75+v[2])*int64(rate/75), nil
+	return ((v[0]*60+v[1])*75 + v[2]) * int64(rate/75), nil
 }
 
 func hasIndex01(indexes []Index) bool {
@@ -208,7 +208,7 @@ func BuildPlan(data string, sources []Source, mode GapMode, showShortHTOA bool) 
 			if err != nil || n <= 0 || n >= maxSamples-total {
 				return bad("无效 PREGAP")
 			}
-			i := len(out.Indexes)-1
+			i := len(out.Indexes) - 1
 			out.Indexes[i] = append(out.Indexes[i], Index{Number: 0, Source: -1, Absolute: total, Declared: true})
 			out.Timeline = append(out.Timeline, Span{-1, 0, n})
 			last = total
@@ -235,7 +235,7 @@ func BuildPlan(data string, sources []Source, mode GapMode, showShortHTOA bool) 
 				out.Timeline = append(out.Timeline, Span{fi, 0, sources[fi].Samples})
 				seen = true
 			}
-			i := len(out.Indexes)-1
+			i := len(out.Indexes) - 1
 			points := out.Indexes[i]
 			if len(points) == 0 {
 				if n > 1 {
@@ -244,7 +244,7 @@ func BuildPlan(data string, sources []Source, mode GapMode, showShortHTOA bool) 
 			} else if n != int64(points[len(points)-1].Number+1) {
 				return bad("索引编号不连续")
 			}
-			at := base+pos
+			at := base + pos
 			if at < last || len(points) > 0 && at == last && n != 1 {
 				return bad("索引时间乱序")
 			}
@@ -282,10 +282,10 @@ func BuildPlan(data string, sources []Source, mode GapMode, showShortHTOA bool) 
 		var spans []Span
 		var at int64
 		for _, s := range out.Timeline {
-			n := s.End-s.Start
+			n := s.End - s.Start
 			lo, hi := max(a, at), min(b, at+n)
 			if hi > lo {
-				spans = append(spans, Span{s.Source, s.Start+lo-at, s.Start+hi-at})
+				spans = append(spans, Span{s.Source, s.Start + lo - at, s.Start + hi - at})
 			}
 			at += n
 		}
@@ -296,7 +296,7 @@ func BuildPlan(data string, sources []Source, mode GapMode, showShortHTOA bool) 
 	var real int64
 	for _, s := range out.Hidden {
 		if s.Source >= 0 {
-			real += s.End-s.Start
+			real += s.End - s.Start
 		}
 	}
 	if mode == AppendGap && real > 0 && (showShortHTOA || real > 5*int64(spec.Rate)) {
@@ -316,7 +316,7 @@ func BuildPlan(data string, sources []Source, mode GapMode, showShortHTOA bool) 
 		if b <= a {
 			return bad("输出曲目为空")
 		}
-		out.Tracks = append(out.Tracks, Track{i+1, slice(a,b), b-a})
+		out.Tracks = append(out.Tracks, Track{i + 1, slice(a, b), b - a})
 	}
 	return out, nil
 }
