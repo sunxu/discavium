@@ -1,0 +1,28 @@
+name: Transactional projection persistence experiment
+on:
+  push:
+    branches: [experiment/v030-projection-persistence]
+permissions:
+  contents: read
+jobs:
+  persistence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: '1000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Store persistence and selective invalidation
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 12m ./internal/archive -run '^TestCUECompositeCapacity$/^independent$' | tee "$RUNNER_TEMP/projection.log"
+          grep -q 'PROJECTION_PERSISTENCE_EXPERIMENT_PASS releases=500 tracks=1000 ' "$RUNNER_TEMP/projection.log"
+          grep -q 'CUE_COMPOSITE_CAPACITY_PASS tracks=1000 ' "$RUNNER_TEMP/projection.log"

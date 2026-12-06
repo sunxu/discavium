@@ -149,6 +149,7 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 		t.Fatal("容量快照不符", cold.Stats(), warm.Stats(), warm.Issues())
 	}
 	check(t, warm.Validate(ctx))
+	experimentProjectionPersistence(t, s, releaseIDs, warm)
 	runtime.GC()
 	runtime.ReadMemStats(&after)
 	runtime.KeepAlive(cold)
