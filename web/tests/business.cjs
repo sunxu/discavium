@@ -9,7 +9,8 @@ const { execFileSync, spawn } = require("node:child_process");
 const { chromium } = require("playwright");
 
 const binary = path.resolve(process.argv[2]);
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "discavium-browser-"));
+// macOS 的临时目录可能经过 /var → /private/var；与服务登记的规范绝对路径一致。
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "discavium-browser-")));
 const root = path.join(tmp, "original");
 const data = path.join(tmp, "data");
 fs.mkdirSync(root);
