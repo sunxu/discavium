@@ -50,6 +50,9 @@ func (s *Store) RestoreMetadataBatch(ctx context.Context, releaseID, batchID int
 	if out.RestoredAt != nil {
 		return out, tx.Commit()
 	}
+	if out.ReleaseBatchID != nil {
+		return out, ErrReleaseConflict
+	}
 	if out.Parent != nil {
 		if err = restoreParentBatchTx(ctx, tx, out); err != nil {
 			return out, err
