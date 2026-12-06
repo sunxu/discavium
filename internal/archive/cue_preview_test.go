@@ -16,7 +16,7 @@ import (
 )
 
 func TestCUEPreviewAuthorizedSource(t *testing.T) {
-	for _, enc := range []cue.Encoding{cue.EncodingUTF8, cue.EncodingUTF16LE} {
+	for _, enc := range []cue.Encoding{cue.EncodingUTF8, cue.EncodingUTF16LE, cue.EncodingGB18030} {
 		t.Run(string(enc), func(t *testing.T) { testCUEPreviewAuthorizedSource(t, enc) })
 	}
 }
@@ -34,6 +34,10 @@ func cueAuthorizedFixture(t *testing.T, enc cue.Encoding) (*Store, CUEPreviewReq
 			data = binary.LittleEndian.AppendUint16(data, r)
 		}
 		cueData = data
+	}
+	if enc == cue.EncodingGB18030 {
+		// 固定原始 GBK 字节（中文），不依赖同一转换库生成真值。
+		cueData = bytes.Replace(cueData, []byte("中文音樂"), []byte{0xd6, 0xd0, 0xce, 0xc4}, 1)
 	}
 	check(t, os.WriteFile(filepath.Join(root, "A.flac"), audio, 0600))
 	check(t, os.WriteFile(filepath.Join(root, "A.cue"), cueData, 0600))
@@ -55,6 +59,9 @@ func cueAuthorizedFixture(t *testing.T, enc cue.Encoding) (*Store, CUEPreviewReq
 	members, err := s.Members(ctx, g.ID, 0, 100)
 	check(t, err)
 	req := CUEPreviewRequest{ArchiveID: g.ID, Mode: cue.AppendGap}
+	if enc == cue.EncodingGB18030 {
+		req.Encoding = enc
+	}
 	for _, f := range files {
 		obs, e := readVerifySource(s.db.QueryRowContext(ctx, verifyQuery, f.ID))
 		check(t, e)
