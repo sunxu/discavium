@@ -27,7 +27,7 @@ type CUEBinding struct {
 }
 
 type CUEPreviewRequest struct {
-	TargetDiscID int64 `json:"target_disc_id,omitempty"`
+	TargetDiscID  int64        `json:"target_disc_id,omitempty"`
 	ArchiveID     int64        `json:"archive_id"`
 	CUE           CUEBinding   `json:"cue"`
 	Audio         CUEBinding   `json:"audio"`
@@ -45,7 +45,7 @@ type CUETrackPreview struct {
 }
 
 type CUEPreview struct {
-	Target *CUETarget `json:"target,omitempty"`
+	Target              *CUETarget        `json:"target,omitempty"`
 	Request             CUEPreviewRequest `json:"request"`
 	DecodedEncoding     cue.Encoding      `json:"decoded_encoding"`
 	CUEPath             string            `json:"cue_path"`
@@ -61,7 +61,7 @@ type CUEPreview struct {
 }
 
 type cuePreviewSource struct {
-	target *CUETarget
+	target     *CUETarget
 	cue, audio verifySource
 	detail     VersionDetail
 }

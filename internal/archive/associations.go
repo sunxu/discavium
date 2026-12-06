@@ -193,7 +193,7 @@ func confirmTrackAssetTx(ctx context.Context, tx *sql.Tx, trackID, archiveLinkID
 }
 
 // 已审核 CUE 确认才提供区间；旧入口 nil 保持全轨语义。
-type assetSampleRange struct { start, end int64 }
+type assetSampleRange struct{ start, end int64 }
 
 func confirmTrackAssetRangeTx(ctx context.Context, tx *sql.Tx, trackID, archiveLinkID, memberID, versionID int64, span *assetSampleRange) (int64, error) {
 	if trackID <= 0 || archiveLinkID <= 0 || memberID <= 0 || versionID <= 0 {
