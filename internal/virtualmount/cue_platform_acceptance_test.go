@@ -20,6 +20,11 @@ import (
 
 // 复用 D03 的实际驱动入口；另用非帧对齐的已确认 CUE 验证分轨，不代替全轨 D03。
 func TestRealCUEMountAcceptance(t *testing.T) {
+	t.Run("single_file", func(t *testing.T) { testRealCUEMount(t, false) })
+	t.Run("declared_silence", func(t *testing.T) { testRealCUEMount(t, true) })
+}
+
+func testRealCUEMount(t *testing.T, silence bool) {
 	if os.Getenv("DISCAVIUM_TEST_MOUNT") != "1" {
 		t.Skip("真实 CUE 挂载需显式 DISCAVIUM_TEST_MOUNT=1 与平台驱动")
 	}
@@ -89,7 +94,12 @@ func TestRealCUEMountAcceptance(t *testing.T) {
 	original, err := os.ReadFile(source)
 	must(err)
 	cueData := []byte{0xff, 0xfe}
-	for _, r := range utf16.Encode([]rune("REM 中文专辑\r\nFILE \"album.flac\" WAVE\r\nTRACK 01 AUDIO\r\nINDEX 01 00:00:00\r\nTRACK 02 AUDIO\r\nINDEX 01 00:00:07\r\n")) {
+	cueText := "REM 中文专辑\r\nFILE \"album.flac\" WAVE\r\nTRACK 01 AUDIO\r\nINDEX 01 00:00:00\r\nTRACK 02 AUDIO\r\nINDEX 01 00:00:07\r\n"
+	const gap = 588
+	if silence {
+		cueText = "REM 中文专辑\r\nFILE \"album.flac\" WAVE\r\nTRACK 01 AUDIO\r\nPREGAP 00:00:01\r\nINDEX 01 00:00:00\r\nTRACK 02 AUDIO\r\nINDEX 01 00:00:07\r\n"
+	}
+	for _, r := range utf16.Encode([]rune(cueText)) {
 		cueData = binary.LittleEndian.AppendUint16(cueData, r)
 	}
 	must(os.WriteFile(cuePath, cueData, 0600))
@@ -110,6 +120,9 @@ func TestRealCUEMountAcceptance(t *testing.T) {
 	members, err := store.Members(ctx, group.ID, 0, 100)
 	must(err)
 	req := archive.CUEPreviewRequest{ArchiveID: group.ID, Mode: cue.AppendGap}
+	if silence {
+		req.Mode = cue.PrependGap
+	}
 	for _, f := range files {
 		var member int64
 		for _, m := range members {
@@ -141,14 +154,24 @@ func TestRealCUEMountAcceptance(t *testing.T) {
 		mappings = append(mappings, archive.CUETrackMapping{Number: int(n), TrackID: tr.ID})
 		if n == 1 {
 			wantPCM[tr.ID] = pcm[:split*4]
+			if silence {
+				wantPCM[tr.ID] = append(make([]byte, gap*4), pcm[:split*4]...)
+			}
 		} else {
 			wantPCM[tr.ID] = pcm[split*4:]
 		}
 	}
 	p, err := store.PreviewCUE(ctx, req)
 	must(err)
-	if p.DecodedEncoding != cue.EncodingUTF16LE || len(p.Tracks) != 2 || p.Tracks[0].Samples != split || p.Tracks[1].Samples != samples-split {
+	firstSamples := int64(split)
+	if silence {
+		firstSamples += gap
+	}
+	if p.DecodedEncoding != cue.EncodingUTF16LE || len(p.Tracks) != 2 || p.Tracks[0].Samples != firstSamples || p.Tracks[1].Samples != samples-split {
 		t.Fatal("CUE 区间不符", p)
+	}
+	if silence && (len(p.Tracks[0].Spans) != 2 || p.Tracks[0].Spans[0] != (cue.Span{Source: -1, Start: 0, End: gap}) || p.Tracks[0].Spans[1] != (cue.Span{Source: 0, Start: 0, End: split})) {
+		t.Fatal("声明静音与物理区间不符", p.Tracks[0])
 	}
 	_, err = store.ConfirmCUE(ctx, archive.ReviewedCUE{RequestKey: "real-cue-mount-test-001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: mappings})
 	must(err)
@@ -216,6 +239,10 @@ func TestRealCUEMountAcceptance(t *testing.T) {
 	must(err)
 	if !bytes.Equal(after, cueData) {
 		t.Fatal("源 CUE 被修改")
+	}
+	if silence {
+		t.Logf("CUE_SILENCE_REAL_MOUNT_PASS os=%s tracks=2 physical_samples=%d silent_samples=%d independent_decode=true exact_size=true random_read=true read_only=true source_unchanged=true normal_unmount=true", runtime.GOOS, samples, gap)
+		return
 	}
 	t.Logf("CUE_REAL_MOUNT_ACCEPTANCE_PASS os=%s tracks=2 samples=%d nonaligned_split=%d encoding=UTF-16LE independent_decode=true exact_size=true random_read=true read_only=true source_unchanged=true normal_unmount=true", runtime.GOOS, samples, split)
 }

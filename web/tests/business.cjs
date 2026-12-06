@@ -1706,6 +1706,62 @@ async function run() {
     assert.deepEqual(multiSnapshot(),multiBefore);
     console.log("CUE_MULTI_FILE_BROWSER_PASS files=2 remove_reselect=true composite_rejected=true exact_source_ranges=true source_unchanged=true");
   }
+  {
+    // 声明静音使用独立授权根，确认收据记录完整输出，物理关联仍只覆盖原件采样。
+    const sr = path.join(tmp,"cue-silence-album");
+    fs.mkdirSync(sr);
+    fixture("whole", ["ALBUM=Declared Silence"], 33, undefined, sr);
+    fs.writeFileSync(path.join(sr,"whole.cue"), 'FILE "whole.flac" WAVE\nTRACK 01 AUDIO\nPREGAP 00:00:01\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n');
+    const snap = () => fs.readdirSync(sr).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(sr,name))).digest("hex")]);
+    const before = snap();
+    await button(cp,"存储管理").click();
+    await cueStoragePanel.getByLabel("授权根绝对路径").fill(sr);
+    cp.once("dialog", dialog => dialog.accept());
+    await button(cueStoragePanel,"授权登记并扫描").click();
+    await cueStoragePanel.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const storage = (await api("/storages?limit=500")).find(v => v.root_path === sr);
+    assert.ok(storage);
+    const sf = await api("/files?storage_id=" + storage.id + "&dir=.");
+    assert.equal(sf.length,2);
+    const sa = await cuePost("/archives",{name:"Declared Silence CUE Archive"});
+    await cuePost("/archives/" + sa.id + "/members",{original_file_ids:sf.map(v => v.original_file_id)},204);
+    const rel = await cuePost("/releases",{title:"Declared Silence CUE Release"});
+    const disc = await cuePost("/discs",{release_id:rel.id,number:1});
+    const track = await cuePost("/release-tracks",{disc_id:disc.id,number:1,title:"Managed silence"});
+    const sm = await api("/archives/" + sa.id + "/members");
+    await button(cp,"原始档案").click();
+    await button(cp,sa.name).click();
+    await openSection(cp,"CUE 整轨分轨");
+    const sp = card(cp,"CUE 整轨分轨审核");
+    for(const file of sf) {
+      const member = sm.find(v => v.original_file_id === file.original_file_id);
+      await button(sp,"审核 CUE 来源成员 #" + member.id).click();
+      await button(sp,"选择 CUE 固定来源 #" + file.location_id).click();
+    }
+    await button(sp,"选择 CUE 目标发行版 #" + rel.id).click();
+    await button(sp,"选择 CUE 目标碟 #" + disc.id).click();
+    await sp.getByLabel("CUE 间隙策略",{exact:true}).selectOption("1");
+    await button(sp,"预览 CUE 采样区间").click();
+    await sp.getByText("声明静音 [0, 588)；whole.flac [0, 1764)",{exact:true}).waitFor();
+    assert.equal(await sp.getByLabel("CUE 轨 1 目标曲目").inputValue(),"");
+    assert.equal(await button(sp,"确认所选 CUE 分轨").isEnabled(),false);
+    await sp.getByLabel("CUE 轨 1 目标曲目").selectOption(String(track.id));
+    await sp.getByLabel("CUE 归属范围").selectOption("partial");
+    await sp.getByLabel("我已审核采样区间、编码和目标曲目，仅确认所选固定关系。").check();
+    cp.once("dialog",dialog => dialog.dismiss());
+    await button(sp,"确认所选 CUE 分轨").click();
+    assert.deepEqual(await api("/releases/" + rel.id + "/archive-links"),[]);
+    cp.once("dialog",dialog => dialog.accept());
+    await button(sp,"确认所选 CUE 分轨").click();
+    await card(cp,"CUE 分轨确认成功").getByRole("status").filter({hasText:/已确认 1 首/}).waitFor();
+    const links = await api("/release-tracks/" + track.id + "/asset-links");
+    assert.equal(links.length,1);
+    assert.equal(links[0].content_version_id,sf.find(v=>v.relative_path==="whole.flac").version_id);
+    assert.deepEqual([links[0].start_frame,links[0].end_frame],[0,1764]);
+    assert.deepEqual(await api("/discs/" + disc.id + "/tracks"),[track]);
+    assert.deepEqual(snap(),before);
+    console.log("CUE_SILENCE_BROWSER_PASS explicit=true cancel_no_write=true silence_visible=true physical_range=true metadata_unchanged=true source_unchanged=true");
+  }
   await cp.close();
   console.log("CUE_BROWSER_ACCEPTANCE_PASS ambiguous=true explicit_encoding=true no_default=true cancel_no_write=true lost_ack_replay=true exact_ranges=true metadata_unchanged=true source_unchanged=true");
 
