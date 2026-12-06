@@ -10,6 +10,7 @@ import { Field, Paged, Status, Table, useLoad } from "./common";
 import { ReleaseOperations, IdentityManagement } from "./release-operations";
 import { TagReviewWorkflow } from "./tag-review";
 import { MusicBrainzQuery, MusicBrainzImportHistory } from "./musicbrainz-query";
+import { MusicBrainzBindingPanel } from "./musicbrainz-binding";
 import { MetadataPanel } from "./metadata-panel";
 import { CoverPanel } from "./cover-panel";
 import { BatchPanel } from "./batch-panel";
@@ -190,12 +191,13 @@ function ReleaseEditor({ current, done }: { current?: Release; done: (id: number
   }
   return <form onSubmit={submit} className="space-y-3"><Field label="发行版标题"><Input required value={title} onChange={e => setTitle(e.target.value)} /></Field><div className="grid gap-3 sm:grid-cols-2"><Field label="版本说明"><Input value={edition} onChange={e => setEdition(e.target.value)} /></Field><Field label="发行日期（年、月或日精度）"><Input placeholder="2021-03" value={date} onChange={e => setDate(e.target.value)} /></Field><Field label="厂牌"><Input value={label} onChange={e => setLabel(e.target.value)} /></Field><Field label="目录号"><Input value={catalog} onChange={e => setCatalog(e.target.value)} /></Field></div><Status error={error} loading={false} /><Button disabled={busy || !title.trim()} type="submit">{busy ? "提交中…" : current ? "保存" : "创建独立发行版"}</Button></form>;
 }
-function ReleaseDetail({ id, onChange }: { id: number; onChange: () => void }) {
+function ReleaseDetail({ id, bindingCandidate, onChange }: { id: number; bindingCandidate?: string; onChange: () => void }) {
   const detail = useLoad<Release>("/releases/" + id);
   return <div className="space-y-4">
     <Card title={"发行版 #" + id}><Status error={detail.error} loading={!detail.data} />{detail.data && <ReleaseEditor key={id} current={detail.data} done={() => { detail.reload(); onChange(); }} />}</Card>
     <ReleaseCollectionPanel releaseID={id} />
     <MusicBrainzImportHistory releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
+    <MusicBrainzBindingPanel releaseID={id} candidate={bindingCandidate} onChange={() => { detail.reload(); onChange(); }} />
     <BatchPanel releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
     {detail.data && <CoverPanel kind="release" id={id} releaseID={id} />}
     {detail.data && <MetadataPanel kind="release" id={id} releaseID={id} onChange={() => { detail.reload(); onChange(); }} />}
@@ -204,12 +206,13 @@ function ReleaseDetail({ id, onChange }: { id: number; onChange: () => void }) {
 }
 function ReleasesPage({ initialID }: { initialID: number | null }) {
   const [selected, setSelected] = useState<number | null>(initialID);
+  const [bindingCandidate, setBindingCandidate] = useState<{ releaseID: number; mbid: string }>();
   const [create, setCreate] = useState(false);
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
-  function updated(id: number) { setSelected(id); setCreate(false); setRevision(v => v + 1); }
-  return <div className="space-y-4"><IdentityManagement /><Card title="发行版"><Button onClick={() => setCreate(v => !v)}>{create ? "取消新建" : "新建发行版"}</Button><form className="my-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); setSearch(query.trim()); }}><Field label="搜索发行版"><Input value={query} onChange={e => setQuery(e.target.value)} placeholder="标题、版本、厂牌、目录号" /></Field><Button type="submit">搜索</Button><Button type="button" variant="outline" onClick={() => { setQuery(""); setSearch(""); }}>清除搜索</Button></form><Paged<Release> key={revision + ":" + search} path={"/releases?q=" + encodeURIComponent(search)} id={v => v.id} headers={["ID", "标题", "版本", "日期", "厂牌", "目录号"]} cells={v => [v.id, <Button variant="outline" onClick={() => { setSelected(v.id); setCreate(false); }}>{v.title}</Button>, v.edition ?? "—", v.release_date ?? "—", v.label ?? "—", v.catalog_number ?? "—"]} /></Card><MusicBrainzQuery openRelease={updated} />{create && <Card title="新建独立发行资料"><ReleaseEditor done={updated} /></Card>}{selected !== null && !create && <ReleaseDetail key={selected} id={selected} onChange={() => setRevision(v => v + 1)} />}</div>;
+  function updated(id: number) { setBindingCandidate(undefined); setSelected(id); setCreate(false); setRevision(v => v + 1); }
+  return <div className="space-y-4"><IdentityManagement /><Card title="发行版"><Button onClick={() => setCreate(v => !v)}>{create ? "取消新建" : "新建发行版"}</Button><form className="my-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); setSearch(query.trim()); }}><Field label="搜索发行版"><Input value={query} onChange={e => setQuery(e.target.value)} placeholder="标题、版本、厂牌、目录号" /></Field><Button type="submit">搜索</Button><Button type="button" variant="outline" onClick={() => { setQuery(""); setSearch(""); }}>清除搜索</Button></form><Paged<Release> key={revision + ":" + search} path={"/releases?q=" + encodeURIComponent(search)} id={v => v.id} headers={["ID", "标题", "版本", "日期", "厂牌", "目录号"]} cells={v => [v.id, <Button variant="outline" onClick={() => { setBindingCandidate(undefined); setSelected(v.id); setCreate(false); }}>{v.title}</Button>, v.edition ?? "—", v.release_date ?? "—", v.label ?? "—", v.catalog_number ?? "—"]} /></Card><MusicBrainzQuery openRelease={updated} selectedReleaseID={!create ? selected : null} selectBinding={mbid => { if (selected !== null && !create) setBindingCandidate({ releaseID: selected, mbid }); }} />{create && <Card title="新建独立发行资料"><ReleaseEditor done={updated} /></Card>}{selected !== null && !create && <ReleaseDetail key={selected} id={selected} bindingCandidate={bindingCandidate?.releaseID === selected ? bindingCandidate.mbid : undefined} onChange={() => setRevision(v => v + 1)} />}</div>;
 }
 const tabs = ["概览", "原始档案", "发行版", "存储管理", "虚拟曲库", "系统设置"] as const;
 function App() {
