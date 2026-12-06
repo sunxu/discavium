@@ -9,6 +9,7 @@ import (
 )
 
 func registerMetadataRoutes(mux *http.ServeMux, s *archive.Store) {
+	registerReleaseBatchRoutes(mux, s)
 	registerChildList(mux, "/api/releases/{id}/metadata/batches", s.MetadataBatches)
 	mux.HandleFunc("POST /api/releases/{id}/metadata/parent-confirm", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)

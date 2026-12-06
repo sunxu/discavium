@@ -73,4 +73,10 @@ export type BatchPreview = { release_id: number; request: BatchRequest; items: B
 export type ParentPreview = { release_id: number; request: ParentRequest; items: ParentPreviewItem[]; token: string; conflicts: string[] };
 export type BatchSummary = { id: number; kind: "track" | "parent"; field: string; operation: string; confirmed_at: string; restored_at: string | null };
 export type BatchHistoryRefs = { changed: boolean; before_value_id: number | null; after_value_id: number | null; restore_value_id: number | null; before_mode_id: number | null; after_mode_id: number | null; restore_mode_id: number | null; before_cover_id?: number; after_cover_id?: number; restore_cover_id?: number; before_credits?: { active_ids: number[]; revision: number }; after_credits?: { active_ids: number[]; revision: number }; restored_credits?: { active_ids: number[]; revision: number } };
-export type BatchReceipt = { id: number; release_id: number; request_key: string; token: string; request: BatchRequest; confirmed_at: string; restored_at: string | null; items: (BatchHistoryRefs & { track_id: number })[]; parent?: BatchHistoryRefs & { request: ParentRequest; impact: { kind: string; id: number; changed: boolean }[] } };
+export type BatchReceipt = { release_batch_id?: number; id: number; release_id: number; request_key: string; token: string; request: BatchRequest; confirmed_at: string; restored_at: string | null; items: (BatchHistoryRefs & { track_id: number })[]; parent?: BatchHistoryRefs & { request: ParentRequest; impact: { kind: string; id: number; changed: boolean }[] } };
+
+export type ReleaseBatchRequest = { release_ids: number[]; field: string; operation: string; value?: unknown };
+export type ReleaseBatchPreview = { request: ReleaseBatchRequest; items: { release: Release; impact: ParentPreview }[]; object_count: number; changed_count: number; token: string };
+export type ReleaseBatchConfirm = { request_key: string; token: string; request: ReleaseBatchRequest };
+export type ReleaseBatchReceipt = { id: number; request_key: string; token: string; request: ReleaseBatchRequest; confirmed_at: string; restored_at: string | null; members: BatchReceipt[] };
+export type ReleaseBatchSummary = { id: number; field: string; operation: string; release_count: number; confirmed_at: string; restored_at: string | null };

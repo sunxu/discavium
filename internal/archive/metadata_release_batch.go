@@ -371,3 +371,38 @@ func (s *Store) RestoreReleaseBatch(ctx context.Context, id int64) (ReleaseBatch
 	}
 	return out, tx.Commit()
 }
+
+type ReleaseBatchSummary struct {
+	ID           int64   `json:"id"`
+	Field        string  `json:"field"`
+	Operation    string  `json:"operation"`
+	ReleaseCount int     `json:"release_count"`
+	ConfirmedAt  string  `json:"confirmed_at"`
+	RestoredAt   *string `json:"restored_at"`
+}
+
+func (s *Store) ReleaseBatches(ctx context.Context, after int64, limit int) ([]ReleaseBatchSummary, error) {
+	if !validReleasePage(after, limit) {
+		return nil, ErrInvalidReleaseData
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT id,request_json,confirmed_at,restored_at FROM metadata_release_batch WHERE id>? ORDER BY id LIMIT ?", after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ReleaseBatchSummary{}
+	for rows.Next() {
+		var v ReleaseBatchSummary
+		var raw string
+		if err := rows.Scan(&v.ID, &raw, &v.ConfirmedAt, &v.RestoredAt); err != nil {
+			return nil, err
+		}
+		var req ReleaseBatchRequest
+		if err := json.Unmarshal([]byte(raw), &req); err != nil {
+			return nil, err
+		}
+		v.Field, v.Operation, v.ReleaseCount = req.Field, req.Operation, len(req.ReleaseIDs)
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
