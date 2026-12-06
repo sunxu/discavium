@@ -4,7 +4,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 
 ## 下载
 
-首个公开预览版 [v0.1.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.1.0-beta.1) 已发布（2026-12-06 北京时间）。macOS ARM64 有限实际使用，Linux/Windows AMD64 工程预览；未进行开发者签名或 macOS 公证。请从 Release 下载对应 ZIP 与 SHA256SUMS.txt，核对摘要及包内 manifest，按 [安装、升级与回退](docs/INSTALL_UPGRADE.md) 在独立目录运行。不直接覆盖旧库或已有服务，不绕过系统安全机制。
+当前公开预览版 [v0.2.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.2.0-beta.1) 已发布（2026-12-06 北京时间）；首版 [v0.1.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.1.0-beta.1) 保留用于兼容回退。macOS ARM64 有限实际使用，Linux/Windows AMD64 工程预览；未签名、公证。升级前须验证备份，在独立副本中验收 Schema 25→31，按 [安装、升级与回退](docs/INSTALL_UPGRADE.md) 操作。请核对 ZIP 与 SHA256SUMS.txt 及包内 manifest；不直接覆盖旧库或已有服务，不绕过系统安全机制。
 
 ## 项目目标
 

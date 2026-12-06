@@ -1,6 +1,6 @@
 # Discavium 候选程序安装、升级与回退
 
-本说明适用于已发布预览版及待验收候选程序。首个公开预览 [v0.1.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.1.0-beta.1) 已发布，macOS ARM64 有限实际使用，Linux/Windows 工程预览，未进行开发者签名或 macOS 公证。项目许可为 PolyForm Noncommercial 1.0.0。不要直接覆盖生产实例，后续发布仍须 Owner 授权。
+本说明适用于已发布预览版及待验收候选程序。第二个公开预览 [v0.2.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.2.0-beta.1) 已发布；首版 [v0.1.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.1.0-beta.1) 保留用于 Schema 25 独立回退。macOS ARM64 有限实际使用，Linux/Windows AMD64 工程预览，未签名或 macOS 公证。项目许可为 PolyForm Noncommercial 1.0.0。不要直接覆盖生产实例，后续发布及实际切换仍须 Owner 授权。
 
 ## 1. 识别候选产物
 
