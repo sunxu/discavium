@@ -79,3 +79,11 @@ W01 #158 先检查及独立计时已合并。W03 #161 迁移夹具、#162 备份
 main CI47609499623 对应实际合并SHA fbc67c4b032e4cc59e2e0046ac27efd0857a2b25 五 Job SUCCESS；scope普通分层；Common四项各实际一次、35个浏览器 marker，三原生四项/浏览器均0，原生包/许可/漏洞全部成功及适用实挂/解码保持。全 Workflow 创建至最后Job结束165s（包含scope和启动等待），较前次约180s少15s；累计359s较348s多11s（不等同费用，macOS计价/并发不同）。实际Go及npm缓存命中，Windows原始MSI/ZIP命中、校验通过且CI_WINDOWS_TOOLS_EXIT=0 GO_EXIT=0，Go test47s。Windows 147s单次达到第一目标，C03 PR182s仍波动；未取得3–5个自然可比暖样本，不认定稳定达标，不增加浏览器缓存或改平台。Common 90s不在本次关键路径。
 
 合并前实际 GET branches/main protected=false，rulesets=[]，详细保护接口403且当前连接无配置权限；本次不冒充GitHub服务端强制保护。AGENTS 明确每个完整PR须五个实际Job同HEAD成功并查日志；仅真正文档scope允许合法跳过，不增聚合Job。管理员服务器端保护仍未配置/核验。当前连接无 workflow_dispatch 动作；最终手动冷候选仍 NOT_RUN，需在合适固定main由有权限操作者触发，不自动发布。优化已工程合并及主线成功，但 C04 的文档快通道（本证据PR实际核查）、手动冷候选和自然样本留证尚待完成。若新 Common 实际失败/取消/漏测，不允许合并；恢复原Linux浏览器和白名单分层后完整CI通过方可裁定回滚。
+
+## 6. Common 精确白名单扩容（2026-12-06）
+
+Owner 要求核查 archive/SQLite 相关重复执行。审阅实际测试源码后，#193 仅扩充平台无关业务语义的明确测试，不按整个包、文件名或前缀排除；不改变产品代码、SQLite 持久化、测试断言、原生交付及挂载。现有四项继续保留，新增 TestParentImpactPreview、TestParentImpactConfirmRestore、TestMetadataBatchCovers、TestEffectiveMetadata、TestMetadataBatchPreview、TestMetadataModes、TestMetadataBatchConfirm、TestReleaseBatchSourceRestoration、TestMusicBrainzFieldPreview、TestReleaseBatchAggregateBound、TestCoverValidation。涉及重新打开管理库的部分业务语义测试只在普通非敏感变更分层，原生仍保留独立迁移、MetadataFields/MetadataRestore/ReleaseRelations/IndependentReleaseCore/CoverStorage、N03/N04备份凭据、文件身份/扫描与虚拟文件测试等。
+
+CI_COMMON_TESTS 是唯一15项名单，派生同一精确 -run/-skip；Common 与全量原生模式均逐项核对 PASS 恰一次。任意 internal/archive、internal/musicbrainz、internal/flac、internal/virtualmount 路径变化均全量原生；go.mod/go.sum、虚拟接口/挂载 ID 等原敏感触发、手动候选及无法确定范围仍全量，新增测试默认原生。保留 Common 浏览器。实际本地 Bash 片段验证15个精确名称、近似后缀不误排、8个保留名称及13个路径分类，不能替代实际手动候选验收。
+
+#193 HEAD 44ff0affdb7c56de5e60eec7f49a8bae96b895ac / CI47610932829 五 Job 成功：scope5/Common108/Linux46/macOS62/Windows141s。Common Job145960258539 15项各一次 RUN/PASS、35浏览器 marker，N04_BATCH_SOURCE_PASS/N04_BATCH_BOUND_PASS；原生三平台15项0次，19项重点保留测试逐项PASS（迁移、历史、备份、原件/文件身份及虚拟读取），原生候选/许可/漏洞与适用D03/C3实际挂载通过。Windows Job145960258561 archive25.029s/Go test31s，缓存原始MSI/ZIP校验成功且工具/Go退出0。前次main 47609499623 为 archive39.769s/Go test47s/Job147s，新增11项当时各测试报告之和6.31s，不能将总差值全部归因于去重。Common 逻辑步骤10s、Job108s，未成为本轮关键路径；自然暖样本仍不足以宣称稳定提速。合并 f8ccba1a3dd4cffd59d257bf596e9e1e8e54e2a3，main CI47611209516待核验。暂不继续扩大至整个 archive 或移除迁移/备份及文件系统测试，避免牺牲原生证据。服务端保护与手动候选权限边界不变。
