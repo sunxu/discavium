@@ -1,0 +1,42 @@
+name: CUE transaction-local reuse paired comparison
+on:
+  push:
+    branches: [experiment/v030-cue-transaction-reuse]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: '10000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Candidate correctness
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^Test(VirtualCUESourceCache|CUEMultiplePhysicalFiles|VirtualHTOAProjection)$'
+      - name: Paired original and candidate on same runner
+        run: |
+          set -euxo pipefail
+          git fetch --depth=1 origin 714ba32625bd35ff1e57ccd0a6edd3bcb581610d
+          git restore --source=714ba32625bd35ff1e57ccd0a6edd3bcb581610d -- internal/archive/virtual_track.go internal/archive/virtual_cue.go internal/archive/virtual_composite.go internal/archive/virtual_htoa.go internal/archive/virtual_snapshot.go
+          mv internal/archive/virtual_cue_source_cache_test.go "$RUNNER_TEMP/cache_test.go"
+          go test -mod=readonly -c -o "$RUNNER_TEMP/baseline.test" ./internal/archive
+          git restore --source="$GITHUB_SHA" -- internal/archive/virtual_track.go internal/archive/virtual_cue.go internal/archive/virtual_composite.go internal/archive/virtual_htoa.go internal/archive/virtual_snapshot.go
+          mv "$RUNNER_TEMP/cache_test.go" internal/archive/virtual_cue_source_cache_test.go
+          go test -mod=readonly -c -o "$RUNNER_TEMP/candidate.test" ./internal/archive
+          for mode in baseline candidate candidate baseline; do
+            echo "PAIRED_RUN $mode"
+            "$RUNNER_TEMP/$mode.test" -test.v -test.count=1 -test.timeout=5m -test.run '^TestCUECompositeCapacity$/^independent$' | tee "$RUNNER_TEMP/$mode.log"
+            grep -q 'CUE_COMPOSITE_CAPACITY_PASS tracks=10000 ' "$RUNNER_TEMP/$mode.log"
+            grep -q 'CUE_SCALE_VALIDATE tracks=10000 ' "$RUNNER_TEMP/$mode.log"
+          done
