@@ -16,7 +16,7 @@ import (
 
 // HTOA 只从已核对且当前有效的第01轨确认收据派生；不是正式曲目或新资产。
 // 首轨未明确确认时不自动推断收藏或输出来源。00轨不占普通属性表的 track_id。
-func readVirtualHTOA(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, naming string) (*frozenVirtualTrack, error) {
+func readVirtualHTOA(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, naming string, caches ...*virtualCUESourceCache) (*frozenVirtualTrack, error) {
 	var id int64
 	switch {
 	case p.cue != nil && p.cue.Number == 1:
@@ -73,7 +73,7 @@ func readVirtualHTOA(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, naming
 		return nil, ErrReleaseConflict
 	}
 	req.TargetDiscID = 0
-	frozen, err := readCUEPreviewSource(ctx, tx, req)
+	frozen, err := readVirtualCUESource(ctx, tx, req, caches...)
 	if err != nil || q.CUEPath != frozen.cue.path {
 		return nil, ErrReleaseConflict
 	}

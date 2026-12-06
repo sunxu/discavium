@@ -50,7 +50,7 @@ func readVirtualTrackPlan(ctx context.Context, tx *sql.Tx, trackID int64) (virtu
 	return readVirtualTrackPlanWithParents(ctx, tx, trackID, nil)
 }
 
-func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID int64, parents *effectiveParents) (virtualTrackPlan, error) {
+func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID int64, parents *effectiveParents, caches ...*virtualCUESourceCache) (virtualTrackPlan, error) {
 	var p virtualTrackPlan
 	p.ref.TrackID = trackID
 	if _, err := readReleaseTrack(ctx, tx, trackID); err != nil {
@@ -97,7 +97,7 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 		if err != nil {
 			return p, err
 		}
-		p.composite, err = readVirtualCompositeEvidence(ctx, tx, trackID, anchor)
+		p.composite, err = readVirtualCompositeEvidence(ctx, tx, trackID, anchor, caches...)
 		if errors.Is(err, ErrReleaseConflict) || errors.Is(err, sql.ErrNoRows) {
 			return p, ErrVirtualSourceAmbiguous
 		}
@@ -164,7 +164,7 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 		return p, ErrReleaseConflict
 	}
 	if hasCUE {
-		p.cue, err = readVirtualCUEEvidence(ctx, tx, p, start, end)
+		p.cue, err = readVirtualCUEEvidence(ctx, tx, p, start, end, caches...)
 		if err != nil {
 			return p, err
 		}
