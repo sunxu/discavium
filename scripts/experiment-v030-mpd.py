@@ -76,6 +76,10 @@ with (state/"log").open("w+b") as log:
                 out=fields(command("status"))
                 assert "error" not in out,out
                 return out
+            entries=[mount]+sorted(mount.rglob("*"))
+            identities=[(str(p.relative_to(mount)),p.stat().st_dev,p.stat().st_ino,p.stat().st_ino & 0xffffffff) for p in entries]
+            print("MPD_MOUNT_INODES",identities,flush=True)
+            print("MPD_INODE_LOW32_UNIQUE",len({(x[1],x[3]) for x in identities})==len(identities),flush=True)
             print("MPD_MOUNT_FILES", sorted(str(p.relative_to(mount)) for p in mount.rglob("*.flac")),flush=True)
             print("MPD_SCAN_JOB",command("update" if mode=="initial" else "rescan"),flush=True)
             def library():
