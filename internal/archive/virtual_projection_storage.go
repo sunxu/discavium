@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"io"
 )
@@ -200,6 +201,17 @@ func (s *Store) replaceReleaseProjection(ctx context.Context, releaseID int64, e
 		return err
 	}
 	defer tx.Rollback()
+	if err := s.replaceReleaseProjectionTx(ctx, tx, releaseID, expected, records); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// 单发行与有界批次共用代际、完整曲目集合和记录校验。
+func (s *Store) replaceReleaseProjectionTx(ctx context.Context, tx *sql.Tx, releaseID int64, expected projectionGeneration, records []projectionRecord) error {
+	if len(records) > MaxVirtualSnapshotTracks {
+		return ErrInvalidReleaseData
+	}
 	current, err := readProjectionGeneration(ctx, tx, releaseID)
 	if err != nil {
 		return err
@@ -255,6 +267,26 @@ func (s *Store) replaceReleaseProjection(ctx context.Context, releaseID int64, e
 	}
 	if err := stmt.Close(); err != nil {
 		return err
+	}
+	return nil
+}
+
+// 每批完整发行版共同提交；任何失败回滚本批，保留先前完整批次。
+func (s *Store) replaceProjectionBatch(ctx context.Context, ids []int64, batch map[int64]*releaseProjectionBatch, records map[int64][]projectionRecord) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, id := range ids {
+		item, ok := batch[id]
+		part, present := records[id]
+		if !ok || !present || item.count != len(part) {
+			return ErrReleaseConflict
+		}
+		if err := s.replaceReleaseProjectionTx(ctx, tx, id, item.generation, part); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
