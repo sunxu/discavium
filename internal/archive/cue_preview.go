@@ -150,6 +150,7 @@ func readCUEPreviewSource(ctx context.Context, tx *sql.Tx, req CUEPreviewRequest
 		}
 	}
 	if req.TargetDiscID != 0 {
+		var err error
 		out.target, err = readCUETarget(ctx, tx, req.TargetDiscID)
 		if err != nil {
 			return cuePreviewSource{}, err
@@ -249,7 +250,7 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply fun
 	}
 	cDigest:=sha256.Sum256(data)
 	out:=CUEPreview{Target:frozen.target,Request:req,DecodedEncoding:actualEncoding,CUEPath:frozen.cue.path,AudioPath:evidence[0].Path,CUESHA256:hex.EncodeToString(cDigest[:]),FrameEvidenceSHA256:evidence[0].FrameEvidenceSHA256,Rate:specs[0].Rate,Bits:specs[0].Bits,Hidden:plan.Hidden,Indexes:plan.Indexes}
-	out.AdditionalEvidence=evidence[1:]
+	if len(evidence)>1 { out.AdditionalEvidence=evidence[1:] }
 	for _, track := range plan.Tracks {
 		p := CUETrackPreview{Number: track.Number, Spans: track.Spans, Samples: track.Samples}
 		switch {
