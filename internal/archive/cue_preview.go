@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"path"
 	"reflect"
@@ -18,6 +19,8 @@ import (
 
 const cuePreviewRuleVersion = 4
 const cuePreviewMaxBytes = 1 << 20
+
+var ErrCUEPlan = errors.New("CUE 解析或采样规划失败")
 
 // CUEBinding 必须由调用者明确选择现有档案成员、当前登记位置和固定版本。
 type CUEBinding struct {
@@ -98,7 +101,7 @@ func readCUEPreviewSource(ctx context.Context, tx *sql.Tx, req CUEPreviewRequest
 		}
 	}
 	if out.cue.storage != out.audio.storage || out.cue.root != out.audio.root || out.cue.rootKey != out.audio.rootKey || path.Dir(out.cue.path) != path.Dir(out.audio.path) || !strings.EqualFold(path.Ext(out.cue.path), ".cue") || out.cue.size <= 0 || out.cue.size > cuePreviewMaxBytes {
-		return out, errors.New("首切片仅支持同授权目录内已绑定的单 FILE CUE")
+		return out, fmt.Errorf("%w: 首切片仅支持同授权目录内已绑定的单 FILE CUE", ErrInvalidReleaseData)
 	}
 	detail, err := readVersionDetail(ctx, tx, req.Audio.VersionID)
 	if err != nil {
@@ -187,7 +190,10 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply fun
 	}
 	plan, actualEncoding, err := cue.DecodePlan(data, req.Encoding, []cue.Source{{Name: path.Base(frozen.audio.path), Samples: int64(m.TotalSamples), Rate: int(m.SampleRate), Bits: int(m.BitsPerSample), Channels: int(m.Channels)}}, req.Mode, req.ShowShortHTOA)
 	if err != nil {
-		return CUEPreview{}, err
+		if errors.Is(err, cue.ErrEncoding) || errors.Is(err, cue.ErrEncodingAmbiguous) {
+			return CUEPreview{}, err
+		}
+		return CUEPreview{}, fmt.Errorf("%w: %v", ErrCUEPlan, err)
 	}
 	// 完整逐帧验证实际采样，预览不能只信 STREAMINFO 声明。
 	budget := int64(s.virtualConfig.HeaderMiB) << 20

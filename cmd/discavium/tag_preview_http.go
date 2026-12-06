@@ -7,6 +7,7 @@ import (
 )
 
 func registerTagPreviewRoutes(mux *http.ServeMux, s *archive.Store) {
+	registerCUERoutes(mux, s)
 	mux.HandleFunc("POST /api/archives/{id}/local-candidates", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {
