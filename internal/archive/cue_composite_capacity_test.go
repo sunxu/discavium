@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,8 +21,16 @@ import (
 // 正式确认、派生属性与快照路径。短合成源只用于规模和配额，不代替独立 PCM 或实际挂载。
 func TestCUECompositeCapacity(t *testing.T) {
 	count := 32
-	if os.Getenv("DISCAVIUM_TEST_CUE_CAPACITY") == "1000" {
+	switch os.Getenv("DISCAVIUM_TEST_CUE_CAPACITY") {
+	case "1000":
 		count = 1000
+	case "10000":
+		count = 10000
+	case "100000":
+		count = 100000
+	case "":
+	default:
+		t.Fatal("未知规模")
 	}
 	for _, independent := range []bool{false, true} {
 		name := "shared"
@@ -37,7 +46,21 @@ func TestCUECompositeCapacity(t *testing.T) {
 func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 	t.Helper()
 	ctx := t.Context()
-	root, data := t.TempDir(), t.TempDir()
+	var root, data string
+	workspace := os.Getenv("DISCAVIUM_HTTP_CAPACITY_WORKSPACE")
+	if workspace == "" {
+		root, data = t.TempDir(), t.TempDir()
+	} else {
+		// 独立实验目录必须为空；从不接收现有库或覆盖文件。
+		entries, err := os.ReadDir(workspace)
+		check(t, err)
+		if len(entries) != 0 {
+			t.Fatal("实验目录非空")
+		}
+		root, data = filepath.Join(workspace, "source"), filepath.Join(workspace, "data")
+		check(t, os.Mkdir(root, 0700))
+		check(t, os.Mkdir(data, 0700))
+	}
 	config := DefaultVirtualConfig()
 	if count == 32 {
 		config.MaxHandles = 8
@@ -134,6 +157,13 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 		releaseIDs = append(releaseIDs, r.ID)
 	}
 	setupMS := time.Since(setup).Milliseconds()
+	if workspace != "" {
+		body, err := json.Marshal(releaseIDs)
+		check(t, err)
+		check(t, os.WriteFile(filepath.Join(workspace, "release_ids.json"), body, 0600))
+		t.Logf("CUE_HTTP_FIXTURE_PASS tracks=%d releases=%d physical_sources=%d setup_ms=%d", count, len(releaseIDs), albums*2, setupMS)
+		return
+	}
 	runtime.GC()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
