@@ -3,6 +3,7 @@ package archive
 import (
 	"bytes"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -75,6 +76,55 @@ func TestCUEMultiplePhysicalFiles(t *testing.T) {
 	if count != 0 {
 		t.Fatal("复合区间拒绝后发生写入")
 	}
+	// 隔离事务构造与真实预览匹配的未来复合收据，验证组证据；最终回滚。
+	// 公共确认仍保持关闭，原有单物理测试随后照常执行。
+	func() {
+		tx, err := s.db.BeginTx(ctx, nil)
+		check(t, err)
+		defer tx.Rollback()
+		ar, err := confirmArchiveReleaseTx(ctx, tx, g.ID, r.ID, "partial")
+		check(t, err)
+		q := p
+		q.Tracks = append([]CUETrackPreview(nil), p.Tracks...)
+		q.Tracks[0].Confirmable = true
+		q.Tracks[0].Reason = ""
+		var links []int64
+		for _, sp := range q.Tracks[0].Spans {
+			b := req.audioBindings()[sp.Source]
+			id, err := confirmTrackAssetRangeTx(ctx, tx, mappings[0].TrackID, ar, b.MemberID, b.VersionID, &assetSampleRange{sp.Start, sp.End})
+			check(t, err)
+			links = append(links, id)
+		}
+		receipt := CUEConfirmationReceipt{RequestKey: "composite-evidence-0001", ArchiveReleaseLinkID: ar, Preview: q, Coverage: "partial", ConfirmedAt: associationStamp(), Mappings: []CUEConfirmedTrack{{CUETrackMapping: mappings[0], LinkID: links[0]}}}
+		raw, err := json.Marshal(receipt)
+		check(t, err)
+		row, err := tx.ExecContext(ctx, "INSERT INTO cue_confirmation(request_key,request_hash,archive_release_link_id,cue_version_id,audio_version_id,receipt_json,confirmed_at) VALUES(?,?,?,?,?,?,?)", receipt.RequestKey, q.Token, ar, req.CUE.VersionID, req.Audio.VersionID, string(raw), receipt.ConfirmedAt)
+		check(t, err)
+		cid, err := row.LastInsertId()
+		check(t, err)
+		for i, id := range links {
+			_, err = tx.ExecContext(ctx, "INSERT INTO cue_confirmation_track(track_asset_link_id,confirmation_id,cue_track_number,physical_position) VALUES(?,?,1,?)", id, cid, i)
+			check(t, err)
+		}
+		e, err := readVirtualCompositeEvidence(ctx, tx, mappings[0].TrackID, links[0])
+		check(t, err)
+		if len(e.Parts) != 2 || !reflect.DeepEqual(e.Spans, q.Tracks[0].Spans) || e.Parts[1].Ref.VersionID != req.AdditionalAudio[0].VersionID {
+			t.Fatal("复合证据不符", e)
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE cue_confirmation_track SET physical_position=2 WHERE track_asset_link_id=?", links[1])
+		check(t, err)
+		if _, err := readVirtualCompositeEvidence(ctx, tx, mappings[0].TrackID, links[0]); !errors.Is(err, ErrReleaseConflict) {
+			t.Fatal("错误顺序未拒绝", err)
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE cue_confirmation_track SET physical_position=1 WHERE track_asset_link_id=?", links[1])
+		check(t, err)
+		_, err = tx.ExecContext(ctx, "UPDATE track_asset_link SET ended_at='ended' WHERE id=?", links[1])
+		check(t, err)
+		if _, err := readVirtualCompositeEvidence(ctx, tx, mappings[0].TrackID, links[0]); !errors.Is(err, ErrVirtualSourceAmbiguous) {
+			t.Fatal("半组未拒绝", err)
+		}
+		t.Log("CUE_COMPOSITE_EVIDENCE_PASS ordered=true fixed_versions=true partial_rejected=true wrong_position_rejected=true public_confirm_closed=true")
+	}()
 	bad := req
 	bad.AdditionalAudio = nil
 	if _, err = s.PreviewCUE(ctx, bad); err == nil {
