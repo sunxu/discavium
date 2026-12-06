@@ -1,0 +1,36 @@
+name: V303 mixed CUE actual HTTP 10000
+on:
+  push:
+    branches: [experiment/v030-projected-mixed-http-10k]
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: '10000'
+      DISCAVIUM_EXPECT_HTTP_PASS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Actual FUSE
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fuse3
+      - name: Existing mixed fixture and real HTTP process restart
+        run: |
+          set -euxo pipefail
+          export DISCAVIUM_HTTP_CAPACITY_WORKSPACE="$(mktemp -d "$RUNNER_TEMP/cue-http.XXXXXX")"
+          go test -mod=readonly -count=1 -v -timeout 15m ./internal/archive -run '^TestCUECompositeCapacity$/^independent$' | tee "$RUNNER_TEMP/fixture.log"
+          grep -q 'CUE_HTTP_FIXTURE_PASS tracks=10000 ' "$RUNNER_TEMP/fixture.log"
+          go build -mod=readonly -o "$RUNNER_TEMP/discavium" ./cmd/discavium
+          python3 scripts/experiment-v030-http-capacity.py "$RUNNER_TEMP/discavium" "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE" | tee "$RUNNER_TEMP/http.log"
+          grep -q 'CUE_PROJECTION_WARM_PASS tracks=10000 ' "$RUNNER_TEMP/http.log"
+          grep -q 'CUE_HTTP_SCALE_PASS tracks=10000 ' "$RUNNER_TEMP/http.log"
+          grep -q CUE_HTTP_CLEANUP_PASS "$RUNNER_TEMP/http.log"
