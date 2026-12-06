@@ -1,0 +1,49 @@
+name: Windows archive paired parallel experiment
+on:
+  pull_request:
+    paths:
+      - 'scripts/experiment-archive-parallel.cjs'
+      - '.github/workflows/experiment-archive-parallel.yml'
+permissions:
+  contents: read
+env:
+  CGO_ENABLED: '0'
+  GOTOOLCHAIN: local
+  CI_COMMON_TESTS: >-
+    TestMetadataBatchList
+    TestMetadataBatchNumbers
+    TestMountReleaseSelection
+    TestPublicVirtualCapacityBoundary
+    TestMetadataBatchPreview
+    TestParentImpactPreview
+    TestMusicBrainzFieldPreview
+    TestReleaseBatchSourceRestoration
+    TestReleaseBatchAggregateBound
+    TestCoverValidation
+    TestEffectiveMetadata
+    TestMetadataModes
+    TestMetadataBatchConfirm
+    TestMetadataBatchCovers
+    TestParentImpactConfirmRestore
+jobs:
+  paired:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: true
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 同一测试程序串行和并发2配对
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git rev-parse HEAD
+          go env GOOS GOARCH CGO_ENABLED
+          node --check scripts/experiment-archive-parallel.cjs
+          node scripts/experiment-archive-parallel.cjs
