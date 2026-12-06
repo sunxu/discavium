@@ -31,8 +31,8 @@ func TestProjectionPublicationGuard(t *testing.T) {
 	check(t, err)
 	ids := []int64{r.ID}
 	cases := []struct {
-		name string
-		dirty bool
+		name   string
+		dirty  bool
 		change func()
 	}{
 		{"unrelated_release", false, func() {

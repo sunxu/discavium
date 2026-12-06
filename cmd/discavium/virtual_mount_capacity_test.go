@@ -190,7 +190,6 @@ func TestRealMountCapacity(t *testing.T) {
 	}
 	t.Logf("PROJECTION_HTTP_UNCHANGED_PASS tracks=%d refresh_ms=%d same_id=true generation_guard=true", count, unchangedMS)
 
-
 	manifest := func(v virtualmount.Status) []archive.VirtualFile {
 		t.Helper()
 		var all []archive.VirtualFile
