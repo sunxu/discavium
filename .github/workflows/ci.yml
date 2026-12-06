@@ -229,6 +229,7 @@ jobs:
           grep -q "^CUE_BROWSER_ACCEPTANCE_PASS " "$RUNNER_TEMP/discavium-common-business.log"
           grep -q "^CUE_MULTI_FILE_BROWSER_PASS " "$RUNNER_TEMP/discavium-common-business.log"
           grep -q "^CUE_SILENCE_BROWSER_PASS " "$RUNNER_TEMP/discavium-common-business.log"
+          grep -q "^CUE_HTOA_BROWSER_PASS " "$RUNNER_TEMP/discavium-common-business.log"
           NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" DISCAVIUM_TEST_MB_BROWSER=1 go test -mod=readonly -count=1 -v -timeout 3m ./cmd/discavium -run '^TestMusicBrainzPositiveBrowser$' | tee "$RUNNER_TEMP/discavium-common-mb.log"
           grep -qE '^--- PASS: TestMusicBrainzPositiveBrowser \(' "$RUNNER_TEMP/discavium-common-mb.log"
           echo "CI_COMMON_BROWSER_PASS business=true musicbrainz=true cue=true"
