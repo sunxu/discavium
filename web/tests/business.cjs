@@ -1367,7 +1367,8 @@ async function run() {
   await crossPanel.getByRole("alert").filter({ hasText: "发行版 #" + b.id + " 已有后续编辑" }).waitFor();
   await button(crossPanel, "打开成员发行版 #" + b.id).click();
   await card(cross, "发行版 #" + b.id).getByText("发行版 #" + b.id, { exact: true }).waitFor();
-()=>anchor
+  console.log("N04_CONFLICT_NAV_BROWSER_PASS identified_release=true member_navigation=true zero_partial_restore=true");
+  assert.deepEqual(await api("/releases/" + firstID), beforeUnselected);
   assert.deepEqual(snapshot(), before);
   assert.deepEqual(atomicSnapshot(), atomicBefore);
   // 真实十轨独立编码专辑（在既有 50+ 登记位置后创建），保持旧验收分母不变。
