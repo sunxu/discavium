@@ -1,0 +1,30 @@
+name: V303 real HTTP batch failure old session protection
+on:
+  push:
+    branches: [experiment/v030-http-batch-failure-protection]
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_REAL_CAPACITY: batch-failure
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Independent decoder and FUSE
+        run: sudo apt-get update && sudo apt-get install -y flac fuse3
+      - name: Actual HTTP failure and old session protection
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 10m ./cmd/discavium -run '^TestRealMountCapacity$' | tee "$RUNNER_TEMP/http-failure.log"
+          grep -q 'PROJECTION_HTTP_BATCH_FAILURE_PASS tracks=300 committed=128 ' "$RUNNER_TEMP/http-failure.log"
+          grep -q 'C3_REAL_MOUNT_PASS os=linux mode=batch-failure tracks=300 ' "$RUNNER_TEMP/http-failure.log"

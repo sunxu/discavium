@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -36,6 +37,8 @@ func TestRealMountCapacity(t *testing.T) {
 	case "":
 		t.Skip("显式启用真实挂载容量验收")
 	case "smoke":
+	case "batch-failure":
+		count = 300
 	case "100000":
 		count = 100000
 	default:
@@ -322,6 +325,62 @@ func TestRealMountCapacity(t *testing.T) {
 		}
 	}
 	sampleMS := time.Since(start).Milliseconds()
+
+	// 独立测试库注入第二批提交故障，正式HTTP刷新必须保留旧会话。
+	if mode == "batch-failure" {
+		db, err := sql.Open("sqlite", filepath.Join(data, "discavium.db"))
+		must(err)
+		defer db.Close()
+		_, err = db.ExecContext(ctx, "PRAGMA busy_timeout=5000")
+		must(err)
+		// 所有发行版都发生真实业务变更。保留原来的挂载会话。
+		for _, id := range ids {
+			r, err := store.Release(ctx, id)
+			must(err)
+			r.Title += " batch edited"
+			request("PUT", fmt.Sprintf("/api/releases/%d", id), r, 204, nil)
+		}
+		_, err = db.ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER projection_test_abort
+ BEFORE INSERT ON virtual_projection_manifest WHEN NEW.release_id=%d
+ BEGIN SELECT RAISE(ABORT,'injected second batch failure'); END`, ids[129]))
+		must(err)
+		firstBytes := read(list[0], false)
+		lastBytes := read(list[len(list)-1], false)
+		// 注入的SQLite错误应由管理错误映射为500，而不是发布半份曲库。
+		request("POST", mountAPI+"/refresh", struct{}{}, 500, nil)
+		v := getStatus()
+		if v.State != "mounted" || v.Published != published.Published || !v.Pending || v.FileCount != count {
+			t.Fatal("冷批次失败破坏旧发布", v)
+		}
+		if !bytes.Equal(read(list[0], false), firstBytes) || !bytes.Equal(read(list[len(list)-1], false), lastBytes) {
+			t.Fatal("冷批次失败改变旧虚拟内容")
+		}
+		var committed int
+		must(db.QueryRowContext(ctx, `SELECT count(*) FROM virtual_projection_manifest m
+ JOIN virtual_projection_release g ON g.release_id=m.release_id
+ CROSS JOIN virtual_projection_epoch e
+ WHERE m.release_generation=g.generation AND m.global_generation=e.generation`).Scan(&committed))
+		if committed != 128 {
+			t.Fatal("冷批次部分提交不符", committed)
+		}
+		_, err = db.ExecContext(ctx, "DROP TRIGGER projection_test_abort")
+		must(err)
+		request("POST", mountAPI+"/refresh", struct{}{}, 200, &published)
+		if published.State != "mounted" || published.Pending || published.FileCount != count || published.IssueCount != 0 {
+			t.Fatal("重试未完整发布", published)
+		}
+		next := manifest(published)
+		for i := range list {
+			if next[i].TrackID != list[i].TrackID || next[i].Path == list[i].Path {
+				t.Fatal("批次刷新结果不完整", i)
+			}
+		}
+		walk(next)
+		read(next[0], true)
+		read(next[len(next)-1], true)
+		list = next
+		t.Logf("PROJECTION_HTTP_BATCH_FAILURE_PASS tracks=%d committed=%d old_session=true failed_batch_hidden=true complete_retry=true exact_pcm=true", count, committed)
+	}
 
 	first := list[0]
 	oldPath := filepath.Join(point, filepath.FromSlash(first.Path))
