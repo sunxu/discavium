@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sunxu/discavium/internal/cue"
@@ -31,7 +32,24 @@ func TestCUECompositeRelationModel(t *testing.T) {
 	check(t, err)
 	first := receipt.Mappings[0].LinkID
 	// 构造含真实既有确认的精确 Schema32 表形状，验证正常升级重放。
-	// 只在此隔离测试库回置第33条迁移记录，不改任何历史迁移文件。
+	// 先移除34号迁移的全部触发器及派生代际表，保证旧Schema32夹具真实。
+	// 仅修改此隔离测试库，不改任何历史迁移文件。
+	rows, err := s.db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='trigger' AND name GLOB 'virtual_projection_*'")
+	check(t, err)
+	var triggers []string
+	for rows.Next() {
+		var name string
+		check(t, rows.Scan(&name))
+		triggers = append(triggers, name)
+	}
+	check(t, rows.Err())
+	check(t, rows.Close())
+	for _, name := range triggers {
+		_, err = s.db.ExecContext(ctx, "DROP TRIGGER \""+strings.ReplaceAll(name, "\"", "\"\"")+"\"")
+		check(t, err)
+	}
+	_, err = s.db.ExecContext(ctx, "DROP TABLE virtual_projection_release; DROP TABLE virtual_projection_epoch;")
+	check(t, err)
 	_, err = s.db.ExecContext(ctx, `CREATE TABLE cue_confirmation_track_v32 (
  track_asset_link_id INTEGER PRIMARY KEY REFERENCES track_asset_link(id),
  confirmation_id INTEGER NOT NULL REFERENCES cue_confirmation(id),
@@ -40,7 +58,7 @@ func TestCUECompositeRelationModel(t *testing.T) {
  INSERT INTO cue_confirmation_track_v32 SELECT track_asset_link_id,confirmation_id,cue_track_number FROM cue_confirmation_track;
  DROP TABLE cue_confirmation_track;
  ALTER TABLE cue_confirmation_track_v32 RENAME TO cue_confirmation_track;
- DELETE FROM schema_migrations WHERE version=33;`)
+ DELETE FROM schema_migrations WHERE version>=33;`)
 	check(t, err)
 	check(t, s.Close())
 	s, err = Open(ctx, data)
@@ -119,7 +137,7 @@ func TestCUECompositeRelationModel(t *testing.T) {
 	}
 	dir, manifest, err := s.CreateBackup(ctx)
 	check(t, err)
-	if manifest.SchemaVersion != 33 {
+	if manifest.SchemaVersion != len(schemaMigrations()) {
 		t.Fatal("备份 schema", manifest.SchemaVersion)
 	}
 	verified, err := VerifyBackup(ctx, dir)

@@ -116,8 +116,11 @@ var migration32 string
 //go:embed 033.sql
 var migration33 string
 
+//go:embed 034.sql
+var migration34 string
+
 func schemaMigrations() []string {
-	return []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8, migration9, migration10, migration11, migration12, migration13, migration14, migration15, migration16, migration17, migration18, migration19, migration20, migration21, migration22, migration23, migration24, migration25, migration26, migration27, migration28, migration29, migration30, migration31, migration32, migration33}
+	return []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8, migration9, migration10, migration11, migration12, migration13, migration14, migration15, migration16, migration17, migration18, migration19, migration20, migration21, migration22, migration23, migration24, migration25, migration26, migration27, migration28, migration29, migration30, migration31, migration32, migration33, migration34}
 }
 
 type Store struct {
@@ -156,6 +159,8 @@ func OpenConfigured(ctx context.Context, dataDir string, config VirtualConfig) (
 	q := u.Query()
 	q.Add("_pragma", "busy_timeout(5000)")
 	q.Add("_pragma", "foreign_keys(1)")
+	// REPLACE 的隐式删除也必须失效旧发行范围；每次连接均启用。
+	q.Add("_pragma", "recursive_triggers(1)")
 	u.RawQuery = q.Encode()
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
