@@ -21,7 +21,9 @@ type virtualCUEEvidence struct {
 	Start, End             int64
 	CUESHA256, FrameSHA256 string
 	Encoding               cue.Encoding
-	observed               verifySource
+	// 仅含声明静音时才额外冻结输出区间，旧单物理依赖保持不变。
+	Spans    []cue.Span `json:",omitempty"`
+	observed verifySource
 }
 
 func validCUEDigest(s string) bool {
@@ -69,9 +71,21 @@ func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan,
 		}
 	}
 	for _, t := range q.Tracks {
-		if t.Number == e.Number && t.Confirmable && len(t.Spans) == 1 && t.Spans[0].Start == start && t.Spans[0].End == end && t.Samples == end-start {
-			source = t.Spans[0].Source
-			spanFound = source >= 0 && source < len(bindings)
+		if t.Number != e.Number || !t.Confirmable {
+			continue
+		}
+		span, ok := cuePhysicalSpan(t)
+		if ok && span.Start == start && span.End == end {
+			source = span.Source
+			spanFound = source < len(bindings)
+			if len(t.Spans) > 1 {
+				e.Spans = append([]cue.Span(nil), t.Spans...)
+				for i := range e.Spans {
+					if e.Spans[i].Source >= 0 {
+						e.Spans[i].Source = 0
+					}
+				}
+			}
 		}
 	}
 	if !mapped || !spanFound || bindings[source].VersionID != p.ref.VersionID || bindings[source].LocationID != p.ref.LocationID || !validCUEDigest(evidence[source].FrameEvidenceSHA256) {
@@ -124,7 +138,11 @@ func (s *Store) checkVirtualCUE(e *virtualCUEEvidence) error {
 // 既有索引租约和封面租约由调用方持有，失败释放所有临时预留。
 func (v *virtualResources) buildCUESampleView(ctx context.Context, source *verifiedObservation, idx *flac.FrameIndex, e *virtualCUEEvidence, comments []string, cover *flac.PreparedCover) (*flac.SampleView, func(), error) {
 	span := cue.Span{Source: 0, Start: e.Start, End: e.End}
-	hint, err := flac.SingleSpanViewBudgetHint(idx, span, comments, cover)
+	spans := e.Spans
+	if len(spans) == 0 {
+		spans = []cue.Span{span}
+	}
+	hint, err := flac.SingleSourceViewBudgetHint(idx, spans, comments, cover)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -141,7 +159,7 @@ func (v *virtualResources) buildCUESampleView(ctx context.Context, source *verif
 	}
 	v.headerBytes += budget
 	v.mu.Unlock()
-	view, err := flac.NewSampleView(ctx, []flac.IndexedSource{{Index: idx, Reader: source.file}}, []cue.Span{span}, comments, cover, budget)
+	view, err := flac.NewSampleView(ctx, []flac.IndexedSource{{Index: idx, Reader: source.file}}, spans, comments, cover, budget)
 	v.mu.Lock()
 	v.headerBytes -= budget
 	if err != nil {

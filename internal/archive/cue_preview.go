@@ -49,6 +49,31 @@ type CUETrackPreview struct {
 	Reason      string     `json:"reason,omitempty"`
 }
 
+// 仅接受一个真实物理区间，声明静音始终保留在收据中而不创建虚假资产。
+// 复合物理区间及纯静音需要独立的持久关系模型。
+func cuePhysicalSpan(track CUETrackPreview) (cue.Span, bool) {
+	var physical cue.Span
+	var total int64
+	found := false
+	for _, span := range track.Spans {
+		if span.Start < 0 || span.End <= span.Start || span.End-span.Start >= 1<<36-total {
+			return cue.Span{}, false
+		}
+		total += span.End - span.Start
+		switch {
+		case span.Source == -1:
+			if span.Start != 0 {
+				return cue.Span{}, false
+			}
+		case span.Source >= 0 && !found:
+			physical, found = span, true
+		default:
+			return cue.Span{}, false
+		}
+	}
+	return physical, found && total == track.Samples && flac.SinglePhysicalSilenceSupported(track.Spans)
+}
+
 type CUEAudioEvidence struct {
 	Path                string `json:"path"`
 	FrameEvidenceSHA256 string `json:"frame_evidence_sha256"`
@@ -189,7 +214,7 @@ func previewObservationToken(x verifySource) any {
 }
 
 // PreviewCUE 只读已登记源与 CUE，返回可重新计算的证据令牌，不创建任何资产或关系。
-// 同目录明确绑定多 FILE；单物理区间可确认，复合或声明静音保留预览证据。
+// 同目录明确绑定多 FILE；一个物理区间与有限声明静音可确认，多个物理区间仍保留证据。
 func (s *Store) PreviewCUE(ctx context.Context, req CUEPreviewRequest) (CUEPreview, error) {
 	if err := ctx.Err(); err != nil {
 		return CUEPreview{}, err
@@ -281,10 +306,11 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply fun
 	}
 	for _, track := range plan.Tracks {
 		p := CUETrackPreview{Number: track.Number, Spans: track.Spans, Samples: track.Samples}
+		_, physical := cuePhysicalSpan(p)
 		switch {
 		case track.Number == 0:
 			p.Reason = "HTOA 保留为独立证据，暂不自动录入正式曲目"
-		case len(track.Spans) != 1 || track.Spans[0].Source < 0:
+		case !physical:
 			p.Reason = "复合或声明静音区间暂不支持持久确认"
 		default:
 			p.Confirmable = true
