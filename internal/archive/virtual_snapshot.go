@@ -25,12 +25,14 @@ const (
 )
 
 type VirtualFile struct {
-	Path       string             `json:"path"`
-	TrackID    int64              `json:"track_id"`
-	Size       int64              `json:"size"`
-	HeaderSize int64              `json:"header_size"`
-	Source     VirtualTrackSource `json:"source"`
-	Dependency string             `json:"dependency"`
+	Path               string             `json:"path"`
+	TrackID            int64              `json:"track_id"`
+	Size               int64              `json:"size"`
+	HeaderSize         int64              `json:"header_size"`
+	Source             VirtualTrackSource `json:"source"`
+	Dependency         string             `json:"dependency"`
+	HTOAConfirmationID int64              `json:"htoa_confirmation_id,omitempty"`
+	CursorID           int64              `json:"cursor_id,omitempty"`
 }
 
 type VirtualIssue struct {
@@ -47,10 +49,11 @@ type VirtualSnapshotStats struct {
 }
 
 type virtualSnapshotState struct {
-	TrackID    int64
-	Reason     string
-	Dependency string
-	Path       string
+	TrackID        int64
+	Reason         string
+	Dependency     string
+	Path           string
+	HTOADependency string
 }
 
 // 不保存全量原始标签或历史证据；只冻结输出所需依赖及登记结构摘要。
@@ -85,9 +88,16 @@ func (v *VirtualSnapshot) Files() []VirtualFile { return slices.Clone(v.files) }
 
 func (v *VirtualSnapshot) Issues() []VirtualIssue { return slices.Clone(v.issues) }
 
-// FilesPage 和 IssuesPage 按稳定曲目 ID 分页；索引只保存偏移，不复制快照内容。
+// 普通曲目保持原 ID 游标；派生 00 轨使用快照内独立正游标，绝不冒充正式曲目。
+func virtualFileCursor(f VirtualFile) int64 {
+	if f.CursorID != 0 {
+		return f.CursorID
+	}
+	return f.TrackID
+}
+
 func (v *VirtualSnapshot) FilesPage(after int64, limit int) []VirtualFile {
-	return virtualSnapshotPage(v.files, v.filePageOrder, after, limit, func(f VirtualFile) int64 { return f.TrackID })
+	return virtualSnapshotPage(v.files, v.filePageOrder, after, limit, virtualFileCursor)
 }
 
 func (v *VirtualSnapshot) IssuesPage(after int64, limit int) []VirtualIssue {
@@ -121,7 +131,7 @@ func (v *VirtualSnapshot) buildPageIndexes() {
 		v.filePageOrder[i] = i
 	}
 	slices.SortFunc(v.filePageOrder, func(a, b int) int {
-		return cmp.Compare(v.files[a].TrackID, v.files[b].TrackID)
+		return cmp.Compare(virtualFileCursor(v.files[a]), virtualFileCursor(v.files[b]))
 	})
 	v.issuePageOrder = make([]int, len(v.issues))
 	for i := range v.issuePageOrder {
@@ -325,6 +335,7 @@ const virtualPlanBatchSize = 16
 type virtualPlanResult struct {
 	plan virtualTrackPlan
 	err  error
+	htoa *frozenVirtualTrack
 }
 
 func (s *Store) virtualPlanBatch(ctx context.Context, ids []int64) ([]virtualPlanResult, error) {
@@ -346,7 +357,14 @@ func (s *Store) virtualPlanBatch(ctx context.Context, ids []int64) ([]virtualPla
 		if err != nil && virtualReason(err) == "" {
 			return nil, err
 		}
-		results = append(results, virtualPlanResult{plan: plan, err: err})
+		result := virtualPlanResult{plan: plan, err: err}
+		if err == nil {
+			result.htoa, err = readVirtualHTOA(ctx, tx, plan, s.virtualConfig.Naming)
+			if err != nil {
+				return nil, err
+			}
+		}
+		results = append(results, result)
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -394,6 +412,10 @@ func (s *Store) prepareVirtualSnapshot(ctx context.Context, releaseIDs []int64, 
 		entries: make(map[string]frozenVirtualTrack), resources: newVirtualResources(s.virtualConfig),
 	}
 	v.stats.Tracks = len(ids)
+	var cursor int64
+	for _, id := range ids {
+		cursor = max(cursor, id)
+	}
 	for start := 0; start < len(ids); start += virtualPlanBatchSize {
 		batch, err := s.virtualPlanBatch(ctx, ids[start:min(start+virtualPlanBatchSize, len(ids))])
 		if err != nil {
@@ -408,6 +430,9 @@ func (s *Store) prepareVirtualSnapshot(ctx context.Context, releaseIDs []int64, 
 			state, comments, err := snapshotStateFor(id, p, planErr, s.virtualConfig.Naming)
 			if err != nil {
 				return nil, err
+			}
+			if result.htoa != nil {
+				state.HTOADependency = result.htoa.file.Dependency
 			}
 			v.states = append(v.states, state)
 			reason := state.Reason
@@ -445,6 +470,25 @@ func (s *Store) prepareVirtualSnapshot(ctx context.Context, releaseIDs []int64, 
 			}
 			if reason != "" {
 				v.issues = append(v.issues, VirtualIssue{TrackID: id, Reason: reason})
+			}
+			if result.htoa != nil && reason == "" {
+				// 派生输出同样计入单挂载点容量，不增加正式收藏曲目。
+				if v.stats.Tracks >= maxTracks || cursor >= 1<<53-1 {
+					return nil, ErrInvalidReleaseData
+				}
+				cursor++
+				entry := *result.htoa
+				entry.file.CursorID = cursor
+				if _, exists := v.entries[entry.file.Path]; exists {
+					return nil, ErrReleaseConflict
+				}
+				if err := v.prepareHTOA(ctx, &entry); err != nil {
+					return nil, err
+				}
+				v.entries[entry.file.Path] = entry
+				v.files = append(v.files, entry.file)
+				v.stats.Tracks++
+				v.stats.Recomputed++
 			}
 		}
 	}
@@ -491,6 +535,15 @@ func (v *VirtualSnapshot) Validate(ctx context.Context) error {
 		state, _, err := snapshotStateFor(id, p, planErr, v.store.virtualConfig.Naming)
 		if err != nil {
 			return err
+		}
+		if planErr == nil {
+			hidden, err := readVirtualHTOA(ctx, tx, p, v.store.virtualConfig.Naming)
+			if err != nil {
+				return err
+			}
+			if hidden != nil {
+				state.HTOADependency = hidden.file.Dependency
+			}
 		}
 		if state != v.states[i] {
 			return ErrReleaseConflict
