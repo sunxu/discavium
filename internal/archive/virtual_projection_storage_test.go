@@ -177,6 +177,7 @@ func measureProjectionStorage(t *testing.T, s *Store, releaseIDs []int64, expect
 	var writeTime, loadTime time.Duration
 	files := make(map[string]VirtualFile)
 	var issues []VirtualIssue
+	expectedRecords := make(map[int64][]projectionRecord, len(releaseIDs))
 	for _, id := range releaseIDs {
 		g, err := readProjectionGeneration(ctx, s.db, id)
 		check(t, err)
@@ -194,6 +195,7 @@ func measureProjectionStorage(t *testing.T, s *Store, releaseIDs []int64, expect
 		if !hit || !reflect.DeepEqual(got, records) {
 			t.Fatal("混合投影往返不一致", id)
 		}
+		expectedRecords[id] = records
 		issues = append(issues, v.Issues()...)
 		for _, f := range v.Files() {
 			if _, exists := files[f.Path]; exists {
@@ -210,10 +212,17 @@ func measureProjectionStorage(t *testing.T, s *Store, releaseIDs []int64, expect
 			t.Fatal("与全量快照不一致", f.Path)
 		}
 	}
+	batch, err := s.loadReleaseProjections(ctx, releaseIDs)
+	check(t, err)
+	for id, want := range expectedRecords {
+		if item := batch[id]; item == nil || !item.hit || !item.reusable || !reflect.DeepEqual(want, item.records) {
+			t.Fatal("批量读取与全量准备不一致", id)
+		}
+	}
 	var rows, payload int64
 	check(t, s.db.QueryRowContext(ctx, "SELECT count(*),coalesce(sum(length(payload)),0) FROM virtual_projection_record").Scan(&rows, &payload))
 	if rows != int64(len(expected.states)) {
 		t.Fatal("记录数量不符", rows)
 	}
-	t.Logf("PROJECTION_STORAGE_COST_PASS releases=%d tracks=%d payload_bytes=%d net_used_page_bytes=%d write_ms=%d load_ms=%d exact_files=true", len(releaseIDs), rows, payload, pageBytes()-before, writeTime.Milliseconds(), loadTime.Milliseconds())
+	t.Logf("PROJECTION_STORAGE_COST_PASS releases=%d tracks=%d payload_bytes=%d net_used_page_bytes=%d write_ms=%d load_ms=%d exact_files=true batch_equal=true", len(releaseIDs), rows, payload, pageBytes()-before, writeTime.Milliseconds(), loadTime.Milliseconds())
 }
