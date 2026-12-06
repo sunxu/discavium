@@ -1,0 +1,26 @@
+name: V303 projection assembly probe
+on:
+  push:
+    branches: [experiment/v030-projection-assembly]
+permissions:
+  contents: read
+jobs:
+  assembly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Actual store projection assembly
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestProjectionAssemblyProbe$' | tee "$RUNNER_TEMP/assembly.log"
+          grep -q 'PROJECTION_ASSEMBLY_PROBE_PASS releases=' "$RUNNER_TEMP/assembly.log"
