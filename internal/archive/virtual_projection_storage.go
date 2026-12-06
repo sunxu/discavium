@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"io"
 )
@@ -200,6 +201,17 @@ func (s *Store) replaceReleaseProjection(ctx context.Context, releaseID int64, e
 		return err
 	}
 	defer tx.Rollback()
+	if err := s.replaceReleaseProjectionTx(ctx, tx, releaseID, expected, records); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// 实验：保留原有每发行版校验，只复用有界事务。
+func (s *Store) replaceReleaseProjectionTx(ctx context.Context, tx *sql.Tx, releaseID int64, expected projectionGeneration, records []projectionRecord) error {
+	if len(records) > MaxVirtualSnapshotTracks {
+		return ErrInvalidReleaseData
+	}
 	current, err := readProjectionGeneration(ctx, tx, releaseID)
 	if err != nil {
 		return err
@@ -256,7 +268,7 @@ func (s *Store) replaceReleaseProjection(ctx context.Context, releaseID int64, e
 	if err := stmt.Close(); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 // 仅加载当前代际的完整投影；缺失或过期为 miss，损坏为错误。
@@ -268,4 +280,20 @@ func (s *Store) loadReleaseProjection(ctx context.Context, releaseID int64) ([]p
 	}
 	item := items[releaseID]
 	return item.records, item.hit, nil
+}
+
+// 实验上限：128发行版或1024正式轨一批；单个较大发行版仍保持完整原子性。
+// 不更改 WAL、synchronous、外键或代际规则。
+func (s *Store) replaceProjectionBatchProbe(ctx context.Context, ids []int64, batch map[int64]*releaseProjectionBatch, records map[int64][]projectionRecord) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, id := range ids {
+		if err := s.replaceReleaseProjectionTx(ctx, tx, id, batch[id].generation, records[id]); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

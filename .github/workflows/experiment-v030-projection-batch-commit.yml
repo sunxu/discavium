@@ -1,0 +1,40 @@
+name: V303 bounded batch commit HTTP comparison
+on:
+  push:
+    branches: [experiment/v030-projection-batch-commit]
+permissions:
+  contents: read
+jobs:
+  capacity:
+    strategy:
+      fail-fast: false
+      matrix:
+        batch: ['0','1']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_REAL_CAPACITY: '10000'
+      DISCAVIUM_PROBE_BATCH_COMMIT: ${{ matrix.batch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Independent decoder and actual FUSE
+        run: sudo apt-get update && sudo apt-get install -y flac fuse3
+      - name: Atomic rollback and stale generation
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestProjectionBatchCommitRollbackProbe$' | tee "$RUNNER_TEMP/guard.log"
+          grep -q 'PROJECTION_BATCH_COMMIT_GUARD_PASS ' "$RUNNER_TEMP/guard.log"
+      - name: Actual HTTP capacity phase comparison
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 12m ./cmd/discavium -run '^TestRealMountCapacity$' | tee "$RUNNER_TEMP/batch-commit.log"
+          grep -q 'PROJECTION_PHASE_PROFILE releases=10000 rebuilt=10000 ' "$RUNNER_TEMP/batch-commit.log"
+          grep -q 'C3_REAL_MOUNT_PASS os=linux mode=10000 tracks=10000 ' "$RUNNER_TEMP/batch-commit.log"

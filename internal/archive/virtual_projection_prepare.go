@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"os"
+	"time"
 
 	"github.com/sunxu/discavium/internal/flac"
 )
@@ -66,6 +69,8 @@ type projectionPreparationStats struct {
 // 同一准备槽覆盖加载、现场核查、冷准备、原子写入、组装和最后代际检查。
 func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64) (*VirtualSnapshot, projectionPreparationStats, error) {
 	var stats projectionPreparationStats
+	started := time.Now()
+	var loadTime, siteTime, coldTime, persistTime, assemblyTime, guardTime time.Duration
 	if err := ctx.Err(); err != nil {
 		return nil, stats, err
 	}
@@ -79,7 +84,10 @@ func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64
 	if err != nil {
 		return nil, stats, err
 	}
+	phase := time.Now()
 	batch, err := s.loadReleaseProjections(ctx, releases)
+	loadTime = time.Since(phase)
+	phase = time.Now()
 	if err != nil {
 		return nil, stats, err
 	}
@@ -122,9 +130,11 @@ func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64
 	if r := resources.stats(); r.ActiveHandles != 0 || r.HeaderBytes != 0 || r.IndexReservedBytes != 0 {
 		return nil, stats, ErrReleaseConflict
 	}
+	siteTime = time.Since(phase)
 	// 共享一次旧批量准备，不为每个冷发行版重新建立资源及父级读取流程。
 	var coldStats VirtualSnapshotStats
 	if len(misses) != 0 {
+		phase = time.Now()
 		cold, err := s.prepareVirtualSnapshotLocked(ctx, misses, MaxVirtualSnapshotReleases, MaxVirtualSnapshotTracks)
 		if err != nil {
 			return nil, stats, err
@@ -134,24 +144,48 @@ func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64
 		if err != nil {
 			return nil, stats, err
 		}
+		coldTime = time.Since(phase)
+		phase = time.Now()
 		offset := 0
 		for _, id := range misses {
 			item := batch[id]
 			if item.count > len(rr)-offset {
 				return nil, stats, ErrReleaseConflict
 			}
-			part := rr[offset : offset+item.count]
-			if err := s.replaceReleaseProjection(ctx, id, item.generation, part); err != nil {
-				return nil, stats, err
-			}
-			records[id] = part
+			records[id] = rr[offset : offset+item.count]
 			offset += item.count
-			stats.RebuiltReleases++
 		}
 		if offset != len(rr) {
 			return nil, stats, ErrReleaseConflict
 		}
+		if os.Getenv("DISCAVIUM_PROBE_BATCH_COMMIT") == "1" {
+			for start := 0; start < len(misses); {
+				end, tracks := start, 0
+				for end < len(misses) && end-start < 128 {
+					n := len(records[misses[end]])
+					if end > start && tracks+n > 1024 {
+						break
+					}
+					tracks += n
+					end++
+				}
+				if err := s.replaceProjectionBatchProbe(ctx, misses[start:end], batch, records); err != nil {
+					return nil, stats, err
+				}
+				stats.RebuiltReleases += end - start
+				start = end
+			}
+		} else {
+			for _, id := range misses {
+				if err := s.replaceReleaseProjection(ctx, id, batch[id].generation, records[id]); err != nil {
+					return nil, stats, err
+				}
+				stats.RebuiltReleases++
+			}
+		}
+		persistTime = time.Since(phase)
 	}
+	phase = time.Now()
 	v, err := s.assembleReleaseProjections(releases, records, MaxVirtualSnapshotTracks)
 	if err != nil {
 		return nil, stats, err
@@ -161,9 +195,13 @@ func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64
 	v.stats.Reused = v.stats.Ready - coldStats.Ready + coldStats.Reused
 	// 只冻结轻量代际，不持有批量记录、旧布局或源句柄。
 	v.projection = &projectionPublication{naming: s.virtualConfig.Naming, rule: VirtualOutputVersion, stamps: projectionStamps(batch)}
+	assemblyTime = time.Since(phase)
+	phase = time.Now()
 	if err := v.Validate(ctx); err != nil {
 		return nil, stats, err
 	}
+	guardTime = time.Since(phase)
+	fmt.Printf("PROJECTION_PHASE_PROFILE releases=%d rebuilt=%d batch=%s load_ms=%d site_ms=%d cold_ms=%d persist_ms=%d assembly_ms=%d guard_ms=%d total_ms=%d\\n", len(releases), stats.RebuiltReleases, os.Getenv("DISCAVIUM_PROBE_BATCH_COMMIT"), loadTime.Milliseconds(), siteTime.Milliseconds(), coldTime.Milliseconds(), persistTime.Milliseconds(), assemblyTime.Milliseconds(), guardTime.Milliseconds(), time.Since(started).Milliseconds())
 	return v, stats, nil
 }
 

@@ -36,6 +36,8 @@ func TestRealMountCapacity(t *testing.T) {
 	case "":
 		t.Skip("显式启用真实挂载容量验收")
 	case "smoke":
+	case "10000":
+		count = 10000
 	case "100000":
 		count = 100000
 	default:
