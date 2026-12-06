@@ -1,0 +1,39 @@
+name: v0.3.0 index resources fixed source check
+on:
+  push:
+    branches: [experiment/v030-index-resources-check]
+permissions:
+  contents: read
+jobs:
+  index-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bdde4ea3e71b5cb3388a15aa68dee0fc064c76aa
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: 固定源码格式及资源验收
+        shell: bash
+        run: |
+          set -euo pipefail
+          go version
+          gofmt -w internal/flac/frame_index.go internal/archive/virtual_resources.go internal/archive/virtual_index.go internal/archive/virtual_index_test.go
+          for path in internal/flac/frame_index.go internal/archive/virtual_resources.go internal/archive/virtual_index.go internal/archive/virtual_index_test.go; do
+            echo "INDEX_FORMAT_FILE=$path"
+            sha256sum "$path"
+            base64 -w 76 "$path"
+            echo "INDEX_FORMAT_END"
+          done
+          git diff --check
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestVirtualFrameIndexResources$'
+          go vet -mod=readonly ./internal/archive ./internal/flac
+          CGO_ENABLED=1 go test -race -mod=readonly -count=1 -v ./internal/archive -run '^TestVirtualFrameIndexResources$'
