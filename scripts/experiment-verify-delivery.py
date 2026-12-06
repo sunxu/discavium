@@ -70,7 +70,12 @@ def verify(path, os_name, arch, args, expected_hash):
         binary=read(filename)
         assert len(binary)==manifest["bytes"] and sha(binary)==manifest["sha256"]
         architecture(binary,os_name,arch)
-        assert read("LICENSE")==args.license.read_bytes()
+        package_license, source_license=read("LICENSE"),args.license.read_bytes()
+        if package_license!=source_license:
+            assert os_name=="windows" and package_license==source_license.replace(b"\n",b"\r\n"),(os_name,sha(package_license),sha(source_license))
+            print("DELIVERY_LICENSE_CRLF_ONLY",os_name,"package_sha256="+sha(package_license),"source_sha256="+sha(source_license),flush=True)
+        else:
+            print("DELIVERY_LICENSE_EXACT",os_name,"sha256="+sha(package_license),flush=True)
         assert read("THIRD_PARTY_NOTICES.md").strip() and read("INSTALL_UPGRADE.md").strip()
         with tempfile.TemporaryDirectory(prefix="discavium-package-verify-") as temp:
             exe=Path(temp)/filename
