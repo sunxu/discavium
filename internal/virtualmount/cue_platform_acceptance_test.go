@@ -20,11 +20,12 @@ import (
 
 // 复用 D03 的实际驱动入口；另用非帧对齐的已确认 CUE 验证分轨，不代替全轨 D03。
 func TestRealCUEMountAcceptance(t *testing.T) {
-	t.Run("single_file", func(t *testing.T) { testRealCUEMount(t, false) })
-	t.Run("declared_silence", func(t *testing.T) { testRealCUEMount(t, true) })
+	t.Run("single_file", func(t *testing.T) { testRealCUEMount(t, false, false) })
+	t.Run("declared_silence", func(t *testing.T) { testRealCUEMount(t, true, false) })
+	t.Run("composite", func(t *testing.T) { testRealCUEMount(t, false, true) })
 }
 
-func testRealCUEMount(t *testing.T, silence bool) {
+func testRealCUEMount(t *testing.T, silence, composite bool) {
 	if os.Getenv("DISCAVIUM_TEST_MOUNT") != "1" {
 		t.Skip("真实 CUE 挂载需显式 DISCAVIUM_TEST_MOUNT=1 与平台驱动")
 	}
@@ -93,11 +94,30 @@ func testRealCUEMount(t *testing.T, silence bool) {
 	}
 	original, err := os.ReadFile(source)
 	must(err)
+	var secondPCM, secondOriginal []byte
+	secondSource := filepath.Join(root, "second.flac")
+	if composite {
+		// 与第一来源 PCM 不同，独立编码第二个整轨；非对齐拼接必须保持真实顺序。
+		secondPCM = bytes.Clone(pcm)
+		for i := range secondPCM {
+			secondPCM[i] ^= 0x5a
+		}
+		must(os.WriteFile(rawPath, secondPCM, 0600))
+		cmd := exec.CommandContext(ctx, decoder, "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=2", "--bps=16", "--sample-rate=44100", "-b4096", "-o", secondSource, rawPath)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("第二来源独立编码失败：%v %s", err, out)
+		}
+		secondOriginal, err = os.ReadFile(secondSource)
+		must(err)
+	}
 	cueData := []byte{0xff, 0xfe}
 	cueText := "REM 中文专辑\r\nFILE \"album.flac\" WAVE\r\nTRACK 01 AUDIO\r\nINDEX 01 00:00:00\r\nTRACK 02 AUDIO\r\nINDEX 01 00:00:07\r\n"
 	const gap = 588
 	if silence {
 		cueText = "REM 中文专辑\r\nFILE \"album.flac\" WAVE\r\nTRACK 01 AUDIO\r\nPREGAP 00:00:01\r\nINDEX 01 00:00:00\r\nTRACK 02 AUDIO\r\nINDEX 01 00:00:07\r\n"
+	}
+	if composite {
+		cueText = "REM 中文专辑\r\nFILE \"album.flac\" WAVE\r\nTRACK 01 AUDIO\r\nINDEX 01 00:00:00\r\nFILE \"second.flac\" WAVE\r\nTRACK 02 AUDIO\r\nINDEX 00 00:00:00\r\nINDEX 01 00:00:07\r\n"
 	}
 	for _, r := range utf16.Encode([]rune(cueText)) {
 		cueData = binary.LittleEndian.AppendUint16(cueData, r)
@@ -109,7 +129,11 @@ func testRealCUEMount(t *testing.T, silence bool) {
 	must(err)
 	files, err := store.List(ctx, 0, 100)
 	must(err)
-	if len(files) != 2 {
+	wantFiles := 2
+	if composite {
+		wantFiles++
+	}
+	if len(files) != wantFiles {
 		t.Fatal("扫描源数量不符", files)
 	}
 	group, err := store.CreateGroup(ctx, "CUE 实挂夹具")
@@ -134,6 +158,8 @@ func testRealCUEMount(t *testing.T, silence bool) {
 		switch f.Path {
 		case "album.flac":
 			req.Audio = b
+		case "second.flac":
+			req.AdditionalAudio = []archive.CUEBinding{b}
 		case "album.cue":
 			req.CUE = b
 		default:
@@ -160,6 +186,13 @@ func testRealCUEMount(t *testing.T, silence bool) {
 		} else {
 			wantPCM[tr.ID] = pcm[split*4:]
 		}
+		if composite {
+			if n == 1 {
+				wantPCM[tr.ID] = append(bytes.Clone(pcm), secondPCM[:split*4]...)
+			} else {
+				wantPCM[tr.ID] = secondPCM[split*4:]
+			}
+		}
 	}
 	p, err := store.PreviewCUE(ctx, req)
 	must(err)
@@ -167,14 +200,23 @@ func testRealCUEMount(t *testing.T, silence bool) {
 	if silence {
 		firstSamples += gap
 	}
+	if composite {
+		firstSamples = samples + split
+	}
 	if p.DecodedEncoding != cue.EncodingUTF16LE || len(p.Tracks) != 2 || p.Tracks[0].Samples != firstSamples || p.Tracks[1].Samples != samples-split {
 		t.Fatal("CUE 区间不符", p)
 	}
 	if silence && (len(p.Tracks[0].Spans) != 2 || p.Tracks[0].Spans[0] != (cue.Span{Source: -1, Start: 0, End: gap}) || p.Tracks[0].Spans[1] != (cue.Span{Source: 0, Start: 0, End: split})) {
 		t.Fatal("声明静音与物理区间不符", p.Tracks[0])
 	}
-	_, err = store.ConfirmCUE(ctx, archive.ReviewedCUE{RequestKey: "real-cue-mount-test-001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: mappings})
+	if composite && (len(p.Tracks[0].Spans) != 2 || p.Tracks[0].Spans[0] != (cue.Span{Source: 0, Start: 0, End: samples}) || p.Tracks[0].Spans[1] != (cue.Span{Source: 1, Start: 0, End: split})) {
+		t.Fatal("复合轨顺序与范围不符", p.Tracks[0])
+	}
+	receipt, err := store.ConfirmCUE(ctx, archive.ReviewedCUE{RequestKey: "real-cue-mount-test-001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: mappings})
 	must(err)
+	if composite && (len(receipt.Mappings) != 2 || len(receipt.Mappings[0].AdditionalLinkIDs) != 1 || len(receipt.Mappings[1].AdditionalLinkIDs) != 0) {
+		t.Fatal("复合确认收据不符", receipt.Mappings)
+	}
 	ids := []int64{release.ID}
 	snap, err := store.PrepareVirtualSnapshot(ctx, ids)
 	must(err)
@@ -235,10 +277,21 @@ func testRealCUEMount(t *testing.T, silence bool) {
 	if !bytes.Equal(after, original) {
 		t.Fatal("源音频被修改")
 	}
+	if composite {
+		after, err = os.ReadFile(secondSource)
+		must(err)
+		if !bytes.Equal(after, secondOriginal) {
+			t.Fatal("第二源音频被修改")
+		}
+	}
 	after, err = os.ReadFile(cuePath)
 	must(err)
 	if !bytes.Equal(after, cueData) {
 		t.Fatal("源 CUE 被修改")
+	}
+	if composite {
+		t.Logf("CUE_COMPOSITE_REAL_MOUNT_PASS os=%s tracks=2 sources=2 samples=%d first_samples=%d second_samples=%d independent_decode=true exact_size=true random_read=true read_only=true source_unchanged=true normal_unmount=true", runtime.GOOS, 2*samples, samples+split, samples-split)
+		return
 	}
 	if silence {
 		t.Logf("CUE_SILENCE_REAL_MOUNT_PASS os=%s tracks=2 physical_samples=%d silent_samples=%d independent_decode=true exact_size=true random_read=true read_only=true source_unchanged=true normal_unmount=true", runtime.GOOS, samples, gap)
