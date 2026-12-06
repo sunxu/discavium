@@ -1,0 +1,63 @@
+package archive
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/sunxu/discavium/internal/cue"
+)
+
+func TestCUEPreviewAuthorizedSource(t *testing.T){
+	ctx:=t.Context()
+	root,data:=t.TempDir(),t.TempDir()
+	audio,err:=hex.DecodeString("664c614380000022024c024c0000000000000ac442f0000006e400000000000000000000000000000000fff8701000024b1100000100ffffd197fff8701001024b7a00000200fffe6036fff8701002024bc700000300fffde2d3");check(t,err)
+	cueData:=[]byte("FILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:01\n")
+	check(t,os.WriteFile(filepath.Join(root,"A.flac"),audio,0600))
+	check(t,os.WriteFile(filepath.Join(root,"A.cue"),cueData,0600))
+	s,err:=Open(ctx,data);check(t,err);defer s.Close()
+	_,err=s.Scan(ctx,root,false);check(t,err)
+	files,err:=s.List(ctx,0,100);check(t,err)
+	if len(files)!=2{t.Fatal("扫描源数不符")}
+	g,err:=s.CreateGroup(ctx,"CUE fixture");check(t,err)
+	for _,f:=range files{check(t,s.AddMember(ctx,g.ID,f.OriginalFileID))}
+	members,err:=s.Members(ctx,g.ID,0,100);check(t,err)
+	req:=CUEPreviewRequest{ArchiveID:g.ID,Mode:cue.AppendGap}
+	for _,f:=range files{
+		obs,e:=readVerifySource(s.db.QueryRowContext(ctx,verifyQuery,f.ID));check(t,e)
+		var member int64
+		for _,m:=range members{if m.OriginalFileID==f.OriginalFileID{member=m.ID}}
+		b:=CUEBinding{MemberID:member,LocationID:f.ID,VersionID:f.VersionID}
+		if obs.path=="A.cue"{req.CUE=b}else if obs.path=="A.flac"{req.Audio=b}
+	}
+	p,err:=s.PreviewCUE(ctx,req);check(t,err)
+	if len(p.Token)!=64||len(p.CUESHA256)!=64||len(p.FrameEvidenceSHA256)!=64||p.Rate!=44100||len(p.Tracks)!=2||!p.Tracks[0].Confirmable||!p.Tracks[1].Confirmable||p.Tracks[0].Samples!=588||p.Tracks[1].Samples!=1176||p.Tracks[1].Spans[0].Start!=588||p.Tracks[1].Spans[0].End!=1764{t.Fatal("预览不符",p)}
+	again,err:=s.PreviewCUE(ctx,req);check(t,err)
+	if !reflect.DeepEqual(p,again){t.Fatal("固定预览非确定")}
+	bad:=req;bad.Audio.VersionID++
+	if _,err=s.PreviewCUE(ctx,bad);!errors.Is(err,ErrReleaseConflict){t.Fatal("陈旧版本未拒绝",err)}
+	bad=req;bad.Audio.MemberID=req.CUE.MemberID
+	if _,err=s.PreviewCUE(ctx,bad);err==nil{t.Fatal("错误成员未拒绝")}
+	other,err:=s.CreateGroup(ctx,"other");check(t,err)
+	bad=req;bad.ArchiveID=other.ID
+	if _,err=s.PreviewCUE(ctx,bad);!errors.Is(err,ErrReleaseConflict){t.Fatal("跨档案未拒绝",err)}
+	cancelCtx,cancel:=context.WithCancel(ctx);cancel()
+	if _,err=s.PreviewCUE(cancelCtx,req);!errors.Is(err,context.Canceled){t.Fatal("取消未拒绝",err)}
+	s.prepareSlot<-struct{}{}
+	if _,err=s.PreviewCUE(ctx,req);!errors.Is(err,ErrVirtualPreparationBusy){t.Fatal("并行预览未拒绝",err)}
+	<-s.prepareSlot
+	var assets,links int
+	check(t,s.db.QueryRowContext(ctx,"SELECT count(*) FROM audio_asset").Scan(&assets))
+	check(t,s.db.QueryRowContext(ctx,"SELECT count(*) FROM track_asset_link").Scan(&links))
+	if assets!=0||links!=0{t.Fatal("只读预览写入了业务关系",assets,links)}
+	for _,f:=range []struct{name string;data []byte}{{"A.cue",cueData},{"A.flac",audio}}{
+		got,e:=os.ReadFile(filepath.Join(root,f.name));check(t,e)
+		if !bytes.Equal(got,f.data){t.Fatal("原件变化",f.name)}
+	}
+	t.Log("CUE_AUTHORIZED_PREVIEW_PASS tracks=2 exact_ranges=true deterministic=true fixed_version=true cross_archive_rejected=true cancel=true busy=true assets=0 links=0 source_unchanged=true")
+}
