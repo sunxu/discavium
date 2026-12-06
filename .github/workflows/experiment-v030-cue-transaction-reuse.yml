@@ -20,6 +20,8 @@ jobs:
           cache-dependency-path: |
             go.mod
             go.sum
+      - name: Independent PCM decoder
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends flac
       - name: Candidate correctness
         run: |
           set -euxo pipefail
