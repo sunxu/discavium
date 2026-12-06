@@ -4,6 +4,8 @@
 
 ## 1. 当前阶段
 
+**v0.2.0-beta.2 本机真实专辑验收及预览交付审查（2026-12-06，待 Owner 发布裁决）：** 最新冻结候选仍为 `2a79f1e2986c7bc3309eb306e04e0306cb73e512` / CI47630937901。#212 已合并 `2558d7cfed8aafa3da7655095a9d24f1848825d7`，main 文档 CI47631528709 成功；再次读取 GitHub artifact 列表，三个候选 ID、摘要均与冻结记录一致且未过期，未重构建。Owner 本机独立测试流程截图显示档案14成员、明确FLAC 10、非FLAC 4、异常0；UI-09重复审核折叠、UI-10九首缺轨建议、UI-11批量选择实际通过。提交后历史凭据显示发行版#1、保留1首、新增9首、固定10条关系，曲目及关系ID各10个无重复；虚拟预览可用10、不可用0、复用属性10、重算0。Owner 实际终端回传挂载文件数10，独立 flac 1.5.0 对十首全部返回 ok；随后明确确认现场原件完整性核验及正常卸载通过。未取得现场前后原始摘要清单、完整终端卸载日志或原发行字段/初始录入凭据前后导出，故现场原件核验/卸载记 Owner 确认，不追溯宣称整个历史操作过程字节不变；旧字段及凭据保护仍以三平台专项和真实浏览器合成回归证据为准。未执行真人总体耗时对照、实际播放器播放跳转专项或生产切换。现场核心闭环通过，建议有限公开预览交付，版本仍 v0.2.0-beta.2、Schema31；macOS ARM64有限实际使用、Linux/Windows AMD64工程预览，未签名/公证，原件保护与已知限制不扩大。未获发布授权，不打tag、不创建Release、不切换现有服务；v0.3.0 暂缓。
+
 **v0.2.0-beta.2 最新冻结候选及独立包核验 PASS（2026-12-06，仍暂缓发布）：** #211 合并后 main CI47630247313 五Job全过，Common Job146020942324 实际15项公共测试、十轨及补齐专项、完整业务/MusicBrainz浏览器通过；三原生补齐专项通过。#210 合并 `2a79f1e2986c7bc3309eb306e04e0306cb73e512`，文档 CI47630305583、main CI47630545953 通过。Owner 手动触发 CI47630937901，冻结该提交，09:01:59–09:05:32 UTC（213s），scope12/Common123/Linux115/macOS105/Windows196s，五Job全过，manual-candidate/full_native=true，三原生各15项公共测试及 BETA2_LOCAL_COMPLETION_PASS，Common Job146023144983 六项 BETA2 浏览器标记（含 existing=1/added=9/fixed=10、取消无写入、丢失响应重试、旧凭据及原件不变）及完整业务/MusicBrainz通过。Linux/Windows D03与32轨C3实挂通过，macOS Runner未实挂；三原生候选启动/重启/备份、许可收集、实际二进制已知Go漏洞扫描（No vulnerabilities found）通过。实际下载三个原始 ZIP，独立核验外层大小/摘要、CRC、安全路径/非符号链接、manifest、二进制大小/摘要、Mach-O arm64/ELF x86-64/PE x86-64、go version -m（Go1.26.11、CGO0、revision、modified=false、平台）、实际Go依赖集合及114个许可文件摘要（darwin39/Linux37/Windows38）；内嵌Web由CI实际启动验收。非数字签名或全面安全审计。
 
 | 平台 | Artifact ID | ZIP bytes | ZIP SHA-256 | 二进制 SHA-256 |
