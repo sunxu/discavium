@@ -56,7 +56,7 @@ func TestProjectionSiteRecovery(t *testing.T) {
 	if rebuilt.RebuiltReleases != 1 || recovered.ID() != initial.ID() || !reflect.DeepEqual(recovered.Files(), initial.Files()) {
 		t.Fatal("原件恢复未重新准备", rebuilt)
 	}
-	check(t, recovered.Validate(ctx))
+	check(t, recovered.validateFull(ctx))
 	// 同大小、mtime恢复的CUE正文变化必须被完整摘要拒绝。
 	cuePath := filepath.Join(root, "A.cue")
 	st, err := os.Stat(cuePath)
@@ -99,17 +99,17 @@ func checkProjectedSnapshot(t *testing.T, s *Store, releases []int64, old *Virtu
 	if stats.RebuiltReleases != len(releases) || stats.ReusedReleases != 0 || cold.ID() != old.ID() {
 		t.Fatal("首次准备不等价", stats)
 	}
-	check(t, cold.Validate(ctx))
+	check(t, cold.validateFull(ctx))
 	warm, stats, err := s.prepareProjectedSnapshot(ctx, releases)
 	check(t, err)
 	if stats.ReusedReleases != len(releases) || stats.RebuiltReleases != 0 || warm.ID() != cold.ID() || !reflect.DeepEqual(warm.files, cold.files) || !reflect.DeepEqual(warm.entries, cold.entries) {
 		t.Fatal("暖准备不等价", stats)
 	}
-	check(t, warm.Validate(ctx))
+	check(t, warm.validateFull(ctx))
 	expected, err := s.loadReleaseProjections(ctx, releases)
 	check(t, err)
 	check(t, s.SetMetadataFields(ctx, "release", releases[0], MetadataFields{Genres: []string{"Incremental"}}))
-	if err := s.validatePreparedProjectionGenerations(ctx, releases, expected); !errors.Is(err, ErrReleaseConflict) {
+	if err := s.validatePreparedProjectionGenerations(ctx, releases, projectionStamps(expected)); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("陈旧准备未拒绝", err)
 	}
 	next, stats, err := s.prepareProjectedSnapshot(ctx, releases)
@@ -122,7 +122,7 @@ func checkProjectedSnapshot(t *testing.T, s *Store, releases []int64, old *Virtu
 	if next.ID() != oracle.ID() || !reflect.DeepEqual(next.files, oracle.files) || !reflect.DeepEqual(next.issues, oracle.issues) {
 		t.Fatal("增量与全量不等价")
 	}
-	check(t, next.Validate(ctx))
+	check(t, next.validateFull(ctx))
 	s.prepareSlot <- struct{}{}
 	_, _, err = s.prepareProjectedSnapshot(ctx, releases)
 	<-s.prepareSlot

@@ -80,6 +80,7 @@ type VirtualSnapshot struct {
 	entries        map[string]frozenVirtualTrack
 	stats          VirtualSnapshotStats
 	resources      *virtualResources
+	projection     *projectionPublication
 }
 
 func (v *VirtualSnapshot) ID() string { return v.id }
@@ -528,6 +529,17 @@ func (v *VirtualSnapshot) finalize() error {
 // Validate 核对准备时的完整集合及实际输出依赖；供正式发布前复用。
 // 后续管理编辑不修改旧快照。实际源现场由每次 Open/ReadAt 独立核查。
 func (v *VirtualSnapshot) Validate(ctx context.Context) error {
+	if v.projection != nil {
+		if v.projection.naming != v.store.virtualConfig.Naming || v.projection.rule != VirtualOutputVersion {
+			return ErrReleaseConflict
+		}
+		return v.store.validatePreparedProjectionGenerations(ctx, v.releaseIDs, v.projection.stamps)
+	}
+	return v.validateFull(ctx)
+}
+
+// 既有完整核查保留为非投影快照的门槛及等价反证真值。
+func (v *VirtualSnapshot) validateFull(ctx context.Context) error {
 	tx, err := v.store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return err

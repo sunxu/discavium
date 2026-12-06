@@ -165,7 +165,7 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 			virtualMountError(w, virtualmount.ErrState)
 			return
 		}
-		v, err := s.PrepareVirtualSnapshot(ctx, req.ReleaseIDs)
+		v, err := s.PrepareMountSnapshot(ctx, req.ReleaseIDs)
 		if err != nil {
 			virtualMountError(w, err)
 			return

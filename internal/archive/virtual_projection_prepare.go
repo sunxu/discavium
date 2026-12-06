@@ -62,7 +62,7 @@ type projectionPreparationStats struct {
 	RebuiltReleases int
 }
 
-// prepareProjectedSnapshot 是尚未接入正式挂载的内部准备入口。
+// prepareProjectedSnapshot 是正式增量准备的内部实现。
 // 同一准备槽覆盖加载、现场核查、冷准备、原子写入、组装和最后代际检查。
 func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64) (*VirtualSnapshot, projectionPreparationStats, error) {
 	var stats projectionPreparationStats
@@ -159,15 +159,17 @@ func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64
 	// 保留既有属性统计含义；发行版级重建单独计数。
 	v.stats.Recomputed = coldStats.Recomputed
 	v.stats.Reused = v.stats.Ready - coldStats.Ready + coldStats.Reused
-	if err := s.validatePreparedProjectionGenerations(ctx, releases, batch); err != nil {
+	// 只冻结轻量代际，不持有批量记录、旧布局或源句柄。
+	v.projection = &projectionPublication{naming: s.virtualConfig.Naming, rule: VirtualOutputVersion, stamps: projectionStamps(batch)}
+	if err := v.Validate(ctx); err != nil {
 		return nil, stats, err
 	}
 	return v, stats, nil
 }
 
 // 单一短读事务核对所有初始代际和完整曲目数量，不再次读取投影正文。
-// 旧 Validate 仍保留为产品发布门槛及等价验收真值。
-func (s *Store) validatePreparedProjectionGenerations(ctx context.Context, releases []int64, expected map[int64]*releaseProjectionBatch) error {
+// 完整Validate仍保留为非投影快照门槛及等价验收真值。
+func (s *Store) validatePreparedProjectionGenerations(ctx context.Context, releases []int64, expected map[int64]projectionStamp) error {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return err
@@ -198,8 +200,8 @@ func (s *Store) validatePreparedProjectionGenerations(ctx context.Context, relea
 				rows.Close()
 				return err
 			}
-			item := expected[id]
-			if n >= len(ids) || id != ids[n] || item == nil || item.generation != generation || item.count != count {
+			item, ok := expected[id]
+			if n >= len(ids) || id != ids[n] || !ok || item.generation != generation || item.count != count {
 				rows.Close()
 				return ErrReleaseConflict
 			}
@@ -215,4 +217,30 @@ func (s *Store) validatePreparedProjectionGenerations(ctx context.Context, relea
 		}
 	}
 	return tx.Commit()
+}
+
+// 仅保存发布核查需要的冻结标记。外部原件仍由准备现场及 Open/ReadAt 独立保护。
+type projectionStamp struct {
+	generation projectionGeneration
+	count      int
+}
+
+type projectionPublication struct {
+	naming string
+	rule   int
+	stamps map[int64]projectionStamp
+}
+
+func projectionStamps(batch map[int64]*releaseProjectionBatch) map[int64]projectionStamp {
+	stamps := make(map[int64]projectionStamp, len(batch))
+	for id, item := range batch {
+		stamps[id] = projectionStamp{generation: item.generation, count: item.count}
+	}
+	return stamps
+}
+
+// PrepareMountSnapshot 统一预览、挂载、刷新及待刷新检查的准备入口。
+func (s *Store) PrepareMountSnapshot(ctx context.Context, releaseIDs []int64) (*VirtualSnapshot, error) {
+	v, _, err := s.prepareProjectedSnapshot(ctx, releaseIDs)
+	return v, err
 }
