@@ -18,12 +18,12 @@ const (
 )
 
 type VirtualResourceStats struct {
-	ActiveHandles int   `json:"active_handles"`
-	HeaderBytes   int64 `json:"header_bytes"`
-	ImageCount    int   `json:"image_count"`
-	ImageBytes    int64 `json:"image_bytes"`
-	IndexCount int `json:"index_count"`
-	IndexBytes int64 `json:"index_bytes"`
+	ActiveHandles      int   `json:"active_handles"`
+	HeaderBytes        int64 `json:"header_bytes"`
+	ImageCount         int   `json:"image_count"`
+	ImageBytes         int64 `json:"image_bytes"`
+	IndexCount         int   `json:"index_count"`
+	IndexBytes         int64 `json:"index_bytes"`
 	IndexReservedBytes int64 `json:"index_reserved_bytes"`
 }
 
@@ -35,18 +35,18 @@ type cachedVirtualCover struct {
 }
 
 type virtualResources struct {
-	mu          sync.Mutex
-	builders    chan struct{}
-	images      map[int64]*cachedVirtualCover
-	indexes map[virtualFrameIndexKey]*cachedVirtualFrameIndex
-	indexBytes,indexReserved int64
-	imageBytes  int64
-	headerBytes int64
-	active      int
-	tick        uint64
-	maxImages   int64
-	maxHeaders  int64
-	maxHandles  int
+	mu                        sync.Mutex
+	builders                  chan struct{}
+	images                    map[int64]*cachedVirtualCover
+	indexes                   map[virtualFrameIndexKey]*cachedVirtualFrameIndex
+	indexBytes, indexReserved int64
+	imageBytes                int64
+	headerBytes               int64
+	active                    int
+	tick                      uint64
+	maxImages                 int64
+	maxHeaders                int64
+	maxHandles                int
 }
 
 func newVirtualResources(config VirtualConfig) *virtualResources {
@@ -92,7 +92,8 @@ func (v *virtualResources) reserve(ctx context.Context, s *Store, entry frozenVi
 		return nil, nil, ErrVirtualResourceLimit
 	}
 	// 索引与布局共享原有头部预算；空闲索引可逐出，活跃引用不可。
-	for header > v.indexRoom() && v.evictIdleIndex() {}
+	for header > v.indexRoom() && v.evictIdleIndex() {
+	}
 	if header > v.indexRoom() {
 		return nil, nil, ErrVirtualResourceLimit
 	}
