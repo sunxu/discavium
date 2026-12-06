@@ -36,10 +36,12 @@ func TestRealMountCapacity(t *testing.T) {
 	case "":
 		t.Skip("显式启用真实挂载容量验收")
 	case "smoke":
+	case "10000":
+		count = 10000
 	case "100000":
 		count = 100000
 	default:
-		t.Fatal("容量验收只允许 smoke 或 100000")
+		t.Fatal("容量验收只允许 smoke、10000 或 100000")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Minute)
 	defer cancel()
@@ -181,6 +183,35 @@ func TestRealMountCapacity(t *testing.T) {
 		t.Fatal("挂载摘要不完整", published)
 	}
 	t.Logf("C3_MOUNT tracks=%d mount_ms=%d", count, mountMS)
+
+	// 分开记录首次准备和持久投影暖挂载。正常卸载后不删除数据库，
+	// 新一次 HTTP 挂载须产生完全相同的快照 ID。
+	var databaseBytes, walBytes int64
+	for _, item := range []struct {
+		name string
+		size *int64
+	}{{"discavium.db", &databaseBytes}, {"discavium.db-wal", &walBytes}} {
+		info, err := os.Stat(filepath.Join(data, item.name))
+		if err == nil {
+			*item.size = info.Size()
+		} else if !os.IsNotExist(err) || item.name == "discavium.db" {
+			must(err)
+		}
+	}
+	t.Logf("PROJECTION_HTTP_COLD_PASS tracks=%d mount_ms=%d database_bytes=%d wal_bytes=%d", count, mountMS, databaseBytes, walBytes)
+	request("POST", mountAPI+"/unmount", struct{}{}, 200, nil)
+	if v := getStatus(); v.State != "idle" || v.Active != 0 || v.Published != "" {
+		t.Fatal("暖挂载前未正常卸载", v)
+	}
+	start = time.Now()
+	var warm virtualmount.Status
+	request("POST", mountAPI+"/mount", map[string]any{"release_ids": selected, "path": point}, 200, &warm)
+	warmMS := time.Since(start).Milliseconds()
+	if warm.State != "mounted" || warm.Published != published.Published || warm.FileCount != count || warm.IssueCount != 0 || warm.Pending {
+		t.Fatal("暖挂载与首次不一致", warm)
+	}
+	t.Logf("PROJECTION_HTTP_WARM_PASS tracks=%d mount_ms=%d same_id=true normal_unmount=true", count, warmMS)
+	published = warm
 	start = time.Now()
 	var unchanged virtualmount.Status
 	request("POST", mountAPI+"/refresh", struct{}{}, 200, &unchanged)

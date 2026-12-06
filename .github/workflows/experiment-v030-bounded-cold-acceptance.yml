@@ -1,0 +1,51 @@
+name: V303 bounded cold preparation acceptance
+on:
+  push:
+    branches: [experiment/v030-bounded-cold-projection-acceptance]
+permissions:
+  contents: read
+jobs:
+  mixed-recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: '1000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Exact candidate real-track failure and recovery
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 10m ./internal/archive -run '^TestCUECompositeCapacity$/^independent$' | tee "$RUNNER_TEMP/recovery.log"
+          grep -q 'PROJECTION_COLD_BATCH_RECOVERY_PASS releases=500 tracks=1000 reused=128 rebuilt=372 ' "$RUNNER_TEMP/recovery.log"
+  ordinary-http:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_REAL_CAPACITY: '10000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Actual decoder and FUSE
+        run: sudo apt-get update && sudo apt-get install -y flac fuse3
+      - name: Exact candidate HTTP cold warm unchanged and edited
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 15m ./cmd/discavium -run '^TestRealMountCapacity$' | tee "$RUNNER_TEMP/capacity.log"
+          grep -q 'PROJECTION_HTTP_COLD_PASS tracks=10000 ' "$RUNNER_TEMP/capacity.log"
+          grep -q 'PROJECTION_HTTP_WARM_PASS tracks=10000 ' "$RUNNER_TEMP/capacity.log"
+          grep -q 'C3_REAL_MOUNT_PASS os=linux mode=10000 tracks=10000 ' "$RUNNER_TEMP/capacity.log"
