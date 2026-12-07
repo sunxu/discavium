@@ -589,6 +589,18 @@ async function run() {
   await button(archiveLinks, "确认档案归属").click();
   const link = await eventually(async () => (await api("/releases/" + firstID + "/archive-links")).find(v => !v.ended_at), "档案归属确认");
   await archiveLinks.getByText("partial", { exact: true }).waitFor();
+  {
+    const list=card(page,"发行版");
+    await list.getByLabel("发行收藏条件").selectOption("held");
+    const heldResponse=page.waitForResponse(v=>v.url().includes("/api/releases/query?")&&v.request().method()==="GET");
+    await button(list,"搜索").click();
+    assert.deepEqual((await (await heldResponse).json()).map(v=>v.id),[firstID]);
+    await button(list,"Fixture Reviewed").waitFor();
+    await button(list,"清除搜索").click();
+    assert.equal((await api("/releases/"+firstID+"/collection")).held_archives,1);
+    assert.deepEqual(snapshot(),before);
+    console.log("V040_COLLECTION_HELD_BROWSER_PASS held=true explicit_relation=true dedup=true read_only=true source_unchanged=true");
+  }
 
   const reviewedSources = card(page, "从已审核录入凭据确认音频");
   await button(reviewedSources, "选择凭据对应归属 #" + link.id).click();
@@ -780,6 +792,8 @@ async function run() {
   await button(archiveLinks, "解除").click();
   await eventually(async () => (await api("/releases/" + firstID + "/archive-links"))[0].ended_at, "档案关系解除");
   await archiveLinks.getByText("历史", { exact: true }).waitFor();
+  assert.deepEqual(await api("/releases/query?id="+firstID+"&holding=held"),[]);
+  assert.deepEqual((await api("/releases/query?id="+firstID+"&holding=unassociated")).map(v=>v.id),[firstID]);
   await openTrack();
   await assets.getByText("archive_link_ended", { exact: true }).waitFor();
   page.once("dialog", dialog => dialog.accept());
