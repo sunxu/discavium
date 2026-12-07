@@ -225,14 +225,6 @@ jobs:
           command -v flac
           flac --version
           echo "CI_PHASE phase=common_flac elapsed_seconds=$((SECONDS-start)) exit=0"
-      - name: Common 声明静音独立 PCM 验收
-        env:
-          DISCAVIUM_REQUIRE_FLAC: '1'
-        run: |
-          set -euxo pipefail
-          go test -mod=readonly -count=1 -v ./internal/archive -run '^(TestCUEDeclaredSilence|TestCUEMultiplePhysicalFiles)$' | tee "$RUNNER_TEMP/discavium-cue-silence.log"
-          grep -q 'CUE_DECLARED_SILENCE_PCM_PASS physical_samples=588 silent_samples=588 output_samples=1176 independent_decode=true' "$RUNNER_TEMP/discavium-cue-silence.log"
-          grep -q 'CUE_COMPOSITE_SNAPSHOT_PCM_PASS sources=2 samples=2352 independent_decode=true' "$RUNNER_TEMP/discavium-cue-silence.log"
       - name: Common 原生测试程序
         run: |
           set -euxo pipefail
@@ -267,8 +259,57 @@ jobs:
           grep -qE '^--- PASS: TestMusicBrainzPositiveBrowser \(' "$RUNNER_TEMP/discavium-common-mb.log"
           echo "CI_COMMON_BROWSER_PASS business=true musicbrainz=true cue=true"
           echo "CI_PHASE phase=common_browser elapsed_seconds=$((SECONDS-start)) exit=0"
+  common-pcm:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_WEB: '0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: ${{ github.event_name != 'workflow_dispatch' }}
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Common PCM 固定受测树
+        env:
+          CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
+          CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$CI_TESTED_SHA"
+          test "$GITHUB_SHA" = "$CI_TESTED_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$CI_TESTED_TREE"
+          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)/$(go env GOTOOLCHAIN)" = darwin/arm64/0/go1.26.11/local
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo "CI_COMMON_PCM_PLAN checkout=$CI_TESTED_SHA tree=$CI_TESTED_TREE run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT"
+      - name: Common 独立 FLAC 工具
+        run: |
+          set -euxo pipefail
+          start=$SECONDS
+          if ! command -v flac; then HOMEBREW_NO_AUTO_UPDATE=1 brew install flac; fi
+          command -v flac
+          flac --version
+          echo "CI_PHASE phase=common_flac elapsed_seconds=$((SECONDS-start)) exit=0"
+      - name: Common 声明静音独立 PCM 验收
+        env:
+          DISCAVIUM_REQUIRE_FLAC: '1'
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^(TestCUEDeclaredSilence|TestCUEMultiplePhysicalFiles)$' | tee "$RUNNER_TEMP/discavium-cue-silence.log"
+          grep -q 'CUE_DECLARED_SILENCE_PCM_PASS physical_samples=588 silent_samples=588 output_samples=1176 independent_decode=true' "$RUNNER_TEMP/discavium-cue-silence.log"
+          grep -q 'CUE_COMPOSITE_SNAPSHOT_PCM_PASS sources=2 samples=2352 independent_decode=true' "$RUNNER_TEMP/discavium-cue-silence.log"
   test:
-    name: ${{ matrix.role == 'native' && 'windows-native' || matrix.role == 'delivery' && 'windows-delivery' || format('test ({0})', matrix.os) }}
+    name: ${{ matrix.role == 'native' && 'windows-native' || matrix.role == 'delivery' && 'windows-delivery' || matrix.role == 'mount' && 'windows-mount' || format('test ({0})', matrix.os) }}
     needs: scope
     if: needs.scope.outputs.full == 'true'
     strategy:
@@ -283,6 +324,8 @@ jobs:
             role: native
           - os: windows-2025
             role: delivery
+          - os: windows-2025
+            role: mount
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -328,12 +371,13 @@ jobs:
       - name: 普通分层无前端专项委托 Common
         if: matrix.role == 'full' && needs.scope.outputs.full_native == 'false' && github.event_name != 'workflow_dispatch'
         run: echo "CI_NO_WEB mode=common-delegated platform=$RUNNER_OS"
-      - name: Windows Delivery 独立固定树及清洁构建起点
-        if: matrix.role == 'delivery'
+      - name: Windows Delivery / Mount 独立固定树及清洁构建起点
+        if: matrix.role == 'delivery' || matrix.role == 'mount'
         env:
           CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
           CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
           CI_FULL_NATIVE: ${{ needs.scope.outputs.full_native }}
+          CI_ROLE: ${{ matrix.role }}
         run: |
           set -euo pipefail
           test "$CI_FULL_NATIVE" = true
@@ -343,7 +387,7 @@ jobs:
           test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)/$(go env GOTOOLCHAIN)" = windows/amd64/0/go1.26.11/local
           test ! -f cmd/discavium/web/dist/index.html
           test -z "$(git status --porcelain --untracked-files=all)"
-          echo "CI_WINDOWS_DELIVERY_PLAN checkout=$CI_TESTED_SHA tree=$CI_TESTED_TREE run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT event=$GITHUB_EVENT_NAME repo=$GITHUB_REPOSITORY workflow=$(git rev-parse HEAD:.github/workflows/ci.yml) go_mod=$(git rev-parse HEAD:go.mod) go_sum=$(git rev-parse HEAD:go.sum) go=go1.26.11 platform=windows/amd64 cgo=0"
+          echo "CI_WINDOWS_${CI_ROLE^^}_PLAN checkout=$CI_TESTED_SHA tree=$CI_TESTED_TREE run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT event=$GITHUB_EVENT_NAME repo=$GITHUB_REPOSITORY workflow=$(git rev-parse HEAD:.github/workflows/ci.yml) go_mod=$(git rev-parse HEAD:go.mod) go_sum=$(git rev-parse HEAD:go.sum) go=go1.26.11 platform=windows/amd64 cgo=0"
       - name: 前端锁定依赖与构建
         working-directory: web
         run: |
@@ -356,7 +400,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y flac
       - name: 缓存已固定版本的 Windows 原始安装包
-        if: matrix.role == 'delivery' && github.event_name != 'workflow_dispatch'
+        if: matrix.role == 'mount' && github.event_name != 'workflow_dispatch'
         uses: actions/cache@v4
         with:
           path: |
@@ -364,7 +408,7 @@ jobs:
             ${{ runner.temp }}/discavium-native-tools/flac-1.3.4-win.zip
           key: windows-native-tools-v1-winfsp-2.2.26323-flac-1.3.4-${{ hashFiles('scripts/ci-windows-tools.ps1') }}
       - name: Native 只读恢复已固定版本的 Windows 原始安装包
-        if: matrix.role == 'native' && github.event_name != 'workflow_dispatch'
+        if: (matrix.role == 'native' || matrix.role == 'delivery') && github.event_name != 'workflow_dispatch'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -383,22 +427,6 @@ jobs:
           CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
         run: |
           set -euxo pipefail
-          # 日常 Windows CI 的独立工具安装与 Go 测试/构建重叠；
-          # 无论 Go 或安装失败均等待并保留失败状态，实挂前工具必须安装成功。
-          if [ "$CI_ROLE" = delivery ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
-            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/ci-windows-tools.ps1 -Tool WinFsp > "$RUNNER_TEMP/windows-tools.log" 2>&1 &
-            tools_pid=$!
-            finish_tools() {
-              local rc=$? install_rc=0
-              trap - EXIT
-              wait "$tools_pid" || install_rc=$?
-              cat "$RUNNER_TEMP/windows-tools.log" || true
-              echo "CI_WINDOWS_TOOLS_EXIT=$install_rc GO_EXIT=$rc"
-              if [ "$rc" -ne 0 ]; then exit "$rc"; fi
-              exit "$install_rc"
-            }
-            trap finish_tools EXIT
-          fi
           # Bash SECONDS 单调区间足以区分秒级成本；失败也记录退出码，不吞掉原命令结果。
           timed() {
             local phase="$1" start=$SECONDS rc=0
@@ -412,13 +440,13 @@ jobs:
           read -r -a common_tests <<< "$CI_COMMON_TESTS"
           test "${#common_tests[@]}" -gt 0
           common_regex="^($(IFS='|'; echo "${common_tests[*]}"))$"
-          if [ "$CI_ROLE" = delivery ]; then
+          if [ "$CI_ROLE" = delivery ] || [ "$CI_ROLE" = mount ]; then
             test "$RUNNER_OS" = Windows
             echo "CI_WINDOWS_MAIN_TEST mode=archive-native-delegated"
           elif [ "$CI_ROLE" = native ]; then
             test "$RUNNER_OS" = Windows
             export DISCAVIUM_REQUIRE_FLAC=1
-            timed go_test python scripts/ci-windows-test.py native-balanced
+            timed go_test python scripts/ci-windows-test.py native
           elif [ "$CI_FULL_NATIVE" = false ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
             echo "CI_TEST_TIER platform=$RUNNER_OS mode=native-partitioned common_logic=macos excluded=$common_regex"
             timed go_test go test -mod=readonly -count=1 -v -skip "$common_regex" ./...
@@ -431,42 +459,42 @@ jobs:
             done
             echo "CI_NATIVE_COMMON_LOGIC_PASS count=${#common_tests[@]}"
           fi
-          if [ "$CI_ROLE" != delivery ]; then
+          if [ "$CI_ROLE" != delivery ] && [ "$CI_ROLE" != mount ]; then
             timed go_vet go vet -mod=readonly ./...
           fi
           git status --short --untracked-files=all
           test -z "$(git status --porcelain --untracked-files=all)"
-          if [ "$CI_ROLE" != native ]; then
+          if [ "$CI_ROLE" != native ] && [ "$CI_ROLE" != mount ]; then
             timed go_build go build -mod=readonly -buildvcs=true -o discavium.exe ./cmd/discavium
             go version -m discavium.exe
           fi
       - name: Linux FUSE 实际挂载依赖
         if: runner.os == 'Linux'
         run: sudo apt-get install -y fuse3
-      - name: Windows WinFsp（手动交付冷构建）
-        if: matrix.role == 'delivery' && github.event_name == 'workflow_dispatch'
+      - name: Windows Mount 独立 WinFsp 安装
+        if: matrix.role == 'mount'
         shell: powershell
         run: ./scripts/ci-windows-tools.ps1 -Tool WinFsp
       - name: 第四阶段实际挂载验收（Linux / Windows）
-        if: matrix.role != 'native' && runner.os != 'macOS'
+        if: (matrix.role == 'full' || matrix.role == 'mount') && runner.os != 'macOS'
         env:
           DISCAVIUM_TEST_MOUNT: '1'
         run: go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestReal(CUE)?MountAcceptance$'
 
       - name: C3 真实挂载容量有限回归（32首）
-        if: matrix.role != 'native' && runner.os != 'macOS'
+        if: (matrix.role == 'full' || matrix.role == 'mount') && runner.os != 'macOS'
         env:
           DISCAVIUM_TEST_REAL_CAPACITY: smoke
         run: go test -mod=readonly -count=1 -v -timeout 5m ./cmd/discavium -run '^TestRealMountCapacity$'
 
       - name: 原生候选包与隔离运行验证
-        if: matrix.role != 'native'
+        if: (matrix.role == 'full' || matrix.role == 'delivery')
         run: |
           set -euxo pipefail
           node scripts/package-candidate.cjs ./discavium.exe "$RUNNER_TEMP/discavium-candidate"
           echo "candidate_name=discavium-candidate-$(go env GOOS)-$(go env GOARCH)-$GITHUB_SHA" >> "$GITHUB_ENV"
       - name: 扫描实际原生二进制的已知 Go 漏洞
-        if: matrix.role != 'native'
+        if: (matrix.role == 'full' || matrix.role == 'delivery')
         run: |
           set -euxo pipefail
           test "$(go env GOVERSION)" = "go1.26.11"
@@ -475,7 +503,7 @@ jobs:
           git diff --exit-code -- go.mod go.sum
           echo "DELIVERY_GO_VULN_SCAN_PASS $(go env GOOS) $(go env GOARCH) $(go env GOVERSION)"
       - name: 保存手动交付候选产物（不发布 Release）
-        if: matrix.role != 'native' && github.event_name == 'workflow_dispatch'
+        if: (matrix.role == 'full' || matrix.role == 'delivery') && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.candidate_name }}
@@ -485,7 +513,10 @@ jobs:
       - name: Windows Native 完整测试和 vet 结束
         if: matrix.role == 'native'
         run: echo "CI_WINDOWS_NATIVE_PASS"
-      - name: Windows Delivery 实挂及候选验收结束
+      - name: Windows Mount 实挂验收结束
+        if: matrix.role == 'mount'
+        run: echo "CI_WINDOWS_MOUNT_PASS"
+      - name: Windows Delivery 候选验收结束
         if: matrix.role == 'delivery'
         run: echo "CI_WINDOWS_DELIVERY_PASS"
 
@@ -587,3 +618,56 @@ jobs:
           echo "CI_PHASE phase=go_test elapsed_seconds=$((SECONDS-start)) exit=$rc"
           test "$rc" = 0
           echo "CI_WINDOWS_ARCHIVE_PASS"
+
+  windows-archive-moved:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_FLAC: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: ${{ github.event_name != 'workflow_dispatch' }}
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: 检查依赖锁定
+        run: |
+          set -eu
+          go mod verify
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+      - name: 只读恢复现有固定 Windows 工具包缓存
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/discavium-native-tools/winfsp-2.2.26323.msi
+            ${{ runner.temp }}/discavium-native-tools/flac-1.3.4-win.zip
+          key: windows-native-tools-v1-winfsp-2.2.26323-flac-1.3.4-${{ hashFiles('scripts/ci-windows-tools.ps1') }}
+      - name: Windows Archive 独立 FLAC 先于主测试就绪
+        shell: powershell
+        run: ./scripts/ci-windows-tools.ps1 -Tool Flac
+      - name: Archive CUE / 虚拟投影精确分片
+        env:
+          CI_FULL_NATIVE: ${{ needs.scope.outputs.full_native }}
+          CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
+          CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
+        run: |
+          set -euo pipefail
+          test ! -f cmd/discavium/web/dist/index.html
+          start=$SECONDS
+          rc=0
+          python scripts/ci-windows-test.py archive-moved || rc=$?
+          echo "CI_PHASE phase=go_test elapsed_seconds=$((SECONDS-start)) exit=$rc"
+          test "$rc" = 0
+          echo "CI_WINDOWS_ARCHIVE_MOVED_JOB_PASS"
