@@ -4,6 +4,17 @@
 
 ## 1. 当前阶段
 
+**2026-12-07 — v0.3.0-beta.1 已公开发布（Owner 明确批准预览支持边界及发布，未授权生产切换）。**
+
+- [Release v0.3.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.3.0-beta.1) ID 471844153，北京时间 2026-12-07 13:18:36（UTC 2026-12-07T05:18:36Z），draft=false/prerelease=true；实际 tag 指向 e352988758d0e3ebbe6057c069396b479f445f88，与手动候选 CI47752058662 完全一致。#282 现场验收记录已合并5666aade9c48c09ff42608d651ca601304f8af84（PR CI47754812607、main CI47755026962 成功）。
+- [一次性发布 CI47755267882](https://github.com/sunxu/discavium/actions/runs/47755267882) SUCCESS，固定发布工作流9dc2f02c3c2f651c5a1e69b93b5fbc7b8b0a3fa0；实际 RELEASE_FROZEN_ZIP_PASS 三平台、RELEASE_FORMAT_PASS、RELEASE_DRAFT_VERIFIED、RELEASE_PUBLISHED_PASS。原始候选 ZIP 不重编译、不重打包；正式六章节、四列支持表、版本专属链接通过检查，旧 Release 和 tag、附件、正文不变。实际公开附件4/4：
+  - discavium-darwin-arm64-v0.3.0-beta.1.zip：ID 844011013，11175271 B，sha256:507512bf07d0fd225461f98d910b61c3f6648989e761cf1be64c81409df327b4。
+  - discavium-linux-amd64-v0.3.0-beta.1.zip：ID 844011107，11432809 B，sha256:a8ae57616f54b1fc9c8f242b16222e069e90ea36d86cf45ef5a3a9f131d60298。
+  - discavium-windows-amd64-v0.3.0-beta.1.zip：ID 844011198，11751560 B，sha256:8d3076484631036d59be91e9af738dc0384043fa725e2aab3d30c43daaa70549。
+  - SHA256SUMS.txt：ID 844011345，321 B，sha256:e8d5600a025f45a0e882f2fd4e6d30f71216808a884f866e2335f81715da9ceb。
+- V301–305/V312 按已批准有限范围收口；macOS ARM64 有限实际使用，Linux/Windows AMD64 工程预览；macOS实际播放器、Navidrome、物理声卡、生产库长期负载等保留 NOT_RUN。Schema35；不自动部署、切换本地实例或启动下一版本/P1。测试夹具独立保存期限与复用规则继续有效。
+
+
 **2026-12-07 — V305 macOS 冻结候选现场实挂及 V312 升级恢复 PASS；提交 Owner 最终发布裁决。**
 
 - 冻结提交 e352988758d0e3ebbe6057c069396b479f445f88；正式手动候选 [CI47752058662](https://github.com/sunxu/discavium/actions/runs/47752058662) 五 Job SUCCESS，Go1.26.11、CGO=0、内嵌Web，三原生 V08_DELIVERY_CANDIDATE_PASS（启动/重启/备份/摘要），DELIVERY_GO_VULN_SCAN_PASS（当次扫描未发现已知漏洞）。原候选不得重建或重新打包；附件有效至2026-12-14。
