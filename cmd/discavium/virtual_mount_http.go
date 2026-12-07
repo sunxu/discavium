@@ -144,6 +144,33 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 	type selection struct {
 		ReleaseIDs []int64 `json:"release_ids"`
 	}
+	// 显式、有限、同步准备；不会创建会话或预览，不自动挂载。
+	for _, name := range []string{"preparation", "prepare"} {
+		mux.HandleFunc("POST "+mountAPI+"/"+name, tryMountOperation(&operation, func(w http.ResponseWriter, r *http.Request) {
+			var req *selection
+			if !decodeManagementJSONLimit(w, r, &req, maxMountSelectionBytes) {
+				return
+			}
+			if req == nil {
+				managementError(w, archive.ErrInvalidReleaseData)
+				return
+			}
+			ctx, cancel := mountContext(w, r)
+			defer cancel()
+			var progress archive.ProjectionPreparationProgress
+			var err error
+			if name == "prepare" {
+				progress, err = s.PrepareProjectionStep(ctx, req.ReleaseIDs)
+			} else {
+				progress, err = s.ProjectionPreparationStatus(ctx, req.ReleaseIDs)
+			}
+			if err != nil {
+				virtualMountError(w, err)
+				return
+			}
+			writeJSON(w, progress)
+		}))
+	}
 	mux.HandleFunc("POST "+mountAPI+"/preview", tryMountOperation(&operation, func(w http.ResponseWriter, r *http.Request) {
 		var req *selection
 		if !decodeManagementJSONLimit(w, r, &req, maxMountSelectionBytes) {

@@ -55,6 +55,22 @@ func TestVirtualMountHTTP(t *testing.T) {
 		t.Fatal("明确选择结果错误", ids.Body.String())
 	}
 	request("GET", mountAPI+"/selection?q=unmatched", "", "", 200)
+	// 准备不发布挂载或预览；同一显式范围可重试、查询进度。
+	request("POST", mountAPI+"/prepare", `{"release_ids":[1]}`, "", 403)
+	initial := request("POST", mountAPI+"/preparation", `{"release_ids":[1]}`, "1", 200)
+	if !strings.Contains(initial.Body.String(), `"current_releases":0`) {
+		t.Fatal("初始准备进度不符", initial.Body.String())
+	}
+	done := request("POST", mountAPI+"/prepare", `{"release_ids":[1]}`, "1", 200)
+	if !strings.Contains(done.Body.String(), `"current_releases":1`) || !strings.Contains(done.Body.String(), `"prepared_this_step":1`) {
+		t.Fatal("准备进度不符", done.Body.String())
+	}
+	retry := request("POST", mountAPI+"/prepare", `{"release_ids":[1]}`, "1", 200)
+	if !strings.Contains(retry.Body.String(), `"prepared_this_step":0`) || manager.Status().State != "idle" {
+		t.Fatal("重复准备或隐式发布", retry.Body.String())
+	}
+	request("POST", mountAPI+"/prepare", `{"release_ids":[1,1]}`, "1", 400)
+	t.Log("PROJECTION_PREPARATION_HTTP_PASS explicit=true progress=true resume=true idle=true auth=true")
 	// 仅选择请求的解码上限扩展；当前 Store 生产容量仍然有界。
 	request("POST", mountAPI+"/preview", `{"release_ids":[1]}`+strings.Repeat(" ", 1<<20), "1", 200)
 	request("POST", mountAPI+"/preview", `{"release_ids":[1]}`+strings.Repeat(" ", maxMountSelectionBytes), "1", 413)
