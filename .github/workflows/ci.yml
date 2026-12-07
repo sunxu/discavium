@@ -315,7 +315,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: 无前端产物的源码构建回归
-        if: matrix.role != 'delivery' && (needs.scope.outputs.full_native != 'false' || github.event_name == 'workflow_dispatch')
+        if: matrix.role == 'full' && (needs.scope.outputs.full_native != 'false' || github.event_name == 'workflow_dispatch')
         env:
           DISCAVIUM_REQUIRE_WEB: '0'
         run: |
@@ -326,7 +326,7 @@ jobs:
           test "$(grep -cE '^--- PASS: TestEmbeddedWeb \(' "$RUNNER_TEMP/discavium-no-web.log")" = 1
           echo "CI_NO_WEB_PASS platform=$RUNNER_OS"
       - name: 普通分层无前端专项委托 Common
-        if: matrix.role != 'delivery' && needs.scope.outputs.full_native == 'false' && github.event_name != 'workflow_dispatch'
+        if: matrix.role == 'full' && needs.scope.outputs.full_native == 'false' && github.event_name != 'workflow_dispatch'
         run: echo "CI_NO_WEB mode=common-delegated platform=$RUNNER_OS"
       - name: Windows Delivery 独立固定树及清洁构建起点
         if: matrix.role == 'delivery'
@@ -488,6 +488,52 @@ jobs:
       - name: Windows Delivery 实挂及候选验收结束
         if: matrix.role == 'delivery'
         run: echo "CI_WINDOWS_DELIVERY_PASS"
+
+  windows-no-web:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_WEB: '0'
+      CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
+      CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
+      CI_FULL_NATIVE: ${{ needs.scope.outputs.full_native }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: ${{ github.event_name != 'workflow_dispatch' }}
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: 检查依赖锁定
+        run: |
+          set -eu
+          go mod verify
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+      - name: 独立 Windows 无前端回归及固定受测树
+        run: |
+          set -euxo pipefail
+          test "$CI_FULL_NATIVE" = true
+          test "$(git rev-parse HEAD)" = "$CI_TESTED_SHA"
+          test "$GITHUB_SHA" = "$CI_TESTED_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$CI_TESTED_TREE"
+          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)/$(go env GOTOOLCHAIN)" = windows/amd64/0/go1.26.11/local
+          test ! -f cmd/discavium/web/dist/index.html
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo "CI_WINDOWS_NO_WEB_PLAN checkout=$CI_TESTED_SHA tree=$CI_TESTED_TREE run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT event=$GITHUB_EVENT_NAME repo=$GITHUB_REPOSITORY workflow=$(git rev-parse HEAD:.github/workflows/ci.yml) go_mod=$(git rev-parse HEAD:go.mod) go_sum=$(git rev-parse HEAD:go.sum) go=go1.26.11 platform=windows/amd64 cgo=0"
+          go test -mod=readonly -count=1 -v ./cmd/discavium -run '^TestEmbeddedWeb$' | tee "$RUNNER_TEMP/discavium-no-web.log"
+          test "$(grep -cE '^--- PASS: TestEmbeddedWeb \(' "$RUNNER_TEMP/discavium-no-web.log")" = 1
+          echo "CI_NO_WEB_PASS platform=$RUNNER_OS"
+          echo "CI_WINDOWS_NO_WEB_PASS"
 
   windows-archive:
     needs: scope
