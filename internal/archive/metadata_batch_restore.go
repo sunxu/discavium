@@ -180,7 +180,7 @@ func restoreBatchTarget(ctx context.Context, tx *sql.Tx, kind string, id int64, 
 				return refs, ErrReleaseConflict
 			}
 			value, source, restoredFrom, side = before.Value, before.Source, refs.BeforeValueID, "value"
-			externalKey = before.MusicBrainzRequestKey
+			externalKey = before.ExternalRequestKey
 		}
 		if err = applyMetadataEvidenceWithExternalTx(ctx, tx, kind, scope, id, field, value, source, restoredFrom, &side, externalKey); err != nil {
 			return refs, err

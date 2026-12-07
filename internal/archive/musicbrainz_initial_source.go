@@ -15,13 +15,13 @@ type MusicBrainzInitialSource struct {
 }
 
 func readMusicBrainzInitialReceipt(ctx context.Context, tx *sql.Tx, kind string, id int64) (*MusicBrainzImportReceipt, error) {
-	query := "SELECT receipt_json FROM musicbrainz_import WHERE release_id=?"
+	query := "SELECT receipt_json FROM external_confirmation WHERE namespace='musicbrainz' AND operation='import' AND release_id=?"
 	switch kind {
 	case "release":
 	case "disc":
-		query = "SELECT i.receipt_json FROM musicbrainz_import i JOIN disc d ON d.release_id=i.release_id WHERE d.id=?"
+		query = "SELECT i.receipt_json FROM external_confirmation i JOIN disc d ON d.release_id=i.release_id WHERE i.namespace='musicbrainz' AND i.operation='import' AND d.id=?"
 	case "track":
-		query = "SELECT i.receipt_json FROM musicbrainz_import i JOIN disc d ON d.release_id=i.release_id JOIN release_track t ON t.disc_id=d.id WHERE t.id=?"
+		query = "SELECT i.receipt_json FROM external_confirmation i JOIN disc d ON d.release_id=i.release_id JOIN release_track t ON t.disc_id=d.id WHERE i.namespace='musicbrainz' AND i.operation='import' AND t.id=?"
 	default:
 		return nil, ErrInvalidReleaseData
 	}
@@ -104,9 +104,9 @@ func initialMusicBrainzReference(ctx context.Context, tx *sql.Tx, receipt *Music
 		}
 		// 只使用固定 scope.key；递归边严格递减，不依赖当前缓存或外部服务。
 		q := "WITH RECURSIVE ancestry(id,restored_from_id,restore_side,value_json) AS (" +
-			"SELECT id,restored_from_id,restore_side,value_json FROM metadata_change WHERE id=? AND " + scope.key + "=? AND field=? AND source_track_id IS NULL AND musicbrainz_request_key IS NULL " +
+			"SELECT id,restored_from_id,restore_side,value_json FROM metadata_change WHERE id=? AND " + scope.key + "=? AND field=? AND source_track_id IS NULL AND external_request_key IS NULL " +
 			"UNION ALL SELECT m.id,m.restored_from_id,m.restore_side,m.value_json FROM metadata_change m JOIN ancestry a ON m.id=a.restored_from_id AND m.id<a.id " +
-			"WHERE a.restore_side='value' AND m." + scope.key + "=? AND m.field=? AND m.source_track_id IS NULL AND m.musicbrainz_request_key IS NULL) " +
+			"WHERE a.restore_side='value' AND m." + scope.key + "=? AND m.field=? AND m.source_track_id IS NULL AND m.external_request_key IS NULL) " +
 			"SELECT EXISTS(SELECT 1 FROM ancestry WHERE restore_side='baseline' AND value_json=?)"
 		var restored bool
 		if err := tx.QueryRowContext(ctx, q, changeID, id, field, id, field, string(initial)).Scan(&restored); err != nil {
@@ -148,7 +148,7 @@ func annotateMusicBrainzInitialHistory(ctx context.Context, tx *sql.Tx, kind str
 	}
 	for i := range rows {
 		row := &rows[i]
-		if row.RestoreSide == nil || row.Source != nil || row.MusicBrainzRequestKey != nil {
+		if row.RestoreSide == nil || row.Source != nil || row.ExternalRequestKey != nil {
 			continue
 		}
 		row.MusicBrainzInitial, err = initialMusicBrainzReference(ctx, tx, receipt, kind, id, row.Field, row.Value, row.ID)

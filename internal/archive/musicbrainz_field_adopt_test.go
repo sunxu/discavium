@@ -73,9 +73,9 @@ func TestReviewedMusicBrainzFields(t *testing.T) {
 	check(t, err)
 	count := 0
 	for _, field := range fields.Fields {
-		if field.MusicBrainzRequestKey != nil {
+		if field.ExternalRequestKey != nil {
 			count++
-			if *field.MusicBrainzRequestKey != input.RequestKey || field.Origin != "musicbrainz" || field.Mode != "default" {
+			if *field.ExternalRequestKey != input.RequestKey || field.Origin != "musicbrainz" || field.Mode != "default" {
 				t.Fatal(field)
 			}
 		}
@@ -111,7 +111,7 @@ func TestReviewedMusicBrainzFields(t *testing.T) {
 	found := false
 	for _, row := range history {
 		if row.Field == "release_date" {
-			found = row.MusicBrainzRequestKey != nil && *row.MusicBrainzRequestKey == input.RequestKey && row.RestoredFromID != nil
+			found = row.ExternalRequestKey != nil && *row.ExternalRequestKey == input.RequestKey && row.RestoredFromID != nil
 		}
 	}
 	if !found {

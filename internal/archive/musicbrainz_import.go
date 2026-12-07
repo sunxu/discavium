@@ -126,7 +126,7 @@ func (b *musicBrainzImportTx) existing(ctx context.Context, kind, mbid string) (
 		return id, nil
 	}
 	var id int64
-	err := b.tx.QueryRowContext(ctx, "SELECT coalesce(artist_id,group_id,release_id,track_id,recording_id) FROM musicbrainz_created_identity WHERE namespace='musicbrainz' AND object_type=? AND external_id=?", kind, mbid).Scan(&id)
+	err := b.tx.QueryRowContext(ctx, "SELECT coalesce(artist_id,group_id,release_id,track_id,recording_id) FROM external_identity WHERE namespace='musicbrainz' AND object_type=? AND external_id=? AND ended_at IS NULL", kind, mbid).Scan(&id)
 	return id, err
 }
 
@@ -224,7 +224,7 @@ func (b *musicBrainzImportTx) saveIdentities(ctx context.Context, key string) er
 		default:
 			return ErrInvalidReleaseData
 		}
-		_, err := b.tx.ExecContext(ctx, "INSERT INTO musicbrainz_created_identity(namespace,object_type,external_id,artist_id,group_id,release_id,track_id,recording_id,import_key) VALUES('musicbrainz',?,?,?,?,?,?,?,?)", v.ObjectType, v.ExternalID, artist, group, release, track, recording, key)
+		_, err := b.tx.ExecContext(ctx, "INSERT INTO external_identity(namespace,object_type,external_id,artist_id,group_id,release_id,track_id,recording_id,request_key,operation) VALUES('musicbrainz',?,?,?,?,?,?,?,?,'import')", v.ObjectType, v.ExternalID, artist, group, release, track, recording, key)
 		if err != nil {
 			return err
 		}
@@ -253,7 +253,7 @@ func (s *Store) ConfirmMusicBrainzImport(ctx context.Context, input ReviewedMusi
 	}
 	defer tx.Rollback()
 	var storedHash, receipt string
-	err = tx.QueryRowContext(ctx, "SELECT request_hash,receipt_json FROM musicbrainz_import WHERE request_key=?", input.RequestKey).Scan(&storedHash, &receipt)
+	_, storedHash, receipt, err = readExternalConfirmation(ctx, tx, "musicbrainz", "import", input.RequestKey)
 	if err == nil {
 		if storedHash != hash {
 			return out, ErrReleaseConflict
@@ -277,7 +277,7 @@ func (s *Store) ConfirmMusicBrainzImport(ctx context.Context, input ReviewedMusi
 		return out, ErrReleaseConflict
 	}
 	var bound bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM musicbrainz_release_binding WHERE external_release_id=? AND ended_at IS NULL)", input.ReleaseMBID).Scan(&bound); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM external_identity WHERE namespace='musicbrainz' AND object_type='release' AND external_id=? AND ended_at IS NULL)", input.ReleaseMBID).Scan(&bound); err != nil {
 		return out, err
 	}
 	if bound {
@@ -350,7 +350,7 @@ func (s *Store) ConfirmMusicBrainzImport(ctx context.Context, input ReviewedMusi
 	if err != nil || len(raw) > maxMusicBrainzImportBytes {
 		return MusicBrainzImportReceipt{}, ErrInvalidReleaseData
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO musicbrainz_import(request_key,request_hash,external_release_id,release_id,receipt_json,confirmed_at) VALUES(?,?,?,?,?,?)", input.RequestKey, hash, input.ReleaseMBID, r.ID, string(raw), out.ConfirmedAt)
+	_, err = insertExternalConfirmation(ctx, tx, "musicbrainz", "import", input.RequestKey, hash, input.ReleaseMBID, r.ID, string(raw), out.ConfirmedAt)
 	if err != nil {
 		return MusicBrainzImportReceipt{}, err
 	}
@@ -366,7 +366,7 @@ func (s *Store) MusicBrainzImportReceipt(ctx context.Context, releaseID int64) (
 		return out, ErrInvalidReleaseData
 	}
 	var raw string
-	if err := s.db.QueryRowContext(ctx, "SELECT receipt_json FROM musicbrainz_import WHERE release_id=?", releaseID).Scan(&raw); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT receipt_json FROM external_confirmation WHERE namespace='musicbrainz' AND operation='import' AND release_id=?", releaseID).Scan(&raw); err != nil {
 		return out, err
 	}
 	err := json.Unmarshal([]byte(raw), &out)

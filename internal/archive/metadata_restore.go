@@ -30,7 +30,7 @@ func (s *Store) RestoreMetadata(ctx context.Context, kind string, id int64, inpu
 	if err != nil {
 		return err
 	}
-	value, source, externalKey := record.Value, record.Source, record.MusicBrainzRequestKey
+	value, source, externalKey := record.Value, record.Source, record.ExternalRequestKey
 	if input.Side == "baseline" {
 		record, err = scanMetadataChange(tx.QueryRowContext(ctx, "SELECT "+metadataChangeColumns+" FROM metadata_change WHERE "+scope.key+"=? AND field=? ORDER BY id LIMIT 1", id, record.Field))
 		if err != nil {

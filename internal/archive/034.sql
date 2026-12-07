@@ -343,19 +343,33 @@ BEGIN
     UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1;
 END;
 
-CREATE TRIGGER virtual_projection_musicbrainz_created_identity_insert AFTER INSERT ON musicbrainz_created_identity
+-- 导入身份仍按原有全局保护；精确发行绑定仅影响相关发行。
+CREATE TRIGGER virtual_projection_external_identity_insert AFTER INSERT ON external_identity
 BEGIN
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1;
+    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND NEW.operation<>'bind';
+    INSERT INTO virtual_projection_release(release_id,generation)
+        SELECT NEW.release_id,1 WHERE NEW.operation='bind'
+        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
 END;
 
-CREATE TRIGGER virtual_projection_musicbrainz_created_identity_update AFTER UPDATE ON musicbrainz_created_identity
+CREATE TRIGGER virtual_projection_external_identity_update AFTER UPDATE ON external_identity
 BEGIN
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1;
+    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND OLD.operation<>'bind';
+    INSERT INTO virtual_projection_release(release_id,generation)
+        SELECT OLD.release_id,1 WHERE OLD.operation='bind'
+        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
+    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND NEW.operation<>'bind';
+    INSERT INTO virtual_projection_release(release_id,generation)
+        SELECT NEW.release_id,1 WHERE NEW.operation='bind'
+        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
 END;
 
-CREATE TRIGGER virtual_projection_musicbrainz_created_identity_delete AFTER DELETE ON musicbrainz_created_identity
+CREATE TRIGGER virtual_projection_external_identity_delete AFTER DELETE ON external_identity
 BEGIN
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1;
+    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND OLD.operation<>'bind';
+    INSERT INTO virtual_projection_release(release_id,generation)
+        SELECT OLD.release_id,1 WHERE OLD.operation='bind'
+        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
 END;
 
 CREATE TRIGGER virtual_projection_cue_confirmation_insert AFTER INSERT ON cue_confirmation
@@ -780,7 +794,7 @@ BEGIN
         ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
 END;
 
-CREATE TRIGGER virtual_projection_musicbrainz_import_insert AFTER INSERT ON musicbrainz_import
+CREATE TRIGGER virtual_projection_external_confirmation_insert AFTER INSERT ON external_confirmation
 BEGIN
     UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND (NEW.release_id) IS NULL;
     INSERT INTO virtual_projection_release(release_id,generation)
@@ -788,7 +802,7 @@ BEGIN
         ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
 END;
 
-CREATE TRIGGER virtual_projection_musicbrainz_import_update AFTER UPDATE ON musicbrainz_import
+CREATE TRIGGER virtual_projection_external_confirmation_update AFTER UPDATE ON external_confirmation
 BEGIN
     UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND (OLD.release_id) IS NULL;
     INSERT INTO virtual_projection_release(release_id,generation)
@@ -800,63 +814,7 @@ BEGIN
         ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
 END;
 
-CREATE TRIGGER virtual_projection_musicbrainz_import_delete AFTER DELETE ON musicbrainz_import
-BEGIN
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND (OLD.release_id) IS NULL;
-    INSERT INTO virtual_projection_release(release_id,generation)
-        SELECT (OLD.release_id),1 WHERE (OLD.release_id) IS NOT NULL
-        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
-END;
-
-CREATE TRIGGER virtual_projection_musicbrainz_field_adoption_insert AFTER INSERT ON musicbrainz_field_adoption
-BEGIN
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND (NEW.release_id) IS NULL;
-    INSERT INTO virtual_projection_release(release_id,generation)
-        SELECT (NEW.release_id),1 WHERE (NEW.release_id) IS NOT NULL
-        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
-END;
-
-CREATE TRIGGER virtual_projection_musicbrainz_field_adoption_update AFTER UPDATE ON musicbrainz_field_adoption
-BEGIN
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND (OLD.release_id) IS NULL;
-    INSERT INTO virtual_projection_release(release_id,generation)
-        SELECT (OLD.release_id),1 WHERE (OLD.release_id) IS NOT NULL
-        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND (NEW.release_id) IS NULL;
-    INSERT INTO virtual_projection_release(release_id,generation)
-        SELECT (NEW.release_id),1 WHERE (NEW.release_id) IS NOT NULL
-        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
-END;
-
-CREATE TRIGGER virtual_projection_musicbrainz_field_adoption_delete AFTER DELETE ON musicbrainz_field_adoption
-BEGIN
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND (OLD.release_id) IS NULL;
-    INSERT INTO virtual_projection_release(release_id,generation)
-        SELECT (OLD.release_id),1 WHERE (OLD.release_id) IS NOT NULL
-        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
-END;
-
-CREATE TRIGGER virtual_projection_musicbrainz_release_binding_insert AFTER INSERT ON musicbrainz_release_binding
-BEGIN
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND (NEW.release_id) IS NULL;
-    INSERT INTO virtual_projection_release(release_id,generation)
-        SELECT (NEW.release_id),1 WHERE (NEW.release_id) IS NOT NULL
-        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
-END;
-
-CREATE TRIGGER virtual_projection_musicbrainz_release_binding_update AFTER UPDATE ON musicbrainz_release_binding
-BEGIN
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND (OLD.release_id) IS NULL;
-    INSERT INTO virtual_projection_release(release_id,generation)
-        SELECT (OLD.release_id),1 WHERE (OLD.release_id) IS NOT NULL
-        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND (NEW.release_id) IS NULL;
-    INSERT INTO virtual_projection_release(release_id,generation)
-        SELECT (NEW.release_id),1 WHERE (NEW.release_id) IS NOT NULL
-        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
-END;
-
-CREATE TRIGGER virtual_projection_musicbrainz_release_binding_delete AFTER DELETE ON musicbrainz_release_binding
+CREATE TRIGGER virtual_projection_external_confirmation_delete AFTER DELETE ON external_confirmation
 BEGIN
     UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND (OLD.release_id) IS NULL;
     INSERT INTO virtual_projection_release(release_id,generation)
