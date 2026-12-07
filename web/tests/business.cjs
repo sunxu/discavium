@@ -704,6 +704,28 @@ async function run() {
   assert.equal((await api("/releases/"+firstID+"/collection")).verified_complete_rips,null);
   assert.deepEqual(snapshot(),before);
   console.log("V050_INDIVIDUAL_COLLECTION_BROWSER_PASS explicit=true separate_archive=true reference_unknown=true source_unchanged=true");
+  const referencePath = "/releases/" + firstID + "/collection-reference";
+  assert.equal((await api(referencePath)).state, "unknown");
+  await button(individualCollection,"审核现有参考曲目").click();
+  await button(individualCollection,"确认适用参考清单").waitFor();
+  assert.equal(await button(individualCollection,"确认适用参考清单").isEnabled(),false);
+  await button(individualCollection,"取消参考审核").click();
+  assert.equal((await api(referencePath)).state, "unknown");
+  await button(individualCollection,"审核现有参考曲目").click();
+  await individualCollection.getByRole("checkbox",{name:"我已审核全部所列曲目并确认适用范围"}).check();
+  await button(individualCollection,"确认适用参考清单").click();
+  await individualCollection.getByText("参考状态：人工已确认",{exact:true}).waitFor();
+  const referenceStatus = await api(referencePath);
+  assert.equal(referenceStatus.covered_tracks,1);
+  assert.equal(referenceStatus.complete_archives,0);
+  assert.equal(referenceStatus.reference.preview.tracks.length,2);
+  assert.equal(referenceStatus.reference.preview.tracks[1].track_raw_number,"A1");
+  await button(individualCollection,"查看参考修订历史").click();
+  await individualCollection.locator("summary").filter({hasText:"人工确认 2 首"}).waitFor();
+  await button(individualCollection,"收起参考修订历史").click();
+  assert.equal((await api("/releases/"+firstID+"/collection")).verified_complete_rips,null);
+  assert.deepEqual(snapshot(),before);
+  console.log("V050_COLLECTION_REFERENCE_BROWSER_PASS explicit=true cancel=true raw_position=true independent_count=true source_unchanged=true");
   async function openTrack() {
     await openSection(page, "碟片与曲目");
     await button(page, "碟片详情").first().click();
