@@ -14,13 +14,24 @@ func registerTagPreviewRoutes(mux *http.ServeMux, s *archive.Store) {
 			return
 		}
 		var input struct {
-			Sources []archive.TagSource `json:"sources"`
-			Query   string              `json:"query"`
+			Sources    []archive.TagSource   `json:"sources"`
+			Query      string                `json:"query"`
+			Conditions *archive.ReleaseQuery `json:"conditions,omitempty"`
 		}
 		if !decodeManagementJSON(w, r, &input) {
 			return
 		}
-		preview, err := s.LocalReleaseCandidates(r.Context(), id, input.Sources, input.Query)
+		var preview archive.LocalCandidatePreview
+		var err error
+		if input.Conditions != nil {
+			if input.Query != "" {
+				managementError(w, archive.ErrInvalidReleaseData)
+				return
+			}
+			preview, err = s.LocalReleaseCandidatesQuery(r.Context(), id, input.Sources, *input.Conditions)
+		} else {
+			preview, err = s.LocalReleaseCandidates(r.Context(), id, input.Sources, input.Query)
+		}
 		if err != nil {
 			managementError(w, err)
 			return
