@@ -22,7 +22,7 @@ type EffectiveField struct {
 	ChangeID              int64                     `json:"change_id,omitempty"`
 	Source                *MetadataAdoptionSource   `json:"source,omitempty"`
 	CreditEvidence        []CreditHistory           `json:"credit_evidence,omitempty"`
-	MusicBrainzRequestKey *string                   `json:"musicbrainz_request_key,omitempty"`
+	ExternalRequestKey *string                   `json:"external_request_key,omitempty"`
 	MusicBrainzInitial    *MusicBrainzInitialSource `json:"musicbrainz_initial,omitempty"`
 }
 
@@ -74,11 +74,11 @@ func (owner effectiveOwner) field(name, local string, value any, inherited bool)
 	}
 	v := EffectiveField{Field: name, OwnerKind: owner.kind, OwnerID: owner.id, OwnerField: local, State: "value", Managed: body, Value: body, Inherited: inherited, Origin: "registered"}
 	if change, ok := owner.changes[local]; ok {
-		v.ChangeID, v.Source, v.MusicBrainzRequestKey = change.ID, change.Source, change.MusicBrainzRequestKey
+		v.ChangeID, v.Source, v.ExternalRequestKey = change.ID, change.Source, change.ExternalRequestKey
 		v.Origin = "manual"
 		if v.Source != nil {
 			v.Origin = "raw_tag"
-		} else if v.MusicBrainzRequestKey != nil {
+		} else if v.ExternalRequestKey != nil {
 			v.Origin = "musicbrainz"
 		}
 	}
@@ -91,7 +91,7 @@ func (owner effectiveOwner) field(name, local string, value any, inherited bool)
 	v.Mode, v.OwnerMode = owner.mode(local), owner.mode(local)
 	if v.OwnerMode == "cleared" {
 		v.State, v.Origin, v.Value = "cleared", "suppressed", json.RawMessage("null")
-		v.Source, v.MusicBrainzRequestKey = nil, nil
+		v.Source, v.ExternalRequestKey = nil, nil
 	}
 	if inherited {
 		v.Mode = "default"

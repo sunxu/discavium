@@ -38,13 +38,13 @@ func TestReleaseBatchSourceRestoration(t *testing.T) {
 			t.Fatal(p)
 		}
 		for _, item := range p.Items[0].Impact.Items {
-			if len(item.Before) != 1 || len(item.After) != 1 || item.Before[0].Origin != origin || item.After[0].Origin != "manual" || item.After[0].MusicBrainzInitial != nil || item.After[0].MusicBrainzRequestKey != nil {
+			if len(item.Before) != 1 || len(item.After) != 1 || item.Before[0].Origin != origin || item.After[0].Origin != "manual" || item.After[0].MusicBrainzInitial != nil || item.After[0].ExternalRequestKey != nil {
 				t.Fatal("预览来源不正确", item)
 			}
 			if origin == "musicbrainz_import" && (item.Before[0].MusicBrainzInitial == nil || item.Before[0].MusicBrainzInitial.RequestKey != imported.RequestKey) {
 				t.Fatal("缺初始导入引用", item)
 			}
-			if origin == "musicbrainz" && item.Before[0].MusicBrainzRequestKey == nil {
+			if origin == "musicbrainz" && item.Before[0].ExternalRequestKey == nil {
 				t.Fatal("缺采用引用", item)
 			}
 		}
@@ -71,7 +71,7 @@ func TestReleaseBatchSourceRestoration(t *testing.T) {
 	_, err = s.RestoreReleaseBatch(ctx, second.ID)
 	check(t, err)
 	p = assertPreview("musicbrainz")
-	if *p.Items[0].Impact.Items[0].Before[0].MusicBrainzRequestKey != adopted.RequestKey {
+	if *p.Items[0].Impact.Items[0].Before[0].ExternalRequestKey != adopted.RequestKey {
 		t.Fatal("批次恢复丢失外部采用凭据")
 	}
 	// 人工写回初始相同文字必须保持人工来源。

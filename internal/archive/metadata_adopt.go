@@ -263,7 +263,7 @@ func applyMetadataEvidenceWithExternalTx(ctx context.Context, tx *sql.Tx, kind s
 	}
 	if after.ID == before.ID {
 		// 同值同来源且无状态改变是幂等操作；不同来源须追加事件。
-		if reflect.DeepEqual(before.Source, source) && reflect.DeepEqual(before.MusicBrainzRequestKey, externalKey) && before.ID > 0 && (restoredFrom == nil || mode == "default" && reflect.DeepEqual(before.RestoredFromID, restoredFrom) && reflect.DeepEqual(before.RestoreSide, restoreSide)) {
+		if reflect.DeepEqual(before.Source, source) && reflect.DeepEqual(before.ExternalRequestKey, externalKey) && before.ID > 0 && (restoredFrom == nil || mode == "default" && reflect.DeepEqual(before.RestoredFromID, restoredFrom) && reflect.DeepEqual(before.RestoreSide, restoreSide)) {
 			return nil
 		}
 		if before.ID == 0 && source == nil && externalKey == nil {
@@ -287,7 +287,7 @@ func applyMetadataEvidenceWithExternalTx(ctx context.Context, tx *sql.Tx, kind s
 		}
 		track, member, version, selections = source.TrackID, source.MemberID, source.VersionID, string(encoded)
 	}
-	result, err := tx.ExecContext(ctx, "UPDATE metadata_change SET source_track_id=?,source_member_id=?,source_version_id=?,source_selections_json=?,restored_from_id=?,restore_side=?,musicbrainz_request_key=? WHERE id=?", track, member, version, selections, restoredFrom, restoreSide, externalKey, after.ID)
+	result, err := tx.ExecContext(ctx, "UPDATE metadata_change SET source_track_id=?,source_member_id=?,source_version_id=?,source_selections_json=?,restored_from_id=?,restore_side=?,external_request_key=? WHERE id=?", track, member, version, selections, restoredFrom, restoreSide, externalKey, after.ID)
 	if err != nil {
 		return err
 	}
