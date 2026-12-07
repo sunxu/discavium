@@ -74,4 +74,53 @@ func TestCollectionHTTP(t *testing.T) {
 	}
 	request("GET", "/api/releases/999/collection-archives", "", "", "", 404)
 	request("GET", "/api/releases/999/collection", "", "", "", 404)
+	const refPath = "/api/releases/1/collection-reference"
+	w = request("GET", refPath, "", "", "", 200)
+	var status archive.CollectionReferenceStatus
+	if err = json.Unmarshal(w.Body.Bytes(), &status); err != nil || status.State != "unknown" || status.CoveredTracks != nil {
+		t.Fatal(status, err)
+	}
+	number := int64(1)
+	d, err := s.CreateDisc(ctx, archive.Disc{ReleaseID: 1, Number: &number})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawPosition := "A1"
+	if _, err = s.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: d.ID, RawNumber: &rawPosition}); err != nil {
+		t.Fatal(err)
+	}
+	w = request("GET", refPath+"-preview", "", "", "", 200)
+	var preview archive.CollectionReferencePreview
+	if err = json.Unmarshal(w.Body.Bytes(), &preview); err != nil || len(preview.Tracks) != 1 {
+		t.Fatal(preview, err)
+	}
+	input := archive.CollectionReferenceRequest{RequestKey: "reference-http-fixture", Token: preview.Token, Confirmed: true}
+	raw, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request("POST", refPath, string(raw), "", "", 403)
+	request("POST", refPath, string(raw), "http://evil.test", "1", 403)
+	first := request("POST", refPath, string(raw), "", "1", 200)
+	replay := request("POST", refPath, string(raw), "", "1", 200)
+	if first.Body.String() != replay.Body.String() {
+		t.Fatal("确认重放改变凭据")
+	}
+	w = request("GET", refPath, "", "", "", 200)
+	if err = json.Unmarshal(w.Body.Bytes(), &status); err != nil || status.State != "confirmed" || status.CoveredTracks == nil || *status.CoveredTracks != 0 || status.CompleteArchives == nil || *status.CompleteArchives != 0 {
+		t.Fatal(status, err)
+	}
+	w = request("GET", refPath+"-history?limit=10", "", "", "", 200)
+	var history []archive.CollectionReference
+	if err = json.Unmarshal(w.Body.Bytes(), &history); err != nil || len(history) != 1 {
+		t.Fatal(history, err)
+	}
+	if _, err = s.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: d.ID, Number: &number}); err != nil {
+		t.Fatal(err)
+	}
+	w = request("GET", refPath, "", "", "", 200)
+	if err = json.Unmarshal(w.Body.Bytes(), &status); err != nil || status.State != "stale" || status.CoveredTracks != nil || status.CompleteArchives != nil {
+		t.Fatal(status, err)
+	}
+	t.Log("V050_COLLECTION_REFERENCE_HTTP_PASS explicit=true replay=true stale=true origin_guard=true")
 }
