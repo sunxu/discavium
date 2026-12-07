@@ -165,3 +165,50 @@ func annotateCUEInitialHistory(ctx context.Context, tx *sql.Tx, kind string, id 
 	}
 	return nil
 }
+
+func annotateReleaseBatchCUEInitialSource(ctx context.Context, tx *sql.Tx, id int64, p *ParentImpactPreview) error {
+	if p.Request.Field != "title" && p.Request.Field != "release_date" {
+		return nil
+	}
+	if len(p.Items) == 0 || len(p.Items[0].Before) != 1 || len(p.Items[0].After) != 1 {
+		return ErrReleaseConflict
+	}
+	receipt, err := readCUEInitialReceipt(ctx, tx, "release", id)
+	if err != nil || receipt == nil {
+		return err
+	}
+	root := &p.Items[0]
+	resolve := func(v EffectiveField) (*CUEInitialSource, error) {
+		if v.Origin != "registered" && v.Origin != "manual" {
+			return nil, nil
+		}
+		return initialCUEReference(ctx, tx, receipt, v.OwnerKind, v.OwnerID, v.OwnerField, v.Value, v.ChangeID)
+	}
+	before, err := resolve(root.Before[0])
+	if err != nil {
+		return err
+	}
+	var after *CUEInitialSource
+	if p.Request.Operation != "set" || bytes.Equal(root.Before[0].Managed, root.After[0].Managed) {
+		after, err = resolve(root.After[0])
+		if err != nil {
+			return err
+		}
+	}
+	apply := func(fields []EffectiveField, source *CUEInitialSource) {
+		if source == nil {
+			return
+		}
+		for i := range fields {
+			v := &fields[i]
+			if v.OwnerKind == "release" && v.OwnerID == id && v.OwnerField == p.Request.Field && (v.Origin == "registered" || v.Origin == "manual") {
+				v.Origin, v.CUEInitial = "cue_initial", source
+			}
+		}
+	}
+	for i := range p.Items {
+		apply(p.Items[i].Before, before)
+		apply(p.Items[i].After, after)
+	}
+	return nil
+}

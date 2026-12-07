@@ -120,6 +120,13 @@ func readReleaseBatchPreview(ctx context.Context, tx *sql.Tx, input ReleaseBatch
 // 只装饰跨发行审核预览，复用 N03 原始凭据；一次解析发行证据，
 // 不对每首继承曲目重新查库。实际修改为同文字时不能冒充原始来源。
 func annotateReleaseBatchInitialSource(ctx context.Context, tx *sql.Tx, id int64, p *ParentImpactPreview) error {
+	if err := annotateReleaseBatchMusicBrainzInitialSource(ctx, tx, id, p); err != nil {
+		return err
+	}
+	return annotateReleaseBatchCUEInitialSource(ctx, tx, id, p)
+}
+
+func annotateReleaseBatchMusicBrainzInitialSource(ctx context.Context, tx *sql.Tx, id int64, p *ParentImpactPreview) error {
 	if len(p.Items) == 0 || len(p.Items[0].Before) != 1 || len(p.Items[0].After) != 1 {
 		return ErrReleaseConflict
 	}

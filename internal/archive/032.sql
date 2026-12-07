@@ -9,6 +9,7 @@ CREATE TABLE cue_confirmation (
     receipt_json TEXT NOT NULL,
     confirmed_at TEXT NOT NULL
 );
+CREATE INDEX ix_cue_confirmation_release_link ON cue_confirmation(archive_release_link_id,id);
 CREATE TABLE cue_confirmation_track (
     track_asset_link_id INTEGER PRIMARY KEY REFERENCES track_asset_link(id),
     confirmation_id INTEGER NOT NULL REFERENCES cue_confirmation(id),
