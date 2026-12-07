@@ -1946,6 +1946,7 @@ async function run() {
   assert.deepEqual(cueSnapshot(),cueBefore);
   assert.deepEqual(await api("/release-tracks/"+creditedTrack+"/metadata/credit-history"),creditRows);
   assert.equal((await api("/artists?limit=500")).length,artistBeforeCUE.length+1);
+  console.log("V050_CUE_INITIAL_EXTRA_BROWSER_PASS explicit=true conflicting_comment=true ordered_genres=true inherited=true source_unchanged=true replay=true");
   console.log("V050_CUE_NEW_ARTIST_BROWSER_PASS atomic=true cancel_no_write=true replay=true");
   console.log("V050_CUE_PERFORMER_BROWSER_PASS explicit_artist=true same_name_distinct=true no_default=true provenance=true replay=true");
   console.log("V040_CUE_NEW_REGISTRATION_BROWSER_PASS no_default=true cancel_no_write=true atomic=true raw_separate=true lost_ack_replay=true source_unchanged=true");

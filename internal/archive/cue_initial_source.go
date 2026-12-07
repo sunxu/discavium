@@ -174,9 +174,13 @@ func annotateCUEInitialHistory(ctx context.Context, tx *sql.Tx, kind string, id 
 }
 
 func annotateReleaseBatchCUEInitialSource(ctx context.Context, tx *sql.Tx, id int64, p *ParentImpactPreview) error {
-	if p.Request.Field != "title" && p.Request.Field != "release_date" && p.Request.Field != "comment" && p.Request.Field != "genres" {
+	if p.Request.Field != "title" && p.Request.Field != "release_date" {
 		return nil
 	}
+	return annotateCUEParentSource(ctx, tx, id, p)
+}
+
+func annotateCUEParentSource(ctx context.Context, tx *sql.Tx, id int64, p *ParentImpactPreview) error {
 	if len(p.Items) == 0 || len(p.Items[0].Before) != 1 || len(p.Items[0].After) != 1 {
 		return ErrReleaseConflict
 	}
@@ -216,6 +220,42 @@ func annotateReleaseBatchCUEInitialSource(ctx context.Context, tx *sql.Tx, id in
 	for i := range p.Items {
 		apply(p.Items[i].Before, before)
 		apply(p.Items[i].After, after)
+	}
+	return nil
+}
+
+// 附加字段使用现有单发行父层审核；局部流派不受父层修改影响。
+func annotateCUEParentExtraSource(ctx context.Context, tx *sql.Tx, p *ParentImpactPreview) error {
+	if p.Request.Kind != "release" || p.Request.Field != "genres" && p.Request.Field != "comment" {
+		return nil
+	}
+	if err := annotateCUEParentSource(ctx, tx, p.Request.ParentID, p); err != nil {
+		return err
+	}
+	for i := range p.Items {
+		item := &p.Items[i]
+		if item.Kind != "track" {
+			continue
+		}
+		for _, fields := range [][]EffectiveField{item.Before, item.After} {
+			for j := range fields {
+				v := &fields[j]
+				if v.OwnerKind != "track" || v.OwnerID != item.ID || v.OwnerField != p.Request.Field || v.Origin != "registered" && v.Origin != "manual" {
+					continue
+				}
+				receipt, err := readCUEInitialReceipt(ctx, tx, "track", item.ID)
+				if err != nil {
+					return err
+				}
+				ref, err := initialCUEReference(ctx, tx, receipt, "track", item.ID, v.OwnerField, v.Value, v.ChangeID)
+				if err != nil {
+					return err
+				}
+				if ref != nil {
+					v.Origin, v.CUEInitial = "cue_initial", ref
+				}
+			}
+		}
 	}
 	return nil
 }

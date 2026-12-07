@@ -55,6 +55,12 @@ func TestCUEInitialExtraMetadata(t *testing.T) {
 	if !reflect.DeepEqual(genre.Values, []string{"Rock", "Pop", "Rock"}) {
 		t.Fatal("多值原始证据丢失", genre)
 	}
+	forged = genre
+	forged.Values = []string{"Pop", "Rock", "Rock"}
+	reg.AdoptedFields = []CUEInitialSelection{forged}
+	if _, err = s.ConfirmCUE(ctx, input); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("调换多值顺序未拒绝", err)
+	}
 	reg.AdoptedFields = []CUEInitialSelection{album, track, genre, localGenre}
 	out, err := s.ConfirmCUE(ctx, input)
 	check(t, err)
@@ -104,17 +110,41 @@ func TestCUEInitialExtraMetadata(t *testing.T) {
 	check(t, err)
 	check(t, s.RestoreMetadata(ctx, "release", id, MetadataRestoreRequest{HistoryID: history[0].ID, Side: "baseline"}))
 	assertField(s, "release", id, "comment", `"Album note"`, "cue_initial", 2)
-	batchReq := ReleaseBatchRequest{ReleaseIDs: []int64{id}, Field: "comment", Operation: "set", Value: json.RawMessage(`"Changed"`)}
-	batch, err := s.PreviewReleaseBatch(ctx, batchReq)
+	batchReq := ParentImpactRequest{Kind: "release", ParentID: id, Field: "comment", Operation: "set", Value: json.RawMessage(`"Changed"`)}
+	batch, err := s.PreviewParentImpact(ctx, id, batchReq)
 	check(t, err)
-	if batch.Items[0].Impact.Items[0].Before[0].CUEInitial == nil || batch.Items[0].Impact.Items[0].After[0].CUEInitial != nil {
+	if batch.Items[0].Before[0].CUEInitial == nil || batch.Items[0].After[0].CUEInitial != nil {
 		t.Fatal("批次来源不符")
 	}
-	done, err := s.ConfirmReleaseBatch(ctx, ReleaseBatchConfirm{RequestKey: "v050-cue-comment-batch", Token: batch.Token, Request: batchReq})
+	done, err := s.ConfirmParentImpact(ctx, id, ParentImpactConfirm{RequestKey: "v050-cue-comment-batch", Token: batch.Token, Request: batchReq})
 	check(t, err)
-	_, err = s.RestoreReleaseBatch(ctx, done.ID)
+	_, err = s.RestoreMetadataBatch(ctx, id, done.ID)
 	check(t, err)
 	assertField(s, "release", id, "comment", `"Album note"`, "cue_initial", 2)
+	genreReq := ParentImpactRequest{Kind: "release", ParentID: id, Field: "genres", Operation: "set", Value: json.RawMessage(`["Changed"]`)}
+	genreBatch, err := s.PreviewParentImpact(ctx, id, genreReq)
+	check(t, err)
+	for _, item := range genreBatch.Items {
+		if item.Kind == "disc" {
+			continue
+		}
+		if len(item.Before) != 1 || item.Before[0].CUEInitial == nil {
+			t.Fatal("多值来源丢失", item)
+		}
+		if item.ID == t1 && item.Kind == "track" {
+			if item.After[0].CUEInitial == nil || item.Changed {
+				t.Fatal("局部流派不应受父层编辑影响", item)
+			}
+		} else if item.After[0].CUEInitial != nil {
+			t.Fatal("父层拟编辑值伪造来源", item)
+		}
+	}
+	genreDone, err := s.ConfirmParentImpact(ctx, id, ParentImpactConfirm{RequestKey: "v050-cue-genre-batch", Token: genreBatch.Token, Request: genreReq})
+	check(t, err)
+	assertField(s, "track", t2, "genres", `["Changed"]`, "manual", 0)
+	_, err = s.RestoreMetadataBatch(ctx, id, genreDone.ID)
+	check(t, err)
+	assertField(s, "track", t2, "genres", `["Rock","Pop","Rock"]`, "cue_initial", 3)
 	again, err := s.ConfirmCUE(ctx, input)
 	check(t, err)
 	if !reflect.DeepEqual(out, again) {
@@ -136,6 +166,6 @@ func TestCUEInitialExtraMetadata(t *testing.T) {
 	defer rs.Close()
 	assertField(rs, "release", id, "comment", `"Album note"`, "cue_initial", 2)
 	assertField(rs, "track", t2, "genres", `["Rock","Pop","Rock"]`, "cue_initial", 3)
-	t.Log("V050_CUE_GENRE_PASS ordered=true duplicate=true local_override=true inherited=true backup=true source_unchanged=true")
+	t.Log("V050_CUE_GENRE_PASS ordered=true duplicate=true forged_order_rejected=true local_override=true inherited=true parent_restore=true backup=true source_unchanged=true")
 	t.Log("V050_CUE_COMMENT_PASS explicit=true conflict_rejected=true provenance=true restore=true batch_restore=true replay=true backup=true source_unchanged=true")
 }
