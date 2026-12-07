@@ -1885,16 +1885,25 @@ async function run() {
   await cueMB.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
   cp.once("dialog",d=>d.accept());await button(cueMB,"明确启用本次会话").click();
   await cueMB.getByText(/当前：已启用/).waitFor();
-  await cp.route("**/api/musicbrainz/search",route=>route.fulfill({json:{value:{count:1,offset:0,releases:[{id:cueMBID,title:"External candidate"}]},fetched_at:"2026-01-01T00:00:00Z",cached:false}}));
-  await cp.route("**/api/musicbrainz/lookup",route=>route.fulfill({json:{value:{id:cueMBID,title:"External candidate",media:[{position:1,"track-count":2,tracks:[]}]},fetched_at:"2026-01-01T00:00:00Z",cached:true}}));
+  const secondCueMBID="22222222-2222-4222-8222-222222222222";
+  const thirdCueMBID="33333333-3333-4333-8333-333333333333";
+  const fourthCueMBID="44444444-4444-4444-8444-444444444444";
+  const mockCUEEditions=[{id:cueMBID,title:"External candidate"},{id:secondCueMBID,title:"Second edition"},{id:thirdCueMBID,title:"Third edition"},{id:fourthCueMBID,title:"Fourth edition"}];
+  await cp.route("**/api/musicbrainz/search",route=>route.fulfill({json:{value:{count:mockCUEEditions.length,offset:0,releases:mockCUEEditions},fetched_at:"2026-01-01T00:00:00Z",cached:false}}));
+  await cp.route("**/api/musicbrainz/lookup",route=>{
+    const id=route.request().postDataJSON().id;
+    const selectedEdition=mockCUEEditions.find(v=>v.id===id);
+    assert.ok(selectedEdition);
+    return route.fulfill({json:{value:{...selectedEdition,media:[{position:1,"track-count":2,tracks:[]}]},fetched_at:"2026-01-01T00:00:00Z",cached:true}});
+  });
   let compareRequests=0;
   await cp.route("**/api/musicbrainz/cue-track-comparison",route=>{
     compareRequests++;
     const v=route.request().postDataJSON();
-    assert.equal(v.release_mbid,cueMBID);assert.equal(v.medium_position,1);
+    assert.ok(mockCUEEditions.some(x=>x.id===v.release_mbid));assert.equal(v.medium_position,1);
     assert.match(v.token,/^[0-9a-f]{64}$/);assert.ok(Number.isSafeInteger(v.preview.archive_id)&&v.preview.archive_id>0);
     assert.deepEqual(Object.keys(v).sort(),["medium_position","preview","release_mbid","token"]);
-    return route.fulfill({json:{release:{namespace:"musicbrainz",object_type:"release",external_id:cueMBID},medium_position:1,preview_token:v.token,fetched_at:"2026-01-01T00:00:00Z",structure_state:"partial_or_unknown",rows:[{cue_number:1,samples:1764,rate:44100,position_state:"unknown",title_state:"unknown",duration_state:"unknown"}]}});
+    return route.fulfill({json:{release:{namespace:"musicbrainz",object_type:"release",external_id:v.release_mbid},medium_position:1,preview_token:v.token,fetched_at:"2026-01-01T00:00:00Z",structure_state:v.release_mbid===cueMBID?"partial_or_unknown":"positions_equal",rows:[{cue_number:1,samples:1764,rate:44100,external_title:v.release_mbid===cueMBID?undefined:"Different title",raw_position:v.release_mbid===cueMBID?undefined:"1",external_duration_ms:v.release_mbid===cueMBID?undefined:55,position_state:v.release_mbid===cueMBID?"unknown":"position_equal",title_state:v.release_mbid===cueMBID?"unknown":"different",duration_state:v.release_mbid===cueMBID?"unknown":"different"}]}});
   });
   await button(cueMB,"填入 CUE 外部查询条件（不发送）").click();
   await button(cueMB,"搜索 MusicBrainz").click();await button(cueMB,"查看外部详情 "+cueMBID).click();
@@ -1904,7 +1913,43 @@ async function run() {
   await button(cueMB,"比较 CUE 与所选外部碟").click();
   await cueMB.getByText(/部分或未知；不证明发行身份/).waitFor();
   assert.equal(compareRequests,1);
+  await button(cueMB,"加入或更新候选对照").click();
+  const retained=card(cp,"已保留外部候选对照");
+  await retained.getByText(/已保留 1\/3 项/).waitFor();
+  await button(cueMB,"加入或更新候选对照").click();
+  await retained.getByText(/已保留 1\/3 项/).waitFor();
+  await button(cueMB,"查看外部详情 "+secondCueMBID).click();
+  await cueMB.getByLabel("比较外部碟").selectOption("1");
+  await button(cueMB,"比较 CUE 与所选外部碟").click();
+  await cueMB.getByText(/返回位置一致；不证明发行身份/).waitFor();
+  await button(cueMB,"加入或更新候选对照").click();
+  await retained.getByText(/已保留 2\/3 项/).waitFor();
+  await retained.getByRole("columnheader",{name:"External candidate · 碟 1",exact:true}).waitFor();
+  await retained.getByRole("columnheader",{name:"Second edition · 碟 1",exact:true}).waitFor();
+  await retained.getByText("Different title · 1",{exact:true}).waitFor();
+  await retained.getByText("0:00.055 (55 ms)",{exact:true}).first().waitFor();
+  assert.equal(compareRequests,2);
+  for (const id of [thirdCueMBID,fourthCueMBID]) {
+    await button(cueMB,"查看外部详情 "+id).click();
+    await cueMB.getByLabel("比较外部碟").selectOption("1");
+    await button(cueMB,"比较 CUE 与所选外部碟").click();
+    await cueMB.getByText(/返回位置一致；不证明发行身份/).waitFor();
+    if (id===thirdCueMBID) {
+      await button(cueMB,"加入或更新候选对照").click();
+      await retained.getByText(/已保留 3\/3 项/).waitFor();
+    } else {
+      assert.equal(await button(cueMB,"加入或更新候选对照").isEnabled(),false);
+      await button(retained,"移除候选 External candidate · 碟 1").click();
+      await retained.getByText(/已保留 2\/3 项/).waitFor();
+      await button(cueMB,"加入或更新候选对照").click();
+      await retained.getByText(/已保留 3\/3 项/).waitFor();
+      await retained.getByRole("columnheader",{name:"Fourth edition · 碟 1",exact:true}).waitFor();
+    }
+  }
+  assert.equal(compareRequests,4);
   await button(cueMB,"禁用并清除临时缓存").click();await cueMB.getByText(/当前：已禁用/).waitFor();
+  assert.equal(await retained.count(),0);
+  console.log("V050_CUE_MULTI_CANDIDATE_BROWSER_PASS bounded=true fourth_rejected=true replace_after_remove=true explicit=true dedup=true aligned=true session_clear=true no_write=true mocked_source=true");
   await cp.unroute("**/api/musicbrainz/search");await cp.unroute("**/api/musicbrainz/lookup");await cp.unroute("**/api/musicbrainz/cue-track-comparison");
   await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
   console.log("V050_CUE_EXTERNAL_COMPARISON_BROWSER_PASS explicit_medium=true preview_bound=true no_write=true mocked_source=true");
