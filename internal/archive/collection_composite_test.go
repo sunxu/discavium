@@ -118,7 +118,7 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 		t.Fatal("来源失效未改变代际")
 	}
 
-	// 另一独立档案的完整有效关系仍可覆盖同一曲目。
+	// 明确结束旧复合关系后，另一独立档案的完整有效关系仍可覆盖同一曲目。
 	otherRoot := t.TempDir()
 	otherRaw := tagFixture(t, []string{"TITLE=独立来源"})
 	otherPath := filepath.Join(otherRoot, "alternate.flac")
@@ -143,6 +143,16 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	check(t, err)
 	link, err := s.ConfirmArchiveRelease(ctx, other.ID, r.ID, "partial")
 	check(t, err)
+	// 活动 CUE 关系仍受旧全轨入口保护，不为测试覆盖统计而放宽约束。
+	epoch = readProjectionTestEpoch(t, s.db, r.ID)
+	if _, err = s.ConfirmTrackAsset(ctx, track.ID, link, otherMembers[0].ID, versionID); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("活动 CUE 关系允许全轨替换", err)
+	}
+	if epoch != readProjectionTestEpoch(t, s.db, r.ID) {
+		t.Fatal("拒绝后的代际变化")
+	}
+	assertCoverage(0, 1)
+	check(t, s.EndCUECompositeTrack(ctx, receipt.Mappings[0].LinkID))
 	_, err = s.ConfirmTrackAsset(ctx, track.ID, link, otherMembers[0].ID, versionID)
 	check(t, err)
 	_, err = s.SetArchiveCollection(ctx, other.ID, CollectionUpdate{SourceKind: "digital", CollectionState: "held", ExpectedRevision: &zero})
@@ -160,5 +170,5 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	if !bytes.Equal(otherRaw, got) {
 		t.Fatal("独立原件改变")
 	}
-	t.Log("V040_COMPOSITE_COLLECTION_PASS complete=true partial_invalid=true alternate=true held_preserved=true query_neutral=true source_unchanged=true")
+	t.Log("V040_COMPOSITE_COLLECTION_PASS complete=true partial_invalid=true alternate_after_explicit_end=true range_guard=true held_preserved=true query_neutral=true source_unchanged=true")
 }
