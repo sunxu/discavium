@@ -5,6 +5,8 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 SHA = re.compile(r"[0-9a-f]{40}")
 MODULE = "github.com/sunxu/discavium/"
@@ -38,11 +40,10 @@ WEB = {
 }
 REQUIRED = {
     "internal/archive": ["TestMountReleaseSelection", "TestCollectionFacts",
-                         "TestReviewedLocalMatchSourceConflict", "TestCompositeCollectionCoverage"],
-    "internal/cue": ["Test" ],  # 仅作包级非空检查；具体新增用例由审核确定
-    "internal/musicbrainz": ["Test"],
-    "internal/flac": ["Test"],
-    "cmd/discavium": ["TestEmbeddedWeb", "TestReleaseManagementHTTP"],
+                         "TestReviewedLocalMatchSourceConflict", "TestCompositeCollectionCoverage", "TestReleaseQueryTruth"],
+    "internal/cue": ["TestGapModes", "TestCUEUnicodeEncoding", "TestRejectInvalidCue"],
+    "internal/musicbrainz": ["TestSearchCoreFields", "TestLookupCoreFields", "TestSessionCache"],
+    "cmd/discavium": ["TestEmbeddedWeb", "TestReleaseManagementHTTP", "TestReleaseQueryHTTP"],
 }
 # 独立解析与外部查询可日常验收；正式关系、迁移、源/投影/平台仍需 L3。
 CUE = {"internal/cue/document.go", "internal/cue/document_test.go",
@@ -112,6 +113,14 @@ def plan():
     require(values[-1] == "" and len(values) % 2 == 1, "差异格式无效")
     changes = list(zip(values[0:-1:2], values[1:-1:2]))
     packages, web = classify(changes)
+    expected = []
+    for _, path in changes:
+        if path.endswith("_test.go"):
+            package = str(Path(path).parent)
+            names = re.findall(r"^func (Test[A-Z0-9_][A-Za-z0-9_]*)\s*\(", Path(path).read_text(encoding="utf-8"), re.M)
+            require(bool(names), "变更测试文件未找到可执行测试: " + path)
+            expected.extend((package, name) for name in names)
+    Path(os.environ["RUNNER_TEMP"], "ci-dev-expected.json").write_text(json.dumps(expected), encoding="utf-8")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         print("packages=" + " ".join("./" + p for p in packages), file=out)
         print("web=" + str(web).lower(), file=out)
@@ -130,7 +139,7 @@ def verify(log, packages, extra=()):
         ran = {e["Test"] for e in rows if e["Action"] == "run" and e.get("Test")}
         passed = {e["Test"] for e in rows if e["Action"] == "pass" and e.get("Test")}
         require(bool(ran & passed), "无匹配或无实际测试: " + name)
-        required = [t for t in REQUIRED[name] if t != "Test"]
+        required = list(REQUIRED[name])
         required += [t for p, t in extra if p == name]
         for test in required:
             require(test in ran and test in passed, "预期测试缺少 RUN/PASS: " + name + "/" + test)
@@ -153,10 +162,11 @@ def selftest():
     key = MODULE + "internal/cue"
     def rows(*items):
         return [json.dumps({"Package": key, "Action": a, **({"Test": t} if t else {})}) for a, t in items]
-    verify(rows(("run", "TestGood"), ("pass", "TestGood"), ("pass", "")), ["./internal/cue"], [("internal/cue", "TestGood")])
-    for bad in (rows(("pass", "")), rows(("run", "TestGood"), ("skip", "TestGood"), ("pass", "")),
-                rows(("run", "TestOther"), ("pass", "TestOther"), ("pass", "")),
-                rows(("run", "TestGood"), ("fail", "TestGood"), ("fail", ""))):
+    baseline = [(a, t) for t in REQUIRED["internal/cue"] for a in ("run", "pass")]
+    verify(rows(*baseline, ("run", "TestGood"), ("pass", "TestGood"), ("pass", "")), ["./internal/cue"], [("internal/cue", "TestGood")])
+    for bad in (rows(("pass", "")), rows(*baseline, ("run", "TestGood"), ("skip", "TestGood"), ("pass", "")),
+                rows(*baseline, ("run", "TestOther"), ("pass", "TestOther"), ("pass", "")),
+                rows(*baseline, ("run", "TestGood"), ("fail", "TestGood"), ("fail", ""))):
         try:
             verify(bad, ["./internal/cue"], [("internal/cue", "TestGood")])
         except ValueError:
@@ -165,15 +175,40 @@ def selftest():
     print("CI_DEV_GUARD_PASS path=true unknown=true deletion=true no_match=true skip=true failure=true")
 
 
+
+def fixture():
+    # 实际 Go 退出码为 0 的无匹配和 SKIP 也必须被拒绝。
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        (root / "go.mod").write_text("module " + MODULE + "internal/cue\\n\\ngo 1.26.11\\n".replace("\\n", "\n"))
+        tests = "package cue\nimport \"testing\"\n"
+        tests += "".join("func %s(t *testing.T) {}\n" % name for name in REQUIRED["internal/cue"])
+        tests += "func TestSkipFixture(t *testing.T) { t.Skip(\"fixture\") }\n"
+        tests += "func TestFailFixture(t *testing.T) { t.Fatal(\"fixture\") }\n"
+        (root / "fixture_test.go").write_text(tests)
+        for test, code in (("TestDoesNotExist", 0), ("TestSkipFixture", 0), ("TestFailFixture", 1)):
+            result = subprocess.run(["go", "test", "-mod=readonly", "-count=1", "-json", "-run", "^" + test + "$", "."],
+                                    cwd=work, capture_output=True, text=True)
+            require(result.returncode == code, "实际 Go 反例退出码异常: " + test)
+            try:
+                verify(result.stdout.splitlines(), ["./internal/cue"], [("internal/cue", test)])
+            except ValueError:
+                print("CI_DEV_REAL_GUARD_PASS case=" + test + " go_exit=" + str(code))
+            else:
+                raise ValueError("实际 Go 反例误通过: " + test)
+
+
 if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["plan"]:
             plan()
         elif sys.argv[1:] == ["selftest"]:
             selftest()
-        elif len(sys.argv) >= 4 and sys.argv[1] == "verify":
+        elif sys.argv[1:] == ["fixture"]:
+            fixture()
+        elif len(sys.argv) >= 5 and sys.argv[1] == "verify":
             with open(sys.argv[2], encoding="utf-8") as log:
-                verify(log, sys.argv[3:])
+                verify(log, sys.argv[4:], json.loads(Path(sys.argv[3]).read_text(encoding="utf-8")))
         else:
             raise ValueError("未知操作")
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as exc:
