@@ -92,13 +92,13 @@ func restoreCreditsTx(ctx context.Context, tx *sql.Tx, kind string, id int64, in
 			}
 			cueKey, cueJSON = row.CUEInitial.RequestKey, string(raw)
 		}
-		query := "UPDATE "+table+" SET source_track_id=?,source_member_id=?,source_version_id=?,source_selections_json=?,restored_from_id=?,cue_request_key=?,cue_source_json=?"
+		query := "UPDATE " + table + " SET source_track_id=?,source_member_id=?,source_version_id=?,source_selections_json=?,restored_from_id=?,cue_request_key=?,cue_source_json=?"
 		args := []any{track, member, version, selections, row.ID, cueKey, cueJSON}
 		if kind == "release" {
 			query += ",external_request_key=?"
 			args = append(args, row.ExternalRequestKey)
 		}
-		query += " WHERE "+key+"=? AND position=? AND ended_at IS NULL"
+		query += " WHERE " + key + "=? AND position=? AND ended_at IS NULL"
 		args = append(args, id, i+1)
 		result, err := tx.ExecContext(ctx, query, args...)
 		if err != nil {

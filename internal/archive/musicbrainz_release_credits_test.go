@@ -81,8 +81,11 @@ func TestReviewedMusicBrainzReleaseCredits(t *testing.T) {
 	if n != 2 {
 		t.Fatal("恢复丢失署名来源", history)
 	}
-	snapshot.Value.ArtistCredit[0].Artist.ID = "66666666-6666-4666-8666-666666666666"
-	preview, err = s.PreviewMusicBrainzFields(ctx, id, snapshot)
+	// 新的来源快照须与已确认凭据的切片独立，避免测试修改内存中的历史证据。
+	unknown := snapshot
+	unknown.Value.ArtistCredit = append([]musicbrainz.Credit(nil), snapshot.Value.ArtistCredit...)
+	unknown.Value.ArtistCredit[0].Artist.ID = "66666666-6666-4666-8666-666666666666"
+	preview, err = s.PreviewMusicBrainzFields(ctx, id, unknown)
 	check(t, err)
 	row = preview.Fields[len(preview.Fields)-1]
 	if row.Selectable || row.State != "artist_unmapped" {
@@ -99,8 +102,11 @@ func TestReviewedMusicBrainzReleaseCredits(t *testing.T) {
 	check(t, err)
 	restoredHistory, err := restored.CreditHistory(ctx, "release", id, 0, 100)
 	check(t, err)
-	if !reflect.DeepEqual(saved, receipt) || !reflect.DeepEqual(restoredHistory, history) {
-		t.Fatal("独立恢复丢失署名历史")
+	if !reflect.DeepEqual(saved, receipt) {
+		t.Fatal("独立恢复丢失固定采用凭据", saved, receipt)
+	}
+	if !reflect.DeepEqual(restoredHistory, history) {
+		t.Fatal("独立恢复丢失署名历史", restoredHistory, history)
 	}
 	t.Log("V050_MB_RELEASE_CREDITS_PASS ordered=true exact_artist=true stale=true replay=true restore=true backup=true unmapped_rejected=true")
 }
