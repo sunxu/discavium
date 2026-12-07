@@ -52,7 +52,7 @@ function credits(r: Release) {
   return r["artist-credit"]?.map(v => (v.name ?? v.artist.name) + (v.joinphrase ?? "")).join("") || "未知";
 }
 
-export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void }) {
+export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding, cueContext }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void; cueContext?: { title: string; artist: string } }) {
   const status = useLoad<SourceStatus>("/musicbrainz/status");
   const [contact, setContact] = useState("");
   const [query, setQuery] = useState<Query>({ title: "", artist: "", catalog: "", barcode: "", offset: 0 });
@@ -77,7 +77,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     finally { if (controller.current === c) { controller.current = null; setBusy(false); status.reload(); } }
   }
   async function sendImport(payload: ImportRequest) {
-    if (controller.current) return;
+    if (controller.current || cueContext) return;
     const c = new AbortController();
     controller.current = c; setBusy(true); setError("");
     try {
@@ -97,7 +97,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     } finally { if (controller.current === c) { controller.current = null; setBusy(false); status.reload(); } }
   }
   function confirmImport(v: ImportPreview) {
-    if (busy || pending || !status.data?.enabled) return;
+    if (busy || pending || !status.data?.enabled || cueContext) return;
     if (!window.confirm("确认按已审核资料创建独立新发行版？不自动建立档案归属、收藏或固定音频关联，不覆盖已有人工值。")) return;
     void sendImport({ request_key: crypto.randomUUID(), release_mbid: v.source.id, evidence_key: v.evidence_key });
   }
@@ -113,8 +113,14 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     if (!window.confirm("启用本次服务会话的 MusicBrainz 查询？仅发送明确填写的文字字段、选择的公开 MBID 和应用联系入口，不读取本地文件或自动关联。")) return;
     void perform<SourceStatus>("enable", { authorized: true, contact: contact.trim() }, () => {});
   }
-  return <Card title="MusicBrainz 外部文字查询">
-    <p className="text-sm text-muted-foreground">本地发行优先。外部查询默认禁用，启用仅在本次服务进程有效；无自动搜索、无封面下载；仅明确确认后导入新发行资料。请只填写可公开的专辑/艺术家/目录号/条码。</p>
+  const canPrefill = !!cueContext && [cueContext.title,cueContext.artist].every(v => v.length <= 256) && !!(cueContext.title.trim() || cueContext.artist.trim());
+  function prefillCUE() {
+    if (!cueContext || !canPrefill || busy || pending) return;
+    setQuery({title:cueContext.title,artist:cueContext.artist,catalog:"",barcode:"",offset:0});
+    setSearch(undefined);setDetail(undefined);setLastQuery(undefined);setPreview(undefined);
+  }
+  return <Card title={cueContext ? "MusicBrainz CUE 外部候选比较" : "MusicBrainz 外部文字查询"}>
+    <p className="text-sm text-muted-foreground">本地发行优先。外部查询默认禁用，启用仅在本次服务进程有效；无自动搜索、无封面下载。{cueContext ? "此处仅比较外部证据，不导入、绑定或采用字段；只有明确点击搜索才发送已审核的公开文字。" : "仅明确确认后导入新发行资料。"}请只填写可公开的专辑/艺术家/目录号/条码。</p>
     <Status error={status.error || error} loading={!status.data || busy} />
     {status.data && <p>当前：{status.data.enabled ? "已启用" : "已禁用"}；临时缓存 {status.data.cache_entries} 项 / {status.data.cache_bytes} B。<Button type="button" variant="outline" disabled={busy} onClick={status.reload}>刷新外部状态</Button></p>}
     {status.data && !status.data.enabled && <div className="space-y-2">
@@ -123,6 +129,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     </div>}
     {status.data?.enabled && <>
       <Button type="button" variant="outline" disabled={busy} onClick={() => void perform<SourceStatus>("disable", {}, () => { setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined); })}>禁用并清除临时缓存</Button>
+      {cueContext && <Button type="button" variant="outline" disabled={busy || !!pending || !canPrefill} onClick={prefillCUE}>填入 CUE 外部查询条件（不发送）</Button>}
       <form className="my-3 grid gap-2 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); find({ ...query, offset: 0 }); }}>
         <Field label="外部专辑标题"><Input maxLength={256} value={query.title} disabled={busy} onChange={e => change("title", e.target.value)} /></Field>
         <Field label="外部艺术家"><Input maxLength={256} value={query.artist} disabled={busy} onChange={e => change("artist", e.target.value)} /></Field>
@@ -132,7 +139,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       </form>
     </>}
     {busy && !pending && <Button type="button" variant="outline" onClick={() => controller.current?.abort()}>取消当前请求</Button>}
-    {pending && <div className="space-y-2 border border-border p-3"><p>已冻结导入请求：{pending.request_key}。若响应丢失，仅重试同一请求；已确认凭据可离线重放。</p><Button disabled={busy} onClick={() => void sendImport(pending)}>重试同一导入请求</Button></div>}
+    {pending && <div className="space-y-2 border border-border p-3"><p>已冻结导入请求：{pending.request_key}。若响应丢失，仅重试同一请求；已确认凭据可离线重放。</p>{cueContext ? <p>请在发行版页面恢复原导入请求；此处不提交。</p> : <Button disabled={busy} onClick={() => void sendImport(pending)}>重试同一导入请求</Button>}</div>}
     {receipt && <p role="status">已导入发行版 #{receipt.release.id}，凭据 {receipt.request_key}；未建立收藏或音频关联。</p>}
     {status.data?.enabled && search && <>
       <p className="text-sm">来源 MusicBrainz · {search.cached ? "临时缓存" : "查询结果"} · {search.fetched_at} · 返回 {search.value.releases.length} 项；来源报告总数 {search.value.count}，不保证全球全集。</p>
@@ -146,9 +153,9 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       <Table headers={["字段", "来源值"]} rows={[["发行 MBID", detail.value.id], ["发行组", detail.value["release-group"] ? detail.value["release-group"].title + " / " + detail.value["release-group"].id : "未知"], ["艺术家", credits(detail.value)], ["日期/地区", (detail.value.date ?? "未知") + " / " + (detail.value.country ?? "未知")], ["条码", detail.value.barcode ?? "未知"], ["厂牌/目录号", detail.value["label-info"]?.map(v => (v.label?.name ?? "未知") + " / " + (v["catalog-number"] ?? "未知")).join("；") || "未知"]]} />
       <p className="text-sm">仅展示返回的结构，缺失或部分数据不证明缺轨、完整性或本地持有。</p>
       {(detail.value.media ?? []).map((m, i) => <div key={i}><h4 className="font-medium">碟 {m.position ?? "未知"} · {m.format ?? "未知"} · 返回 {(m.tracks ?? []).length} / {m["track-count"] ?? "未知"}</h4><Table headers={["位置/原始轨号", "标题", "时长(ms)", "Track MBID", "Recording MBID"]} rows={(m.tracks ?? []).map(t => [(t.position ?? "未知") + " / " + (t.number ?? "未知"), t.title ?? "未知", t.length ?? "未知", t.id, t.recording?.id ?? "未知"])} /></div>)}
-      {selectedReleaseID !== null && <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => selectBinding(detail.value.id)}>将此 MBID 送入本地发行 #{selectedReleaseID} 身份审核</Button>}
-      <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setPreview(undefined); void perform<ImportPreview>("import-preview", { id: detail.value.id }, v => { if (v.source.id !== detail.value.id) { setError("来源预览不匹配"); return; } setPreview(v); }); }}>预览新发行资料导入</Button>
-      {preview && <div className="space-y-2 border border-border p-3">
+      {!cueContext && selectedReleaseID !== null && <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => selectBinding(detail.value.id)}>将此 MBID 送入本地发行 #{selectedReleaseID} 身份审核</Button>}
+      {!cueContext && <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setPreview(undefined); void perform<ImportPreview>("import-preview", { id: detail.value.id }, v => { if (v.source.id !== detail.value.id) { setError("来源预览不匹配"); return; } setPreview(v); }); }}>预览新发行资料导入</Button>}
+      {!cueContext && preview && <div className="space-y-2 border border-border p-3">
         <h4 className="font-medium">待审核的新发行资料</h4>
         <p>仅采用可表达的字段；以下未采用字段仍作为来源证据保留。已有同类型 MBID 且名称一致才复用；冲突拒绝。</p>
         <Table headers={["本地字段", "采用值"]} rows={[["标题", preview.release.title], ["日期", preview.release.release_date ?? "未知"], ["厂牌", preview.release.label ?? "未知"], ["目录号", preview.release.catalog_number ?? "未知"]]} />

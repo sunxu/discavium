@@ -3,6 +3,7 @@ import { api, APIError } from "./api";
 import type { Disc, FileEntry, Member, Release, Track } from "./api";
 import { Field, Paged, Status, Table } from "./common";
 import { Button, Card, Input } from "./ui";
+import { MusicBrainzQuery } from "./musicbrainz-query";
 
 type Binding = { member_id: number; location_id: number; version_id: number };
 type Selected = { binding: Binding; path: string; storageID: number };
@@ -219,6 +220,9 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
         </div>
         <Paged<Release> key={releaseSearch} path={releaseSearch ? "/releases/query?" + releaseSearch : "/releases"} id={v => v.id} headers={["发行版","标题","版本 / 日期","厂牌 / 目录号","选择"]} cells={v => [v.id,v.title,[v.edition,v.release_date].filter(Boolean).join(" / ") || "未知",[v.label,v.catalog_number].filter(Boolean).join(" / ") || "未知",<Button variant="outline" disabled={busy} onClick={() => {setRelease(v);setDisc(undefined);invalidate();}}>选择 CUE 目标发行版 #{v.id}</Button>]}/>
       </div>
+      {inspection && <details><summary className="cursor-pointer text-sm">比较 MusicBrainz 外部发行证据</summary>
+        <MusicBrainzQuery key={inspection.cue_sha256 + ":" + inspection.decoded_encoding} openRelease={openRelease} selectedReleaseID={null} selectBinding={() => {}} cueContext={{title:originalValue("TITLE"),artist:originalValue("PERFORMER")}}/>
+      </details>}
       {release && <Paged<Disc> key={release.id} path={"/releases/" + release.id + "/discs"} id={v => v.id} headers={["碟片","编号","选择"]} cells={v => [v.id,v.number ?? v.raw_number ?? "未知",<Button variant="outline" disabled={busy} onClick={() => {setDisc(v);invalidate();}}>选择 CUE 目标碟 #{v.id}</Button>]}/>}
       {release && <Button variant="outline" disabled={busy} onClick={() => {setRelease(undefined);setDisc(undefined);invalidate();}}>取消 CUE 目标选择</Button>}
       <p>目标：{release ? release.title + " (#" + release.id + ")" : "未选发行版"}；{disc ? "碟 #" + disc.id : "未选碟"}。</p>
