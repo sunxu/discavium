@@ -1617,15 +1617,38 @@ async function run() {
   }
   const ca = await cuePost("/archives", {name:"CUE Browser Archive"});
   await cuePost("/archives/" + ca.id + "/members", {original_file_ids:cueFiles.map(v => v.original_file_id)},204);
-  const cr = await cuePost("/releases",{title:"CUE Browser Release"});
-  const cd = await cuePost("/discs",{release_id:cr.id,number:1});
-  const ct = [];
-  for (const n of [1,2]) ct.push(await cuePost("/release-tracks",{disc_id:cd.id,number:n,title:"Managed " + n}));
   const cm = await api("/archives/" + ca.id + "/members");
   await button(cp, "原始档案").click();
   await button(cp, ca.name).click();
   await openSection(cp, "CUE 整轨分轨");
   const panel = card(cp, "CUE 整轨分轨审核");
+  const releaseBefore = await api("/releases?limit=500");
+  const cf = cueFiles.find(v => v.relative_path.endsWith(".cue"));
+  const af = cueFiles.find(v => v.relative_path.endsWith(".flac"));
+  await button(panel, "审核 CUE 来源成员 #" + cm.find(v => v.original_file_id === cf.original_file_id).id).click();
+  await button(panel, "选择 CUE 固定来源 #" + cf.location_id).click();
+  await button(panel, "读取 CUE 原始资料").click();
+  await panel.getByRole("alert").filter({hasText:/编码存在歧义/}).waitFor();
+  await panel.getByLabel("CUE 编码", {exact:true}).selectOption("Windows-1252");
+  await button(panel, "读取 CUE 原始资料").click();
+  await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
+  await panel.getByRole("cell", {name:"é",exact:true}).waitFor();
+  assert.equal(await button(panel, "预览 CUE 采样区间").isEnabled(), false);
+  await button(panel, "选择候选来源 #" + af.location_id).click();
+  await button(panel, "预览 CUE 采样区间").click();
+  await panel.getByText("尚未选择发行碟；仅展示实际采样证据，不允许确认业务关系。",{exact:true}).waitFor();
+  assert.equal(await button(panel,"确认所选 CUE 分轨").isEnabled(),false);
+  assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
+  assert.deepEqual(cueSnapshot(),cueBefore);
+  console.log("V040_CUE_INSPECT_BROWSER_PASS independent=true ambiguous=true raw_metadata=true explicit_source=true targetless_preview=true no_write=true");
+  const cr = await cuePost("/releases",{title:"CUE Browser Release"});
+  const cd = await cuePost("/discs",{release_id:cr.id,number:1});
+  const ct = [];
+  for (const n of [1,2]) ct.push(await cuePost("/release-tracks",{disc_id:cd.id,number:n,title:"Managed " + n}));
+  // 重新进入档案使发行列表读取最新正式实体；复用旧确认流程及所有回归。
+  await button(cp,"原始档案").click();
+  await button(cp,ca.name).click();
+  await openSection(cp,"CUE 整轨分轨");
   for (const file of cueFiles) {
     const member = cm.find(v => v.original_file_id === file.original_file_id);
     await button(panel, "审核 CUE 来源成员 #" + member.id).click();
@@ -1709,10 +1732,10 @@ async function run() {
       await button(mp,"审核 CUE 来源成员 #" + member.id).click();
       await button(mp,"选择 CUE 固定来源 #" + file.location_id).click();
     }
-    await mp.getByText("已选 2 / 99 个 FLAC 来源。",{exact:true}).waitFor();
+    await mp.getByText("已选 2 个 FLAC 来源（技术上限 99）。",{exact:true}).waitFor();
     const bFile = mf.find(v => v.relative_path === "B.flac");
     await button(mp,"移除 FLAC 来源 #" + bFile.location_id).click();
-    await mp.getByText("已选 1 / 99 个 FLAC 来源。",{exact:true}).waitFor();
+    await mp.getByText("已选 1 个 FLAC 来源（技术上限 99）。",{exact:true}).waitFor();
     await button(mp,"审核 CUE 来源成员 #" + mm.find(v => v.original_file_id === bFile.original_file_id).id).click();
     await button(mp,"选择 CUE 固定来源 #" + bFile.location_id).click();
     await button(mp,"选择 CUE 目标发行版 #" + mr.id).click();
