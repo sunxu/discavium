@@ -209,14 +209,14 @@ func registerCreditRoutes(mux *http.ServeMux, path string, get func(context.Cont
 func registerReleaseQuery(mux *http.ServeMux, s *archive.Store) {
 	mux.HandleFunc("GET /api/releases/query", func(w http.ResponseWriter, r *http.Request) {
 		values := r.URL.Query()
-		q := archive.ReleaseQuery{Text: values.Get("q"), Title: values.Get("title"), Artist: values.Get("artist"), Label: values.Get("label"), CatalogNumber: values.Get("catalog_number")}
+		q := archive.ReleaseQuery{Text: values.Get("q"), Title: values.Get("title"), Artist: values.Get("artist"), Label: values.Get("label"), CatalogNumber: values.Get("catalog_number"), Holding: values.Get("holding")}
 		for key, v := range values {
 			if len(v) != 1 {
 				managementError(w, archive.ErrInvalidReleaseData)
 				return
 			}
 			switch key {
-			case "q", "title", "artist", "label", "catalog_number", "after", "limit":
+			case "q", "title", "artist", "label", "catalog_number", "holding", "after", "limit":
 			case "id", "artist_id", "group_id":
 				id, err := strconv.ParseInt(v[0], 10, 64)
 				if err != nil || id <= 0 {
@@ -231,6 +231,12 @@ func registerReleaseQuery(mux *http.ServeMux, s *archive.Store) {
 				case "group_id":
 					q.GroupID = id
 				}
+			case "source_conflict":
+				if v[0] != "true" && v[0] != "false" {
+					managementError(w, archive.ErrInvalidReleaseData)
+					return
+				}
+				q.SourceConflict = v[0] == "true"
 			case "ungrouped":
 				if v[0] != "true" && v[0] != "false" {
 					managementError(w, archive.ErrInvalidReleaseData)

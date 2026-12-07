@@ -49,6 +49,22 @@ func TestReleaseQueryHTTP(t *testing.T) {
 	get("/api/releases/query?group_id=1&ungrouped=true", 400)
 	get("/api/releases/query?artist_id=0", 400)
 	get("/api/releases/query?unknown=1", 400)
+	get("/api/releases/query?holding=playable", 400)
+	get("/api/releases/query?source_conflict=unknown", 400)
+	get("/api/releases/query?source_conflict=true&source_conflict=false", 400)
+	w = get("/api/releases/query?source_conflict=true", 200)
+	if err := json.Unmarshal(w.Body.Bytes(), &results); err != nil || len(results) != 0 {
+		t.Fatal("未知音源被误判为冲突", w.Body.String(), err)
+	}
+	get("/api/releases/query?holding=held&holding=unknown", 400)
+	w = get("/api/releases/query?holding=unassociated", 200)
+	if err := json.Unmarshal(w.Body.Bytes(), &results); err != nil || len(results) != 1 || results[0].ID != r.ID {
+		t.Fatal("无活动归属查询错误", w.Body.String(), err)
+	}
+	w = get("/api/releases/query?holding=held", 200)
+	if err := json.Unmarshal(w.Body.Bytes(), &results); err != nil || len(results) != 0 {
+		t.Fatal("资料登记被误判为持有", w.Body.String(), err)
+	}
 	get("/api/releases/query?after=-1", 400)
 	get("/api/releases/query?limit=501", 400)
 	w = get("/api/releases?q="+url.QueryEscape("Café"), 200)

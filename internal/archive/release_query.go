@@ -34,15 +34,17 @@ func init() {
 
 // ReleaseQuery 是明确的 AND 条件，不改变原有普通搜索与挂载范围契约。
 type ReleaseQuery struct {
-	Text          string `json:"text"`
-	Title         string `json:"title"`
-	Artist        string `json:"artist"`
-	Label         string `json:"label"`
-	CatalogNumber string `json:"catalog_number"`
-	ID            int64  `json:"id"`
-	ArtistID      int64  `json:"artist_id"`
-	GroupID       int64  `json:"group_id"`
-	Ungrouped     bool   `json:"ungrouped"`
+	Text           string `json:"text"`
+	Title          string `json:"title"`
+	Artist         string `json:"artist"`
+	Label          string `json:"label"`
+	CatalogNumber  string `json:"catalog_number"`
+	ID             int64  `json:"id"`
+	ArtistID       int64  `json:"artist_id"`
+	GroupID        int64  `json:"group_id"`
+	Ungrouped      bool   `json:"ungrouped"`
+	Holding        string `json:"holding,omitempty"`
+	SourceConflict bool   `json:"source_conflict,omitempty"`
 }
 
 func (s *Store) QueryReleases(ctx context.Context, query ReleaseQuery, after int64, limit int) ([]Release, error) {
@@ -51,6 +53,11 @@ func (s *Store) QueryReleases(ctx context.Context, query ReleaseQuery, after int
 
 func readQueryReleases(ctx context.Context, db metadataQuerier, q ReleaseQuery, after int64, limit int) ([]Release, error) {
 	if !validReleasePage(after, limit) || q.ID < 0 || q.ArtistID < 0 || q.GroupID < 0 || q.Ungrouped && q.GroupID != 0 {
+		return nil, ErrInvalidReleaseData
+	}
+	switch q.Holding {
+	case "", "held", "unassociated", "unknown", "former", "lost":
+	default:
 		return nil, ErrInvalidReleaseData
 	}
 	for _, v := range []string{q.Text, q.Title, q.Artist, q.Label, q.CatalogNumber} {
@@ -70,6 +77,24 @@ func readQueryReleases(ctx context.Context, db metadataQuerier, q ReleaseQuery, 
 		args = append(args, q.GroupID)
 	} else if q.Ungrouped {
 		query += " AND r.group_id IS NULL"
+	}
+	// 与 ReleaseCollection 使用相同的活动归属及人工持有事实；不依据在线或播放状态推断。
+	if q.Holding == "unassociated" {
+		query += " AND NOT EXISTS(SELECT 1 FROM archive_release_link ar WHERE ar.release_id=r.id AND ar.ended_at IS NULL)"
+	} else if q.Holding != "" {
+		query += " AND EXISTS(SELECT 1 FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state=?)"
+		args = append(args, q.Holding)
+	}
+	// 只查询当前明确音频关系上的已知内容版本冲突；不将离线、未检查或解除成员当成冲突。
+	if q.SourceConflict {
+		query += ` AND EXISTS(SELECT 1 FROM track_asset_link l
+ JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
+ JOIN archive_member m ON m.id=l.archive_member_id AND m.archive_id=ar.archive_id
+ JOIN audio_asset asset ON asset.id=l.asset_id
+ JOIN content_version v ON v.id=asset.content_version_id AND v.original_file_id=m.original_file_id
+ JOIN release_track t ON t.id=l.track_id JOIN disc d ON d.id=t.disc_id AND d.release_id=ar.release_id
+ WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND l.ended_at IS NULL AND m.ended_at IS NULL
+ AND ` + versionConflicted("v.id") + ")"
 	}
 	if q.CatalogNumber != "" {
 		query += " AND r.catalog_number=?"

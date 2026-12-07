@@ -379,6 +379,27 @@ async function run() {
     assert.deepEqual(await api("/releases/" + firstID), originalRelease);
     assert.deepEqual(snapshot(), before);
     console.log("V040_RELEASE_QUERY_BROWSER_PASS combined=true width_fold=true empty=true clear=true source_unchanged=true");
+    await list.getByLabel("发行收藏条件").selectOption("unassociated");
+    const collectionPositive=page.waitForResponse(v=>v.url().includes("/api/releases/query?")&&v.request().method()==="GET");
+    await button(list,"搜索").click();
+    assert.deepEqual((await (await collectionPositive).json()).map(v=>v.id),[firstID]);
+    await list.getByLabel("发行收藏条件").selectOption("held");
+    const collectionNegative=page.waitForResponse(v=>v.url().includes("/api/releases/query?")&&v.request().method()==="GET");
+    await button(list,"搜索").click();
+    assert.deepEqual(await (await collectionNegative).json(),[]);
+    await list.getByText("暂无记录",{exact:true}).waitFor();
+    await button(list,"清除搜索").click();
+    await button(list,"Fixture Reviewed").waitFor();
+    assert.deepEqual(await api("/releases/"+firstID),originalRelease);
+    assert.deepEqual(snapshot(),before);
+    await list.getByLabel("含活动音频版本的已知内容冲突").check();
+    const conflictEmpty=page.waitForResponse(v=>v.url().includes("/api/releases/query?")&&v.request().method()==="GET");
+    await button(list,"搜索").click();
+    assert.deepEqual(await (await conflictEmpty).json(),[]);
+    await list.getByText("暂无记录",{exact:true}).waitFor();
+    await button(list,"清除搜索").click();
+    await button(list,"Fixture Reviewed").waitFor();
+    console.log("V040_COLLECTION_QUERY_BROWSER_PASS registered_not_held=true unassociated=true clear=true read_only=true source_unchanged=true");
   }
   await button(page, "原始档案").click();
   await button(page, "Browser Fixture").click();
@@ -575,6 +596,18 @@ async function run() {
   await button(archiveLinks, "确认档案归属").click();
   const link = await eventually(async () => (await api("/releases/" + firstID + "/archive-links")).find(v => !v.ended_at), "档案归属确认");
   await archiveLinks.getByText("partial", { exact: true }).waitFor();
+  {
+    const list=card(page,"发行版");
+    await list.getByLabel("发行收藏条件").selectOption("held");
+    const heldResponse=page.waitForResponse(v=>v.url().includes("/api/releases/query?")&&v.request().method()==="GET");
+    await button(list,"搜索").click();
+    assert.deepEqual((await (await heldResponse).json()).map(v=>v.id),[firstID]);
+    await button(list,"Fixture Reviewed").waitFor();
+    await button(list,"清除搜索").click();
+    assert.equal((await api("/releases/"+firstID+"/collection")).held_archives,1);
+    assert.deepEqual(snapshot(),before);
+    console.log("V040_COLLECTION_HELD_BROWSER_PASS held=true explicit_relation=true dedup=true read_only=true source_unchanged=true");
+  }
 
   const reviewedSources = card(page, "从已审核录入凭据确认音频");
   await button(reviewedSources, "选择凭据对应归属 #" + link.id).click();
@@ -766,6 +799,8 @@ async function run() {
   await button(archiveLinks, "解除").click();
   await eventually(async () => (await api("/releases/" + firstID + "/archive-links"))[0].ended_at, "档案关系解除");
   await archiveLinks.getByText("历史", { exact: true }).waitFor();
+  assert.deepEqual(await api("/releases/query?id="+firstID+"&holding=held"),[]);
+  assert.deepEqual((await api("/releases/query?id="+firstID+"&holding=unassociated")).map(v=>v.id),[firstID]);
   await openTrack();
   await assets.getByText("archive_link_ended", { exact: true }).waitFor();
   page.once("dialog", dialog => dialog.accept());
@@ -1643,6 +1678,13 @@ async function run() {
   await panel.getByLabel("CUE 编码", {exact:true}).selectOption("Windows-1252");
   await button(panel, "读取 CUE 原始资料").click();
   await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
+  await panel.getByRole("status").filter({hasText:/已选 0 个 FLAC 来源。 CUE 声明 1 个 FILE；已绑定候选 0；待绑定 1；无可用精确候选 0；歧义引用 0/}).waitFor();
+  await panel.getByText(/CUE 的 WAVE 声明可指向 FLAC，并不表示支持 WAV/).waitFor();
+  const identifiers=panel.locator("summary").filter({hasText:/^固定来源技术标识$/}).locator("..");
+  assert.equal(await identifiers.evaluate(el=>el.open),false);
+  await panel.getByText("固定来源技术标识",{exact:true}).click();
+  await identifiers.getByRole("cell",{name:[cm.find(v=>v.original_file_id===cf.original_file_id).id,cf.location_id,cf.version_id].join(" / "),exact:true}).waitFor();
+  await panel.getByText("固定来源技术标识",{exact:true}).click();
   await panel.getByRole("cell", {name:"é",exact:true}).waitFor();
   await button(panel,"使用 CUE 原始资料作为查询条件").click();
   assert.equal(await panel.getByLabel("CUE 发行标题条件").inputValue(),"é");
@@ -1682,6 +1724,8 @@ async function run() {
   console.log("V040_CUE_MB_CONTEXT_BROWSER_PASS explicit_opt_in=true explicit_send=true bounded_fields=true read_only=true no_import=true no_binding=true local_unchanged=true");
   assert.equal(await button(panel, "预览 CUE 采样区间").isEnabled(), false);
   await button(panel, "选择候选来源 #" + af.location_id).click();
+  await panel.getByRole("status").filter({hasText:/已选 1 个 FLAC 来源。 CUE 声明 1 个 FILE；已绑定候选 1；待绑定 0；无可用精确候选 0/}).waitFor();
+  console.log("V040_CUE_EVIDENCE_PRESENTATION_BROWSER_PASS actual_counts=true unknown_distinct=true technical_collapsed=true wave_flac=true explicit_selection=true");
   await button(panel, "预览 CUE 采样区间").click();
   await panel.getByText("尚未选择发行碟；仅展示实际采样证据，不允许确认业务关系。",{exact:true}).waitFor();
   assert.equal(await button(panel,"确认所选 CUE 分轨").isEnabled(),false);
@@ -1839,6 +1883,8 @@ async function run() {
     fixture("B", ["ALBUM=Multi FILE"], 32, undefined, multiRoot);
     fs.writeFileSync(path.join(multiRoot,"album.cue"), 'FILE "A.flac" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nFILE "B.flac" WAVE\nTRACK 02 AUDIO\nINDEX 00 00:00:00\nINDEX 01 00:00:01\n');
     const multiSnapshot = () => fs.readdirSync(multiRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(multiRoot,name))).digest("hex")]);
+    // 测试专用整秒 mtime，便于模拟同 stat 外部内容冲突；不触碰用户原件。
+    fs.utimesSync(path.join(multiRoot,"A.flac"),1700000000,1700000000);
     const multiBefore = multiSnapshot();
     await button(cp,"存储管理").click();
     await cueStoragePanel.getByLabel("授权根绝对路径").fill(multiRoot);
@@ -1864,10 +1910,12 @@ async function run() {
       await button(mp,"审核 CUE 来源成员 #" + member.id).click();
       await button(mp,"选择 CUE 固定来源 #" + file.location_id).click();
     }
-    await mp.getByText("已选 2 个 FLAC 来源（技术上限 99）。",{exact:true}).waitFor();
+    await mp.getByRole("status").filter({hasText:/已选 2 个 FLAC 来源。 FILE 引用及匹配数量：未知/}).waitFor();
     const bFile = mf.find(v => v.relative_path === "B.flac");
     await button(mp,"移除 FLAC 来源 #" + bFile.location_id).click();
-    await mp.getByText("已选 1 个 FLAC 来源（技术上限 99）。",{exact:true}).waitFor();
+    await mp.getByRole("status").filter({hasText:/已选 1 个 FLAC 来源。 FILE 引用及匹配数量：未知/}).waitFor();
+    await button(mp,"读取 CUE 原始资料").click();
+    await mp.getByRole("status").filter({hasText:/CUE 声明 2 个 FILE；已绑定候选 1；待绑定 1；无可用精确候选 0/}).waitFor();
     await button(mp,"审核 CUE 来源成员 #" + mm.find(v => v.original_file_id === bFile.original_file_id).id).click();
     await button(mp,"选择 CUE 固定来源 #" + bFile.location_id).click();
     await button(mp,"选择 CUE 目标发行版 #" + mr.id).click();
@@ -1899,6 +1947,29 @@ async function run() {
     assert.deepEqual(secondLinks.map(v=>[v.content_version_id,v.start_frame,v.end_frame]),[[bFile.version_id,588,4410]]);
     assert.equal(firstLinks[0].cue_group_anchor_id,firstLinks[0].id);
     assert.equal(firstLinks[1].cue_group_anchor_id,firstLinks[0].id);
+    assert.deepEqual(await api("/releases/query?id="+mr.id+"&source_conflict=true"),[]);
+    const fixturePath=path.join(multiRoot,"A.flac");
+    const originalBytes=fs.readFileSync(fixturePath);
+    assert.equal(JSON.parse(cli("-verify-file",String(af.location_id))).outcome,"baseline");
+    const changedBytes=Buffer.from(originalBytes);changedBytes[changedBytes.length-1]^=1;
+    try {
+      fs.writeFileSync(fixturePath,changedBytes);fs.utimesSync(fixturePath,1700000000,1700000000);
+      let failed;
+      try { cli("-verify-file",String(af.location_id)); } catch(e) { failed=e; }
+      assert.ok(failed && failed.status!==0);
+      assert.equal(JSON.parse(failed.stdout).outcome,"conflict");
+    } finally {
+      fs.writeFileSync(fixturePath,originalBytes);fs.utimesSync(fixturePath,1700000000,1700000000);
+    }
+    assert.deepEqual((await api("/releases/query?id="+mr.id+"&source_conflict=true")).map(v=>v.id),[mr.id]);
+    await button(cp,"发行版").click();
+    const conflictList=card(cp,"发行版");
+    await conflictList.getByLabel("标题条件").fill(mr.title);
+    await conflictList.getByLabel("含活动音频版本的已知内容冲突").check();
+    const conflictResponse=cp.waitForResponse(v=>v.url().includes("/api/releases/query?")&&v.request().method()==="GET");
+    await button(conflictList,"搜索").click();
+    assert.deepEqual((await (await conflictResponse).json()).map(v=>v.id),[mr.id]);
+    await button(conflictList,mr.title).waitFor();
     const partialEnd=await cp.request.delete(origin + "/api/track-asset-links/" + firstLinks[1].id,{headers:crossHeaders});
     assert.equal(partialEnd.status(),409);
     const groupEnd=await cp.request.delete(origin + "/api/cue-track-groups/" + firstLinks[0].id,{headers:crossHeaders});
@@ -1906,6 +1977,8 @@ async function run() {
     const ended=await api("/release-tracks/" + mt[0].id + "/asset-links");
     assert.ok(ended.every(v=>v.ended_at && v.ended_at===ended[0].ended_at));
     assert.deepEqual(await api("/release-tracks/" + mt[1].id + "/asset-links"),secondLinks);
+    assert.deepEqual(await api("/releases/query?id="+mr.id+"&source_conflict=true"),[]);
+    console.log("V040_COLLECTION_CONFLICT_BROWSER_PASS real_verification=true positive=true negative=true ended_excluded=true source_unchanged=true");
     assert.deepEqual(multiSnapshot(),multiBefore);
     console.log("CUE_MULTI_FILE_BROWSER_PASS files=2 remove_reselect=true composite_confirmed=true atomic_end=true exact_source_ranges=true source_unchanged=true");
   }
@@ -2046,6 +2119,54 @@ async function run() {
     assert.equal((await api("/virtual-mount")).state,"idle");
     assert.deepEqual(snap(),before);
     console.log("CUE_HTOA_BROWSER_PASS short_explicit=true no_default=true no_collection_write=true exact_physical_range=true distinct_cursor=true no_publication=true source_unchanged=true");
+  }
+  {
+    // 真实登记 WAV 与缺失 FILE，复用前面独立编码产生的 WAV，不增加格式能力。
+    const boundaryRoot=path.join(tmp,"cue-format-boundary");
+    fs.mkdirSync(boundaryRoot);
+    fs.copyFileSync(path.join(tmp,"A.wav"),path.join(boundaryRoot,"unsupported.wav"));
+    fs.writeFileSync(path.join(boundaryRoot,"boundary.cue"),'FILE "unsupported.wav" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nFILE "absent.flac" WAVE\nTRACK 02 AUDIO\nINDEX 01 00:00:00\n');
+    const boundarySnapshot=()=>fs.readdirSync(boundaryRoot).sort().map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(boundaryRoot,name))).digest("hex")]);
+    const boundaryBefore=boundarySnapshot();
+    await button(cp,"存储管理").click();
+    await cueStoragePanel.getByLabel("授权根绝对路径").fill(boundaryRoot);
+    cp.once("dialog",d=>d.accept());
+    await button(cueStoragePanel,"授权登记并扫描").click();
+    await cueStoragePanel.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const storage=(await api("/storages?limit=500")).find(v=>v.root_path===boundaryRoot);
+    const files=await api("/files?storage_id="+storage.id+"&dir=.");
+    assert.equal(files.length,2);
+    const a=await cuePost("/archives",{name:"CUE Format Boundary Archive"});
+    await cuePost("/archives/"+a.id+"/members",{original_file_ids:files.map(v=>v.original_file_id)},204);
+    const members=await api("/archives/"+a.id+"/members");
+    const cueFile=files.find(v=>v.relative_path==="boundary.cue"),wav=files.find(v=>v.relative_path==="unsupported.wav");
+    const previousReleases=await api("/releases?limit=500");
+    await button(cp,"原始档案").click();await button(cp,a.name).click();await openSection(cp,"CUE 整轨分轨");
+    const bp=card(cp,"CUE 整轨分轨审核");
+    await button(bp,"审核 CUE 来源成员 #"+members.find(v=>v.original_file_id===cueFile.original_file_id).id).click();
+    await button(bp,"选择 CUE 固定来源 #"+cueFile.location_id).click();
+    await button(bp,"读取 CUE 原始资料").click();
+    await bp.getByRole("status").filter({hasText:/CUE 声明 2 个 FILE；已绑定候选 0；待绑定 2；无可用精确候选 2；歧义引用 0/}).waitFor();
+    await bp.getByText("unsupported.wav · 格式或声明不支持",{exact:true}).waitFor();
+    await bp.getByText("absent.flac · 未找到授权来源",{exact:true}).waitFor();
+    assert.equal(await button(bp,"选择候选来源 #"+wav.location_id).isEnabled(),false);
+    assert.equal(await button(bp,"预览 CUE 采样区间").isEnabled(),false);
+    assert.equal(await button(bp,"审核 CUE 建档草案").isEnabled(),false);
+    assert.deepEqual(await api("/releases?limit=500"),previousReleases);
+    assert.deepEqual(boundarySnapshot(),boundaryBefore);
+    console.log("V040_CUE_FORMAT_BOUNDARY_BROWSER_PASS real_wav=true missing=true no_eligible=true blocked=true read_only=true source_unchanged=true");
+    const empty=await cuePost("/releases",{title:"Collection Unknown Denominator"});
+    await button(cp,"发行版").click();
+    const list=card(cp,"发行版");
+    await list.getByLabel("标题条件").fill(empty.title);
+    await button(list,"搜索").click();
+    await button(list,empty.title).click();
+    const cv=card(cp,"发行版收藏证据");
+    await cv.getByText("未登记目标曲目（无覆盖分母）",{exact:true}).waitFor();
+    const facts=await api("/releases/"+empty.id+"/collection");
+    assert.equal(facts.known_tracks,0);assert.equal(facts.verified_complete_rips,null);
+    assert.equal(facts.held_archives,0);
+    console.log("V040_COLLECTION_UNKNOWN_DENOMINATOR_BROWSER_PASS registered_only=true denominator_absent=true completeness_unknown=true");
   }
   await cp.close();
   console.log("CUE_BROWSER_ACCEPTANCE_PASS ambiguous=true explicit_encoding=true no_default=true cancel_no_write=true lost_ack_replay=true exact_ranges=true metadata_unchanged=true source_unchanged=true");

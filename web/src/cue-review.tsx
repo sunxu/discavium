@@ -129,6 +129,9 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
     const ids = [cue,...audio].map(v => v.binding[k as keyof Binding]);
     return new Set(ids).size === ids.length;
   });
+  const matchedReferences = inspection?.files.filter(f => f.candidates.some(v => v.match === "exact" && v.state === "candidate" && audio.some(a => bindingEqual(a.binding,v.binding)))).length;
+  const unmatchedReferences = inspection?.files.filter(f => !f.candidates.some(v => v.match === "exact" && v.state === "candidate")).length;
+  const ambiguousReferences = inspection?.files.filter(f => f.state === "ambiguous").length;
   const paths = preview ? [preview.audio_path,...(preview.additional_evidence ?? []).map(v => v.path)] : [];
   async function load(registration = false) {
     if (inFlight.current || pending || !cue || !audio.length || !compatible || (disc && !release)) return;
@@ -195,15 +198,17 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
       <p className="text-sm text-muted-foreground">先选择 CUE 读取原始资料，再审核同一授权目录内的音频候选。无需预建发行版即可预览实际采样区间；正式关联仍需明确选择目标。FILE 按精确文件名匹配；每首可确认一个或多个有限物理区间及声明静音；复合关系须整组解除。确认第 01 轨后，归前轨策略下的实际 HTOA 按阈值独立输出 00 轨，不增加正式曲目；纯静音只展示证据。不会自动采用标签、创建曲目或认定整版完整；建档须显式审核。</p>
       <Paged<Member> path={"/archives/" + archiveID + "/members"} id={v => v.id} headers={["成员", "文件", "状态", "选择"]} cells={v => [v.id,v.original_file_id,v.ended_at ? "已解除" : "已确认",<Button variant="outline" disabled={busy || !!v.ended_at} onClick={() => setMember(v)}>审核 CUE 来源成员 #{v.id}</Button>]}/>
       {member && <Paged<FileEntry> key={member.id} path={"/files?original_file_id=" + member.original_file_id} id={v => v.location_id} headers={["路径","位置","版本","选择"]} cells={v => [v.relative_path,v.location_id,v.version_id,<Button variant="outline" disabled={busy || !eligible(v) || v.original_file_id !== member.original_file_id || !(v.relative_path.toLowerCase().endsWith(".cue") || (v.format === "flac" && v.parse_state === "metadata_parsed"))} onClick={() => choose(v,v.relative_path.toLowerCase().endsWith(".cue") ? "cue" : "audio")}>选择 CUE 固定来源 #{v.location_id}</Button>]}/>}
-      <Table headers={["来源","路径","成员 / 位置 / 版本","操作"]} rows={[["CUE",cue?.path ?? "未选",cue ? Object.values(cue.binding).join(" / ") : "—",null],...audio.map((v,i) => ["FLAC "+(i+1),v.path,Object.values(v.binding).join(" / "),<Button variant="outline" disabled={busy} onClick={() => {setAudio(old => old.filter(x => x.binding.member_id !== v.binding.member_id));invalidate();}}>移除 FLAC 来源 #{v.binding.location_id}</Button>])]}/>
-      <p className="text-sm">已选 {audio.length} 个 FLAC 来源（技术上限 99）。{inspection ? " CUE 声明 " + inspection.files.length + " 个 FILE，已选择 " + inspection.files.filter(f => f.candidates.some(v => v.match === "exact" && audio.some(a => bindingEqual(a.binding,v.binding)))).length + " 个引用。" : ""}</p>
+      <Table headers={["来源","路径","操作"]} rows={[["CUE",cue?.path ?? "未选",null],...audio.map((v,i) => ["FLAC "+(i+1),v.path,<Button variant="outline" aria-label={"移除 FLAC 来源 #" + v.binding.location_id} disabled={busy} onClick={() => {setAudio(old => old.filter(x => x.binding.member_id !== v.binding.member_id));invalidate();}}>移除 {v.path}</Button>])]}/>
+      {(cue || audio.length > 0) && <details><summary className="cursor-pointer text-sm">固定来源技术标识</summary><Table headers={["路径","成员 / 位置 / 版本"]} rows={[...(cue ? [[cue.path,Object.values(cue.binding).join(" / ")]] : []),...audio.map(v => [v.path,Object.values(v.binding).join(" / ")])]}/></details>}
+      <p role="status" className="text-sm">已选 {audio.length} 个 FLAC 来源。{inspection ? " CUE 声明 " + inspection.files.length + " 个 FILE；已绑定候选 " + matchedReferences + "；待绑定 " + (inspection.files.length - (matchedReferences ?? 0)) + "；无可用精确候选 " + unmatchedReferences + "；歧义引用 " + ambiguousReferences + "（可与待绑定重叠）。" : " FILE 引用及匹配数量：未知（尚未读取 CUE）。"}</p>
+      <p className="text-sm text-muted-foreground">最多允许选择 99 个 FLAC 来源（技术上限，不是实际文件数或曲目数）。仅支持 FLAC 音频来源；CUE 的 WAVE 声明可指向 FLAC，并不表示支持 WAV 音频分轨。登记候选不证明当前文件可读或采样有效。</p>
       <Button variant="outline" disabled={busy || !cue} onClick={() => void inspect()}>读取 CUE 原始资料</Button>
       {inspection && <div className="space-y-2 border border-border rounded-md p-3">
         <p role="status">已读取 CUE 原始资料：{inspection.decoded_encoding}；{inspection.document.tracks.length} 首曲目；{inspection.files.length} 个 FILE 引用。尚未验证实际采样范围。</p>
         <Table headers={["专辑资料","原始值"]} rows={inspection.document.fields.map(v => [v.key,v.value])}/>
         <Table headers={["曲目","类型","原始资料"]} rows={inspection.document.tracks.map(v => [v.raw_number,v.kind,v.fields.map(f => f.key + "：" + f.value).join("；")])}/>
         {inspection.files.map((f,i) => <div key={i} className="border-t border-border pt-2"><p>{f.reference} · {sourceState(f.state)}</p>
-          <Table headers={["登记路径","匹配","状态","选择"]} rows={f.candidates.map(v => [v.path,v.match === "exact" ? "精确" : "弱候选",sourceState(v.state),<Button variant="outline" disabled={busy || v.match !== "exact" || v.state !== "candidate" || audio.length >= 99 || audio.some(a => bindingEqual(a.binding,v.binding))} onClick={() => chooseCandidate(v)}>选择候选来源 #{v.binding.location_id}</Button>])}/>
+          <Table headers={["登记路径","匹配","格式 / 状态","选择"]} rows={f.candidates.map(v => [v.path,v.match === "exact" ? "精确" : "弱候选",(v.format || "未知格式") + " / " + sourceState(v.state),<Button variant="outline" aria-label={"选择候选来源 #" + v.binding.location_id} disabled={busy || v.match !== "exact" || v.state !== "candidate" || audio.length >= 99 || audio.some(a => bindingEqual(a.binding,v.binding))} onClick={() => chooseCandidate(v)}>选择 {v.path}</Button>])}/>
         </div>)}
         {inspection.document.issues.length > 0 && <Table headers={["行号","异常或支持边界"]} rows={inspection.document.issues.map(v => [v.line,issueText(v.code)])}/>}
         <details><summary className="cursor-pointer text-sm">原始资料技术证据</summary><p className="break-all text-sm">CUE SHA-256：{inspection.cue_sha256}</p><Table headers={["行号","原始指令"]} rows={[...inspection.document.fields,...inspection.document.tracks.flatMap(t => t.fields)].map(v => [v.line,v.raw])}/></details>
@@ -235,6 +240,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
       <Button variant="outline" disabled={busy || !compatible || (!!release && !disc)} onClick={() => void load(true)}>审核 CUE 建档草案</Button></div>
       {preview && <div className="space-y-2 border-t border-border pt-3">
         <p role="status">实际编码：{preview.decoded_encoding}；{preview.rate} Hz / {preview.bits} bit；{preview.tracks.length} 条轨道证据。</p>
+        <p>可确认的采样轨：{preview.tracks.filter(t => t.confirmable).length}；不可确认：{preview.tracks.filter(t => !t.confirmable).length}。已验证采样不等于已登记或已持有。</p>
         {!preview.target && !proposal && <p>尚未选择发行碟；仅展示实际采样证据，不允许确认业务关系。</p>}
         {proposal && <div className="space-y-2 border border-border rounded-md p-3">
           <p role="status">{newDraft ? "新发行版建档草案" : "已有发行碟补齐草案"}；所有新增项默认未选。</p>
@@ -250,7 +256,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
         <Table headers={["轨号","半开采样区间","采样数 / 秒","明确选择目标曲目"]} rows={preview.tracks.map(t => [t.number,t.spans.map(s => range(s,paths)).join("；"),t.samples + " / " + (t.samples/preview.rate).toFixed(3),t.confirmable && preview.target ? <select className="max-w-full rounded-md border border-border p-2" aria-label={"CUE 轨 " + t.number + " 目标曲目"} disabled={busy || !choices(t).length} value={mappings[t.number] || ""} onChange={e => {setMappings(old => ({...old,[t.number]:Number(e.target.value)}));setAck(false);}}><option value="">不关联</option>{choices(t).map(v => <option key={v.track.id} value={v.track.id}>#{v.track.id} · {v.track.title ?? "未知"}</option>)}</select> : !preview.target ? "待选择发行碟" : t.reason ?? "暂不支持确认"])}/>
         <p className="text-sm">隐藏区间：{preview.hidden?.map(s => range(s,paths)).join("；") || "无"}。目标已有关联或轨号不符时不可选择。</p>
         <Field label="CUE 归属范围"><select aria-label="CUE 归属范围" className="rounded-md border border-border p-2" disabled={busy} value={coverage} onChange={e => {setCoverage(e.target.value);setAck(false);}}><option value="">请选择</option><option value="partial">部分</option><option value="unknown">未知</option></select></Field>
-        <p role="status">拟确认 {selected.length} 首，未选区间不写入。</p>
+        <p role="status">拟确认 {selected.length + chosenDrafts.length} 首（已有目标 {selected.length} 首，新增 {chosenDrafts.length} 首），未选区间不写入。</p>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={ack} disabled={busy} onChange={e => setAck(e.target.checked)}/>{proposal ? "我已审核新建或补齐资料、采样区间及所选关系。" : "我已审核采样区间、编码和目标曲目，仅确认所选固定关系。"}</label>
         <Button disabled={busy || !!proposal || !preview.target || !ack || !coverage || !selected.length} onClick={confirm}>确认所选 CUE 分轨</Button>
         {proposal && <Button disabled={busy || !canRegister || !ack || !coverage} onClick={confirmRegistration}>确认 CUE 建档及关联</Button>}
