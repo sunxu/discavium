@@ -21,7 +21,7 @@ type CreditHistory struct {
 	EndedAt        *string                 `json:"ended_at"`
 	Source         *MetadataAdoptionSource `json:"source"`
 	RestoredFromID *int64                  `json:"restored_from_id"`
-	CUEInitial *CUEInitialSource `json:"cue_initial,omitempty"`
+	CUEInitial     *CUEInitialSource       `json:"cue_initial,omitempty"`
 }
 
 func creditTarget(kind string) (parent, table, key string, err error) {
