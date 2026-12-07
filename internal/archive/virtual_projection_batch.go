@@ -141,7 +141,8 @@ func (s *Store) readProjectionHeaderBatch(ctx context.Context, tx *sql.Tx, batch
 		return nil, sql.ErrNoRows
 		}
 		n++
-		if current < 0 || current > int64(MaxVirtualSnapshotTracks - *total) {
+		remaining := MaxVirtualSnapshotTracks - *total
+		if current < 0 || current > int64(remaining) {
 		rows.Close()
 		return nil, ErrInvalidReleaseData
 		}
