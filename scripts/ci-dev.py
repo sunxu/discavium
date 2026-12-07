@@ -186,8 +186,12 @@ def fixture():
         tests += "func TestSkipFixture(t *testing.T) { t.Skip(\"fixture\") }\n"
         tests += "func TestFailFixture(t *testing.T) { t.Fatal(\"fixture\") }\n"
         (root / "fixture_test.go").write_text(tests)
+        positive = subprocess.run(["go", "test", "-mod=readonly", "-count=1", "-json", "-run", "^(" + "|".join(REQUIRED["internal/cue"]) + ")$", "."], cwd=work, capture_output=True, text=True)
+        require(positive.returncode == 0, "实际正例失败")
+        verify(positive.stdout.splitlines(), ["./internal/cue"])
         for test, code in (("TestDoesNotExist", 0), ("TestSkipFixture", 0), ("TestFailFixture", 1)):
-            result = subprocess.run(["go", "test", "-mod=readonly", "-count=1", "-json", "-run", "^" + test + "$", "."],
+            selected = [test] if test == "TestDoesNotExist" else REQUIRED["internal/cue"] + [test]
+            result = subprocess.run(["go", "test", "-mod=readonly", "-count=1", "-json", "-run", "^(" + "|".join(selected) + ")$", "."],
                                     cwd=work, capture_output=True, text=True)
             require(result.returncode == code, "实际 Go 反例退出码异常: " + test)
             try:
