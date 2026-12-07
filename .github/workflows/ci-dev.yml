@@ -85,14 +85,21 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=all)"
           go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium-dev" ./cmd/discavium
           go version -m "$RUNNER_TEMP/discavium-dev"
+      - name: 固定 Chromium Headless Shell 准备
+        if: steps.plan.outputs.web == 'true'
+        run: |
+          set -euxo pipefail
+          start=$SECONDS
+          npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
+          node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium --only-shell
+          echo "CI_CHROMIUM_INSTALL mode=only-shell cold_candidate=false"
+          echo "CI_PHASE phase=dev_chromium elapsed_seconds=$((SECONDS-start)) exit=0"
       - name: 实际 Chromium 业务及外部资料回归
         if: steps.plan.outputs.web == 'true'
         env:
           DISCAVIUM_REQUIRE_WEB: '1'
         run: |
           set -euxo pipefail
-          npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
-          node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium
           export NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules"
           node web/tests/business.cjs "$RUNNER_TEMP/discavium-dev" | tee "$RUNNER_TEMP/dev-business.log"
           for marker in V040_RELEASE_QUERY_BROWSER_PASS N02_LOCAL_CANDIDATE_BROWSER_PASS CUE_BROWSER_ACCEPTANCE_PASS CUE_MULTI_FILE_BROWSER_PASS CUE_SILENCE_BROWSER_PASS CUE_HTOA_BROWSER_PASS; do
