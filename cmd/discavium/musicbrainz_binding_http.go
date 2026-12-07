@@ -35,6 +35,31 @@ func registerMusicBrainzBindingRoutes(mux *http.ServeMux, source cachedMusicBrai
 		}
 		writeJSON(w, out)
 	})
+	mux.HandleFunc("POST /api/musicbrainz/bound-track-preview", func(w http.ResponseWriter, r *http.Request) {
+		var input *struct {
+			ReleaseID   int64  `json:"release_id"`
+			BindingID   int64  `json:"binding_id"`
+			ReleaseMBID string `json:"release_mbid"`
+		}
+		if !decodeManagementJSONLimit(w, r, &input, 1024) {
+			return
+		}
+		if input == nil || input.ReleaseID <= 0 || input.BindingID <= 0 {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		var out archive.MusicBrainzBindingPreview
+		err := source.WithCachedDetail(r.Context(), input.ReleaseMBID, func(detail musicbrainz.SourceResult[musicbrainz.Release]) error {
+			var e error
+			out, e = s.PreviewMusicBrainzBoundTracks(r.Context(), input.ReleaseID, input.BindingID, detail)
+			return e
+		})
+		if err != nil {
+			musicBrainzImportError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
 	mux.HandleFunc("POST /api/musicbrainz/binding-confirm", func(w http.ResponseWriter, r *http.Request) {
 		var input *struct {
 			ReleaseID int64 `json:"release_id"`

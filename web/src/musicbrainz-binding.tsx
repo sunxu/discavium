@@ -6,7 +6,7 @@ import { Button, Card, Input } from "./ui";
 import { MusicBrainzFieldReview } from "./musicbrainz-fields";
 
 type SourceRelease = { id: string; title: string; date: string | null; country: string | null; barcode: string | null; "artist-credit": { name: string | null; artist: { name: string }; joinphrase: string | null }[] | null; "label-info": { "catalog-number": string | null; label: { name: string } | null }[] | null; media: { position: number | null; format: string | null; "track-count": number | null; tracks: { id: string; position: number | null; number: string | null; title: string | null; recording: { id: string } | null }[] | null }[] | null };
-type Preview = { release: Release; credits: ArtistCredit[] | null; discs: { disc: Disc; tracks: Track[] }[]; source: SourceRelease; fetched_at: string; token: string };
+type Preview = { release: Release; credits: ArtistCredit[] | null; discs: { disc: Disc; tracks: Track[] }[]; source: SourceRelease; fetched_at: string; token: string; binding_id?: number };
 type Request = { release_id: number; request_key: string; release_mbid: string; token: string };
 type Receipt = { id: number; request_key: string; namespace: string; license: string; confirmed_at: string; preview: Preview };
 type BindingState = { imported: boolean; active: Receipt | null };
@@ -29,6 +29,35 @@ function Comparison({ preview: p }: { preview: Preview }) {
       <div><h4 className="font-medium">外部返回碟轨</h4>{(source.media ?? []).map((d, i) => <div key={i}><p>碟 {d.position ?? "未知"} · {d.format ?? "未知"} · {d["track-count"] ?? "未知"} 首</p><Table headers={["位置/原始编号", "标题", "Track / Recording MBID"]} rows={(d.tracks ?? []).map(t => [(t.position ?? "未知") + " / " + (t.number ?? "未知"), t.title ?? "未知", t.id + " / " + (t.recording?.id ?? "未知")])} /></div>)}</div>
     </div>
     <details><summary>完整白名单外部证据</summary><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(source, null, 2)}</pre></details>
+  </div>;
+}
+// 当前结构单独查询，绝不把绑定时的历史快照展示为当前对应。
+function BoundTrackReview({ releaseID, binding }: { releaseID: number; binding: Receipt }) {
+  const [preview, setPreview] = useState<Preview>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+  async function compare() {
+    if (active.current) return;
+    const c = new AbortController(); active.current = c;
+    setBusy(true); setError(""); setPreview(undefined);
+    const id = binding.preview.source.id;
+    try {
+      await api("/musicbrainz/lookup", "POST", { id }, c.signal);
+      const p = await api<Preview>("/musicbrainz/bound-track-preview", "POST", {release_id: releaseID, binding_id: binding.id, release_mbid: id}, c.signal);
+      if (p.release.id !== releaseID || p.binding_id !== binding.id || p.source.id !== id) throw new Error("活动绑定结构复核证据不匹配");
+      if (!c.signal.aborted) setPreview(p);
+    } catch (e) { if (!c.signal.aborted) setError(String(e)); }
+    finally { if (active.current === c) {active.current = null; setBusy(false);} }
+  }
+  return <div className="space-y-2 border rounded-md p-3">
+    <h4 className="font-medium">当前绑定碟轨复核</h4>
+    <p className="text-sm">独立比较当前本地与新获取的外部碟轨；相同位置、标题或曲目数均不构成精确身份确认。本步骤不产生曲目映射或采用资料。</p>
+    <Status error={error} loading={busy} />
+    <Button variant="outline" disabled={busy} onClick={() => void compare()}>查询并复核当前碟轨</Button>
+    {busy && <Button variant="outline" onClick={() => active.current?.abort()}>取消碟轨复核</Button>}
+    {preview && <><p>当前复核基于活动绑定 #{preview.binding_id}，不是初始历史凭据。</p><Comparison preview={preview} /></>}
   </div>;
 }
 function readPending(key: string, releaseID: number): Request | null {
@@ -112,6 +141,7 @@ export function MusicBrainzBindingPanel({ releaseID, candidate, onChange }: { re
     {state.data?.active && <div className="space-y-2">
       <p>当前活动绑定 #{state.data.active.id} · MBID {state.data.active.preview.source.id}</p>
       <Button variant="outline" disabled={busy || !!pending} onClick={() => end(state.data!.active!.id)}>解除当前外部身份绑定</Button>
+      {!pending && <BoundTrackReview key={state.data.active.id} releaseID={releaseID} binding={state.data.active} />}
       {!pending && <MusicBrainzFieldReview key={state.data.active.id} releaseID={releaseID} mbid={state.data.active.preview.source.id} onChange={onChange} />}
     </div>}
     <Button variant="outline" disabled={busy} onClick={state.reload}>刷新身份状态</Button>
