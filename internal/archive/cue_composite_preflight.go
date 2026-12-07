@@ -10,8 +10,12 @@ import (
 	"github.com/sunxu/discavium/internal/flac"
 )
 
-// 写事务前试构建已选复合轨；使用已持有源句柄及现有预算，不保存输出。
+// 试构建已选复合轨；使用已持有源句柄及现有预算，不保存输出。
 func (s *Store) preflightCUEConfirmation(ctx context.Context, p CUEPreview, mappings []CUETrackMapping, audio []*verifiedObservation) error {
+	return s.preflightCUEConfirmationTx(ctx, p, mappings, audio, nil)
+}
+
+func (s *Store) preflightCUEConfirmationTx(ctx context.Context, p CUEPreview, mappings []CUETrackMapping, audio []*verifiedObservation, tx *sql.Tx) error {
 	var resources *virtualResources
 	for _, mapping := range mappings {
 		allowed := false
@@ -50,19 +54,23 @@ func (s *Store) preflightCUEConfirmation(ctx context.Context, p CUEPreview, mapp
 				return ctx.Err()
 			}
 		}
-		if err := s.preflightCompositeTrack(ctx, resources, p, *track, mapping.TrackID, audio, len(physical)); err != nil {
+		if err := s.preflightCompositeTrack(ctx, resources, p, *track, mapping.TrackID, audio, len(physical), tx); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Store) preflightCompositeTrack(ctx context.Context, resources *virtualResources, p CUEPreview, track CUETrackPreview, trackID int64, audio []*verifiedObservation, count int) error {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return err
+func (s *Store) preflightCompositeTrack(ctx context.Context, resources *virtualResources, p CUEPreview, track CUETrackPreview, trackID int64, audio []*verifiedObservation, count int, tx *sql.Tx) error {
+	own := tx == nil
+	if own {
+		var err error
+		tx, err = s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
 	}
-	defer tx.Rollback()
 	metadata, err := readEffectiveMetadataWithParents(ctx, tx, "track", trackID, nil)
 	if err != nil {
 		return err
@@ -71,8 +79,16 @@ func (s *Store) preflightCompositeTrack(ctx context.Context, resources *virtualR
 	if err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return err
+	load := s.loadVirtualCover
+	if own {
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	} else {
+		// 写事务持有新实体，封面也从同一事务读取；避免嵌套数据库连接。
+		load = func(ctx context.Context, img *CoverImage) (*flac.FrontCover, error) {
+			return loadVirtualCoverFrom(ctx, tx, img)
+		}
 	}
 	comments, err := virtualComments(metadata)
 	if err != nil {
@@ -82,7 +98,7 @@ func (s *Store) preflightCompositeTrack(ctx context.Context, resources *virtualR
 	if entry.cover != nil {
 		entry.file.HeaderSize += entry.cover.ByteLength
 	}
-	image, release, err := resources.reserveSources(ctx, s, entry, count)
+	image, release, err := resources.reserveSourcesWithCover(ctx, entry, count, load)
 	if err != nil {
 		return err
 	}
