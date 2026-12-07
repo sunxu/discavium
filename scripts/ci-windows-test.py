@@ -22,6 +22,46 @@ ARCHIVE_REQUIRED = {
     "TestCUEDeclaredSilence/independent_pcm",
 }
 FLAC_REQUIRED = {"TestFrameIndexIndependentFLAC", "TestSampleViewIndependentFLAC", "TestViewIndependentFLAC"}
+# C1 实际耗时下的有限 CUE/虚拟投影组，精确顶层测试；其余及未来新增默认归 Archive。
+ARCHIVE_MOVED = {
+    "TestCUECompositeCapacity",
+    "TestCUECompositeSourceLifecycle",
+    "TestCUECompositeRelationModel",
+    "TestCUECompositeResourceLeases",
+    "TestCUEConfirmRanges",
+    "TestCUEConfirmStaleBytes",
+    "TestCUEExternalTrackEvidence",
+    "TestCUEInitialExtraMetadata",
+    "TestCUEInitialFieldEvidence",
+    "TestCUEInitialFieldAmbiguity",
+    "TestCUEInitialPerformerEvidence",
+    "TestCUEAtomicNewArtistDrafts",
+    "TestCUEInspectWithoutTarget",
+    "TestCUEInspectCandidateBoundaries",
+    "TestCUEInspectAmbiguousCandidates",
+    "TestCUEPreviewAuthorizedSource",
+    "TestCUERegistrationProposal",
+    "TestCUERegistrationProposalAmbiguous",
+    "TestCUERegistrationNewAtomic",
+    "TestCUERegistrationPartialComposite",
+    "TestProjectionGenerationCoverage",
+    "TestVirtualAttributeCache",
+    "TestVirtualPathComponents",
+    "TestVirtualPathWindowsDeviceNames",
+    "TestVirtualConfigAndPreparationGate",
+    "TestVirtualCUESourceCache",
+    "TestCUEVirtualSnapshot",
+    "TestVirtualHTOAProjection",
+    "TestVirtualFrameIndexResources",
+    "TestVirtualMountReservation",
+    "TestProjectionSiteRecovery",
+    "TestProjectionColdBatchBounds",
+    "TestProjectionPublicationGuard",
+    "TestProjectionPreparationStep",
+    "TestVirtualSnapshotPagesUseTrackIDCursor",
+    "TestVirtualSnapshotPagesAtCapacity",
+    "TestVirtualTrackSource",
+}
 
 
 def require(condition, message):
@@ -88,6 +128,35 @@ def validate(packages, chosen, events, required):
     return results
 
 
+def archive_partition(names, moved, required):
+    require(len(names) == len(set(names)) and names, "invalid archive inventory")
+    universe = set(names)
+    require(moved and moved < universe, "moved group missing or entire inventory")
+    require(required <= universe and moved.isdisjoint(required), "required archive tests relocated or absent")
+    return sorted(universe - moved), sorted(moved)
+
+
+def list_archive():
+    raw = command("go", "test", "-mod=readonly", "-list", ".*", ARCHIVE)
+    names = []
+    for line in raw.splitlines():
+        line = line.strip()
+        if re.fullmatch(r"(?:Test|Fuzz|Example)[A-Za-z0-9_]*", line):
+            names.append(line)
+        elif re.fullmatch(r"Benchmark[A-Za-z0-9_]*", line):
+            continue
+        elif line.startswith("ok") and ARCHIVE in line:
+            continue
+        elif line:
+            raise RuntimeError("unexpected archive list output: " + line)
+    return names
+
+
+def assert_top_level(results, expected):
+    actual = {t for (p, t) in results if p == ARCHIVE and "/" not in t}
+    require(actual == set(expected), "archive top-level coverage mismatch: " + str(sorted(actual ^ set(expected))))
+
+
 def selftest():
     raw = "\r\n".join(json.dumps({"ImportPath": p, "TestGoFiles": ["a_test.go"]}) for p in sorted(EXISTING))
     extra = MODULE + "/internal/archive_extra"
@@ -120,9 +189,29 @@ def selftest():
             continue
         raise RuntimeError("negative case accepted")
     print(f"CI_WINDOWS_EVENT_GUARD_PASS negative={len(failures)} exact_partition=true no_test_files=true")
+    core, moved = archive_partition(["TestA", "TestB", "TestNew"], {"TestB"}, {"TestA"})
+    require(core == ["TestA", "TestNew"] and moved == ["TestB"], "default placement")
+    assert_top_level({(ARCHIVE, "TestA"): "pass", (ARCHIVE, "TestA/sub"): "pass"}, ["TestA"])
+    negatives = [
+        lambda: archive_partition(["TestA", "TestA"], {"TestA"}, set()),
+        lambda: archive_partition(["TestA", "TestB"], {"TestMissing"}, set()),
+        lambda: archive_partition(["TestA", "TestB"], {"TestB"}, {"TestB"}),
+        lambda: archive_partition(["TestA", "TestB"], {"TestA", "TestB"}, set()),
+        lambda: assert_top_level({(ARCHIVE, "TestA"): "pass"}, ["TestA", "TestB"]),
+        lambda: assert_top_level({(ARCHIVE, "TestA"): "pass", (ARCHIVE, "TestB"): "pass"}, ["TestA"]),
+    ]
+    for case in negatives:
+        try:
+            case()
+        except RuntimeError:
+            continue
+        raise RuntimeError("archive shard negative accepted")
+    print(f"CI_WINDOWS_ARCHIVE_SHARD_GUARD_PASS negative={len(negatives)} default_new=true")
 
 
 def main(role):
+    balanced = role in ("archive-core", "native-balanced")
+    role = {"archive-core": "archive", "native-balanced": "native"}.get(role, role)
     require(os.environ.get("CI_FULL_NATIVE") == "true", "Windows requires full native coverage")
     sha, tree = command("git", "rev-parse", "HEAD"), command("git", "rev-parse", "HEAD^{tree}")
     require(sha == os.environ["GITHUB_SHA"] == os.environ["CI_TESTED_SHA"], "wrong checkout")
@@ -141,6 +230,10 @@ def main(role):
         required |= {(ARCHIVE, t) for t in ARCHIVE_REQUIRED | set(common)}
     if FLAC in chosen:
         required |= {(FLAC, t) for t in FLAC_REQUIRED}
+    if balanced:
+        names = list_archive()
+        core, moved = archive_partition(names, ARCHIVE_MOVED, set(common) | {t.split("/")[0] for t in ARCHIVE_REQUIRED})
+        print("CI_WINDOWS_ARCHIVE_PARTITION " + json.dumps({"role": role, "checkout": sha, "tree": tree, "run": os.environ["GITHUB_RUN_ID"], "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "all": sorted(names), "core": core, "moved": moved}, sort_keys=True), flush=True)
     print("CI_WINDOWS_SPLIT_PLAN " + json.dumps({
         "role": role, "checkout": sha, "tree": tree, "run": os.environ["GITHUB_RUN_ID"],
         "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "event": os.environ["GITHUB_EVENT_NAME"],
@@ -148,7 +241,28 @@ def main(role):
         "go": env, "module_lock": [command("git", "rev-parse", "HEAD:" + p) for p in ("go.mod", "go.sum")],
         "package_sha256": digest, "all": sorted(packages), "selected": chosen,
     }, sort_keys=True), flush=True)
-    args = ["go", "test", "-mod=readonly", "-count=1", "-v", "-json", *chosen]
+    if balanced and role == "archive":
+        results = run_tests(packages, chosen, required, core)
+        assert_top_level(results, core)
+    else:
+        results = run_tests(packages, chosen, required)
+    if balanced and role == "native":
+        extra = run_tests(packages, [ARCHIVE], set(), moved)
+        assert_top_level(extra, moved)
+        require(not set(results) & set(extra), "duplicate test result")
+        results.update(extra)
+        print(f"CI_WINDOWS_ARCHIVE_MOVED_PASS top={len(moved)} results={len(extra)}")
+    if ARCHIVE in chosen:
+        print("CI_NATIVE_COMMON_LOGIC_PASS count=15")
+    print(f"CI_WINDOWS_{role.upper()}_TEST_PASS packages={len(chosen)} tests={len(results)} skips={sum(v == 'skip' for v in results.values())} required={len(required)}")
+
+
+def run_tests(packages, chosen, required, names=None):
+    args = ["go", "test", "-mod=readonly", "-count=1", "-v", "-json"]
+    if names is not None:
+        require(names and chosen == [ARCHIVE], "invalid scoped command")
+        args += ["-run", "^(" + "|".join(re.escape(n) for n in names) + ")$"]
+    args += chosen
     events = []
     with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
         for raw in proc.stdout:
@@ -164,12 +278,9 @@ def main(role):
                 events.append(e)
                 print("CI_WINDOWS_GO_EVENT " + json.dumps({k: e[k] for k in ("Action", "Package", "Test") if k in e}, sort_keys=True), flush=True)
         rc = proc.wait()
-    print(f"CI_WINDOWS_GO_EXIT role={role} exit={rc}", flush=True)
+    print(f"CI_WINDOWS_GO_EXIT packages={len(chosen)} scoped={names is not None} exit={rc}", flush=True)
     require(rc == 0, "Go test failed")
-    results = validate(packages, chosen, events, required)
-    if ARCHIVE in chosen:
-        print("CI_NATIVE_COMMON_LOGIC_PASS count=15")
-    print(f"CI_WINDOWS_{role.upper()}_TEST_PASS packages={len(chosen)} tests={len(results)} skips={sum(v == 'skip' for v in results.values())} required={len(required)}")
+    return validate(packages, chosen, events, required)
 
 
 if __name__ == "__main__":

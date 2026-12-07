@@ -418,7 +418,7 @@ jobs:
           elif [ "$CI_ROLE" = native ]; then
             test "$RUNNER_OS" = Windows
             export DISCAVIUM_REQUIRE_FLAC=1
-            timed go_test python scripts/ci-windows-test.py native
+            timed go_test python scripts/ci-windows-test.py native-balanced
           elif [ "$CI_FULL_NATIVE" = false ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
             echo "CI_TEST_TIER platform=$RUNNER_OS mode=native-partitioned common_logic=macos excluded=$common_regex"
             timed go_test go test -mod=readonly -count=1 -v -skip "$common_regex" ./...
@@ -527,7 +527,7 @@ jobs:
       - name: Windows Archive 独立 FLAC 先于主测试就绪
         shell: powershell
         run: ./scripts/ci-windows-tools.ps1 -Tool Flac
-      - name: 完整 Archive 包及必需测试事件
+      - name: Archive 核心测试及必需事件（其余精确分配 Native）
         env:
           CI_FULL_NATIVE: ${{ needs.scope.outputs.full_native }}
           CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
@@ -537,7 +537,7 @@ jobs:
           test ! -f cmd/discavium/web/dist/index.html
           start=$SECONDS
           rc=0
-          python scripts/ci-windows-test.py archive || rc=$?
+          python scripts/ci-windows-test.py archive-core || rc=$?
           echo "CI_PHASE phase=go_test elapsed_seconds=$((SECONDS-start)) exit=$rc"
           test "$rc" = 0
           echo "CI_WINDOWS_ARCHIVE_PASS"
