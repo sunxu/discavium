@@ -4,6 +4,14 @@
 
 ## 1. 当前阶段
 
+**2026-12-07 — Discavium v0.4.0-beta.1 正式公开预览发布完成。**
+
+- Owner 独立批准正式发布 `v0.4.0-beta.1`，沿用固定构建 9ae6b22247a9a145e2c2bea44d4f60a899150053 与已验收冻结候选字节，不启动下一版本，不自动部署或切换本地实例。
+- [Release](https://github.com/sunxu/discavium/releases/tag/v0.4.0-beta.1) ID 472076619，标题 Discavium v0.4.0-beta.1，发布于 2026-12-07T09:44:46Z，draft=false、prerelease=true；tag 实际指向上述固定 commit。现场证据 PR #308 合并后 [L0 47791146742](https://github.com/sunxu/discavium/actions/runs/47791146742) SUCCESS。正式一次性发布 [47793018802](https://github.com/sunxu/discavium/actions/runs/47793018802) SUCCESS，实际 RELEASE_FROZEN_ZIP_PASS 三平台、RELEASE_FORMAT_PASS、RELEASE_DRAFT_VERIFIED、RELEASE_PUBLISHED_PASS，草稿四附件摘要核对后公开；既有四 Release 及 tag 前后未改变。独立发布后 API 复核标题、六章节、状态、时间、tag、四附件 ID/名称/大小/SHA256、uploaded 全部一致。
+- 正式附件：discavium-darwin-arm64-v0.4.0-beta.1.zip（844876874，11441364B，b4cbb63d08318b99ed18b6fc95285aa9e10a20026e225c4553dff037ee8396ba）；discavium-linux-amd64-v0.4.0-beta.1.zip（844876970，11712161B，b376d6b6001443e5925f89b32e7fe57605288cfff03655189cf9496e1def62a7）；discavium-windows-amd64-v0.4.0-beta.1.zip（844877063，12025823B，589e2b752d419de6fc638149511de705b4a673391728034a3a8775293225f343）；SHA256SUMS.txt（844877133，321B，d2ce2a710a15b894bd01387f5e7f17261e501b8d1d1f9b83e3943fa5a31c338a）。三 ZIP 与 L4 47788749750 及独立验收 47789812398 的原始附件字节一致，未重编译或重打包。
+- 一次性发布 workflow 已在隔离 release/v040-beta1-once 分支移除（0f20f9ff724af54d8beefe31003cd335ccc1f7d7），未合入 main。S0–S4 有限建设及适用验收收口，Schema35/Go1.26.11，F409–411 DEFER；不扩大支持承诺，不自动部署、签名、公证或生产切换。当前停止于 v0.4.0-beta.1 已发布状态，下一版本未启动。
+
+
 **2026-12-07 — v0.4.0 冻结候选 L4、独立字节核验及 Linux/macOS 现场恢复验收 PASS；待 Owner 发布裁决。**
 
 - 冻结提交 9ae6b22247a9a145e2c2bea44d4f60a899150053，tree 2b401366da9e65aabe4b7c41ac8eaabdf4a5bf59。[L4 47788749750](https://github.com/sunxu/discavium/actions/runs/47788749750) workflow_dispatch，229s，五 Job SUCCESS；实际 Scope manual-candidate、完整 Chromium 安装及业务/MusicBrainz/CUE、三原生平台15项、无前端、候选及实际二进制漏洞扫描、Linux/Windows 实挂/复合/静音/HTOA 均通过；macOS runner 不代替现场挂载。
