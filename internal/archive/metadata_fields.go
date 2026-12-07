@@ -143,6 +143,11 @@ func setMetadataFieldsTx(ctx context.Context, tx *sql.Tx, kind string, id int64,
 	if !changed {
 		return nil
 	}
+	return writeMetadataFieldsTx(ctx, tx, kind, scope, id, v)
+}
+
+// 调用方已验证固定 scope、kind 及字段；初始登记和人工编辑共用同一写入。
+func writeMetadataFieldsTx(ctx context.Context, tx *sql.Tx, kind string, scope metadataScope, id int64, v MetadataFields) error {
 	genres, err := json.Marshal(v.Genres)
 	if err != nil {
 		return err
