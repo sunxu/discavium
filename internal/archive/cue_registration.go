@@ -14,11 +14,12 @@ import (
 // CUERegistrationProposal 是只读建档建议，明确分开原始声明、真实采样证据与管理草稿。
 // 轨号只是有限候选收窄条件；没有自动映射、自动采用字段或发行身份确认。
 type CUERegistrationProposal struct {
-	Preview      CUEPreview             `json:"preview"`
-	Document     cue.Document           `json:"document"`
-	DraftRelease *Release               `json:"draft_release,omitempty"`
-	DraftDisc    *Disc                  `json:"draft_disc,omitempty"`
-	Tracks       []CUERegistrationTrack `json:"tracks"`
+	Preview       CUEPreview             `json:"preview"`
+	Document      cue.Document           `json:"document"`
+	DraftRelease  *Release               `json:"draft_release,omitempty"`
+	DraftDisc     *Disc                  `json:"draft_disc,omitempty"`
+	Tracks        []CUERegistrationTrack `json:"tracks"`
+	InitialFields []CUEInitialField      `json:"initial_fields"`
 }
 
 type CUERegistrationTrack struct {
@@ -102,6 +103,7 @@ func proposeCUERegistration(p CUEPreview, doc cue.Document) (CUERegistrationProp
 		}
 		out.Tracks = append(out.Tracks, item)
 	}
+	out.InitialFields = cueInitialCandidates(out)
 	return out, nil
 }
 
@@ -151,17 +153,19 @@ func readCUERegistrationProposal(ctx context.Context, p CUEPreview, frozen cuePr
 
 // 所有新字段及曲目均由请求明确审核。新发行只允许新碟；既有碟只允许补齐缺失轨号。
 type CUERegistrationInput struct {
-	NewRelease *Release       `json:"new_release,omitempty"`
-	NewDisc    *Disc          `json:"new_disc,omitempty"`
-	Additions  []ReleaseTrack `json:"additions"`
+	NewRelease    *Release              `json:"new_release,omitempty"`
+	NewDisc       *Disc                 `json:"new_disc,omitempty"`
+	Additions     []ReleaseTrack        `json:"additions"`
+	AdoptedFields []CUEInitialSelection `json:"adopted_fields,omitempty"`
 }
 
 // 保留原始 CUE 资料与实际登记结果，独立于后续管理字段修改。
 type CUERegistrationResult struct {
-	CreatedRelease bool         `json:"created_release"`
-	Target         CUETarget    `json:"target"`
-	AddedTrackIDs  []int64      `json:"added_track_ids"`
-	Document       cue.Document `json:"document"`
+	CreatedRelease   bool                 `json:"created_release"`
+	Target           CUETarget            `json:"target"`
+	AddedTrackIDs    []int64              `json:"added_track_ids"`
+	Document         cue.Document         `json:"document"`
+	InitialAdoptions []CUEInitialAdoption `json:"initial_adoptions,omitempty"`
 }
 
 func validCUERegistrationInput(input ReviewedCUE) bool {
@@ -169,7 +173,7 @@ func validCUERegistrationInput(input ReviewedCUE) bool {
 		return input.Preview.TargetDiscID > 0 && len(input.Mappings) > 0 && len(input.Mappings) <= 99
 	}
 	r := input.Registration
-	if len(r.Additions) == 0 || len(r.Additions)+len(input.Mappings) > 99 || input.Preview.TargetDiscID < 0 {
+	if len(r.AdoptedFields) > 101 || len(r.Additions) == 0 || len(r.Additions)+len(input.Mappings) > 99 || input.Preview.TargetDiscID < 0 {
 		return false
 	}
 	if input.Preview.TargetDiscID == 0 {
@@ -211,6 +215,10 @@ func applyCUERegistrationTx(ctx context.Context, tx *sql.Tx, p CUERegistrationPr
 			return nil, nil, ErrReleaseConflict
 		}
 	}
+	selected, err := reviewCUEInitialFields(p, input)
+	if err != nil {
+		return nil, nil, err
+	}
 	out := &CUERegistrationResult{Document: p.Document, AddedTrackIDs: []int64{}}
 	if p.Preview.Target == nil {
 		r, err := createRelease(ctx, tx, *input.NewRelease)
@@ -240,5 +248,21 @@ func applyCUERegistrationTx(ctx context.Context, tx *sql.Tx, p CUERegistrationPr
 		return nil, nil, err
 	}
 	out.Target = *target
+	for _, field := range selected {
+		id := target.Release.ID
+		if field.TrackNumber != 0 {
+			id = 0
+			for _, m := range mappings {
+				if m.Number == field.TrackNumber {
+					id = m.TrackID
+					break
+				}
+			}
+		}
+		if id <= 0 {
+			return nil, nil, ErrReleaseConflict
+		}
+		out.InitialAdoptions = append(out.InitialAdoptions, CUEInitialAdoption{CUEInitialField: field, TargetID: id})
+	}
 	return out, mappings, nil
 }

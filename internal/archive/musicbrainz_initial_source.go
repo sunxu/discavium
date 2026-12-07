@@ -97,10 +97,19 @@ func initialMusicBrainzReference(ctx context.Context, tx *sql.Tx, receipt *Music
 	if err != nil || initial == nil || !bytes.Equal(value, initial) {
 		return nil, err
 	}
+	allowed, err := initialScalarHistoryAllowsSource(ctx, tx, kind, id, field, initial, changeID)
+	if err != nil || !allowed {
+		return nil, err
+	}
+	return &MusicBrainzInitialSource{ReleaseID: receipt.Release.ID, RequestKey: receipt.RequestKey}, nil
+}
+
+// 同一对象/字段的原始登记恢复链，可复用于 CUE 及 MusicBrainz。
+func initialScalarHistoryAllowsSource(ctx context.Context, tx *sql.Tx, kind string, id int64, field string, initial json.RawMessage, changeID int64) (bool, error) {
 	if changeID > 0 {
 		scope, err := metadataTarget(kind)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 		// 只使用固定 scope.key；递归边严格递减，不依赖当前缓存或外部服务。
 		q := "WITH RECURSIVE ancestry(id,restored_from_id,restore_side,value_json) AS (" +
@@ -110,13 +119,13 @@ func initialMusicBrainzReference(ctx context.Context, tx *sql.Tx, receipt *Music
 			"SELECT EXISTS(SELECT 1 FROM ancestry WHERE restore_side='baseline' AND value_json=?)"
 		var restored bool
 		if err := tx.QueryRowContext(ctx, q, changeID, id, field, id, field, string(initial)).Scan(&restored); err != nil {
-			return nil, err
+			return false, err
 		}
 		if !restored {
-			return nil, nil
+			return false, nil
 		}
 	}
-	return &MusicBrainzInitialSource{ReleaseID: receipt.Release.ID, RequestKey: receipt.RequestKey}, nil
+	return true, nil
 }
 
 // 只装饰管理预览/历史；虚拟文件投影热路径、底层字段及历史存储不变。
