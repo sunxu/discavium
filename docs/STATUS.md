@@ -4,6 +4,12 @@
 
 ## 1. 当前阶段
 
+**2026-12-08 — Owner 更新 CI 并行优化目标（已授权，正式拓扑未切换）。**
+
+- 单/双 Windows Runner 仅保留历史对照；优先三及更多 Runner；取消最低提速、资源及数量上限。以完整验收的实际开发者等待、稳定性及维护复杂度为决策依据。
+- [#345](https://github.com/sunxu/discavium/pull/345) 三Runner C1 184s；均衡版 [C2](https://github.com/sunxu/discavium/actions/runs/47876560247) 207s、[C3](https://github.com/sunxu/discavium/actions/runs/47877464853) 210s、[C4](https://github.com/sunxu/discavium/actions/runs/47879495685) 145s，中位207s。三次同配置同tree，7 Job均成功、133=96+37顶层测试、279结果、16条件SKIP、21必需PASS、零遗漏/重复/差异，适用专项通过。单187.5s/双174s仅历史对照；C2 Scope异常、C3 no-web波动、C4与业务CI短暂重叠，不宣称稳定提速、不剔除慢样本。八次实验累计1469s墙钟/4751 runner-s，均首次成功。
+- 复用均衡候选三个CI文件，继承 #346 和合格 [main L3 47881290494](https://github.com/sunxu/discavium/actions/runs/47881290494) 基线 b67a85bc1ac3b2e38bafa6c17dac862f7fd12f39。#343 FLAC修复已包含在候选祖先中，不重复开发。正式策略 L3、真实冷 L4 及合并后主线门槛尚待完成；不提前切换、不发布、不重建夹具。更多 Runner 根据实际关键路径证据选择。
+
 **2026-12-07 — F503 存储异常证据切片验收通过。**
 
 - [#341](https://github.com/sunxu/discavium/pull/341) [PR L3 47862427290](https://github.com/sunxu/discavium/actions/runs/47862427290) 205s/473 runner-s、[main L3 47863245444](https://github.com/sunxu/discavium/actions/runs/47863245444) 300s/549 runner-s，均首次五 Job SUCCESS，同 tree 155889fc898d418b01bf2452e1783e94ed66be31；合并 745007a75bf98eb98511ab0d23bf4d5cb602ef7e。三平台 V050_STORAGE_CHECK_REASON_PASS，Common V050_STORAGE_CHECK_HTTP_PASS 与 #340 CUE 回归；适用 Linux/Windows 实挂及候选/漏洞扫描实际通过。新增 check_reason 区分同一检查的根路径不可见、身份冲突、权限、文件观察异常等；保留缺失判定、原件、历史及移动/重绑边界。真实物理设备离线、克隆、别名、独立故障域现场仍 NOT_RUN。CI24 实际2 Run、505s累计墙钟/1022 runner-s，无重试，未启用等价去重。候选 F503 前端按需检查和 F504 单档案覆盖证据查询同属收藏核查流程，独立 commit，待完整验收；参考清单的明确确认和独立完整性尚未完成，未知分母保持未知。
