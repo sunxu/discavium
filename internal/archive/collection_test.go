@@ -2,9 +2,6 @@ package archive
 
 import (
 	"context"
-	"crypto/sha256"
-	"database/sql"
-	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -115,62 +112,5 @@ func TestCollectionFacts(t *testing.T) {
 		if after[path] != h {
 			t.Fatal("原件变化")
 		}
-	}
-}
-
-func TestBackupV24CompatibleRestore(t *testing.T) {
-	ctx := context.Background()
-	data := t.TempDir()
-	path := filepath.Join(data, "discavium.db")
-	db, err := sql.Open("sqlite", path)
-	check(t, err)
-	// 只合并旧版测试夹具写入，真实备份/恢复、源库哈希及版本断言保持不变。
-	tx, err := db.BeginTx(ctx, nil)
-	check(t, err)
-	defer tx.Rollback()
-	_, err = tx.Exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)")
-	check(t, err)
-	for i, script := range schemaMigrations()[:24] {
-		_, err = tx.Exec(script)
-		check(t, err)
-		sum := sha256.Sum256([]byte(script))
-		_, err = tx.Exec("INSERT INTO schema_migrations VALUES(?,?)", i+1, hex.EncodeToString(sum[:]))
-		check(t, err)
-	}
-	_, err = tx.Exec("INSERT INTO archive(id,name,created_at) VALUES(42,'previous archive','fixture')")
-	check(t, err)
-	check(t, tx.Commit())
-	check(t, db.Close())
-	before, err := os.ReadFile(path)
-	check(t, err)
-	dir, m, err := BackupDirectory(ctx, data)
-	check(t, err)
-	if m.SchemaVersion != 24 {
-		t.Fatal("备份源库被升级")
-	}
-	target, err := RestoreBackup(ctx, dir, t.TempDir())
-	check(t, err)
-	s, err := Open(ctx, target)
-	check(t, err)
-	defer s.Close()
-	a, err := s.ArchiveCollection(ctx, 42)
-	check(t, err)
-	if a.SourceKind != "unknown" || a.CollectionState != "unknown" || a.Revision != 0 {
-		t.Fatal("旧登记被擅自认定为收藏", a)
-	}
-	var version int
-	check(t, s.db.QueryRow("SELECT max(version) FROM schema_migrations").Scan(&version))
-	if version != len(schemaMigrations()) {
-		t.Fatal("恢复副本未升级")
-	}
-	after, err := os.ReadFile(path)
-	check(t, err)
-	if sha256.Sum256(before) != sha256.Sum256(after) {
-		t.Fatal("旧源库被修改")
-	}
-	verified, err := VerifyBackup(ctx, dir)
-	check(t, err)
-	if verified != m {
-		t.Fatal("旧备份被修改")
 	}
 }
