@@ -169,11 +169,25 @@ func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int6
 				row := musicBrainzDifference("track_title:"+strconv.FormatInt(local.id, 10), local.title, track.Title, unavailable)
 				row.TrackID, row.DiscNumber, row.TrackNumber, row.ExternalTrack = local.id, local.disc, local.number, track.ID
 				out.Fields = append(out.Fields, row)
+				if len(track.ArtistCredit) > 0 {
+					credits, err := previewMusicBrainzCredits(ctx, tx, "track", local.id, track.ArtistCredit)
+					if err != nil {
+						return MusicBrainzFieldPreview{}, err
+					}
+					credits.DiscNumber, credits.TrackNumber, credits.ExternalTrack = local.disc, local.number, track.ID
+					if unavailable != "" {
+						credits.State, credits.Selectable = unavailable, false
+					}
+					out.Fields = append(out.Fields, credits)
+				}
 			}
 		}
 	}
 	for i := range out.Fields {
 		row := &out.Fields[i]
+		if row.CreditState != nil {
+			continue // 署名已绑定完整有序历史与模式代际。
+		}
 		key, id, field := "release_id", releaseID, row.Field
 		if row.TrackID != 0 {
 			key, id, field = "track_id", row.TrackID, "title"
@@ -192,7 +206,7 @@ func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int6
 		}
 	}
 	if len(source.ArtistCredit) > 0 {
-		row, err := previewMusicBrainzReleaseCredits(ctx, tx, releaseID, source.ArtistCredit)
+		row, err := previewMusicBrainzCredits(ctx, tx, "release", releaseID, source.ArtistCredit)
 		if err != nil {
 			return MusicBrainzFieldPreview{}, err
 		}
