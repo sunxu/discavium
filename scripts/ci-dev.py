@@ -39,17 +39,24 @@ WEB = {
     "web/tests/musicbrainz-import.cjs",
 }
 REQUIRED = {
+    "internal/externalid": ["TestKeyValidity", "TestKeyDistinctIdentity"],
+    "internal/discogs": ["TestParseCoreRelease", "TestRejectInvalidCoreRelease"],
     "internal/archive": ["TestMountReleaseSelection", "TestCollectionFacts",
-                         "TestReviewedLocalMatchSourceConflict", "TestCompositeCollectionCoverage", "TestReleaseQueryTruth"],
+                         "TestReviewedLocalMatchSourceConflict", "TestCompositeCollectionCoverage", "TestReleaseQueryTruth",
+                         "TestReviewedMusicBrainzImport", "TestVerificationBatch"],
     "internal/cue": ["TestGapModes", "TestCUEUnicodeEncoding", "TestRejectInvalidCue"],
     "internal/musicbrainz": ["TestSearchCoreFields", "TestLookupCoreFields", "TestSessionCache"],
-    "cmd/discavium": ["TestEmbeddedWeb", "TestReleaseManagementHTTP", "TestReleaseQueryHTTP"],
+    "cmd/discavium": ["TestEmbeddedWeb", "TestReleaseManagementHTTP", "TestReleaseQueryHTTP",
+                       "TestMusicBrainzLocalAuthorization", "TestVerificationBatchHTTP"],
 }
 # 独立解析与外部查询可日常验收；正式关系、迁移、源/投影/平台仍需 L3。
 CUE = {"internal/cue/document.go", "internal/cue/document_test.go",
        "internal/cue/metadata.go", "internal/cue/metadata_test.go",
        "internal/cue/encoding_test.go", "internal/cue/legacy_encoding_test.go"}
 MB = {"internal/musicbrainz/client_test.go", "internal/musicbrainz/service_test.go"}
+# CI14–16：仅批准已审阅的纯键与无联网的核心 JSON 解析。客户端生产文件仍 L3。
+EXTERNAL_ID = {"internal/externalid/key.go", "internal/externalid/key_test.go"}
+DISCOGS_CORE = {"internal/discogs/core.go", "internal/discogs/core_test.go"}
 
 
 def require(condition, message):
@@ -67,6 +74,7 @@ HTTP_TEST_ONLY = {"cmd/discavium/release_query_http_test.go", "cmd/discavium/rel
 EMBED_TEST_ONLY = {"cmd/discavium/web_ui_test.go"}
 BUSINESS_MARKERS = [
     "V08_BROWSER_ROOT_PASS",
+    "V050_VERIFY_BATCH_BROWSER_PASS",
     "N01_CANDIDATE_EVIDENCE_BROWSER_PASS",
     "N01_UNGROUPED_BROWSER_PASS",
     "V08_BROWSER_ARCHIVE_PASS",
@@ -132,7 +140,7 @@ MB_MARKERS = [
     "N03_BINDING_BROWSER_STORE_PASS",
 ]
 
-def classify(changes):
+def classify(changes, discogs_present=False):
     packages = set()
     build_web = False
     browser = "NONE"
@@ -151,6 +159,16 @@ def classify(changes):
             packages.update(("internal/cue", "internal/archive", "cmd/discavium"))
             if not path.endswith("_test.go"):
                 build_web, browser = True, "FULL"
+        elif path in EXTERNAL_ID:
+            packages.update(("internal/externalid", "internal/musicbrainz", "internal/archive", "cmd/discavium"))
+            if discogs_present:
+                packages.add("internal/discogs")
+            if not path.endswith("_test.go"):
+                build_web, browser = True, "FULL"
+        elif path in DISCOGS_CORE:
+            # 已审核实际候选：纯解析，仅依赖 externalid，尚无生产 HTTP/Store 消费者。
+            # 后续接入消费者之前须重新审阅该组依赖；不能用名单降低实际风险。
+            packages.update(("internal/discogs", "internal/externalid"))
         elif path in MB:
             packages.update(("internal/musicbrainz", "internal/archive", "cmd/discavium"))
         elif path in ("README.md", "AGENTS.md") or path.startswith("docs/") and path.endswith(".md"):
@@ -186,7 +204,7 @@ def plan():
     values = raw.decode().split("\0")
     require(values[-1] == "" and len(values) % 2 == 1, "差异格式无效")
     changes = list(zip(values[0:-1:2], values[1:-1:2]))
-    packages, build_web, browser = classify(changes)
+    packages, build_web, browser = classify(changes, Path("internal/discogs/core.go").is_file())
     markers = []
     if browser == "FULL":
         # 基线及受测树都检查，防止移除已有阶段 marker 后误判。
@@ -213,6 +231,9 @@ def plan():
 
 
 def verify(log, packages, extra=()):
+    names = [p.removeprefix("./") for p in packages]
+    require(bool(names) and len(set(names)) == len(names), "包计划为空或重复")
+    require(all(p in names for p, _ in extra), "变更测试所属包未纳入计划")
     events = [json.loads(line) for line in log if line.strip()]
     for package in packages:
         name = package.removeprefix("./")
@@ -290,6 +311,51 @@ def selftest():
             continue
         raise ValueError("漏测或失败误通过")
     print("CI_DEV_GUARD_PASS path=true unknown=true deletion=true no_match=true skip=true failure=true")
+    # v0.5 新路径正反例：固定 A/M、消费包、生产 FULL、纯解析 NONE 与真实并集。
+    identity = ["cmd/discavium", "internal/archive", "internal/externalid", "internal/musicbrainz"]
+    for status in ("A", "M"):
+        require(classify([(status, "internal/externalid/key.go")]) == (identity, True, "FULL"), "生产键依赖")
+        require(classify([(status, "internal/externalid/key_test.go")]) == (identity, False, "NONE"), "键测试依赖")
+        require(classify([(status, "internal/discogs/core.go"), ("A", "internal/discogs/core_test.go")]) ==
+                (["internal/discogs", "internal/externalid"], False, "NONE"), "核心解析依赖")
+    both = sorted(identity + ["internal/discogs"])
+    require(classify([("M", "internal/externalid/key_test.go")], True) == (both, False, "NONE"), "已有解析消费方")
+    for changes in (
+        [("M", "internal/externalid/key.go"), ("A", "internal/discogs/core.go"), ("M", "web/src/main.tsx")],
+        [("M", "web/src/main.tsx"), ("A", "internal/discogs/core.go"), ("M", "internal/externalid/key_test.go")],
+    ):
+        require(classify(changes) == (both, True, "FULL"), "混合新路径计划")
+    for changes in (
+        [("A", "internal/externalid/unknown.go")],
+        [("M", "internal/externalid/key.go"), ("A", "internal/discogs/client.go")],
+        [("D", "internal/externalid/key.go")], [("R100", "internal/discogs/core.go")],
+        [("M", "internal/musicbrainz/client.go")], [("M", "internal/archive/store.go")],
+        [("M", "internal/archive/musicbrainz_binding.go")], [("M", "internal/archive/verification.go")],
+        [("M", "internal/archive/035.sql")], [("M", "scripts/ci-dev.py")],
+        [("M", "cmd/discavium/main.go")], [("A", "internal/virtualmount/unknown.go")],
+    ):
+        try:
+            classify(changes)
+        except ValueError:
+            continue
+        raise ValueError("新路径安全反例误通过: " + str(changes))
+    for package in ("internal/externalid", "internal/discogs"):
+        rows = [json.dumps({"Package": MODULE + package, "Action": action, "Test": name})
+                for name in REQUIRED[package] for action in ("run", "pass")]
+        rows.append(json.dumps({"Package": MODULE + package, "Action": "pass"}))
+        verify(rows, ["./" + package])
+        for bad, pkgs, extras in (
+            (rows[2:], ["./" + package], []),
+            (rows, ["./" + package], [(package, "TestMissingChanged")]),
+            (rows, ["./" + package], [("internal/cue", "TestMissingPackage")]),
+            (rows, [], []),
+        ):
+            try:
+                verify(bad, pkgs, extras)
+            except ValueError:
+                continue
+            raise ValueError("新 REQUIRED 或空计划反例误通过")
+    print("CI_DEV_V050_GUARD_PASS identity=true parser=true consumers=true mixed_full=true unknown=true risky=true required=true empty=false")
 
 
 
