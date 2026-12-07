@@ -1,0 +1,116 @@
+name: V303 reuse existing capacity fixture only
+on:
+  push:
+    branches: [experiment/v030-reuse-only-capacity-fixture]
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: 已保存夹具的工作流运行 ID（缺失即失败）
+        required: true
+        default: '47748506586'
+        type: string
+      kind:
+        description: 夹具类型
+        required: true
+        type: choice
+        options: [mixed,ordinary]
+      tracks:
+        description: 曲目数量
+        required: true
+        type: choice
+        options: ['1000','100000']
+      state:
+        description: 冷或暖基线
+        required: true
+        type: choice
+        options: [warm,cold]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reuse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_HTTP_CAPACITY_WORKSPACE: /mnt/discavium-capacity-fixture
+      DISCAVIUM_FIXTURE_MODE: ${{ inputs.state || 'warm' }}
+      DISCAVIUM_FIXTURE_KIND: ${{ inputs.kind || 'mixed' }}
+      DISCAVIUM_TEST_REAL_CAPACITY: ${{ inputs.tracks || '1000' }}
+      DISCAVIUM_EXPECT_HTTP_PASS: '1'
+      FIXTURE_RUN: ${{ inputs.source_run_id || '47748506586' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - id: asset
+        name: Select existing fixture only
+        run: |
+          set -euxo pipefail
+          [[ "$FIXTURE_RUN" =~ ^[0-9]+$ ]]
+          if [ "$DISCAVIUM_TEST_REAL_CAPACITY" = 1000 ]; then
+            test "$DISCAVIUM_FIXTURE_KIND" = mixed
+            echo "name=discavium-capacity-fixture-mixed-1000-v1" >> "$GITHUB_OUTPUT"
+            echo "image=$DISCAVIUM_FIXTURE_MODE.img.zst" >> "$GITHUB_OUTPUT"
+          else
+            test "$DISCAVIUM_TEST_REAL_CAPACITY" = 100000
+            echo "name=discavium-capacity-$DISCAVIUM_FIXTURE_KIND-100000-$DISCAVIUM_FIXTURE_MODE-v1" >> "$GITHUB_OUTPUT"
+            echo "image=fixture.img.zst" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.FIXTURE_RUN }}
+          name: ${{ steps.asset.outputs.name }}
+          path: ${{ runner.temp }}/fixture-artifacts
+      - name: Restore verified artifact without fallback
+        env:
+          FIXTURE_IMAGE: ${{ steps.asset.outputs.image }}
+        run: |
+          set -euxo pipefail
+          start=$(date +%s)
+          cd "$RUNNER_TEMP/fixture-artifacts"
+          sha256sum -c SHA256SUMS
+          if [ -f fixture.txt ]; then
+            grep -Fx "kind=$DISCAVIUM_FIXTURE_KIND" fixture.txt
+            grep -Fx "tracks=$DISCAVIUM_TEST_REAL_CAPACITY" fixture.txt
+            grep -Fx "state=$DISCAVIUM_FIXTURE_MODE" fixture.txt
+            grep -Fx "schema=35" fixture.txt
+          else
+            test "$DISCAVIUM_TEST_REAL_CAPACITY" = 1000
+          fi
+          zstd -q -d "$FIXTURE_IMAGE" -o "$RUNNER_TEMP/fixture.img"
+          sudo modprobe loop
+          test ! -e /dev/loop63 || ! sudo losetup /dev/loop63
+          test -b /dev/loop63 || sudo mknod -m 0600 /dev/loop63 b 7 63
+          sudo losetup /dev/loop63 "$RUNNER_TEMP/fixture.img"
+          sudo mkdir -p "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE"
+          sudo mount /dev/loop63 "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE"
+          test "$(stat -c %d "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE")" = "$((7*256+63))"
+          test -r "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE/release_ids.json"
+          echo "CAPACITY_FIXTURE_CROSS_RUN_RESTORE_PASS source_run=$FIXTURE_RUN seconds=$(($(date +%s)-start)) no_registration=true"
+          sudo apt-get update && sudo apt-get install -y flac fuse3
+      - name: Actual HTTP/FUSE on independent fixture copy
+        run: |
+          set -euxo pipefail
+          if [ "$DISCAVIUM_FIXTURE_KIND" = ordinary ]; then
+            go test -mod=readonly -count=1 -v -timeout 25m ./cmd/discavium -run '^TestRealMountCapacity$' | tee "$RUNNER_TEMP/reuse.log"
+            grep -q "C3_REAL_MOUNT_PASS os=linux mode=$DISCAVIUM_TEST_REAL_CAPACITY tracks=$DISCAVIUM_TEST_REAL_CAPACITY " "$RUNNER_TEMP/reuse.log"
+          else
+            go build -mod=readonly -o "$RUNNER_TEMP/discavium" ./cmd/discavium
+            python3 scripts/experiment-v030-reusable-fixture.py "$RUNNER_TEMP/discavium" "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE" | tee "$RUNNER_TEMP/reuse.log"
+            grep -q "CUE_HTTP_SCALE_PASS tracks=$DISCAVIUM_TEST_REAL_CAPACITY " "$RUNNER_TEMP/reuse.log"
+            grep -q CUE_HTTP_CLEANUP_PASS "$RUNNER_TEMP/reuse.log"
+          fi
+          if [ "$DISCAVIUM_FIXTURE_MODE" = warm ]; then
+            grep -q "CAPACITY_FIXTURE_WARM_REUSE_PASS tracks=$DISCAVIUM_TEST_REAL_CAPACITY steps=0 no_projection_writes=true " "$RUNNER_TEMP/reuse.log"
+          fi
+          sync
+          sudo umount "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE"
+          sudo losetup -d /dev/loop63
