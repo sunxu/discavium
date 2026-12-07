@@ -8,7 +8,8 @@ type FieldEvidence = { field: string; source: TagField; target: string[]; state:
 type TrackEvidence = { source: TagSource; disc: number | null; track: number | null; track_id: number | null; title_state: string; source_title: TagField; target_title: string | null; state: string; observation_state: string };
 type TrackAddition = TagSource & { track: Track; declared_total: number | null };
 type Candidate = { release: Release; fields: FieldEvidence[]; tracks: TrackEvidence[]; known_tracks: number; matched_tracks: number; structure_state: string; evidence_key: string; target_discs?: { disc: Disc; tracks: Track[] }[]; additions?: TrackAddition[]; addition_key?: string };
-type Result = { query: string; candidates: Candidate[] };
+type CandidateConditions = { text: string; artist: string; label: string; catalog_number: string };
+type Result = { query: string; conditions?: CandidateConditions; candidates: Candidate[] };
 export type ReviewedLocalTrack = TagSource & { track_id: number };
 export type ReviewedLocalMatch = { request_key: string; release_id: number; evidence_key: string; coverage: string; sources: TagSource[]; mappings: ReviewedLocalTrack[]; addition_key?: string; additions?: TagSource[] };
 export type LocalMatchReceipt = { request_key: string; archive_id: number; release_id: number; archive_release_link_id: number; coverage: string; evidence: Candidate; mappings: (ReviewedLocalTrack & { track_asset_link_id: number })[]; confirmed_at: string; added_tracks?: TrackAddition[] };
@@ -71,15 +72,19 @@ export function LocalCandidates({ preview, openRelease, disabled, submit }: { pr
   const album = preview.fields.ALBUM;
   const catalog = preview.fields.CATALOGNUMBER;
   const [query, setQuery] = useState(album?.state === "single" ? album.values[0] : catalog?.state === "single" ? catalog.values[0] : "");
+  const [artist, setArtist] = useState("");
+  const [labelQuery, setLabelQuery] = useState("");
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const hasQuery = !!(query.trim() || artist.trim() || labelQuery.trim() || catalogQuery);
   const [result, setResult] = useState<Result>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const running = useRef(false);
   async function search() {
-    if (running.current || disabled || !query.trim()) return;
+    if (running.current || disabled || !hasQuery) return;
     running.current = true; setBusy(true); setError(""); setResult(undefined);
     try {
-      setResult(await api<Result>("/archives/" + preview.archive_id + "/local-candidates", "POST", { query, sources: preview.tracks.map(v => v.source) }));
+      setResult(await api<Result>("/archives/" + preview.archive_id + "/local-candidates", "POST", { conditions: { text: query.trim(), artist: artist.trim(), label: labelQuery.trim(), catalog_number: catalogQuery }, sources: preview.tracks.map(v => v.source) }));
     } catch (e) { setError(String(e) + "；请核查来源或缩小查询范围（最多50个发行候选）。"); }
     finally { running.current = false; setBusy(false); }
   }
@@ -87,10 +92,13 @@ export function LocalCandidates({ preview, openRelease, disabled, submit }: { pr
     <p className="text-sm text-muted-foreground">仅本地资料。以明确选中的成员及版本比较已知字段和碟轨位置；排序不是置信度，位置相同不证明音频或发行身份一致，不自动建立归属。</p>
     <form className="my-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); void search(); }}>
       <Field label="本地候选搜索"><Input value={query} disabled={busy || disabled} onChange={e => { setQuery(e.target.value); setResult(undefined); }} /></Field>
-      <Button type="submit" disabled={busy || disabled || !query.trim()}>比较本地候选</Button>
+      <Field label="候选艺术家条件"><Input value={artist} disabled={busy || disabled} onChange={e => { setArtist(e.target.value); setResult(undefined); }} /></Field>
+      <Field label="候选厂牌条件"><Input value={labelQuery} disabled={busy || disabled} onChange={e => { setLabelQuery(e.target.value); setResult(undefined); }} /></Field>
+      <Field label="候选精确目录号"><Input value={catalogQuery} disabled={busy || disabled} onChange={e => { setCatalogQuery(e.target.value); setResult(undefined); }} /></Field>
+      <Button type="submit" disabled={busy || disabled || !hasQuery}>比较本地候选</Button>
     </form>
     <Status error={error} loading={busy} />
-    {result && <><p>查询：{result.query}；候选 {result.candidates.length} 个。</p>
+    {result && <><p>查询：{result.conditions ? [result.conditions.text, result.conditions.artist, result.conditions.label, result.conditions.catalog_number].filter(Boolean).join(" / ") : result.query}；候选 {result.candidates.length} 个。</p>
       {!result.candidates.length && <p>未找到本地候选；不表示外部不存在。</p>}
       {result.candidates.map(v => <details key={v.release.id} className="my-2 rounded-lg border border-border p-3">
         <summary>发行版 #{v.release.id} · {v.release.title} · {v.release.edition ?? "版本未知"} · {v.release.catalog_number ?? "目录号未知"} · {label(v.structure_state)}</summary>
