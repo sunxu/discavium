@@ -1,0 +1,150 @@
+package archive
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+
+	"github.com/sunxu/discavium/internal/musicbrainz"
+)
+
+func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	local, err := s.CreateRelease(ctx, Release{Title: "Local edition"})
+	check(t, err)
+	disc, err := s.CreateDisc(ctx, Disc{ReleaseID: local.ID, Number: mbTestPtr(int64(1))})
+	check(t, err)
+	first, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: mbTestPtr(int64(1)), Title: mbTestPtr("Local first")})
+	check(t, err)
+	second, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: mbTestPtr(int64(2)), Title: mbTestPtr("Local second")})
+	check(t, err)
+	const firstMBID = "22222222-2222-4222-8222-222222222222"
+	const secondMBID = "33333333-3333-4333-8333-333333333333"
+	source := musicbrainz.SourceResult[musicbrainz.Release]{
+		FetchedAt: "2026-01-01T00:00:00Z",
+		Value: musicbrainz.Release{ID: "11111111-1111-4111-8111-111111111111", Title: "External edition",
+			Media: []musicbrainz.Medium{{Position: mbTestPtr(1), TrackCount: mbTestPtr(2), Tracks: []musicbrainz.Track{
+				{ID: firstMBID, Position: mbTestPtr(1), Title: mbTestPtr("External first"), Recording: &musicbrainz.Recording{ID: "44444444-4444-4444-8444-444444444444", Title: "First"}},
+				{ID: secondMBID, Position: mbTestPtr(2), Title: mbTestPtr("External second"), Recording: &musicbrainz.Recording{ID: "55555555-5555-4555-8555-555555555555", Title: "Second"}},
+			}}},
+		},
+	}
+	initial, err := s.PreviewMusicBrainzBinding(ctx, local.ID, source)
+	check(t, err)
+	binding, err := s.ConfirmMusicBrainzBinding(ctx, local.ID, ReviewedMusicBrainzBinding{RequestKey: "track-map-parent", ReleaseMBID: source.Value.ID, Token: initial.Token}, &source)
+	check(t, err)
+	p, err := s.PreviewMusicBrainzBoundTracks(ctx, local.ID, binding.ID, source)
+	check(t, err)
+	input := ReviewedMusicBrainzTrackMapping{RequestKey: "track-map-first", ReleaseMBID: source.Value.ID, BindingID: binding.ID, Token: p.Token, Pairs: []MusicBrainzTrackPair{{TrackID: first.ID, MBID: firstMBID}}}
+	count := func(operation string, active bool) int {
+		t.Helper()
+		query := "SELECT count(*) FROM external_identity WHERE operation=?"
+		if active {
+			query += " AND ended_at IS NULL"
+		}
+		var n int
+		check(t, s.db.QueryRowContext(ctx, query, operation).Scan(&n))
+		return n
+	}
+	if count("map", false) != 0 {
+		t.Fatal("只读审核创建对应")
+	}
+	bad := input
+	bad.Pairs = nil
+	if _, err = s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, bad, &source); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("空选择通过", err)
+	}
+	bad.Pairs = []MusicBrainzTrackPair{{TrackID: first.ID, MBID: firstMBID}, {TrackID: second.ID, MBID: firstMBID}}
+	if _, err = s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, bad, &source); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("重复外部身份通过", err)
+	}
+	bad.Pairs = []MusicBrainzTrackPair{{TrackID: first.ID, MBID: firstMBID}, {TrackID: second.ID, MBID: firstMBID}}
+	bad.Pairs[1].MBID = "66666666-6666-4666-8666-666666666666"
+	if _, err = s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, bad, &source); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("不存在的外部轨通过", err)
+	}
+	if count("map", false) != 0 {
+		t.Fatal("失败选择部分写入")
+	}
+	bad.Pairs = []MusicBrainzTrackPair{{TrackID: first.ID, MBID: secondMBID}}
+	if _, err = s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, bad, &source); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("位置冲突通过", err)
+	}
+	first.Title = mbTestPtr("Updated local first")
+	check(t, s.UpdateReleaseTrack(ctx, first))
+	if _, err = s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, input, &source); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("陈旧预览通过", err)
+	}
+	p, err = s.PreviewMusicBrainzBoundTracks(ctx, local.ID, binding.ID, source)
+	check(t, err)
+	input.Token = p.Token
+	receipt, err := s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, input, &source)
+	check(t, err)
+	if len(receipt.Pairs) != 1 || count("map", true) != 1 {
+		t.Fatal("明确对应写入错误", receipt)
+	}
+	got, err := s.ReleaseTrack(ctx, first.ID)
+	check(t, err)
+	if !reflect.DeepEqual(got, first) {
+		t.Fatal("对应改变管理值", got)
+	}
+	for _, table := range []string{"recording", "track_recording_link", "audio_asset", "track_asset_link", "archive_release_link"} {
+		var n int
+		check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&n))
+		if n != 0 {
+			t.Fatal("对应自动建立其他关系", table, n)
+		}
+	}
+	bad = input
+	bad.RequestKey = "duplicate-map"
+	if _, err = s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, bad, &source); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("重复活动对应通过", err)
+	}
+	check(t, s.EndMusicBrainzBinding(ctx, local.ID, binding.ID))
+	if count("map", true) != 0 || count("map", false) != 1 {
+		t.Fatal("解除未保留并终止对应历史")
+	}
+	replayed, err := s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, input, nil)
+	check(t, err)
+	if !reflect.DeepEqual(replayed, receipt) || count("map", true) != 0 {
+		t.Fatal("历史重放复活对应", replayed)
+	}
+	if _, err = s.db.ExecContext(ctx, "UPDATE external_identity SET ended_at=NULL WHERE operation='map'"); err == nil {
+		t.Fatal("数据库允许复活已终止对应")
+	}
+	initial, err = s.PreviewMusicBrainzBinding(ctx, local.ID, source)
+	check(t, err)
+	next, err := s.ConfirmMusicBrainzBinding(ctx, local.ID, ReviewedMusicBrainzBinding{RequestKey: "track-map-parent-next", ReleaseMBID: source.Value.ID, Token: initial.Token}, &source)
+	check(t, err)
+	bad = input
+	bad.RequestKey = "old-parent-map"
+	if _, err = s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, bad, &source); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("旧父绑定可继续对应", err)
+	}
+	p, err = s.PreviewMusicBrainzBoundTracks(ctx, local.ID, next.ID, source)
+	check(t, err)
+	bad.BindingID, bad.Token, bad.RequestKey = next.ID, p.Token, "new-parent-map"
+	newReceipt, err := s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, bad, &source)
+	check(t, err)
+	if newReceipt.ID == receipt.ID || count("map", true) != 1 || count("map", false) != 2 {
+		t.Fatal("重新明确对应未独立保留历史")
+	}
+	backup, _, err := s.CreateBackup(ctx)
+	check(t, err)
+	dir, err := RestoreBackup(ctx, backup, t.TempDir())
+	check(t, err)
+	restored, err := Open(ctx, dir)
+	check(t, err)
+	defer restored.Close()
+	saved, err := restored.ConfirmMusicBrainzTrackMapping(ctx, local.ID, input, nil)
+	check(t, err)
+	savedNew, err := restored.ConfirmMusicBrainzTrackMapping(ctx, local.ID, bad, nil)
+	check(t, err)
+	if !reflect.DeepEqual(saved, receipt) || !reflect.DeepEqual(savedNew, newReceipt) {
+		t.Fatal("独立恢复丢失对应凭据")
+	}
+	t.Log("V050_MB_TRACK_MAPPING_PASS explicit=true atomic=true stale=true no_derived_links=true end_history=true offline_replay=true rebind=true backup=true")
+}
