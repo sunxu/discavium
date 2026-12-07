@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 )
 
 // 轻量真实数据库边界：不重复完整独立 FLAC Store 基线，也不声称实挂。
@@ -14,9 +15,12 @@ func TestPublicVirtualCapacityBoundary(t *testing.T) {
 		t.Fatal("首版容量上限不一致")
 	}
 	ctx := context.Background()
+	start := time.Now()
 	s, err := Open(ctx, t.TempDir())
 	check(t, err)
 	defer s.Close()
+	openMS := time.Since(start).Milliseconds()
+	start = time.Now()
 	tx, err := s.db.BeginTx(ctx, nil)
 	check(t, err)
 	defer tx.Rollback()
@@ -30,6 +34,8 @@ func TestPublicVirtualCapacityBoundary(t *testing.T) {
 		check(t, err)
 	}
 	check(t, tx.Commit())
+	seedMS := time.Since(start).Milliseconds()
+	start = time.Now()
 	ids, err := s.MountReleaseSelection(ctx, "capacity boundary")
 	check(t, err)
 	if len(ids) != MaxVirtualSnapshotReleases {
@@ -40,6 +46,8 @@ func TestPublicVirtualCapacityBoundary(t *testing.T) {
 			t.Fatal("明确选择不完整或乱序", i, id)
 		}
 	}
+	selectionMS := time.Since(start).Milliseconds()
+	start = time.Now()
 	normalized, err := normalizeVirtualReleases(ids, MaxVirtualSnapshotReleases)
 	check(t, err)
 	if !slices.Equal(normalized, ids) {
@@ -49,6 +57,8 @@ func TestPublicVirtualCapacityBoundary(t *testing.T) {
 	if _, err := s.PrepareVirtualSnapshot(ctx, overflow); !errors.Is(err, ErrInvalidReleaseData) {
 		t.Fatal("公开准备未拒绝超限发行版", err)
 	}
+	normalizeOverflowMS := time.Since(start).Milliseconds()
+	start = time.Now()
 	read, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	check(t, err)
 	defer read.Rollback()
@@ -58,15 +68,20 @@ func TestPublicVirtualCapacityBoundary(t *testing.T) {
 	if !slices.Equal(tracks, ids) {
 		t.Fatal("十万独立发行版曲目集合不完整", len(tracks))
 	}
+	trackIDsMS := time.Since(start).Milliseconds()
+	start = time.Now()
 	// 追加独立曲目而不增加选择发行版；触发真正的公开曲目上限。
 	_, err = s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: ids[len(ids)-1]})
 	check(t, err)
 	if _, err := s.PrepareVirtualSnapshot(ctx, ids); !errors.Is(err, ErrInvalidReleaseData) {
 		t.Fatal("公开准备未拒绝超限曲目", err)
 	}
+	trackOverflowMS := time.Since(start).Milliseconds()
+	start = time.Now()
 	_, err = s.CreateRelease(ctx, Release{Title: "capacity boundary"})
 	check(t, err)
 	if got, err := s.MountReleaseSelection(ctx, "capacity boundary"); !errors.Is(err, ErrInvalidReleaseData) || got != nil {
 		t.Fatal("超限批量选择被截断或接受", len(got), err)
 	}
+	t.Logf("CI_TEST_COST test=TestPublicVirtualCapacityBoundary sqlite_open_ms=%d seed_300k_rows_ms=%d release_selection_ms=%d normalize_overflow_ms=%d track_ids_ms=%d track_overflow_ms=%d release_overflow_ms=%d", openMS, seedMS, selectionMS, normalizeOverflowMS, trackIDsMS, trackOverflowMS, time.Since(start).Milliseconds())
 }
