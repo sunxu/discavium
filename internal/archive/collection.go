@@ -213,7 +213,7 @@ func collectionValidLinks() string {
  WHERE ar.release_id=? AND a.collection_state='held' AND ar.ended_at IS NULL AND m.ended_at IS NULL AND l.ended_at IS NULL
  AND EXISTS(SELECT 1 FROM location_binding b JOIN file_location f ON f.id=b.location_id
  WHERE b.version_id=v.id AND b.ended_at IS NULL AND f.retired_at IS NULL)
- AND NOT ` + versionConflicted("v.id") + ``
+ AND NOT ` + versionConflicted("v.id")
 }
 
 const collectionCoveredLinks = `SELECT l.track_id,l.archive_release_link_id FROM valid_links l
