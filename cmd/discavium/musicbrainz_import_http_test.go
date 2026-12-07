@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -173,6 +174,12 @@ func TestReviewedMusicBrainzImportHTTP(t *testing.T) {
 	request("POST", confirmPath, string(bindingRaw), "1", 409)
 	source.value.Value.Title = "Existing External"
 	bound := request("POST", confirmPath, string(bindingRaw), "1", 200)
+	var bindingReceipt archive.MusicBrainzBindingReceipt
+	if err := json.Unmarshal([]byte(bound), &bindingReceipt); err != nil || bindingReceipt.ID <= 0 {
+		t.Fatal("未取得实际绑定凭据 ID", bindingReceipt, err)
+	}
+	bindingEvidencePath := fmt.Sprintf("/api/releases/2/musicbrainz-bindings/%d", bindingReceipt.ID)
+	wrongBindingEvidencePath := fmt.Sprintf("/api/releases/1/musicbrainz-bindings/%d", bindingReceipt.ID)
 	current, err = s.Release(ctx, local.ID)
 	if err != nil || current.Title != "Existing Local" {
 		t.Fatal(current, err)
@@ -181,9 +188,9 @@ func TestReviewedMusicBrainzImportHTTP(t *testing.T) {
 	if again := request("POST", confirmPath, string(bindingRaw), "1", 200); again != bound {
 		t.Fatal("binding replay mismatch")
 	}
-	request("GET", "/api/releases/1/musicbrainz-bindings/1", "", "", 404)
-	request("POST", "/api/releases/2/musicbrainz-bindings/1/end", "{}", "", 403)
-	request("POST", "/api/releases/2/musicbrainz-bindings/1/end", "{}", "1", 204)
+	request("GET", wrongBindingEvidencePath, "", "", 404)
+	request("POST", bindingEvidencePath+"/end", "{}", "", 403)
+	request("POST", bindingEvidencePath+"/end", "{}", "1", 204)
 	if again := request("POST", confirmPath, string(bindingRaw), "1", 200); again != bound {
 		t.Fatal("ended binding replay mismatch")
 	}
@@ -193,6 +200,6 @@ func TestReviewedMusicBrainzImportHTTP(t *testing.T) {
 	if err := json.Unmarshal([]byte(request("GET", "/api/releases/2/musicbrainz-binding", "", "", 200)), &state); err != nil || state.Active != nil {
 		t.Fatal("ended binding reactivated", state, err)
 	}
-	request("GET", "/api/releases/2/musicbrainz-bindings/1", "", "", 200)
+	request("GET", bindingEvidencePath, "", "", 200)
 	t.Log("N03_BINDING_HTTP_PASS explicit_intent=true server_evidence=true stale_rejected=true forged_rejected=true offline_replay=true no_reactivation=true scoped_history=true")
 }

@@ -16,16 +16,16 @@ type MetadataFields struct {
 }
 
 type MetadataChange struct {
-	ID                    int64                     `json:"id"`
-	Field                 string                    `json:"field"`
-	Previous              json.RawMessage           `json:"previous"`
-	Value                 json.RawMessage           `json:"value"`
-	ChangedAt             string                    `json:"changed_at"`
-	Source                *MetadataAdoptionSource   `json:"source"`
-	RestoredFromID        *int64                    `json:"restored_from_id"`
-	RestoreSide           *string                   `json:"restore_side"`
-	MusicBrainzRequestKey *string                   `json:"musicbrainz_request_key,omitempty"`
-	MusicBrainzInitial    *MusicBrainzInitialSource `json:"musicbrainz_initial,omitempty"`
+	ID                 int64                     `json:"id"`
+	Field              string                    `json:"field"`
+	Previous           json.RawMessage           `json:"previous"`
+	Value              json.RawMessage           `json:"value"`
+	ChangedAt          string                    `json:"changed_at"`
+	Source             *MetadataAdoptionSource   `json:"source"`
+	RestoredFromID     *int64                    `json:"restored_from_id"`
+	RestoreSide        *string                   `json:"restore_side"`
+	ExternalRequestKey *string                   `json:"external_request_key,omitempty"`
+	MusicBrainzInitial *MusicBrainzInitialSource `json:"musicbrainz_initial,omitempty"`
 }
 
 type metadataScope struct {
@@ -213,14 +213,14 @@ func (s *Store) MetadataCurrentChanges(ctx context.Context, kind string, id int6
 	return rows, tx.Commit()
 }
 
-const metadataChangeColumns = "id,field,previous_json,value_json,changed_at,source_track_id,source_member_id,source_version_id,source_selections_json,restored_from_id,restore_side,musicbrainz_request_key"
+const metadataChangeColumns = "id,field,previous_json,value_json,changed_at,source_track_id,source_member_id,source_version_id,source_selections_json,restored_from_id,restore_side,external_request_key"
 
 func scanMetadataChange(row interface{ Scan(...any) error }) (MetadataChange, error) {
 	var v MetadataChange
 	var before, value string
 	var track, member, version *int64
 	var selections *string
-	if err := row.Scan(&v.ID, &v.Field, &before, &value, &v.ChangedAt, &track, &member, &version, &selections, &v.RestoredFromID, &v.RestoreSide, &v.MusicBrainzRequestKey); err != nil {
+	if err := row.Scan(&v.ID, &v.Field, &before, &value, &v.ChangedAt, &track, &member, &version, &selections, &v.RestoredFromID, &v.RestoreSide, &v.ExternalRequestKey); err != nil {
 		return v, err
 	}
 	v.Previous, v.Value = json.RawMessage(before), json.RawMessage(value)

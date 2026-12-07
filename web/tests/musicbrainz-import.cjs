@@ -159,9 +159,9 @@ async function run() {
     assert.equal(restore.status(), 204);
     assert.equal((await get(localPath)).title, "Browser External Fixture");
     const effective = await get(localPath + "/metadata/effective");
-    assert.ok(effective.fields.some(v => v.origin === "musicbrainz" && v.musicbrainz_request_key === fieldPayload.request_key));
+    assert.ok(effective.fields.some(v => v.origin === "musicbrainz" && v.external_request_key === fieldPayload.request_key));
     const sources = await get(localPath + "/metadata/sources");
-    assert.ok(sources.some(v => v.field === "title" && v.musicbrainz_request_key === fieldPayload.request_key));
+    assert.ok(sources.some(v => v.field === "title" && v.external_request_key === fieldPayload.request_key));
     await openSection(page, "发行版元数据、封面与批量编辑");
     const meta = card(page, "发行版元数据");
     await button(meta, "展开发行版元数据").click();

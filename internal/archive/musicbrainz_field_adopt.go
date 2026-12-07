@@ -77,7 +77,7 @@ func (s *Store) ConfirmMusicBrainzFields(ctx context.Context, releaseID int64, i
 	defer tx.Rollback()
 	var savedRelease int64
 	var savedHash, savedReceipt string
-	err = tx.QueryRowContext(ctx, "SELECT release_id,request_hash,receipt_json FROM musicbrainz_field_adoption WHERE request_key=?", input.RequestKey).Scan(&savedRelease, &savedHash, &savedReceipt)
+	savedRelease, savedHash, savedReceipt, err = readExternalConfirmation(ctx, tx, "musicbrainz", "adopt", input.RequestKey)
 	if err == nil {
 		if savedRelease != releaseID || savedHash != hash {
 			return out, ErrReleaseConflict
@@ -113,7 +113,7 @@ func (s *Store) ConfirmMusicBrainzFields(ctx context.Context, releaseID int64, i
 	}
 	stamp := associationStamp()
 	// 先写外键目标；事务未提交时占位凭据对外不可见。
-	_, err = tx.ExecContext(ctx, "INSERT INTO musicbrainz_field_adoption(request_key,request_hash,release_id,external_release_id,receipt_json,confirmed_at) VALUES(?,?,?,?,?,?)", input.RequestKey, hash, releaseID, input.ReleaseMBID, "{}", stamp)
+	_, err = insertExternalConfirmation(ctx, tx, "musicbrainz", "adopt", input.RequestKey, hash, input.ReleaseMBID, releaseID, "{}", stamp)
 	if err != nil {
 		return out, err
 	}
@@ -137,7 +137,7 @@ func (s *Store) ConfirmMusicBrainzFields(ctx context.Context, releaseID int64, i
 		if err != nil {
 			return MusicBrainzFieldAdoptionReceipt{}, err
 		}
-		if history.MusicBrainzRequestKey == nil || *history.MusicBrainzRequestKey != input.RequestKey {
+		if history.ExternalRequestKey == nil || *history.ExternalRequestKey != input.RequestKey {
 			return MusicBrainzFieldAdoptionReceipt{}, ErrReleaseConflict
 		}
 		out.Adopted = append(out.Adopted, MusicBrainzFieldAdopted{Field: field, ValueHistoryID: history.ID})
@@ -146,7 +146,7 @@ func (s *Store) ConfirmMusicBrainzFields(ctx context.Context, releaseID int64, i
 	if err != nil || len(raw) > maxMusicBrainzImportBytes {
 		return MusicBrainzFieldAdoptionReceipt{}, ErrInvalidReleaseData
 	}
-	res, err := tx.ExecContext(ctx, "UPDATE musicbrainz_field_adoption SET receipt_json=? WHERE request_key=?", string(raw), input.RequestKey)
+	res, err := tx.ExecContext(ctx, "UPDATE external_confirmation SET receipt_json=? WHERE namespace='musicbrainz' AND operation='adopt' AND request_key=?", string(raw), input.RequestKey)
 	if err != nil {
 		return MusicBrainzFieldAdoptionReceipt{}, err
 	}
@@ -162,7 +162,7 @@ func (s *Store) MusicBrainzFieldAdoptionReceipt(ctx context.Context, releaseID i
 		return out, ErrInvalidReleaseData
 	}
 	var raw string
-	if err := s.db.QueryRowContext(ctx, "SELECT receipt_json FROM musicbrainz_field_adoption WHERE release_id=? AND request_key=?", releaseID, key).Scan(&raw); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT receipt_json FROM external_confirmation WHERE namespace='musicbrainz' AND operation='adopt' AND release_id=? AND request_key=?", releaseID, key).Scan(&raw); err != nil {
 		return out, err
 	}
 	err := json.Unmarshal([]byte(raw), &out)
