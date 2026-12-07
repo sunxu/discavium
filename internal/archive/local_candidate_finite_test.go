@@ -97,10 +97,17 @@ func TestLocalCandidateFiniteAcceptance(t *testing.T) {
 		}
 	}
 	// 候选超过上限必须整项拒绝，而非截断制造假召回率。
+	// 49 个仅用于超限反例的干扰项不测试逐条提交；一次事务真实登记。
+	start := time.Now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	check(t, err)
+	defer tx.Rollback()
 	for i := 0; i < 49; i++ {
-		_, err := s.CreateRelease(ctx, Release{Title: "同名 Album"})
+		_, err := createRelease(ctx, tx, Release{Title: "同名 Album"})
 		check(t, err)
 	}
+	check(t, tx.Commit())
+	t.Logf("CI_TEST_COST test=TestLocalCandidateFiniteAcceptance phase=overflow_seed fixture_rows=49 fixture_commit_count=1 elapsed_ms=%d", time.Since(start).Milliseconds())
 	if _, err := s.LocalReleaseCandidates(ctx, g.ID, sources, "同名 Album"); !errors.Is(err, ErrInvalidReleaseData) {
 		t.Fatal("候选超限未拒绝", err)
 	}
