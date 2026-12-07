@@ -141,7 +141,7 @@ func isMusicBrainzQuery(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case "/api/musicbrainz/enable", "/api/musicbrainz/disable", "/api/musicbrainz/search", "/api/musicbrainz/lookup", "/api/musicbrainz/import-preview", "/api/musicbrainz/field-preview", "/api/musicbrainz/binding-preview":
+	case "/api/musicbrainz/enable", "/api/musicbrainz/disable", "/api/musicbrainz/search", "/api/musicbrainz/lookup", "/api/musicbrainz/import-preview", "/api/musicbrainz/field-preview", "/api/musicbrainz/binding-preview", "/api/musicbrainz/cue-track-comparison":
 		return true
 	}
 	return false

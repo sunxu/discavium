@@ -30,6 +30,8 @@ type CUEExternalTrackEvidence struct {
 }
 
 type CUEExternalComparison struct {
+	PreviewToken    string                     `json:"preview_token,omitempty"`
+	FetchedAt       string                     `json:"fetched_at,omitempty"`
 	Release         externalid.Key             `json:"release"`
 	MediumPosition  *int                       `json:"medium_position,omitempty"`
 	ComparisonScope string                     `json:"comparison_scope"`
@@ -215,4 +217,24 @@ func compareCUEExternalTitle(left, right string) string {
 		return "equal"
 	}
 	return "different"
+}
+
+type CUEMusicBrainzComparisonRequest struct {
+	Preview        CUEPreviewRequest `json:"preview"`
+	Token          string            `json:"token"`
+	ReleaseMBID    string            `json:"release_mbid"`
+	MediumPosition int               `json:"medium_position"`
+}
+
+// 仅使用服务端重新得到的预览和现有会话详情，不是确认/采用接口。
+func CompareReviewedCUEMusicBrainz(p CUERegistrationProposal, input CUEMusicBrainzComparisonRequest, source musicbrainz.SourceResult[musicbrainz.Release]) (CUEExternalComparison, error) {
+	if input.Token == "" || p.Preview.Token != input.Token || source.Value.ID != input.ReleaseMBID {
+		return CUEExternalComparison{}, ErrReleaseConflict
+	}
+	out, err := compareCUEMusicBrainz(p, source.Value, input.MediumPosition)
+	if err != nil {
+		return CUEExternalComparison{}, err
+	}
+	out.PreviewToken, out.FetchedAt = p.Preview.Token, source.FetchedAt
+	return out, nil
 }

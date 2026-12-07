@@ -16,6 +16,40 @@ type cachedMusicBrainzDetail interface {
 // 确认入口仅接受键、MBID和证据摘要；外部详情由服务端会话提供。
 func registerMusicBrainzImportRoutes(mux *http.ServeMux, source cachedMusicBrainzDetail, s *archive.Store) {
 	registerMusicBrainzBindingRoutes(mux, source, s)
+	mux.HandleFunc("POST /api/musicbrainz/cue-track-comparison", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var input *archive.CUEMusicBrainzComparisonRequest
+		if !decodeManagementJSONLimit(w, r, &input, 32768) {
+			return
+		}
+		if input == nil || input.MediumPosition <= 0 || input.Preview.ArchiveID <= 0 || len(input.Token) != 64 {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		ctx, cancel := mountContext(w, r)
+		defer cancel()
+		// 先读取固定本地采样预览，避免在读原件时持有外部会话缓存锁。
+		plan, err := s.PreviewCUERegistration(ctx, input.Preview)
+		if err != nil {
+			cueHTTPError(w, err)
+			return
+		}
+		if plan.Preview.Token != input.Token {
+			managementError(w, archive.ErrReleaseConflict)
+			return
+		}
+		var out archive.CUEExternalComparison
+		err = source.WithCachedDetail(ctx, input.ReleaseMBID, func(detail musicbrainz.SourceResult[musicbrainz.Release]) error {
+			var e error
+			out, e = archive.CompareReviewedCUEMusicBrainz(plan, *input, detail)
+			return e
+		})
+		if err != nil {
+			musicBrainzImportError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
 	mux.HandleFunc("POST /api/musicbrainz/import-preview", func(w http.ResponseWriter, r *http.Request) {
 		var input *struct {
 			ID string `json:"id"`

@@ -15,6 +15,7 @@ import (
 
 	"github.com/sunxu/discavium/internal/archive"
 	"github.com/sunxu/discavium/internal/cue"
+	"github.com/sunxu/discavium/internal/musicbrainz"
 )
 
 func TestCUEHTTP(t *testing.T) {
@@ -73,6 +74,10 @@ func TestCUEHTTP(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	registerReleaseRoutes(mux, s)
+	one, two := 1, 2
+	ms := int64(13)
+	cached := &cachedDetailFixture{enabled: true, value: musicbrainz.SourceResult[musicbrainz.Release]{FetchedAt: "2026-01-01T00:00:00Z", Value: musicbrainz.Release{ID: "11111111-1111-4111-8111-111111111111", Title: "External", Media: []musicbrainz.Medium{{Position: &one, TrackCount: &two, Tracks: []musicbrainz.Track{{ID: "22222222-2222-4222-8222-222222222222", Position: &one, Length: &ms}, {ID: "33333333-3333-4333-8333-333333333333", Position: &two}}}}}}}
+	registerMusicBrainzImportRoutes(mux, cached, s)
 	h := localAPIHandler(mux, "127.0.0.1:18590", "localhost:18590")
 	request := func(path, body, header, origin string, want int) []byte {
 		t.Helper()
@@ -124,6 +129,25 @@ func TestCUEHTTP(t *testing.T) {
 		t.Fatal("独立建档草案无效", plan)
 	}
 	t.Log("V040_CUE_REGISTRATION_HTTP_PASS targetless=true original_fields=true no_auto_mapping=true same_origin=true")
+	comparison := "/api/musicbrainz/cue-track-comparison"
+	cmp := archive.CUEMusicBrainzComparisonRequest{Preview: regReq, Token: plan.Preview.Token, ReleaseMBID: cached.value.Value.ID, MediumPosition: 1}
+	request(comparison, encode(cmp), "", "", 403)
+	request(comparison, strings.TrimSuffix(encode(cmp), "}")+`,"source":{"title":"forged"}}`, "1", "", 400)
+	var compared archive.CUEExternalComparison
+	must(json.Unmarshal(request(comparison, encode(cmp), "1", "", 200), &compared))
+	if compared.StructureState != "positions_equal" || len(compared.Rows) != 2 || compared.Rows[0].Samples != 588 || compared.Rows[1].DurationState != "unknown" || compared.PreviewToken != cmp.Token {
+		t.Fatal("真实 CUE 与缓存来源比较无效", compared)
+	}
+	cmp.Token = strings.Repeat("0", 64)
+	request(comparison, encode(cmp), "1", "", 409)
+	cmp.Token = plan.Preview.Token
+	cmp.MediumPosition = 9
+	request(comparison, encode(cmp), "1", "", 409)
+	cmp.MediumPosition = 1
+	cached.enabled = false
+	request(comparison, encode(cmp), "1", "", 403)
+	cached.enabled = true
+	t.Log("V050_CUE_EXTERNAL_COMPARISON_HTTP_PASS cached=true fixed_preview=true stale_rejected=true forged_rejected=true disabled_rejected=true no_network=true")
 
 	request(preview, encode(req), "", "", 403)
 	request(preview, encode(req), "1", "http://evil.test", 403)

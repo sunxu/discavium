@@ -1686,7 +1686,7 @@ async function run() {
   const cueRoot = path.join(tmp, "cue-album");
   fs.mkdirSync(cueRoot);
   fixture("whole", ["ALBUM=CUE Browser Fixture"], 29, undefined, cueRoot);
-  const cueRaw = Buffer.concat([Buffer.from('TITLE "'), Buffer.from([0xe9]), Buffer.from('"\nREM DATE 2020-04\nREM COMMENT Album note one\nREM COMMENT Album note two\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "Raw track one"\nPERFORMER "Raw artist one"\nREM COMMENT Track note one\nREM COMMENT Track note two\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n')]);
+  const cueRaw = Buffer.concat([Buffer.from('TITLE "'), Buffer.from([0xe9]), Buffer.from('"\nPERFORMER "Raw album artist"\nREM DATE 2020-04\nREM COMMENT Album note one\nREM COMMENT Album note two\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "Raw track one"\nPERFORMER "Raw artist one"\nREM COMMENT Track note one\nREM COMMENT Track note two\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n')]);
   fs.writeFileSync(path.join(cueRoot, "whole.cue"), cueRaw);
   const cueSnapshot = () => fs.readdirSync(cueRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(cueRoot,name))).digest("hex")]);
   const cueBefore = cueSnapshot();
@@ -1765,7 +1765,7 @@ async function run() {
   const cueMBID="11111111-1111-4111-8111-111111111111";
   await cp.route("**/api/musicbrainz/search",async route=>{
     cueMBRequests++;
-    assert.deepEqual(route.request().postDataJSON(),{title:"é",artist:"",catalog:"",barcode:"",offset:0});
+    assert.deepEqual(route.request().postDataJSON(),{title:"é",artist:"Raw album artist",catalog:"",barcode:"",offset:0});
     await route.fulfill({json:{value:{count:1,offset:0,releases:[{id:cueMBID,title:"External candidate"}]},fetched_at:"2026-01-01T00:00:00Z",cached:false}});
   });
   await cp.route("**/api/musicbrainz/lookup",async route=>{
@@ -1804,6 +1804,34 @@ async function run() {
     await row.getByText(evidence,{exact:true}).waitFor();
   }
   console.log("V050_CUE_DURATION_DISPLAY_PASS readable=true samples_preserved=true no_mapping_write=true");
+  // 浏览器使用模拟外部源响应；真实缓存/固定预览令牌由 Go HTTP 测试独立验证。
+  await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
+  await cueMB.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
+  cp.once("dialog",d=>d.accept());await button(cueMB,"明确启用本次会话").click();
+  await cueMB.getByText(/当前：已启用/).waitFor();
+  await cp.route("**/api/musicbrainz/search",route=>route.fulfill({json:{value:{count:1,offset:0,releases:[{id:cueMBID,title:"External candidate"}]},fetched_at:"2026-01-01T00:00:00Z",cached:false}}));
+  await cp.route("**/api/musicbrainz/lookup",route=>route.fulfill({json:{value:{id:cueMBID,title:"External candidate",media:[{position:1,"track-count":2,tracks:[]}]},fetched_at:"2026-01-01T00:00:00Z",cached:true}}));
+  let compareRequests=0;
+  await cp.route("**/api/musicbrainz/cue-track-comparison",route=>{
+    compareRequests++;
+    const v=route.request().postDataJSON();
+    assert.equal(v.release_mbid,cueMBID);assert.equal(v.medium_position,1);
+    assert.match(v.token,/^[0-9a-f]{64}$/);assert.ok(Number.isSafeInteger(v.preview.archive_id)&&v.preview.archive_id>0);
+    assert.deepEqual(Object.keys(v).sort(),["medium_position","preview","release_mbid","token"]);
+    return route.fulfill({json:{release:{namespace:"musicbrainz",object_type:"release",external_id:cueMBID},medium_position:1,preview_token:v.token,fetched_at:"2026-01-01T00:00:00Z",structure_state:"partial_or_unknown",rows:[{cue_number:1,samples:1764,rate:44100,position_state:"unknown",title_state:"unknown",duration_state:"unknown"}]}});
+  });
+  await button(cueMB,"填入 CUE 外部查询条件（不发送）").click();
+  await button(cueMB,"搜索 MusicBrainz").click();await button(cueMB,"查看外部详情 "+cueMBID).click();
+  await cueMB.getByLabel("比较外部碟").waitFor();
+  assert.equal(await button(cueMB,"比较 CUE 与所选外部碟").isEnabled(),false);assert.equal(compareRequests,0);
+  await cueMB.getByLabel("比较外部碟").selectOption("1");
+  await button(cueMB,"比较 CUE 与所选外部碟").click();
+  await cueMB.getByText(/部分或未知；不证明发行身份/).waitFor();
+  assert.equal(compareRequests,1);
+  await button(cueMB,"禁用并清除临时缓存").click();await cueMB.getByText(/当前：已禁用/).waitFor();
+  await cp.unroute("**/api/musicbrainz/search");await cp.unroute("**/api/musicbrainz/lookup");await cp.unroute("**/api/musicbrainz/cue-track-comparison");
+  await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
+  console.log("V050_CUE_EXTERNAL_COMPARISON_BROWSER_PASS explicit_medium=true preview_bound=true no_write=true mocked_source=true");
   assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
   assert.deepEqual(cueSnapshot(),cueBefore);
   console.log("V040_CUE_INSPECT_BROWSER_PASS independent=true ambiguous=true raw_metadata=true explicit_source=true targetless_preview=true no_write=true");
@@ -1824,6 +1852,8 @@ async function run() {
     await panel.getByLabel("CUE 新增轨 " + n,{exact:true}).check();
       await panel.getByLabel("CUE 新增轨 " + n + " 标题",{exact:true}).fill("New reviewed " + n);
   }
+  await panel.getByLabel("CUE 发行署名 身份方式",{exact:true}).selectOption("1");
+  assert.equal(await panel.getByLabel("CUE 发行署名 新 Artist 名称",{exact:true}).inputValue(),"Raw album artist");
   const cueArtistA = await cuePost("/artists",{name:"CUE Identical Artist"});
   const cueArtistB = await cuePost("/artists",{name:"CUE Identical Artist"});
   assert.notEqual(cueArtistA.id,cueArtistB.id);
@@ -1837,8 +1867,10 @@ async function run() {
   assert.equal(await performerBox.getByLabel("CUE 曲目 1 署名 Artist ID",{exact:true}).inputValue(),String(cueArtistB.id));
   await panel.getByLabel("CUE 归属范围").selectOption("partial");
   await panel.getByLabel("我已审核新建或补齐资料、采样区间及所选关系。").check();
+  const artistBeforeCUE = await api("/artists?limit=500");
   cp.once("dialog",d=>d.dismiss());
   await button(panel,"确认 CUE 建档及关联").click();
+  assert.deepEqual(await api("/artists?limit=500"),artistBeforeCUE);
   assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
   let newPayload,newReceipt;
   await cp.route("**/api/archives/*/cue-confirm",async route=>{
@@ -1856,8 +1888,15 @@ async function run() {
   assert.equal(newReceipt.registration.target.release.release_date,"2020-04");
   assert.deepEqual(newReceipt.registration.initial_adoptions.map(v=>[v.track_number,v.field,v.value]),[[0,"release_date","2020-04"]]);
   assert.equal(newPayload.registration.adopted_fields.length,1);
-  assert.deepEqual(newReceipt.registration.initial_credits.map(v=>[v.track_number,v.value,v.artist_id]),[[1,"Raw artist one",cueArtistB.id]]);
-  const creditedTrack = newReceipt.registration.initial_credits[0].target_id;
+  const initialCredits = newReceipt.registration.initial_credits;
+  assert.equal(initialCredits.length,2);
+  assert.deepEqual(initialCredits[0].new_artist,{key:1,name:"Raw album artist"});
+  assert.equal(initialCredits[0].track_number,0);
+  assert.notEqual(initialCredits[0].artist_id,cueArtistA.id);
+  assert.notEqual(initialCredits[0].artist_id,cueArtistB.id);
+  assert.deepEqual(initialCredits.slice(1).map(v=>[v.track_number,v.value,v.artist_id]),[[1,"Raw artist one",cueArtistB.id]]);
+  assert.equal((await api("/artists?limit=500")).length,artistBeforeCUE.length+1);
+  const creditedTrack = initialCredits[1].target_id;
   const creditRows = await api("/release-tracks/"+creditedTrack+"/metadata/credit-history");
   assert.equal(creditRows.length,1);
   assert.equal(creditRows[0].artist_id,cueArtistB.id);
@@ -1872,6 +1911,8 @@ async function run() {
   assert.equal((await api("/discs/"+newReceipt.registration.target.disc.id+"/tracks")).length,2);
   assert.deepEqual(cueSnapshot(),cueBefore);
   assert.deepEqual(await api("/release-tracks/"+creditedTrack+"/metadata/credit-history"),creditRows);
+  assert.equal((await api("/artists?limit=500")).length,artistBeforeCUE.length+1);
+  console.log("V050_CUE_NEW_ARTIST_BROWSER_PASS atomic=true cancel_no_write=true replay=true");
   console.log("V050_CUE_PERFORMER_BROWSER_PASS explicit_artist=true same_name_distinct=true no_default=true provenance=true replay=true");
   console.log("V040_CUE_NEW_REGISTRATION_BROWSER_PASS no_default=true cancel_no_write=true atomic=true raw_separate=true lost_ack_replay=true source_unchanged=true");
   await button(card(cp,"CUE 分轨确认成功"),"继续审核其他 CUE").click();
