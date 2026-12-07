@@ -1673,7 +1673,7 @@ async function run() {
   await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
   await panel.getByRole("status").filter({hasText:/已选 0 个 FLAC 来源。 CUE 声明 1 个 FILE；已绑定候选 0；待绑定 1；无可用精确候选 0；歧义引用 0/}).waitFor();
   await panel.getByText(/CUE 的 WAVE 声明可指向 FLAC，并不表示支持 WAV/).waitFor();
-  const identifiers=panel.locator("details").filter({has:panel.getByText("固定来源技术标识",{exact:true})});
+  const identifiers=panel.locator("summary").filter({hasText:/^固定来源技术标识$/}).locator("..");
   assert.equal(await identifiers.evaluate(el=>el.open),false);
   await panel.getByText("固定来源技术标识",{exact:true}).click();
   await identifiers.getByRole("cell",{name:[cm.find(v=>v.original_file_id===cf.original_file_id).id,cf.location_id,cf.version_id].join(" / "),exact:true}).waitFor();
