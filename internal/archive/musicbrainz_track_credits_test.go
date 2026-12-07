@@ -60,8 +60,13 @@ func TestReviewedMusicBrainzTrackCredits(t *testing.T) {
 	if _, err = s.ConfirmMusicBrainzFields(ctx, id, input, &snapshot); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("陈旧曲目署名审核仍写入", err)
 	}
+	// 实际采用前再次明确继承，验证确认确实解除该状态，而不只是允许预览。
+	check(t, s.SetMetadataMode(ctx, "track", trackID, MetadataModeRequest{Field: "credits", Mode: "inherit"}))
 	p, err = s.PreviewMusicBrainzFields(ctx, id, snapshot)
 	check(t, err)
+	if findRow(p).Mode != "inherit" || !findRow(p).Selectable {
+		t.Fatal("采用前未固定继承状态")
+	}
 	input.Token = p.Token
 	receipt, err := s.ConfirmMusicBrainzFields(ctx, id, input, &snapshot)
 	check(t, err)
@@ -70,6 +75,11 @@ func TestReviewedMusicBrainzTrackCredits(t *testing.T) {
 	check(t, err)
 	if len(ids) != 1 || !reflect.DeepEqual(current, original) {
 		t.Fatal(receipt, current)
+	}
+	p, err = s.PreviewMusicBrainzFields(ctx, id, snapshot)
+	check(t, err)
+	if row := findRow(p); row.Mode != "default" || row.State != "equal" || row.Selectable {
+		t.Fatal("采用没有解除继承", row)
 	}
 	gotRelease, err := s.ReleaseCredits(ctx, id)
 	check(t, err)
@@ -125,5 +135,24 @@ func TestReviewedMusicBrainzTrackCredits(t *testing.T) {
 	if !reflect.DeepEqual(saved, receipt) || !reflect.DeepEqual(restoredHistory, history) {
 		t.Fatal("独立恢复丢失曲目署名历史", saved, restoredHistory)
 	}
-	t.Log("V050_MB_TRACK_CREDITS_PASS exact_identity=true explicit=true stale=true inherit=true replay=true restore=true backup=true position_conflict=true unmapped_rejected=true release_preserved=true")
+	roleCredits := append([]ArtistCredit(nil), original...)
+	roleCredits[0].Role = mbTestPtr("performer")
+	check(t, s.SetTrackCredits(ctx, trackID, roleCredits))
+	p, err = s.PreviewMusicBrainzFields(ctx, id, snapshot)
+	check(t, err)
+	if row := findRow(p); row.Selectable || row.State != "local_role_present" {
+		t.Fatal("不可表达的本地角色可被覆盖", row)
+	}
+	check(t, s.SetTrackCredits(ctx, trackID, original))
+	unknown := snapshot
+	unknown.Value.Media = append([]musicbrainz.Medium(nil), snapshot.Value.Media...)
+	unknown.Value.Media[0].Tracks = append([]musicbrainz.Track(nil), snapshot.Value.Media[0].Tracks...)
+	unknown.Value.Media[0].Tracks[0].ArtistCredit = append([]musicbrainz.Credit(nil), snapshot.Value.Media[0].Tracks[0].ArtistCredit...)
+	unknown.Value.Media[0].Tracks[0].ArtistCredit[0].Artist.ID = "66666666-6666-4666-8666-666666666666"
+	p, err = s.PreviewMusicBrainzFields(ctx, id, unknown)
+	check(t, err)
+	if row := findRow(p); row.Selectable || row.State != "artist_unmapped" {
+		t.Fatal("未映射 Artist 可采用", row)
+	}
+	t.Log("V050_MB_TRACK_CREDITS_PASS exact_identity=true explicit=true stale=true inherit=true replay=true restore=true backup=true position_conflict=true unmapped_rejected=true release_preserved=true local_role_protected=true unknown_artist_rejected=true")
 }
