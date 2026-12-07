@@ -350,11 +350,15 @@ func (s *Store) CoverHistory(ctx context.Context, kind string, id, after int64, 
 }
 
 func (s *Store) CoverBytes(ctx context.Context, id int64) (string, []byte, error) {
+	return readCoverBytes(ctx, s.db, id)
+}
+
+func readCoverBytes(ctx context.Context, db metadataReader, id int64) (string, []byte, error) {
 	if id <= 0 {
 		return "", nil, ErrInvalidReleaseData
 	}
 	var mime string
 	var body []byte
-	err := s.db.QueryRowContext(ctx, "SELECT mime,body FROM cover_image WHERE id=?", id).Scan(&mime, &body)
+	err := db.QueryRowContext(ctx, "SELECT mime,body FROM cover_image WHERE id=?", id).Scan(&mime, &body)
 	return mime, body, err
 }

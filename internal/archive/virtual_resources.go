@@ -86,6 +86,10 @@ func (v *virtualResources) reserve(ctx context.Context, s *Store, entry frozenVi
 // 复合轨按实际持有的物理源数量预留，不扩大既有 MaxHandles。
 // ActiveHandles 保持打开虚拟对象计数，物理源额度内部独立记账。
 func (v *virtualResources) reserveSources(ctx context.Context, s *Store, entry frozenVirtualTrack, sources int) (*flac.PreparedCover, func(), error) {
+	return v.reserveSourcesWithCover(ctx, entry, sources, s.loadVirtualCover)
+}
+
+func (v *virtualResources) reserveSourcesWithCover(ctx context.Context, entry frozenVirtualTrack, sources int, load func(context.Context, *CoverImage) (*flac.FrontCover, error)) (*flac.PreparedCover, func(), error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -114,7 +118,7 @@ func (v *virtualResources) reserveSources(ctx context.Context, s *Store, entry f
 			if img.ByteLength <= 0 || img.ByteLength > v.maxImages || !v.evictIdle(img.ByteLength) {
 				return nil, nil, ErrVirtualResourceLimit
 			}
-			raw, err := s.loadVirtualCover(ctx, img)
+			raw, err := load(ctx, img)
 			if err != nil {
 				return nil, nil, err
 			}
