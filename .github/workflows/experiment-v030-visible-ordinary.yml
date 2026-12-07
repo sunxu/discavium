@@ -1,0 +1,42 @@
+name: V303 visible ordinary real HTTP preparation
+on:
+  push:
+    branches: [experiment/v030-visible-preparation-ordinary]
+permissions:
+  contents: read
+jobs:
+  capacity:
+    strategy:
+      fail-fast: false
+      matrix:
+        tracks: ['10000','100000']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_REAL_CAPACITY: ${{ matrix.tracks }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Independent decoder and actual FUSE
+        run: sudo apt-get update && sudo apt-get install -y flac fuse3
+      - name: Actual ordinary preparation and publication
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 60m ./cmd/discavium -run '^TestRealMountCapacity$' | tee "$RUNNER_TEMP/visible-ordinary.log"
+          grep -q "PROJECTION_HTTP_PREPARATION_TOTAL_PASS tracks=$DISCAVIUM_TEST_REAL_CAPACITY " "$RUNNER_TEMP/visible-ordinary.log"
+          grep -q "PROJECTION_HTTP_PREPARED_MOUNT_PASS tracks=$DISCAVIUM_TEST_REAL_CAPACITY " "$RUNNER_TEMP/visible-ordinary.log"
+          grep -q "C3_REAL_MOUNT_PASS os=linux mode=$DISCAVIUM_TEST_REAL_CAPACITY tracks=$DISCAVIUM_TEST_REAL_CAPACITY " "$RUNNER_TEMP/visible-ordinary.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visible-ordinary-${{ matrix.tracks }}-logs
+          path: ${{ runner.temp }}/visible-ordinary.log
+          retention-days: 7
+          if-no-files-found: warn
