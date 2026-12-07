@@ -392,6 +392,13 @@ async function run() {
     await button(list,"Fixture Reviewed").waitFor();
     assert.deepEqual(await api("/releases/"+firstID),originalRelease);
     assert.deepEqual(snapshot(),before);
+    await list.getByLabel("含活动音频版本的已知内容冲突").check();
+    const conflictEmpty=page.waitForResponse(v=>v.url().includes("/api/releases/query?")&&v.request().method()==="GET");
+    await button(list,"搜索").click();
+    assert.deepEqual(await (await conflictEmpty).json(),[]);
+    await list.getByText("暂无记录",{exact:true}).waitFor();
+    await button(list,"清除搜索").click();
+    await button(list,"Fixture Reviewed").waitFor();
     console.log("V040_COLLECTION_QUERY_BROWSER_PASS registered_not_held=true unassociated=true clear=true read_only=true source_unchanged=true");
   }
   await button(page, "原始档案").click();
@@ -1876,6 +1883,8 @@ async function run() {
     fixture("B", ["ALBUM=Multi FILE"], 32, undefined, multiRoot);
     fs.writeFileSync(path.join(multiRoot,"album.cue"), 'FILE "A.flac" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nFILE "B.flac" WAVE\nTRACK 02 AUDIO\nINDEX 00 00:00:00\nINDEX 01 00:00:01\n');
     const multiSnapshot = () => fs.readdirSync(multiRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(multiRoot,name))).digest("hex")]);
+    // 测试专用整秒 mtime，便于模拟同 stat 外部内容冲突；不触碰用户原件。
+    fs.utimesSync(path.join(multiRoot,"A.flac"),1700000000,1700000000);
     const multiBefore = multiSnapshot();
     await button(cp,"存储管理").click();
     await cueStoragePanel.getByLabel("授权根绝对路径").fill(multiRoot);
@@ -1938,6 +1947,29 @@ async function run() {
     assert.deepEqual(secondLinks.map(v=>[v.content_version_id,v.start_frame,v.end_frame]),[[bFile.version_id,588,4410]]);
     assert.equal(firstLinks[0].cue_group_anchor_id,firstLinks[0].id);
     assert.equal(firstLinks[1].cue_group_anchor_id,firstLinks[0].id);
+    assert.deepEqual(await api("/releases/query?id="+mr.id+"&source_conflict=true"),[]);
+    const fixturePath=path.join(multiRoot,"A.flac");
+    const originalBytes=fs.readFileSync(fixturePath);
+    assert.equal(JSON.parse(cli("-verify-file",String(af.location_id))).outcome,"baseline");
+    const changedBytes=Buffer.from(originalBytes);changedBytes[changedBytes.length-1]^=1;
+    try {
+      fs.writeFileSync(fixturePath,changedBytes);fs.utimesSync(fixturePath,1700000000,1700000000);
+      let failed;
+      try { cli("-verify-file",String(af.location_id)); } catch(e) { failed=e; }
+      assert.ok(failed && failed.status!==0);
+      assert.equal(JSON.parse(failed.stdout).outcome,"conflict");
+    } finally {
+      fs.writeFileSync(fixturePath,originalBytes);fs.utimesSync(fixturePath,1700000000,1700000000);
+    }
+    assert.deepEqual((await api("/releases/query?id="+mr.id+"&source_conflict=true")).map(v=>v.id),[mr.id]);
+    await button(cp,"发行版").click();
+    const conflictList=card(cp,"发行版");
+    await conflictList.getByLabel("标题条件").fill(mr.title);
+    await conflictList.getByLabel("含活动音频版本的已知内容冲突").check();
+    const conflictResponse=cp.waitForResponse(v=>v.url().includes("/api/releases/query?")&&v.request().method()==="GET");
+    await button(conflictList,"搜索").click();
+    assert.deepEqual((await (await conflictResponse).json()).map(v=>v.id),[mr.id]);
+    await button(conflictList,mr.title).waitFor();
     const partialEnd=await cp.request.delete(origin + "/api/track-asset-links/" + firstLinks[1].id,{headers:crossHeaders});
     assert.equal(partialEnd.status(),409);
     const groupEnd=await cp.request.delete(origin + "/api/cue-track-groups/" + firstLinks[0].id,{headers:crossHeaders});
@@ -1945,6 +1977,8 @@ async function run() {
     const ended=await api("/release-tracks/" + mt[0].id + "/asset-links");
     assert.ok(ended.every(v=>v.ended_at && v.ended_at===ended[0].ended_at));
     assert.deepEqual(await api("/release-tracks/" + mt[1].id + "/asset-links"),secondLinks);
+    assert.deepEqual(await api("/releases/query?id="+mr.id+"&source_conflict=true"),[]);
+    console.log("V040_COLLECTION_CONFLICT_BROWSER_PASS real_verification=true positive=true negative=true ended_excluded=true source_unchanged=true");
     assert.deepEqual(multiSnapshot(),multiBefore);
     console.log("CUE_MULTI_FILE_BROWSER_PASS files=2 remove_reselect=true composite_confirmed=true atomic_end=true exact_source_ranges=true source_unchanged=true");
   }

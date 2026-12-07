@@ -34,16 +34,17 @@ func init() {
 
 // ReleaseQuery 是明确的 AND 条件，不改变原有普通搜索与挂载范围契约。
 type ReleaseQuery struct {
-	Text          string `json:"text"`
-	Title         string `json:"title"`
-	Artist        string `json:"artist"`
-	Label         string `json:"label"`
-	CatalogNumber string `json:"catalog_number"`
-	ID            int64  `json:"id"`
-	ArtistID      int64  `json:"artist_id"`
-	GroupID       int64  `json:"group_id"`
-	Ungrouped     bool   `json:"ungrouped"`
-	Holding       string `json:"holding,omitempty"`
+	Text           string `json:"text"`
+	Title          string `json:"title"`
+	Artist         string `json:"artist"`
+	Label          string `json:"label"`
+	CatalogNumber  string `json:"catalog_number"`
+	ID             int64  `json:"id"`
+	ArtistID       int64  `json:"artist_id"`
+	GroupID        int64  `json:"group_id"`
+	Ungrouped      bool   `json:"ungrouped"`
+	Holding        string `json:"holding,omitempty"`
+	SourceConflict bool   `json:"source_conflict,omitempty"`
 }
 
 func (s *Store) QueryReleases(ctx context.Context, query ReleaseQuery, after int64, limit int) ([]Release, error) {
@@ -83,6 +84,17 @@ func readQueryReleases(ctx context.Context, db metadataQuerier, q ReleaseQuery, 
 	} else if q.Holding != "" {
 		query += " AND EXISTS(SELECT 1 FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state=?)"
 		args = append(args, q.Holding)
+	}
+	// 只查询当前明确音频关系上的已知内容版本冲突；不将离线、未检查或解除成员当成冲突。
+	if q.SourceConflict {
+		query += ` AND EXISTS(SELECT 1 FROM track_asset_link l
+ JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
+ JOIN archive_member m ON m.id=l.archive_member_id AND m.archive_id=ar.archive_id
+ JOIN audio_asset asset ON asset.id=l.asset_id
+ JOIN content_version v ON v.id=asset.content_version_id AND v.original_file_id=m.original_file_id
+ JOIN release_track t ON t.id=l.track_id JOIN disc d ON d.id=t.disc_id AND d.release_id=ar.release_id
+ WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND l.ended_at IS NULL AND m.ended_at IS NULL
+ AND ` + versionConflicted("v.id") + ")"
 	}
 	if q.CatalogNumber != "" {
 		query += " AND r.catalog_number=?"
