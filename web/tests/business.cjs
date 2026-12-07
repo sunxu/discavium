@@ -378,6 +378,7 @@ async function run() {
     await button(list, "Fixture Reviewed").waitFor();
     assert.deepEqual(await api("/releases/" + firstID), originalRelease);
     assert.deepEqual(snapshot(), before);
+    assert.equal((await api("/releases/" + firstID)).id, firstID);
     console.log("V040_RELEASE_QUERY_BROWSER_PASS combined=true width_fold=true empty=true clear=true source_unchanged=true");
   }
   await button(page, "原始档案").click();
