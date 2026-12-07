@@ -46,6 +46,7 @@ func TestReleaseQueryHTTP(t *testing.T) {
 		t.Fatal(w.Body.String(), err)
 	}
 	get("/api/releases/query?title=a&title=b", 400)
+	get("/api/releases/query?artist=a&artist=b", 400)
 	get("/api/releases/query?group_id=1&ungrouped=true", 400)
 	get("/api/releases/query?artist_id=0", 400)
 	get("/api/releases/query?unknown=1", 400)
