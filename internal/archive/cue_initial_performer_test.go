@@ -32,11 +32,11 @@ func TestCUEInitialPerformerEvidence(t *testing.T) {
 	input := ReviewedCUE{RequestKey: "v050-cue-performer-01", Preview: req, Token: p.Preview.Token, Coverage: "partial", Registration: &reg}
 	epoch := readProjectionTestEpoch(t, s.db, 0)
 	for _, bad := range [][]CUEPerformerSelection{
-		{{CUEPerformerCandidate{0, "Same", []int{2}}, first.ID}},
-		{{CUEPerformerCandidate{1, "Wrong", []int{6}}, first.ID}},
-		{{CUEPerformerCandidate{2, "Conflict A", []int{9}}, first.ID}},
-		{{want[0], 999999}},
-		{{want[0], first.ID}, {want[0], second.ID}},
+		{{CUEPerformerCandidate{0, "Same", []int{2}}, first.ID, nil}},
+		{{CUEPerformerCandidate{1, "Wrong", []int{6}}, first.ID, nil}},
+		{{CUEPerformerCandidate{2, "Conflict A", []int{9}}, first.ID, nil}},
+		{{want[0], 999999, nil}},
+		{{want[0], first.ID, nil}, {want[0], second.ID, nil}},
 	} {
 		reg.AdoptedCredits = bad
 		if _, err := s.ConfirmCUE(ctx, input); !errors.Is(err, ErrReleaseConflict) && !errors.Is(err, ErrInvalidReleaseData) {
@@ -53,7 +53,7 @@ func TestCUEInitialPerformerEvidence(t *testing.T) {
 	if readProjectionTestEpoch(t, s.db, 0) != epoch {
 		t.Fatal("拒绝后代际变化")
 	}
-	reg.AdoptedCredits = []CUEPerformerSelection{{want[0], second.ID}, {want[1], first.ID}}
+	reg.AdoptedCredits = []CUEPerformerSelection{{want[0], second.ID, nil}, {want[1], first.ID, nil}}
 	out, err := s.ConfirmCUE(ctx, input)
 	check(t, err)
 	id, t1, t2 := out.Registration.Target.Release.ID, out.Registration.AddedTrackIDs[0], out.Registration.AddedTrackIDs[1]
@@ -127,4 +127,97 @@ func TestCUEInitialPerformerEvidence(t *testing.T) {
 	assertSource(rs, "release", id, second.ID, "Same", []int{2, 3})
 	assertSource(rs, "track", t1, first.ID, "Alias", []int{6})
 	t.Log("V050_CUE_PERFORMER_PASS explicit=true same_name_distinct=true ambiguity=true rollback=true history=true restore=true replay=true backup=true source_unchanged=true")
+}
+
+func TestCUEAtomicNewArtistDrafts(t *testing.T) {
+	ctx := t.Context()
+	sheet := "TITLE \"Album\"\nPERFORMER \"Same\"\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nPERFORMER \"Alias\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nPERFORMER \"Same\"\nINDEX 01 00:00:01\n"
+	s, req, root, _, audio, raw := cueAuthorizedFixtureText(t, cue.EncodingUTF8, sheet)
+	existing, err := s.CreateArtist(ctx, Artist{Name: "Same"})
+	check(t, err)
+	p, err := s.PreviewCUERegistration(ctx, req)
+	check(t, err)
+	if len(p.InitialCredits) != 3 {
+		t.Fatal("候选不完整", p.InitialCredits)
+	}
+	reg := CUERegistrationInput{NewRelease: p.DraftRelease, NewDisc: p.DraftDisc, Additions: []ReleaseTrack{*p.Tracks[0].Draft, *p.Tracks[1].Draft}}
+	input := ReviewedCUE{RequestKey: "v050-cue-new-artist-01", Preview: req, Token: p.Preview.Token, Coverage: "partial", Registration: &reg}
+	draft := func(i, key int, name string) CUEPerformerSelection {
+		return CUEPerformerSelection{CUEPerformerCandidate: p.InitialCredits[i], NewArtist: &CUEArtistDraft{Key: key, Name: name}}
+	}
+	epoch := readProjectionTestEpoch(t, s.db, 0)
+	assertUnchanged := func() {
+		t.Helper()
+		artists, err := s.Artists(ctx, 0, 50)
+		check(t, err)
+		if len(artists) != 1 || artists[0] != existing || readProjectionTestEpoch(t, s.db, 0) != epoch {
+			t.Fatal("失败后残留身份或代际", artists)
+		}
+		for _, table := range []string{"release", "disc", "release_track", "release_artist_credit", "track_artist_credit", "cue_confirmation", "track_asset_link"} {
+			var n int
+			check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&n))
+			if n != 0 {
+				t.Fatal("失败后残留", table, n)
+			}
+		}
+	}
+	both := draft(0, 1, "Same")
+	both.ArtistID = existing.ID
+	for _, bad := range [][]CUEPerformerSelection{
+		{draft(0, 1, "Same"), draft(1, 1, "Different")},
+		{draft(0, 1, "Same"), draft(1, 0, "Same")},
+		{draft(0, 1, "Same"), draft(1, 2, " ")},
+		{both},
+	} {
+		reg.AdoptedCredits = bad
+		if _, err := s.ConfirmCUE(ctx, input); !errors.Is(err, ErrReleaseConflict) && !errors.Is(err, ErrInvalidReleaseData) {
+			t.Fatal("不一致草案未拒绝", bad, err)
+		}
+		assertUnchanged()
+	}
+	reg.AdoptedCredits = []CUEPerformerSelection{draft(0, 1, "Same"), draft(1, 1, "Same"), draft(2, 2, "Same")}
+	out, err := s.ConfirmCUE(ctx, input)
+	check(t, err)
+	got := out.Registration.InitialCredits
+	if len(got) != 3 || got[0].ArtistID == existing.ID || got[0].ArtistID != got[1].ArtistID || got[2].ArtistID == got[0].ArtistID || got[2].ArtistID == existing.ID {
+		t.Fatal("草案复用或同名隔离错误", got)
+	}
+	artists, err := s.Artists(ctx, 0, 50)
+	check(t, err)
+	if len(artists) != 3 {
+		t.Fatal("新建身份数量错误", artists)
+	}
+	for _, v := range got {
+		kind := "track"
+		if v.TrackNumber == 0 {
+			kind = "release"
+		}
+		rows, err := s.CreditHistory(ctx, kind, v.TargetID, 0, 50)
+		check(t, err)
+		if len(rows) != 1 || rows[0].ArtistID != v.ArtistID || rows[0].CreditedName != v.Value || rows[0].CUEInitial == nil || rows[0].CUEInitial.RequestKey != input.RequestKey {
+			t.Fatal("新建身份与原署名证据丢失", rows)
+		}
+	}
+	again, err := s.ConfirmCUE(ctx, input)
+	check(t, err)
+	if !reflect.DeepEqual(out, again) {
+		t.Fatal("重放改变收据")
+	}
+	artistsAgain, err := s.Artists(ctx, 0, 50)
+	check(t, err)
+	if !reflect.DeepEqual(artists, artistsAgain) {
+		t.Fatal("重放创建重复 Artist")
+	}
+	reg.AdoptedCredits[2].NewArtist.Name = "changed"
+	if _, err := s.ConfirmCUE(ctx, input); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("同请求键更换草案未拒绝", err)
+	}
+	for name, want := range map[string][]byte{"A.flac": audio, "A.cue": raw} {
+		data, err := os.ReadFile(filepath.Join(root, name))
+		check(t, err)
+		if !bytes.Equal(data, want) {
+			t.Fatal("原件变化", name)
+		}
+	}
+	t.Log("V050_CUE_NEW_ARTIST_PASS shared_explicit=true same_name_distinct=true rollback=true replay=true provenance=true source_unchanged=true")
 }
