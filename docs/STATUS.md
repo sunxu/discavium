@@ -4,6 +4,11 @@
 
 ## 1. 当前阶段
 
+**2026-12-07 — v0.4.0 S0 收口，Owner 已批准 S1–S4。**
+
+- 基线 main 3d49cac865614c77b5d30a21cea9d92bacb133df，已发布 beta.1 及 Schema35 保持；[S0 实验 CI47760826056](https://github.com/sunxu/discavium/actions/runs/47760826056) Linux Go1.26.11 / SQLite3.50.4，实际四项实验及五项旧回归成功。Unicode/候选收窄缺口、普通匹配跨请求接受同源不同目标、复合成员撤销及实际字节冲突仍计覆盖均已复现；CUE 全轨重叠拒绝、历史重放、51表代际回归通过。首轮浅克隆失败已在实验工作流修正；实验 HEAD 5a8fa0cbb8353140e7cd7cd4a5895a169d338065，不合入 main；追加 [CI47762365931](https://github.com/sunxu/discavium/actions/runs/47762365931) 实际无目标 CUE 预览、独立解码、无音源/无目标确认拒绝、原件与代际中性通过。Owner 批准 CUE-01～08 纳入原 F 体系，具体范围与验收见 ROADMAP。
+- 批准范围见 [ROADMAP v0.4.0](ROADMAP.md#v040-音乐资料与业务正确性基础approved2026-12-07)。正式业务开发刚启动，尚无 v0.4.0 产品验收 PASS；F409–411 暂缓，沿用夹具，不发布或部署。
+
 **2026-12-07 — v0.3.0-beta.1 已公开发布（Owner 明确批准预览支持边界及发布，未授权生产切换）。**
 
 - [Release v0.3.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.3.0-beta.1) ID 471844153，北京时间 2026-12-07 13:18:36（UTC 2026-12-07T05:18:36Z），draft=false/prerelease=true；实际 tag 指向 e352988758d0e3ebbe6057c069396b479f445f88，与手动候选 CI47752058662 完全一致。#282 现场验收记录已合并5666aade9c48c09ff42608d651ca601304f8af84（PR CI47754812607、main CI47755026962 成功）。
