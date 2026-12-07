@@ -149,19 +149,30 @@ func (s *Store) PreviewMusicBrainzBoundTracks(ctx context.Context, releaseID, bi
 		return out, err
 	}
 	defer tx.Rollback()
+	out, err = readMusicBrainzBoundTrackPreview(ctx, tx, releaseID, bindingID, source)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func readMusicBrainzBoundTrackPreview(ctx context.Context, tx *sql.Tx, releaseID, bindingID int64, source musicbrainz.SourceResult[musicbrainz.Release]) (MusicBrainzBindingPreview, error) {
+	var out MusicBrainzBindingPreview
+	if releaseID <= 0 || bindingID <= 0 || !source.Value.ValidCore() || source.Value.StructureState() != "returned_positions_complete" {
+		return out, ErrInvalidReleaseData
+	}
+	if _, err := time.Parse(time.RFC3339Nano, source.FetchedAt); err != nil {
+		return out, ErrInvalidReleaseData
+	}
 	var active bool
-	err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM external_confirmation c JOIN external_identity i ON i.request_key=c.request_key WHERE c.id=? AND c.namespace='musicbrainz' AND c.operation='bind' AND c.release_id=? AND c.external_release_id=? AND i.object_type='release' AND i.release_id=c.release_id AND i.external_id=c.external_release_id AND i.ended_at IS NULL)", bindingID, releaseID, source.Value.ID).Scan(&active)
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM external_confirmation c JOIN external_identity i ON i.request_key=c.request_key WHERE c.id=? AND c.namespace='musicbrainz' AND c.operation='bind' AND c.release_id=? AND c.external_release_id=? AND i.object_type='release' AND i.release_id=c.release_id AND i.external_id=c.external_release_id AND i.ended_at IS NULL)", bindingID, releaseID, source.Value.ID).Scan(&active)
 	if err != nil {
 		return out, err
 	}
 	if !active {
 		return out, ErrReleaseConflict
 	}
-	out, err = readMusicBrainzBindingEvidence(ctx, tx, releaseID, source, bindingID)
-	if err != nil {
-		return MusicBrainzBindingPreview{}, err
-	}
-	return out, tx.Commit()
+	return readMusicBrainzBindingEvidence(ctx, tx, releaseID, source, bindingID)
 }
 
 func (s *Store) ConfirmMusicBrainzBinding(ctx context.Context, releaseID int64, input ReviewedMusicBrainzBinding, source *musicbrainz.SourceResult[musicbrainz.Release]) (MusicBrainzBindingReceipt, error) {
