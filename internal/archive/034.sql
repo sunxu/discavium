@@ -343,19 +343,33 @@ BEGIN
     UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1;
 END;
 
+-- 导入身份仍按原有全局保护；精确发行绑定仅影响相关发行。
 CREATE TRIGGER virtual_projection_external_identity_insert AFTER INSERT ON external_identity
 BEGIN
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1;
+    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND NEW.operation<>'bind';
+    INSERT INTO virtual_projection_release(release_id,generation)
+        SELECT NEW.release_id,1 WHERE NEW.operation='bind'
+        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
 END;
 
 CREATE TRIGGER virtual_projection_external_identity_update AFTER UPDATE ON external_identity
 BEGIN
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1;
+    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND OLD.operation<>'bind';
+    INSERT INTO virtual_projection_release(release_id,generation)
+        SELECT OLD.release_id,1 WHERE OLD.operation='bind'
+        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
+    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND NEW.operation<>'bind';
+    INSERT INTO virtual_projection_release(release_id,generation)
+        SELECT NEW.release_id,1 WHERE NEW.operation='bind'
+        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
 END;
 
 CREATE TRIGGER virtual_projection_external_identity_delete AFTER DELETE ON external_identity
 BEGIN
-    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1;
+    UPDATE virtual_projection_epoch SET generation=generation+1 WHERE singleton=1 AND OLD.operation<>'bind';
+    INSERT INTO virtual_projection_release(release_id,generation)
+        SELECT OLD.release_id,1 WHERE OLD.operation='bind'
+        ON CONFLICT(release_id) DO UPDATE SET generation=generation+1;
 END;
 
 CREATE TRIGGER virtual_projection_cue_confirmation_insert AFTER INSERT ON cue_confirmation

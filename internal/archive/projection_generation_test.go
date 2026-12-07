@@ -26,10 +26,10 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 		t.Fatal("连接未启用REPLACE删除触发器")
 	}
 	tables := map[string]string{}
-	for _, name := range strings.Fields("storage_location original_file content_version file_location scan_run location_binding archive archive_member file_verification file_move storage_rebind artist release_group recording archive_release_link audio_asset track_asset_link track_recording_link cover_image archive_collection_change archive_creation local_match_confirmation musicbrainz_created_identity cue_confirmation cue_confirmation_track") {
+	for _, name := range strings.Fields("storage_location original_file content_version file_location scan_run location_binding archive archive_member file_verification file_move storage_rebind artist release_group recording archive_release_link audio_asset track_asset_link track_recording_link cover_image archive_collection_change archive_creation local_match_confirmation external_identity cue_confirmation cue_confirmation_track") {
 		tables[name] = "global"
 	}
-	for _, name := range strings.Fields("release disc release_track release_group_change release_artist_credit track_artist_credit metadata_change metadata_mode_change cover_change metadata_batch metadata_batch_item metadata_batch_parent tag_import tag_import_source musicbrainz_import musicbrainz_field_adoption musicbrainz_release_binding metadata_release_batch_member") {
+	for _, name := range strings.Fields("release disc release_track release_group_change release_artist_credit track_artist_credit metadata_change metadata_mode_change cover_change metadata_batch metadata_batch_item metadata_batch_parent tag_import tag_import_source external_confirmation metadata_release_batch_member") {
 		tables[name] = "release"
 	}
 	for _, name := range strings.Fields("schema_migrations virtual_track_attribute virtual_mount_reservation metadata_release_batch virtual_projection_epoch virtual_projection_release virtual_projection_manifest virtual_projection_record") {
