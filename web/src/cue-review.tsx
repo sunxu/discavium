@@ -307,7 +307,8 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
       </details>}
       {release && <Paged<Disc> key={release.id} path={"/releases/" + release.id + "/discs"} id={v => v.id} headers={["碟片","编号","选择"]} cells={v => [v.id,v.number ?? v.raw_number ?? "未知",<Button variant="outline" disabled={busy} onClick={() => {setDisc(v);invalidate();}}>选择 CUE 目标碟 #{v.id}</Button>]}/>}
       {release && <Button variant="outline" disabled={busy} onClick={() => {setRelease(undefined);setDisc(undefined);invalidate();}}>取消 CUE 目标选择</Button>}
-      <p>目标：{release ? release.title + " (#" + release.id + ")" : "未选发行版"}；{disc ? "碟 #" + disc.id : "未选碟"}。</p>
+      <p>目标：{release ? release.title : "未选发行版"}；{disc ? "碟号 " + (disc.number ?? disc.raw_number ?? "未知") : "未选碟"}。</p>
+      {release && <details><summary className="cursor-pointer text-sm">目标技术标识</summary><p>发行版 ID：{release.id}；碟片 ID：{disc?.id ?? "未选"}。</p></details>}
       <div className="flex flex-wrap gap-3">
         <Field label="CUE 编码"><select aria-label="CUE 编码" className="rounded-md border border-border p-2" value={encoding} disabled={busy} onChange={e => {setEncoding(e.target.value);setInspection(undefined);invalidate();}}><option value="">自动（歧义时明确选择）</option>{encodings.map(e => <option key={e}>{e}</option>)}</select></Field>
         <Field label="CUE 间隙策略"><select aria-label="CUE 间隙策略" className="rounded-md border border-border p-2" value={mode} disabled={busy} onChange={e => {setMode(Number(e.target.value));invalidate();}}><option value={0}>追加到前一轨（默认）</option><option value={1}>附加到后一轨</option><option value={2}>排除间隙</option></select></Field>
