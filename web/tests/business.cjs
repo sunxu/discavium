@@ -1884,6 +1884,7 @@ async function run() {
   await retained.getByRole("columnheader",{name:"External candidate · 碟 1",exact:true}).waitFor();
   await retained.getByRole("columnheader",{name:"Second edition · 碟 1",exact:true}).waitFor();
   await retained.getByText("Different title · 1",{exact:true}).waitFor();
+  await retained.getByText("0:00.055 (55 ms)",{exact:true}).first().waitFor();
   assert.equal(compareRequests,2);
   await button(cueMB,"禁用并清除临时缓存").click();await cueMB.getByText(/当前：已禁用/).waitFor();
   assert.equal(await retained.count(),0);
