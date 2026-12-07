@@ -16,9 +16,16 @@ type CUEPerformerCandidate struct {
 	Lines       []int  `json:"lines"`
 }
 
+// Key 仅在本次确认内有效。只有显式选择同一草案键才共用新身份。
+type CUEArtistDraft struct {
+	Key  int    `json:"key"`
+	Name string `json:"name"`
+}
+
 type CUEPerformerSelection struct {
 	CUEPerformerCandidate
-	ArtistID int64 `json:"artist_id"`
+	ArtistID  int64           `json:"artist_id"`
+	NewArtist *CUEArtistDraft `json:"new_artist,omitempty"`
 }
 
 type CUEPerformerAdoption struct {
@@ -64,11 +71,14 @@ func cuePerformerCandidates(p CUERegistrationProposal) []CUEPerformerCandidate {
 }
 
 // 仅为本次新建发行或补齐的新轨登记一个完整原始署名。
-// 不分割人名、不猜测角色/连接语、不修改既有对象、不按名称创建或合并 Artist。
+// 不分割人名、不猜测角色/连接语、不修改既有对象、不按名称合并 Artist。
 func applyCUEPerformerSelections(ctx context.Context, tx *sql.Tx, p CUERegistrationProposal, selections []CUEPerformerSelection, out *CUERegistrationResult, mappings []CUETrackMapping) error {
 	seen := map[int]bool{}
+	drafts := map[int]Artist{}
 	for _, v := range selections {
-		if v.ArtistID <= 0 || seen[v.TrackNumber] || len(v.Lines) == 0 {
+		if seen[v.TrackNumber] || len(v.Lines) == 0 ||
+			(v.NewArtist == nil && v.ArtistID <= 0) ||
+			(v.NewArtist != nil && (v.ArtistID != 0 || v.NewArtist.Key < 1 || v.NewArtist.Key > 100 || !validReleaseText(v.NewArtist.Name))) {
 			return ErrInvalidReleaseData
 		}
 		seen[v.TrackNumber] = true
@@ -98,6 +108,22 @@ func applyCUEPerformerSelections(ctx context.Context, tx *sql.Tx, p CUERegistrat
 		}
 		if id <= 0 {
 			return ErrReleaseConflict
+		}
+		if v.NewArtist != nil {
+			draft := *v.NewArtist
+			artist, ok := drafts[draft.Key]
+			if ok && artist.Name != draft.Name {
+				return ErrReleaseConflict
+			}
+			if !ok {
+				var err error
+				artist, err = createArtist(ctx, tx, Artist{Name: draft.Name})
+				if err != nil {
+					return err
+				}
+				drafts[draft.Key] = artist
+			}
+			v.ArtistID = artist.ID
 		}
 		credits := []ArtistCredit{{ArtistID: v.ArtistID, CreditedName: v.Value}}
 		if err := validateBatchArtists(ctx, tx, credits); err != nil {
