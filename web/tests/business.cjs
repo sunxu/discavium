@@ -1765,7 +1765,7 @@ async function run() {
   const cueMBID="11111111-1111-4111-8111-111111111111";
   await cp.route("**/api/musicbrainz/search",async route=>{
     cueMBRequests++;
-    assert.deepEqual(route.request().postDataJSON(),{title:"é",artist:"",catalog:"",barcode:"",offset:0});
+    assert.deepEqual(route.request().postDataJSON(),{title:"é",artist:"Raw album artist",catalog:"",barcode:"",offset:0});
     await route.fulfill({json:{value:{count:1,offset:0,releases:[{id:cueMBID,title:"External candidate"}]},fetched_at:"2026-01-01T00:00:00Z",cached:false}});
   });
   await cp.route("**/api/musicbrainz/lookup",async route=>{
