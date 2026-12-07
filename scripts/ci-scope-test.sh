@@ -23,7 +23,7 @@ count=0
 check() {
   local label="$1" event="$2" head="$3" full="$4" native="$5" reason="$6" before="${7:-$base}" out
   : > "$work/outputs"
-  out="$(EVENT="$event" PR_BASE="$before" PR_HEAD="$head" PUSH_BEFORE="$before" PUSH_AFTER="$head" GITHUB_OUTPUT="$work/outputs" bash "$work/classify.sh")"
+  out="$(EVENT="$event" PR_BASE="$before" PR_HEAD="$head" TESTED_SHA="$head" PUSH_BEFORE="$before" PUSH_AFTER="$head" GITHUB_OUTPUT="$work/outputs" bash "$work/classify.sh")"
   grep -Fx "full=$full" "$work/outputs"
   grep -Fx "full_native=$native" "$work/outputs"
   grep -Fx "CI_SCOPE full=$full full_native=$native reason=$reason" <<< "$out"
