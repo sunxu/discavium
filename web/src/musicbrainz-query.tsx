@@ -10,6 +10,9 @@ type Credit = { name: string | null; joinphrase: string | null; artist: { id: st
 type Track = { id: string; position: number | null; number: string | null; title: string | null; length: number | null; recording: { id: string; title: string; length: number | null } | null };
 type Medium = { position: number | null; format: string | null; "track-count": number | null; "track-offset": number | null; tracks: Track[] | null };
 type Release = { id: string; title: string; date: string | null; country: string | null; barcode: string | null; disambiguation: string | null; status: string | null; "artist-credit": Credit[] | null; "release-group": { id: string; title: string } | null; "label-info": { "catalog-number": string | null; label: { id: string; name: string } | null }[] | null; media: Medium[] | null };
+type CUEComparisonPreview = {request: unknown; token: string};
+type CUEComparison = {release:{namespace:string;object_type:string;external_id:string}; medium_position:number; preview_token:string; fetched_at:string; structure_state:string; rows:{cue_number?:number;external_row?:number;raw_position?:string;cue_title?:string;external_title?:string;samples?:number;rate?:number;external_duration_ms?:number;position_state:string;title_state:string;duration_state:string}[]};
+const comparisonState: Record<string,string> = {positions_equal:"返回位置一致",partial_or_unknown:"部分或未知",position_equal:"位置一致",position_absent:"外部位置缺失",cue_position_absent:"CUE 位置缺失",ambiguous:"歧义",unknown:"未知",equal:"一致",different:"不同",not_compared:"未比较",equal_at_reported_precision:"报告精度内相等",within_source_precision:"在来源精度范围内"};
 type SearchResult = { count: number; offset: number; releases: (Release & { score?: number })[] };
 type SourceResult<T> = { value: T; fetched_at: string; cached: boolean };
 type Query = { title: string; artist: string; catalog: string; barcode: string; offset: number };
@@ -52,7 +55,7 @@ function credits(r: Release) {
   return r["artist-credit"]?.map(v => (v.name ?? v.artist.name) + (v.joinphrase ?? "")).join("") || "未知";
 }
 
-export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding, cueContext }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void; cueContext?: { title: string; artist: string } }) {
+export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding, cueContext }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void; cueContext?: { title: string; artist: string; preview?: CUEComparisonPreview } }) {
   const status = useLoad<SourceStatus>("/musicbrainz/status");
   const [contact, setContact] = useState("");
   const [query, setQuery] = useState<Query>({ title: "", artist: "", catalog: "", barcode: "", offset: 0 });
@@ -153,6 +156,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       <Table headers={["字段", "来源值"]} rows={[["发行 MBID", detail.value.id], ["发行组", detail.value["release-group"] ? detail.value["release-group"].title + " / " + detail.value["release-group"].id : "未知"], ["艺术家", credits(detail.value)], ["日期/地区", (detail.value.date ?? "未知") + " / " + (detail.value.country ?? "未知")], ["条码", detail.value.barcode ?? "未知"], ["厂牌/目录号", detail.value["label-info"]?.map(v => (v.label?.name ?? "未知") + " / " + (v["catalog-number"] ?? "未知")).join("；") || "未知"]]} />
       <p className="text-sm">仅展示返回的结构，缺失或部分数据不证明缺轨、完整性或本地持有。</p>
       {(detail.value.media ?? []).map((m, i) => <div key={i}><h4 className="font-medium">碟 {m.position ?? "未知"} · {m.format ?? "未知"} · 返回 {(m.tracks ?? []).length} / {m["track-count"] ?? "未知"}</h4><Table headers={["位置/原始轨号", "标题", "时长(ms)", "Track MBID", "Recording MBID"]} rows={(m.tracks ?? []).map(t => [(t.position ?? "未知") + " / " + (t.number ?? "未知"), t.title ?? "未知", t.length ?? "未知", t.id, t.recording?.id ?? "未知"])} /></div>)}
+      {cueContext?.preview && <CUETrackComparison key={cueContext.preview.token + ":" + detail.value.id + ":" + detail.fetched_at} plan={cueContext.preview} detail={detail} disabled={busy || !!pending}/>}
       {!cueContext && selectedReleaseID !== null && <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => selectBinding(detail.value.id)}>将此 MBID 送入本地发行 #{selectedReleaseID} 身份审核</Button>}
       {!cueContext && <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setPreview(undefined); void perform<ImportPreview>("import-preview", { id: detail.value.id }, v => { if (v.source.id !== detail.value.id) { setError("来源预览不匹配"); return; } setPreview(v); }); }}>预览新发行资料导入</Button>}
       {!cueContext && preview && <div className="space-y-2 border border-border p-3">
@@ -167,4 +171,29 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       </div>}
     </div>}
   </Card>;
+}
+
+function CUETrackComparison({plan, detail, disabled}: {plan:CUEComparisonPreview; detail:SourceResult<Release>; disabled:boolean}) {
+  const [medium, setMedium] = useState("");
+  const [result,setResult] = useState<CUEComparison>();
+  const [error,setError] = useState("");
+  const [busy,setBusy] = useState(false);
+  const controller=useRef<AbortController|null>(null);
+  useEffect(()=>()=>controller.current?.abort(),[]);
+  const media = (detail.value.media ?? []).filter(m => m.position !== null && Number.isSafeInteger(m.position) && m.position > 0 && (detail.value.media ?? []).filter(v=>v.position===m.position).length===1);
+  async function compare() {
+    if (disabled || controller.current || !media.some(m=>m.position===Number(medium))) return;
+    const c=new AbortController();controller.current=c;setBusy(true);setError("");setResult(undefined);
+    try {
+      const out=await api<CUEComparison>("/musicbrainz/cue-track-comparison","POST",{preview:plan.request,token:plan.token,release_mbid:detail.value.id,medium_position:Number(medium)},c.signal);
+      if (out.preview_token!==plan.token || out.release.external_id!==detail.value.id || out.release.namespace!=="musicbrainz" || out.release.object_type!=="release" || out.medium_position!==Number(medium) || out.fetched_at!==detail.fetched_at) throw new Error("比较证据已变化，请重新明确查询和审核");
+      if (!c.signal.aborted) setResult(out);
+    } catch(e) {if (!c.signal.aborted) setError(String(e));}
+    finally {if (controller.current===c) {controller.current=null;setBusy(false);}}
+  }
+  return <div className="space-y-2 border rounded-md p-2"><h4 className="font-medium">CUE 与外部碟轨证据</h4><p>仅比较固定采样与已缓存的外部资料；不联网、不建立身份或关联。时长近似不代表录音相同。</p>
+    <Field label="比较外部碟"><select aria-label="比较外部碟" value={medium} disabled={busy || disabled} onChange={e=>{setMedium(e.target.value);setResult(undefined);setError("");}}><option value="">明确选择碟</option>{media.map(m=><option key={m.position} value={m.position!}>碟 {m.position}</option>)}</select></Field>
+    <Button disabled={disabled || busy || !medium} onClick={()=>void compare()}>比较 CUE 与所选外部碟</Button>{busy && <Button variant="outline" onClick={()=>controller.current?.abort()}>取消碟轨比较</Button>}<Status error={error} loading={busy}/>
+    {result && <div role="status"><p>{comparisonState[result.structure_state] ?? result.structure_state}；不证明发行身份或收藏完整性。</p><Table headers={["CUE 轨","外部原始位置","标题（原始 / 外部）","本地采样 / 外部时长","位置","标题","时长"]} rows={result.rows.map(v=>[v.cue_number ?? "未知",v.raw_position || (v.external_row ? "返回行 "+v.external_row : "未知"),(v.cue_title || "未知")+" / "+(v.external_title || "未知"),(v.samples && v.rate ? v.samples+" / "+v.rate+" Hz" : "未知")+" / "+(v.external_duration_ms===undefined ? "未知" : v.external_duration_ms+" ms"),comparisonState[v.position_state] ?? v.position_state,comparisonState[v.title_state] ?? v.title_state,comparisonState[v.duration_state] ?? v.duration_state])}/></div>}
+  </div>;
 }

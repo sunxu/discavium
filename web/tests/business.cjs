@@ -1804,6 +1804,34 @@ async function run() {
     await row.getByText(evidence,{exact:true}).waitFor();
   }
   console.log("V050_CUE_DURATION_DISPLAY_PASS readable=true samples_preserved=true no_mapping_write=true");
+  // 浏览器使用模拟外部源响应；真实缓存/固定预览令牌由 Go HTTP 测试独立验证。
+  await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
+  await cueMB.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
+  cp.once("dialog",d=>d.accept());await button(cueMB,"明确启用本次会话").click();
+  await cueMB.getByText(/当前：已启用/).waitFor();
+  await cp.route("**/api/musicbrainz/search",route=>route.fulfill({json:{value:{count:1,offset:0,releases:[{id:cueMBID,title:"External candidate"}]},fetched_at:"2026-01-01T00:00:00Z",cached:false}}));
+  await cp.route("**/api/musicbrainz/lookup",route=>route.fulfill({json:{value:{id:cueMBID,title:"External candidate",media:[{position:1,"track-count":2,tracks:[]}]},fetched_at:"2026-01-01T00:00:00Z",cached:true}}));
+  let compareRequests=0;
+  await cp.route("**/api/musicbrainz/cue-track-comparison",route=>{
+    compareRequests++;
+    const v=route.request().postDataJSON();
+    assert.equal(v.release_mbid,cueMBID);assert.equal(v.medium_position,1);
+    assert.match(v.token,/^[0-9a-f]{64}$/);assert.ok(Number.isSafeInteger(v.preview.archive_id)&&v.preview.archive_id>0);
+    assert.deepEqual(Object.keys(v).sort(),["medium_position","preview","release_mbid","token"]);
+    return route.fulfill({json:{release:{namespace:"musicbrainz",object_type:"release",external_id:cueMBID},medium_position:1,preview_token:v.token,fetched_at:"2026-01-01T00:00:00Z",structure_state:"partial_or_unknown",rows:[{cue_number:1,samples:1764,rate:44100,position_state:"unknown",title_state:"unknown",duration_state:"unknown"}]}});
+  });
+  await button(cueMB,"填入 CUE 外部查询条件（不发送）").click();
+  await button(cueMB,"搜索 MusicBrainz").click();await button(cueMB,"查看外部详情 "+cueMBID).click();
+  await cueMB.getByLabel("比较外部碟").waitFor();
+  assert.equal(await button(cueMB,"比较 CUE 与所选外部碟").isEnabled(),false);assert.equal(compareRequests,0);
+  await cueMB.getByLabel("比较外部碟").selectOption("1");
+  await button(cueMB,"比较 CUE 与所选外部碟").click();
+  await cueMB.getByText(/部分或未知；不证明发行身份/).waitFor();
+  assert.equal(compareRequests,1);
+  await button(cueMB,"禁用并清除临时缓存").click();await cueMB.getByText(/当前：已禁用/).waitFor();
+  await cp.unroute("**/api/musicbrainz/search");await cp.unroute("**/api/musicbrainz/lookup");await cp.unroute("**/api/musicbrainz/cue-track-comparison");
+  await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
+  console.log("V050_CUE_EXTERNAL_COMPARISON_BROWSER_PASS explicit_medium=true preview_bound=true no_write=true mocked_source=true");
   assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
   assert.deepEqual(cueSnapshot(),cueBefore);
   console.log("V040_CUE_INSPECT_BROWSER_PASS independent=true ambiguous=true raw_metadata=true explicit_source=true targetless_preview=true no_write=true");
