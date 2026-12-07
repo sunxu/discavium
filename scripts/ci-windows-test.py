@@ -210,8 +210,9 @@ def selftest():
 
 
 def main(role):
-    balanced = role in ("archive-core", "native-balanced")
-    role = {"archive-core": "archive", "native-balanced": "native"}.get(role, role)
+    moved_only = role == "archive-moved"
+    balanced = role in ("archive-core", "native-balanced", "archive-moved")
+    role = {"archive-core": "archive", "native-balanced": "native", "archive-moved": "archive"}.get(role, role)
     require(os.environ.get("CI_FULL_NATIVE") == "true", "Windows requires full native coverage")
     sha, tree = command("git", "rev-parse", "HEAD"), command("git", "rev-parse", "HEAD^{tree}")
     require(sha == os.environ["GITHUB_SHA"] == os.environ["CI_TESTED_SHA"], "wrong checkout")
@@ -226,22 +227,26 @@ def main(role):
     common = os.environ["CI_COMMON_TESTS"].split()
     require(len(common) == len(set(common)) == 15, "invalid common test list")
     required = set()
-    if ARCHIVE in chosen:
+    if ARCHIVE in chosen and not moved_only:
         required |= {(ARCHIVE, t) for t in ARCHIVE_REQUIRED | set(common)}
     if FLAC in chosen:
         required |= {(FLAC, t) for t in FLAC_REQUIRED}
     if balanced:
         names = list_archive()
         core, moved = archive_partition(names, ARCHIVE_MOVED, set(common) | {t.split("/")[0] for t in ARCHIVE_REQUIRED})
-        print("CI_WINDOWS_ARCHIVE_PARTITION " + json.dumps({"role": role, "checkout": sha, "tree": tree, "run": os.environ["GITHUB_RUN_ID"], "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "all": sorted(names), "core": core, "moved": moved}, sort_keys=True), flush=True)
+        print("CI_WINDOWS_ARCHIVE_PARTITION " + json.dumps({"role": "archive-moved" if moved_only else role, "checkout": sha, "tree": tree, "run": os.environ["GITHUB_RUN_ID"], "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "all": sorted(names), "core": core, "moved": moved}, sort_keys=True), flush=True)
     print("CI_WINDOWS_SPLIT_PLAN " + json.dumps({
-        "role": role, "checkout": sha, "tree": tree, "run": os.environ["GITHUB_RUN_ID"],
+        "role": "archive-moved" if moved_only else role, "checkout": sha, "tree": tree, "run": os.environ["GITHUB_RUN_ID"],
         "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "event": os.environ["GITHUB_EVENT_NAME"],
         "repo": os.environ["GITHUB_REPOSITORY"], "workflow": command("git", "rev-parse", "HEAD:.github/workflows/ci.yml"),
         "go": env, "module_lock": [command("git", "rev-parse", "HEAD:" + p) for p in ("go.mod", "go.sum")],
         "package_sha256": digest, "all": sorted(packages), "selected": chosen,
     }, sort_keys=True), flush=True)
-    if balanced and role == "archive":
+    if moved_only:
+        results = run_tests(packages, chosen, required, moved)
+        assert_top_level(results, moved)
+        print(f"CI_WINDOWS_ARCHIVE_MOVED_PASS top={len(moved)} results={len(results)}")
+    elif balanced and role == "archive":
         results = run_tests(packages, chosen, required, core)
         assert_top_level(results, core)
     else:
@@ -252,9 +257,10 @@ def main(role):
         require(not set(results) & set(extra), "duplicate test result")
         results.update(extra)
         print(f"CI_WINDOWS_ARCHIVE_MOVED_PASS top={len(moved)} results={len(extra)}")
-    if ARCHIVE in chosen:
+    if ARCHIVE in chosen and not moved_only:
         print("CI_NATIVE_COMMON_LOGIC_PASS count=15")
-    print(f"CI_WINDOWS_{role.upper()}_TEST_PASS packages={len(chosen)} tests={len(results)} skips={sum(v == 'skip' for v in results.values())} required={len(required)}")
+    marker = "ARCHIVE_MOVED" if moved_only else role.upper()
+    print(f"CI_WINDOWS_{marker}_TEST_PASS packages={len(chosen)} tests={len(results)} skips={sum(v == 'skip' for v in results.values())} required={len(required)}")
 
 
 def run_tests(packages, chosen, required, names=None):
