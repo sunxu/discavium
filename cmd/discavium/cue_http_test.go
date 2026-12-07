@@ -95,6 +95,23 @@ func TestCUEHTTP(t *testing.T) {
 	}
 	prefix := fmt.Sprintf("/api/archives/%d", g.ID)
 	preview, confirm := prefix+"/cue-preview", prefix+"/cue-confirm"
+	inspect := prefix + "/cue-inspect"
+	inspection := archive.CUEInspectionRequest{ArchiveID: g.ID, CUE: req.CUE}
+	request(inspect, encode(inspection), "", "", 403)
+	request(inspect, encode(inspection), "1", "http://evil.test", 403)
+	request(inspect, "null", "1", "", 400)
+	request(inspect, `{"path":"/etc/passwd"}`, "1", "", 400)
+	request(inspect, encode(inspection), "1", "", 409)
+	inspection.Encoding = cue.EncodingUTF8
+	request(inspect, encode(inspection), "1", "", 422)
+	inspection.Encoding = cue.EncodingWindows1252
+	var doc archive.CUEInspection
+	must(json.Unmarshal(request(inspect, encode(inspection), "1", "", 200), &doc))
+	if len(doc.Document.Tracks) != 2 || len(doc.Files) != 1 || doc.Files[0].State != "exact" || len(doc.Files[0].Candidates) != 1 || doc.Files[0].Candidates[0].Binding != req.Audio || len(doc.CUESHA256) != 64 {
+		t.Fatal("独立资料检查无效", doc)
+	}
+	request(fmt.Sprintf("/api/archives/%d/cue-inspect", g.ID+1), encode(inspection), "1", "", 400)
+	t.Log("V040_CUE_INSPECT_HTTP_PASS independent=true explicit_encoding=true ambiguity=true fixed_binding=true same_origin=true")
 	request(preview, encode(req), "", "", 403)
 	request(preview, encode(req), "1", "http://evil.test", 403)
 	request(preview, "null", "1", "", 400)
