@@ -78,7 +78,28 @@ func initialCUEReference(ctx context.Context, tx *sql.Tx, receipt *CUEConfirmati
 			kind == "track" && adopted.TrackNumber <= 0 {
 			continue
 		}
-		initial, err := json.Marshal(adopted.Value)
+		var initialValue any = adopted.Value
+		var rawKey string
+		switch field {
+		case "title":
+			rawKey = "TITLE"
+		case "release_date":
+			rawKey = "REM DATE"
+		case "genres":
+			rawKey = "REM GENRE"
+			if len(adopted.Values) == 0 || len(adopted.Values) != len(adopted.Lines) {
+				return nil, ErrReleaseConflict
+			}
+			initialValue = adopted.Values
+		case "comment":
+			rawKey = "REM COMMENT"
+			if len(adopted.Values) != 1 || adopted.Values[0] != adopted.Value {
+				return nil, ErrReleaseConflict
+			}
+		default:
+			return nil, ErrReleaseConflict
+		}
+		initial, err := json.Marshal(initialValue)
 		if err != nil || !bytes.Equal(value, initial) {
 			return nil, err
 		}
@@ -97,9 +118,13 @@ func initialCUEReference(ctx context.Context, tx *sql.Tx, receipt *CUEConfirmati
 			}
 		}
 		out := &CUEInitialSource{RequestKey: receipt.RequestKey, CUEVersionID: receipt.Preview.Request.CUE.VersionID, CUESHA256: receipt.Preview.CUESHA256, CUEPath: receipt.Preview.CUEPath, TrackNumber: adopted.TrackNumber}
-		for _, line := range adopted.Lines {
+		for i, line := range adopted.Lines {
+			value := adopted.Value
+			if field == "genres" {
+				value = adopted.Values[i]
+			}
 			for _, f := range source {
-				if f.Line == line && f.Value == adopted.Value {
+				if f.Line == line && f.Key == rawKey && f.Value == value {
 					out.Fields = append(out.Fields, f)
 					break
 				}
@@ -113,21 +138,26 @@ func initialCUEReference(ctx context.Context, tx *sql.Tx, receipt *CUEConfirmati
 	return nil, nil
 }
 
-func annotateCUEInitialEffective(ctx context.Context, tx *sql.Tx, out *EffectiveMetadata) error {
-	type target struct {
-		kind string
-		id   int64
-	}
-	cache := map[target]*CUEConfirmationReceipt{}
-	for i := range out.Fields {
-		v := &out.Fields[i]
+type cueInitialOwner struct {
+	kind string
+	id   int64
+}
+
+func annotateCUEInitialFields(ctx context.Context, tx *sql.Tx, fields []EffectiveField, cache map[cueInitialOwner]*CUEConfirmationReceipt, skipParent int64) error {
+	for i := range fields {
+		v := &fields[i]
+		if skipParent > 0 && v.OwnerKind == "release" && v.OwnerID == skipParent {
+			continue
+		}
 		if v.Origin != "registered" && v.Origin != "manual" {
 			continue
 		}
-		if v.OwnerField != "title" && v.OwnerField != "release_date" {
+		switch v.OwnerField {
+		case "title", "release_date", "genres", "comment":
+		default:
 			continue
 		}
-		k := target{v.OwnerKind, v.OwnerID}
+		k := cueInitialOwner{v.OwnerKind, v.OwnerID}
 		receipt, ok := cache[k]
 		if !ok {
 			var err error
@@ -143,6 +173,34 @@ func annotateCUEInitialEffective(ctx context.Context, tx *sql.Tx, out *Effective
 		}
 		if ref != nil {
 			v.Origin, v.CUEInitial = "cue_initial", ref
+		}
+	}
+	return nil
+}
+
+func annotateCUEInitialEffective(ctx context.Context, tx *sql.Tx, out *EffectiveMetadata) error {
+	return annotateCUEInitialFields(ctx, tx, out.Fields, map[cueInitialOwner]*CUEConfirmationReceipt{}, 0)
+}
+
+// 父级预览也保留实际来源；尚未提交的 set 不可借同值伪装成初始登记。
+func annotateCUEParentImpactSupplemental(ctx context.Context, tx *sql.Tx, p *ParentImpactPreview) error {
+	if p.Request.Kind != "release" || (p.Request.Field != "genres" && p.Request.Field != "comment") {
+		return nil
+	}
+	if len(p.Items) == 0 || len(p.Items[0].Before) != 1 || len(p.Items[0].After) != 1 {
+		return ErrReleaseConflict
+	}
+	var skip int64
+	if p.Request.Operation == "set" && !bytes.Equal(p.Items[0].Before[0].Managed, p.Items[0].After[0].Managed) {
+		skip = p.Request.ParentID
+	}
+	cache := map[cueInitialOwner]*CUEConfirmationReceipt{}
+	for i := range p.Items {
+		if err := annotateCUEInitialFields(ctx, tx, p.Items[i].Before, cache, 0); err != nil {
+			return err
+		}
+		if err := annotateCUEInitialFields(ctx, tx, p.Items[i].After, cache, skip); err != nil {
+			return err
 		}
 	}
 	return nil

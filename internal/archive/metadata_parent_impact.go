@@ -392,6 +392,9 @@ func readParentImpactPreview(ctx context.Context, tx *sql.Tx, releaseID int64, i
 		item.Changed = !reflect.DeepEqual(item.Before, item.After) || !reflect.DeepEqual(item.CoverBefore, item.CoverAfter)
 	}
 	out.Items = items
+	if err := annotateCUEParentImpactSupplemental(ctx, tx, &out); err != nil {
+		return out, err
+	}
 	numbers, err := checkParentNumbers(ctx, tx, releaseID, input, &out)
 	if err != nil {
 		return out, err

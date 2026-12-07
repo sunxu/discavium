@@ -2,6 +2,7 @@ package archive
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -89,6 +90,77 @@ func TestCUEInitialREMAdoption(t *testing.T) {
 	assertFields(s, "release", id, want[0].Values, &album)
 	assertFields(s, "track", t1, want[2].Values, &track)
 	assertFields(s, "track", t2, nil, nil)
+	assertSource := func(kind string, target int64, field string, expected []int, inherited bool) {
+		t.Helper()
+		v, err := s.EffectiveMetadata(ctx, kind, target)
+		check(t, err)
+		for _, f := range v.Fields {
+			if f.Field != field {
+				continue
+			}
+			if f.Origin != "cue_initial" || f.CUEInitial == nil || f.Inherited != inherited || f.CUEInitial.RequestKey != in.RequestKey {
+				t.Fatal("来源不符", f)
+			}
+			var lines []int
+			for _, raw := range f.CUEInitial.Fields {
+				lines = append(lines, raw.Line)
+			}
+			if !reflect.DeepEqual(lines, expected) {
+				t.Fatal("原始行不符", lines, expected)
+			}
+			return
+		}
+		t.Fatal("生效字段缺失", field)
+	}
+	assertSource("release", id, "genres", want[0].Lines, false)
+	assertSource("release", id, "comment", want[1].Lines, false)
+	assertSource("track", t1, "genres", want[2].Lines, false)
+	assertSource("track", t1, "comment", want[3].Lines, false)
+	assertSource("track", t2, "genres", want[0].Lines, true)
+	preview, err := s.PreviewParentImpact(ctx, id, ParentImpactRequest{Kind: "release", ParentID: id, Field: "genres", Operation: "set", Value: json.RawMessage(`["Other"]`)})
+	check(t, err)
+	for _, item := range preview.Items {
+		if len(item.Before) == 0 {
+			continue
+		}
+		if len(item.After) != 1 || item.Before[0].CUEInitial == nil {
+			t.Fatal("预览丢失真实来源", item)
+		}
+		if item.Kind == "track" && item.ID == t1 {
+			if item.Changed || item.After[0].CUEInitial == nil {
+				t.Fatal("独立曲目被错误覆盖", item)
+			}
+		} else if !item.Changed || item.After[0].CUEInitial != nil {
+			t.Fatal("未提交的值伪造原始来源", item)
+		}
+	}
+	v, err := s.MetadataFields(ctx, "release", id)
+	check(t, err)
+	v.Genres = []string{"Other"}
+	check(t, s.SetMetadataFields(ctx, "release", id, v))
+	preview, err = s.PreviewParentImpact(ctx, id, ParentImpactRequest{Kind: "release", ParentID: id, Field: "genres", Operation: "set", Value: json.RawMessage(`["Art Pop","Folk"]`)})
+	check(t, err)
+	if preview.Items[0].After[0].CUEInitial != nil {
+		t.Fatal("人工同值预览伪造来源")
+	}
+	v.Genres = want[0].Values
+	check(t, s.SetMetadataFields(ctx, "release", id, v))
+	effective, err := s.EffectiveMetadata(ctx, "release", id)
+	check(t, err)
+	for _, f := range effective.Fields {
+		if f.Field == "genres" && (f.Origin != "manual" || f.CUEInitial != nil) {
+			t.Fatal("人工同值伪造来源", f)
+		}
+	}
+	history, err := s.MetadataChanges(ctx, "release", id, 0, 50)
+	check(t, err)
+	if len(history) != 2 {
+		t.Fatal("修改历史数量不符", history)
+	}
+	check(t, s.RestoreMetadata(ctx, "release", id, MetadataRestoreRequest{HistoryID: history[0].ID, Side: "baseline"}))
+	assertSource("release", id, "genres", want[0].Lines, false)
+	assertSource("track", t2, "genres", want[0].Lines, true)
+	t.Log("V050_CUE_REM_PROVENANCE_PASS inherited=true parent_preview=true manual_same_value=true restore=true")
 	replay, err := s.ConfirmCUE(ctx, in)
 	check(t, err)
 	if !reflect.DeepEqual(out, replay) {
