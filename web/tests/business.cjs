@@ -1654,6 +1654,45 @@ async function run() {
   assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
   assert.deepEqual(cueSnapshot(),cueBefore);
   console.log("V040_CUE_INSPECT_BROWSER_PASS independent=true ambiguous=true raw_metadata=true explicit_source=true targetless_preview=true no_write=true");
+  await button(panel,"审核 CUE 建档草案").click();
+  await panel.getByRole("status").filter({hasText:/新发行版建档草案/}).waitFor();
+  assert.equal(await panel.getByLabel("CUE 新发行标题").inputValue(),"é");
+  assert.equal(await panel.getByLabel("CUE 新增轨 1",{exact:true}).isChecked(),false);
+  assert.equal(await button(panel,"确认 CUE 建档及关联").isEnabled(),false);
+  await panel.getByLabel("CUE 新发行标题").fill("CUE Reviewed New Release");
+  await panel.getByLabel("CUE 新碟编号（可空）").fill("1");
+  for(const n of [1,2]){
+    await panel.getByLabel("CUE 新增轨 " + n,{exact:true}).check();
+    await panel.getByLabel("CUE 新增轨 " + n + " 标题",{exact:true}).fill("New reviewed " + n);
+  }
+  await panel.getByLabel("CUE 归属范围").selectOption("partial");
+  await panel.getByLabel("我已审核新建或补齐资料、采样区间及所选关系。").check();
+  cp.once("dialog",d=>d.dismiss());
+  await button(panel,"确认 CUE 建档及关联").click();
+  assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
+  let newPayload,newReceipt;
+  await cp.route("**/api/archives/*/cue-confirm",async route=>{
+    newPayload=route.request().postDataJSON();
+    const res=await route.fetch();assert.equal(res.status(),200,await res.text());
+    newReceipt=await res.json();await route.abort("failed");
+  },{times:1});
+  cp.once("dialog",d=>d.accept());
+  await button(panel,"确认 CUE 建档及关联").click();
+  await card(cp,"已冻结 CUE 确认请求").getByRole("alert").waitFor();
+  assert.equal(newReceipt.registration.created_release,true);
+  assert.equal(newReceipt.registration.target.release.title,"CUE Reviewed New Release");
+  assert.equal(newReceipt.registration.document.fields[0].value,"é");
+  assert.equal(newReceipt.registration.target.release.catalog_number,null);
+  await cp.reload();await button(cp,"原始档案").click();await button(cp,ca.name).click();
+  const newReplay=cp.waitForRequest(r=>r.url().endsWith("/cue-confirm")&&r.method()==="POST");
+  await button(card(cp,"已冻结 CUE 确认请求"),"重试同一 CUE 请求").click();
+  assert.deepEqual((await newReplay).postDataJSON(),newPayload);
+  await card(cp,"CUE 分轨确认成功").getByRole("status").filter({hasText:/已确认 2 首/}).waitFor();
+  assert.equal((await api("/releases?limit=500")).length,releaseBefore.length+1);
+  assert.equal((await api("/discs/"+newReceipt.registration.target.disc.id+"/tracks")).length,2);
+  assert.deepEqual(cueSnapshot(),cueBefore);
+  console.log("V040_CUE_NEW_REGISTRATION_BROWSER_PASS no_default=true cancel_no_write=true atomic=true raw_separate=true lost_ack_replay=true source_unchanged=true");
+  await button(card(cp,"CUE 分轨确认成功"),"继续审核其他 CUE").click();
   const cr = await cuePost("/releases",{title:"CUE Browser Release"});
   const cd = await cuePost("/discs",{release_id:cr.id,number:1});
   const ct = [];
@@ -1721,6 +1760,43 @@ async function run() {
     assert.deepEqual([links[0].start_frame,links[0].end_frame],i===0?[0,1764]:[1764,4410]);
   }
   assert.deepEqual(cueSnapshot(),cueBefore);
+  // 独立已有部分目标：保留人工曲目，只补齐缺失轨。
+  const pr=await cuePost("/releases",{title:"CUE Partial Reviewed"});
+  const pd=await cuePost("/discs",{release_id:pr.id,number:1});
+  const pt=await cuePost("/release-tracks",{disc_id:pd.id,number:1,title:"Keep manual title"});
+  await button(card(cp,"CUE 分轨确认成功"),"继续审核其他 CUE").click();
+  await button(cp,"原始档案").click();await button(cp,ca.name).click();await openSection(cp,"CUE 整轨分轨");
+  for(const file of cueFiles){
+    await button(panel,"审核 CUE 来源成员 #"+cm.find(v=>v.original_file_id===file.original_file_id).id).click();
+    await button(panel,"选择 CUE 固定来源 #"+file.location_id).click();
+  }
+  await panel.getByLabel("CUE 发行标题条件").fill("CUE Partial Reviewed");
+  await button(panel,"查询 CUE 发行候选").click();
+  await button(panel,"选择 CUE 目标发行版 #"+pr.id).click();
+  await button(panel,"选择 CUE 目标碟 #"+pd.id).click();
+  await panel.getByLabel("CUE 编码",{exact:true}).selectOption("Windows-1252");
+  await button(panel,"审核 CUE 建档草案").click();
+  await panel.getByRole("status").filter({hasText:/已有发行碟补齐草案/}).waitFor();
+  assert.equal(await panel.getByLabel("CUE 新增轨 1",{exact:true}).count(),0);
+  assert.equal(await panel.getByLabel("CUE 新增轨 2",{exact:true}).isChecked(),false);
+  await panel.getByLabel("CUE 轨 1 目标曲目").selectOption(String(pt.id));
+  await panel.getByLabel("CUE 新增轨 2",{exact:true}).check();
+  await panel.getByLabel("CUE 新增轨 2 标题",{exact:true}).fill("Added title");
+  await panel.getByLabel("CUE 归属范围").selectOption("partial");
+  await panel.getByLabel("我已审核新建或补齐资料、采样区间及所选关系。").check();
+  const cuePartialResponse=cp.waitForResponse(r=>r.url().endsWith("/cue-confirm")&&r.request().method()==="POST");
+  cp.once("dialog",d=>d.accept());
+  await button(panel,"确认 CUE 建档及关联").click();
+  const partialRes=await cuePartialResponse;assert.equal(partialRes.status(),200,await partialRes.text());
+  const partialReceipt=await partialRes.json();
+  await card(cp,"CUE 分轨确认成功").getByRole("status").filter({hasText:/已确认 2 首/}).waitFor();
+  assert.equal(partialReceipt.registration.created_release,false);
+  assert.equal(partialReceipt.registration.target.release.id,pr.id);
+  assert.equal(partialReceipt.registration.added_track_ids.length,1);
+  assert.deepEqual((await api("/discs/"+pd.id+"/tracks")).find(v=>v.id===pt.id),pt);
+  assert.equal((await api("/discs/"+pd.id+"/tracks")).length,2);
+  assert.deepEqual(cueSnapshot(),cueBefore);
+  console.log("V040_CUE_PARTIAL_REGISTRATION_BROWSER_PASS existing_preserved=true missing_only=true explicit_mapping=true atomic=true source_unchanged=true");
   {
     // 多 FILE 使用独立根，原单 FILE 浏览器流程及断言不变。
     const multiRoot = path.join(tmp,"cue-multi-album");
