@@ -1,0 +1,150 @@
+package archive
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/sunxu/discavium/internal/cue"
+)
+
+// 用真实 Store、固定 CUE 虚拟句柄和校验批次观察并发正确性。
+// 小型合成文件、缓存及 Runner 不代表独立物理介质或生产前台延迟 SLA。
+func TestVerificationForegroundEvidence(t *testing.T) {
+	ctx := t.Context()
+	s, req, root, _, audio, cueData := cueAuthorizedFixture(t, cue.EncodingUTF8)
+	pressure := bytes.Repeat([]byte("Discavium S3a synthetic verification evidence\n"), (32<<20)/45)
+	pressurePath := filepath.Join(root, "verification-pressure.log")
+	check(t, os.WriteFile(pressurePath, pressure, 0600))
+	_, err := s.Scan(ctx, root, false)
+	check(t, err)
+	files, err := s.List(ctx, 0, 100)
+	check(t, err)
+	targets := []VerificationTarget{{LocationID: req.Audio.LocationID, VersionID: req.Audio.VersionID}}
+	for _, f := range files {
+		if f.Path == "verification-pressure.log" {
+			targets = append(targets, VerificationTarget{LocationID: f.ID, VersionID: f.VersionID})
+		}
+	}
+	if len(targets) != 2 {
+		t.Fatal("未登记合成校验文件", files)
+	}
+	r, err := s.CreateRelease(ctx, Release{Title: "Foreground verification"})
+	check(t, err)
+	d, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID})
+	check(t, err)
+	number, title := int64(1), "Foreground track"
+	tr, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &number, Title: &title})
+	check(t, err)
+	req.TargetDiscID = d.ID
+	p, err := s.PreviewCUE(ctx, req)
+	check(t, err)
+	_, err = s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: "s3a-foreground-verify-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, tr.ID}}})
+	check(t, err)
+	v, err := s.OpenVirtualTrack(ctx, tr.ID)
+	check(t, err)
+	defer v.Close()
+	want, err := io.ReadAll(io.NewSectionReader(v, 0, v.Size()))
+	check(t, err)
+	if len(want) == 0 || v.HeaderSize() >= v.Size() {
+		t.Fatal("无真实虚拟帧输出")
+	}
+	// 同一实际句柄在空闲和批次期间分别执行有界的随机偏移读取。
+	read := func(i int) time.Duration {
+		t.Helper()
+		offset := (i * 37) % len(want)
+		size := min(257, len(want)-offset)
+		got := make([]byte, size)
+		start := time.Now()
+		n, err := v.ReadAt(got, int64(offset))
+		elapsed := time.Since(start)
+		check(t, err)
+		if n != size || !bytes.Equal(got, want[offset:offset+size]) {
+			t.Fatal("前台虚拟字节变化", i, n)
+		}
+		return elapsed
+	}
+	var idleMax time.Duration
+	for i := 0; i < 64; i++ {
+		idleMax = max(idleMax, read(i))
+	}
+	type finished struct {
+		batch VerificationBatch
+		err   error
+		at    time.Time
+	}
+	started := make(chan time.Time, 1)
+	done := make(chan finished, 1)
+	go func() {
+		started <- time.Now()
+		batch, err := s.VerifyBatch(ctx, targets)
+		done <- finished{batch, err, time.Now()}
+	}()
+	start := <-started
+	type observation struct {
+		start, end time.Time
+		elapsed    time.Duration
+	}
+	var observed []observation
+	var result finished
+	complete := false
+	for i := 0; i < 512 && !complete; i++ {
+		select {
+		case result = <-done:
+			complete = true
+		default:
+			at := time.Now()
+			elapsed := read(i)
+			observed = append(observed, observation{at, time.Now(), elapsed})
+		}
+	}
+	if !complete {
+		result = <-done
+	}
+	check(t, result.err)
+	if len(result.batch.Items) != 2 || result.batch.Items[0].State != "baseline" || result.batch.Items[1].State != "baseline" ||
+		result.batch.Items[0].Verification == nil || result.batch.Items[1].Verification == nil ||
+		result.batch.ChargedBytes != int64(len(audio)+len(pressure)+2) {
+		t.Fatal("实际校验证据或预算不符", result.batch)
+	}
+	for i, original := range [][]byte{audio, pressure} {
+		digest := sha256.Sum256(original)
+		if result.batch.Items[i].Verification.Digest != hex.EncodeToString(digest[:]) {
+			t.Fatal("校验摘要不符", i)
+		}
+	}
+	var overlap int
+	var concurrentMax time.Duration
+	for _, v := range observed {
+		if !v.start.Before(start) && !v.end.After(result.at) {
+			overlap++
+			concurrentMax = max(concurrentMax, v.elapsed)
+		}
+	}
+	again, err := io.ReadAll(io.NewSectionReader(v, 0, v.Size()))
+	check(t, err)
+	if !bytes.Equal(again, want) {
+		t.Fatal("校验提交污染旧虚拟句柄")
+	}
+	next, err := s.OpenVirtualTrack(ctx, tr.ID)
+	check(t, err)
+	after, err := io.ReadAll(io.NewSectionReader(next, 0, next.Size()))
+	check(t, err)
+	check(t, next.Close())
+	if !bytes.Equal(after, want) {
+		t.Fatal("校验提交改变新虚拟输出")
+	}
+	for name, original := range map[string][]byte{"A.flac": audio, "A.cue": cueData, "verification-pressure.log": pressure} {
+		got, err := os.ReadFile(filepath.Join(root, name))
+		check(t, err)
+		if !bytes.Equal(got, original) {
+			t.Fatal("原件发生变化", name)
+		}
+	}
+	t.Logf("V050_VERIFY_FOREGROUND_CORRECTNESS_PASS source_unchanged=true old_new_bytes_equal=true batch_bytes=%d observed_reads=%d batch_interval_overlap_reads=%d idle_max_us=%d concurrent_max_us=%d batch_ms=%d physical_io_sla=NOT_RUN", result.batch.ChargedBytes, len(observed), overlap, idleMax.Microseconds(), concurrentMax.Microseconds(), result.at.Sub(start).Milliseconds())
+}
