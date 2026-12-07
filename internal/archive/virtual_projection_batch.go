@@ -133,18 +133,18 @@ func (s *Store) readProjectionHeaderBatch(ctx context.Context, tx *sql.Tx, batch
 		var count, actual sql.NullInt64
 		var current int64
 		if err := rows.Scan(&id, &item.generation.global, &item.generation.release, &count, &current, &actual); err != nil {
-		rows.Close()
-		return nil, err
+			rows.Close()
+			return nil, err
 		}
 		if n >= len(batch) || id != batch[n] {
-		rows.Close()
-		return nil, sql.ErrNoRows
+			rows.Close()
+			return nil, sql.ErrNoRows
 		}
 		n++
 		remaining := MaxVirtualSnapshotTracks - *total
 		if current < 0 || current > int64(remaining) {
-		rows.Close()
-		return nil, ErrInvalidReleaseData
+			rows.Close()
+			return nil, ErrInvalidReleaseData
 		}
 		*total += int(current)
 		item.count = int(current)
