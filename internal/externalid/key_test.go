@@ -10,7 +10,7 @@ func TestKeyValidity(t *testing.T) {
 		}
 	}
 	for _, kind := range []ObjectType{Artist, Master, Release} {
-		if !(Key{Discogs, kind, "123"}).Valid() {
+		if !(Key{Discogs, kind, "123"}).Valid() || !(Key{Discogs, kind, "9223372036854775807"}).Valid() {
 			t.Fatal("合法 Discogs 身份被拒绝", kind)
 		}
 	}
@@ -22,6 +22,8 @@ func TestKeyValidity(t *testing.T) {
 		{Discogs, Release, uuid}, {Discogs, Release, "0"}, {Discogs, Release, "0123"},
 		{Discogs, Release, "+123"}, {Discogs, Release, "-123"}, {Discogs, Release, " 123"},
 		{Discogs, Release, "9223372036854775808"}, {Discogs, Release, "1-01"},
+		{Discogs, Release, "１２３"}, {Discogs, Release, "123\u00a0"},
+		{MusicBrainz, Release, "12345678-1234-1234-1234-123456789abé"},
 	} {
 		if k.Valid() {
 			t.Fatal("无效身份被接受", k)

@@ -55,6 +55,18 @@ function receiptMatches(value: Receipt, payload: Reviewed) {
 }
 const range = (span: Span, paths: string[]) => (span.Source === -1 ? "声明静音" : paths[span.Source] ?? "未知来源") + " [" + span.Start + ", " + span.End + ")";
 
+// 仅展示按实际采样计算的时长；精确采样数与范围仍保留，不参与匹配或确认。
+function sampleDuration(samples: number, rate: number) {
+  const ms = Math.round(samples / rate * 1000);
+  if (!Number.isSafeInteger(ms) || ms < 0 || rate <= 0) return "未知";
+  const seconds = Math.floor(ms / 1000);
+  const fraction = String(ms % 1000).padStart(3, "0");
+  const hh = Math.floor(seconds / 3600);
+  const mm = Math.floor(seconds / 60) % 60;
+  const ss = String(seconds % 60).padStart(2, "0");
+  return (hh > 0 ? hh + ":" + String(mm).padStart(2, "0") : String(mm)) + ":" + ss + "." + fraction;
+}
+
 export function CUEReview({ archiveID, openRelease }: { archiveID: number; openRelease: (id: number) => void }) {
   const [member, setMember] = useState<Member>();
   const [cue, setCUE] = useState<Selected>();
@@ -253,7 +265,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
           <p role="status">拟新增并关联 {chosenDrafts.length} 首；已有曲目映射仍需在下表明确选择。</p>
         </div>}
         <details><summary className="cursor-pointer text-sm">采样技术证据</summary><p className="text-sm break-all">CUE SHA-256：{preview.cue_sha256}</p><Table headers={["音频来源","帧证据 SHA-256"]} rows={[[preview.audio_path,preview.frame_evidence_sha256],...(preview.additional_evidence ?? []).map(v => [v.path,v.frame_evidence_sha256])]}/></details>
-        <Table headers={["轨号","半开采样区间","采样数 / 秒","明确选择目标曲目"]} rows={preview.tracks.map(t => [t.number,t.spans.map(s => range(s,paths)).join("；"),t.samples + " / " + (t.samples/preview.rate).toFixed(3),t.confirmable && preview.target ? <select className="max-w-full rounded-md border border-border p-2" aria-label={"CUE 轨 " + t.number + " 目标曲目"} disabled={busy || !choices(t).length} value={mappings[t.number] || ""} onChange={e => {setMappings(old => ({...old,[t.number]:Number(e.target.value)}));setAck(false);}}><option value="">不关联</option>{choices(t).map(v => <option key={v.track.id} value={v.track.id}>#{v.track.id} · {v.track.title ?? "未知"}</option>)}</select> : !preview.target ? "待选择发行碟" : t.reason ?? "暂不支持确认"])}/>
+        <Table headers={["轨号","半开采样区间","时长 / 采样数 / 秒","明确选择目标曲目"]} rows={preview.tracks.map(t => [t.number,t.spans.map(s => range(s,paths)).join("；"),<div><span>{sampleDuration(t.samples, preview.rate)}</span><div className="text-xs text-muted-foreground">{t.samples} / {(t.samples/preview.rate).toFixed(3)} 秒</div></div>,t.confirmable && preview.target ? <select className="max-w-full rounded-md border border-border p-2" aria-label={"CUE 轨 " + t.number + " 目标曲目"} disabled={busy || !choices(t).length} value={mappings[t.number] || ""} onChange={e => {setMappings(old => ({...old,[t.number]:Number(e.target.value)}));setAck(false);}}><option value="">不关联</option>{choices(t).map(v => <option key={v.track.id} value={v.track.id}>#{v.track.id} · {v.track.title ?? "未知"}</option>)}</select> : !preview.target ? "待选择发行碟" : t.reason ?? "暂不支持确认"])}/>
         <p className="text-sm">隐藏区间：{preview.hidden?.map(s => range(s,paths)).join("；") || "无"}。目标已有关联或轨号不符时不可选择。</p>
         <Field label="CUE 归属范围"><select aria-label="CUE 归属范围" className="rounded-md border border-border p-2" disabled={busy} value={coverage} onChange={e => {setCoverage(e.target.value);setAck(false);}}><option value="">请选择</option><option value="partial">部分</option><option value="unknown">未知</option></select></Field>
         <p role="status">拟确认 {selected.length + chosenDrafts.length} 首（已有目标 {selected.length} 首，新增 {chosenDrafts.length} 首），未选区间不写入。</p>
