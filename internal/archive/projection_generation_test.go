@@ -32,7 +32,7 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 	for _, name := range strings.Fields("release disc release_track release_group_change release_artist_credit track_artist_credit metadata_change metadata_mode_change cover_change metadata_batch metadata_batch_item metadata_batch_parent tag_import tag_import_source external_confirmation metadata_release_batch_member") {
 		tables[name] = "release"
 	}
-	for _, name := range strings.Fields("schema_migrations virtual_track_attribute virtual_mount_reservation metadata_release_batch virtual_projection_epoch virtual_projection_release virtual_projection_manifest virtual_projection_record") {
+	for _, name := range strings.Fields("schema_migrations collection_reference virtual_track_attribute virtual_mount_reservation metadata_release_batch virtual_projection_epoch virtual_projection_release virtual_projection_manifest virtual_projection_record") {
 		tables[name] = "excluded"
 	}
 	rows, err := s.db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
@@ -79,6 +79,11 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 		t.Fatal("真实元数据编辑失效范围错误")
 	}
 	ea = na
+	// 收藏参考仅影响收藏事实，不影响虚拟输出。实际写入必须不改变投影代际。
+	exec("INSERT INTO collection_reference(release_id,request_key,preview_json,confirmed_at) VALUES(?,'projection-neutral-reference','{}','now')", a)
+	if readProjectionTestEpoch(t, s.db, a) != ea || readProjectionTestEpoch(t, s.db, b) != eb || readProjectionTestEpoch(t, s.db, c) != ec {
+		t.Fatal("收藏参考改变虚拟投影代际")
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	check(t, err)
 	_, err = tx.ExecContext(ctx, "UPDATE release_track SET disc_id=? WHERE id=?", db, ta)
