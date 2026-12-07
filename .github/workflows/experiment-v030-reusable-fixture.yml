@@ -1,0 +1,124 @@
+name: V303 reusable capacity fixture proof
+on:
+  push:
+    branches: [experiment/v030-reusable-capacity-fixture]
+permissions:
+  contents: read
+jobs:
+  seed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_CUE_CAPACITY: '1000'
+      DISCAVIUM_HTTP_CAPACITY_WORKSPACE: /mnt/discavium-capacity-fixture
+      DISCAVIUM_FIXTURE_MODE: seed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Create fixed identity test filesystem
+        run: |
+          set -euxo pipefail
+          sudo modprobe loop
+          test ! -e /dev/loop63 || ! sudo losetup /dev/loop63
+          test -b /dev/loop63 || sudo mknod -m 0600 /dev/loop63 b 7 63
+          truncate -s 512M "$RUNNER_TEMP/fixture.img"
+          sudo mkfs.ext4 -q -F -m 0 "$RUNNER_TEMP/fixture.img"
+          sudo losetup /dev/loop63 "$RUNNER_TEMP/fixture.img"
+          sudo mkdir -p "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE"
+          sudo mount /dev/loop63 "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE"
+          test "$(stat -c %d "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE")" = "$((7*256+63))"
+          sudo rmdir "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE/lost+found"
+          sudo chown "$(id -u):$(id -g)" "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE"
+      - name: Create and retain cold business fixture once
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v ./internal/archive -run '^TestCUECompositeCapacity$/^independent$' | tee "$RUNNER_TEMP/seed.log"
+          grep -q 'CUE_HTTP_FIXTURE_PASS tracks=1000 ' "$RUNNER_TEMP/seed.log"
+          sync
+          sudo umount "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE"
+          sudo losetup -d /dev/loop63
+          mkdir "$RUNNER_TEMP/fixture-artifacts"
+          zstd -q -T0 -3 "$RUNNER_TEMP/fixture.img" -o "$RUNNER_TEMP/fixture-artifacts/cold.img.zst"
+          sudo losetup /dev/loop63 "$RUNNER_TEMP/fixture.img"
+          sudo mount /dev/loop63 "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE"
+      - name: Prepare once and retain warm fixture
+        run: |
+          set -euxo pipefail
+          go build -mod=readonly -o "$RUNNER_TEMP/discavium" ./cmd/discavium
+          python3 scripts/experiment-v030-reusable-fixture.py "$RUNNER_TEMP/discavium" "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE" | tee "$RUNNER_TEMP/prepare.log"
+          grep -q 'CAPACITY_FIXTURE_SEED_PASS tracks=1000 ' "$RUNNER_TEMP/prepare.log"
+          grep -q CUE_HTTP_CLEANUP_PASS "$RUNNER_TEMP/prepare.log"
+          sync
+          sudo umount "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE"
+          sudo losetup -d /dev/loop63
+          zstd -q -T0 -3 "$RUNNER_TEMP/fixture.img" -o "$RUNNER_TEMP/fixture-artifacts/warm.img.zst"
+          cd "$RUNNER_TEMP/fixture-artifacts"
+          sha256sum cold.img.zst warm.img.zst > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: discavium-capacity-fixture-mixed-1000-v1
+          path: ${{ runner.temp }}/fixture-artifacts
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+  reuse:
+    needs: seed
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [cold,warm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_HTTP_CAPACITY_WORKSPACE: /mnt/discavium-capacity-fixture
+      DISCAVIUM_FIXTURE_MODE: ${{ matrix.mode }}
+      DISCAVIUM_EXPECT_HTTP_PASS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: discavium-capacity-fixture-mixed-1000-v1
+          path: ${{ runner.temp }}/fixture-artifacts
+      - name: Restore exact filesystem identity on independent Runner
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/fixture-artifacts"
+          sha256sum -c SHA256SUMS
+          zstd -q -d "$DISCAVIUM_FIXTURE_MODE.img.zst" -o "$RUNNER_TEMP/fixture.img"
+          sudo modprobe loop
+          test ! -e /dev/loop63 || ! sudo losetup /dev/loop63
+          test -b /dev/loop63 || sudo mknod -m 0600 /dev/loop63 b 7 63
+          sudo losetup /dev/loop63 "$RUNNER_TEMP/fixture.img"
+          sudo mkdir -p "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE"
+          sudo mount /dev/loop63 "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE"
+          test "$(stat -c %d "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE")" = "$((7*256+63))"
+          test -r "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE/release_ids.json"
+          sudo apt-get update && sudo apt-get install -y fuse3
+      - name: Actual HTTP mount without generating fixture again
+        run: |
+          set -euxo pipefail
+          go build -mod=readonly -o "$RUNNER_TEMP/discavium" ./cmd/discavium
+          python3 scripts/experiment-v030-reusable-fixture.py "$RUNNER_TEMP/discavium" "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE" | tee "$RUNNER_TEMP/reuse.log"
+          grep -q 'CUE_HTTP_SCALE_PASS tracks=1000 ' "$RUNNER_TEMP/reuse.log"
+          grep -q CUE_HTTP_CLEANUP_PASS "$RUNNER_TEMP/reuse.log"
+          if [ "$DISCAVIUM_FIXTURE_MODE" = warm ]; then
+            grep -q 'CAPACITY_FIXTURE_WARM_REUSE_PASS tracks=1000 steps=0 no_projection_writes=true ' "$RUNNER_TEMP/reuse.log"
+          fi
+          sync
+          sudo umount "$DISCAVIUM_HTTP_CAPACITY_WORKSPACE"
+          sudo losetup -d /dev/loop63
