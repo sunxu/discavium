@@ -201,10 +201,14 @@ func (s *Store) virtualCover(ctx context.Context, p virtualTrackPlan) (*flac.Fro
 }
 
 func (s *Store) loadVirtualCover(ctx context.Context, img *CoverImage) (*flac.FrontCover, error) {
+	return loadVirtualCoverFrom(ctx, s.db, img)
+}
+
+func loadVirtualCoverFrom(ctx context.Context, db metadataReader, img *CoverImage) (*flac.FrontCover, error) {
 	if img == nil {
 		return nil, nil
 	}
-	mime, body, err := s.CoverBytes(ctx, img.ID)
+	mime, body, err := readCoverBytes(ctx, db, img.ID)
 	if err != nil {
 		return nil, err
 	}

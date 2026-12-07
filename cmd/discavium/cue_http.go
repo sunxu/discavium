@@ -33,6 +33,28 @@ func registerCUERoutes(mux *http.ServeMux, s *archive.Store) {
 		}
 		writeJSON(w, p)
 	})
+	mux.HandleFunc("POST /api/archives/{id}/cue-registration-preview", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var input *archive.CUEPreviewRequest
+		if !decodeManagementJSON(w, r, &input) {
+			return
+		}
+		if input == nil || input.ArchiveID != id {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		ctx, cancel := mountContext(w, r)
+		defer cancel()
+		p, err := s.PreviewCUERegistration(ctx, *input)
+		if err != nil {
+			cueHTTPError(w, err)
+			return
+		}
+		writeJSON(w, p)
+	})
 	mux.HandleFunc("POST /api/archives/{id}/cue-preview", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {
