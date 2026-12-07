@@ -1,0 +1,15 @@
+name: V303 exact Go formatter diff
+on:
+  push:
+    branches: [experiment/v030-exact-format-diff]
+permissions:
+  contents: read
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+      - run: gofmt -d internal/archive/virtual_projection_batch.go
