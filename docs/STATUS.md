@@ -4,6 +4,11 @@
 
 ## 1. 当前阶段
 
+**2026-12-07 — CI21/VCI14 自然高风险建设包 PASS；CUE 初始 COMMENT/GENRE 明确采用。**
+
+- [#340](https://github.com/sunxu/discavium/pull/340) V050-CUE-INITIAL-METADATA：独立 COMMENT 2f18d9974f4a6c64e2cf9fa14feebe6c3f17bc61、GENRE 06cb046268027e4c662d9e490df3f3078dea56f5 及共同父层审核修正 0bee99146a682616e8937c854c0f406a67aafe20。同一原子建档/来源/恢复契约，未逐切片执行 L2/L3。[PR L3 47860376114](https://github.com/sunxu/discavium/actions/runs/47860376114) 202s/471 runner-s，checkout aa394189af7c72a31155735570a07a40510bdd7a、tree 835ed36feea71719055c6511bd4c2334a1de92d0；保留 commit 合并 d0acfb49d97b59e142df27269d894a61d3e0a551，同 tree，[main L3 47861194249](https://github.com/sunxu/discavium/actions/runs/47861194249) 228s/487 runner-s，均五 Job SUCCESS、attempt1。三平台实际 V050_CUE_COMMENT_PASS / V050_CUE_GENRE_PASS、原生15项/无前端/候选/漏洞扫描、Linux/Windows 实挂及 Common V050_CUE_INITIAL_EXTRA_BROWSER_PASS。显式单值备注冲突拒绝、多值流派保留原始顺序和重复、伪造值/顺序拒绝、局部覆盖/继承、父层审核与恢复、重放、备份及原件不变；不扩大跨发行批量白名单、不新增 Schema。不是 S1 全阶段通过。
+- CI21/VCI14 自然实测 PASS：实际1个正式 PR L3 + 1个 main push L3，共2 Run、430s累计墙钟/958 runner-s，无重试。两切片各自正式 PR 的4次完整 CI 是反事实对照，不宣称实测耗时节省50%。CI22/23 继续 KEEP，#340 双父提交、高风险事务与不同构建提交不可判等价；完整 main L3 实际执行。CI24 按真实运行记账，不重跑凑数。F503 独立候选在等待期间从上一合格基线准备；同一次现场检查原因及真实 HTTP 反例待本包验收，不冒充现场物理设备证据。未发布、部署、重建十万原件或引入旧库兼容。
+
 **2026-12-07 — CI v1.3（CI19–24）策略生效；首个自然聚合包验收通过，等价去重保持关闭。**
 
 - CI19–21/24 规则已由 [#336](https://github.com/sunxu/discavium/pull/336) 落实于 AGENTS §2.2.0；只改 AGENTS.md、scripts/ci-dev.py（Discogs 已实际接入 archive/cmd 消费者后的生产路径 FULL，纯测试保持 NONE，补七项浏览器 marker）。策略正式 [L3 47854344454](https://github.com/sunxu/discavium/actions/runs/47854344454) 216s/481 runner-s、main [47855379376](https://github.com/sunxu/discavium/actions/runs/47855379376) 177s/452 runner-s，均 attempt1、五 Job SUCCESS；PR checkout 67a4cf02414130c2dbe9cf126f96fc61ebcee023、main fe71afbc9009e63559b53d13c73da1e8a236a944 同 tree 7cdc9ca897162febd88eaca4bf220411ea95ff5b，实际 CI_DEV_V13_CONSUMER_GUARD_PASS、三原生、Common、实挂及候选/漏洞门槛通过。未改正式 ci.yml/ci-dev.yml、权限、工具链、取消策略、L4 或现场标准；不重复 CI01–18。
