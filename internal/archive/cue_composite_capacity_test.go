@@ -64,9 +64,13 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 			check(t, os.WriteFile(filepath.Join(root, name), contents, 0600))
 		}
 	}
+	fixtureFilesMS := time.Since(setup).Milliseconds()
+	phase := time.Now()
 	s, err := OpenConfigured(ctx, data, config)
 	check(t, err)
 	defer s.Close()
+	sqliteOpenMS := time.Since(phase).Milliseconds()
+	phase = time.Now()
 	_, err = s.Scan(ctx, root, false)
 	check(t, err)
 	files := map[string]Entry{}
@@ -109,6 +113,8 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 		}
 		requests[i] = CUEPreviewRequest{ArchiveID: g.ID, CUE: bindings[2], Audio: bindings[0], AdditionalAudio: []CUEBinding{bindings[1]}, Mode: cue.AppendGap}
 	}
+	scanMembersMS := time.Since(phase).Milliseconds()
+	phase = time.Now()
 	var releaseIDs []int64
 	compositeTracks := make(map[int64]bool)
 	for i := range count / 2 {
@@ -133,6 +139,7 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 		check(t, err)
 		releaseIDs = append(releaseIDs, r.ID)
 	}
+	registrationMS := time.Since(phase).Milliseconds()
 	setupMS := time.Since(setup).Milliseconds()
 	runtime.GC()
 	var before, after runtime.MemStats
@@ -148,6 +155,7 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 	if cold.Stats().Ready != count || cold.Stats().Recomputed != count || warm.Stats().Reused != count || warm.ID() != cold.ID() {
 		t.Fatal("容量快照不符", cold.Stats(), warm.Stats(), warm.Issues())
 	}
+	phase = time.Now()
 	check(t, warm.Validate(ctx))
 	if count == 32 || os.Getenv("DISCAVIUM_TEST_PROJECTION_STORAGE") == "1" {
 		measureProjectionStorage(t, s, releaseIDs, warm)
@@ -155,6 +163,7 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 	if count == 32 {
 		checkFrozenProjectionRoundtrip(t, s, warm)
 	}
+	projectionEvidenceMS := time.Since(phase).Milliseconds()
 	runtime.GC()
 	runtime.ReadMemStats(&after)
 	runtime.KeepAlive(cold)
@@ -238,6 +247,7 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 	if stats := warm.ResourceStats(); stats.ActiveHandles != 0 || stats.HeaderBytes != 0 || stats.IndexReservedBytes != 0 || warm.resources.activeSources != 0 {
 		t.Fatal("容量资源泄漏", stats)
 	}
+	phase = time.Now()
 	for name, want := range original {
 		got, err := os.ReadFile(filepath.Join(root, name))
 		check(t, err)
@@ -245,11 +255,14 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 			t.Fatal("源文件变化", name)
 		}
 	}
+	originalReadMS := time.Since(phase).Milliseconds()
+	phase = time.Now()
 	if count == 32 {
 		checkProjectedSnapshot(t, s, releaseIDs, warm)
 	}
 	if count == 1000 && independent {
 		checkProjectedChunkRecovery(t, s, releaseIDs, warm)
 	}
+	t.Logf("CI_TEST_COST test=TestCUECompositeCapacity tracks=%d independent=%t fixture_files_ms=%d sqlite_open_ms=%d scan_members_ms=%d registration_ms=%d cold_ms=%d warm_ms=%d projection_evidence_ms=%d open_read_ms=%d original_read_ms=%d projected_check_ms=%d", count, independent, fixtureFilesMS, sqliteOpenMS, scanMembersMS, registrationMS, coldMS, warmMS, projectionEvidenceMS, openMS, originalReadMS, time.Since(phase).Milliseconds())
 	t.Logf("CUE_COMPOSITE_CAPACITY_PASS tracks=%d composite=%d releases=%d physical_sources=%d setup_ms=%d cold_ms=%d warm_ms=%d heap_before=%d heap_two_snapshots=%d peak_virtual_handles=%d peak_physical_sources=%d retained_index_bytes=%d retained_header_bytes=%d open_read_ms=%d bounded=true exhaustion=true cancellation=true released=true originals=true", count, count/2, len(releaseIDs), albums*2, setupMS, coldMS, warmMS, before.HeapAlloc, after.HeapAlloc, stats.ActiveHandles, config.MaxHandles, stats.IndexBytes, stats.HeaderBytes, openMS)
 }

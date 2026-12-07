@@ -26,6 +26,7 @@ type MetadataChange struct {
 	RestoreSide        *string                   `json:"restore_side"`
 	ExternalRequestKey *string                   `json:"external_request_key,omitempty"`
 	MusicBrainzInitial *MusicBrainzInitialSource `json:"musicbrainz_initial,omitempty"`
+	CUEInitial         *CUEInitialSource         `json:"cue_initial,omitempty"`
 }
 
 type metadataScope struct {
@@ -186,6 +187,9 @@ func (s *Store) MetadataChanges(ctx context.Context, kind string, id, after int6
 	if err := annotateMusicBrainzInitialHistory(ctx, tx, kind, id, rows); err != nil {
 		return nil, err
 	}
+	if err := annotateCUEInitialHistory(ctx, tx, kind, id, rows); err != nil {
+		return nil, err
+	}
 	return rows, tx.Commit()
 }
 
@@ -208,6 +212,9 @@ func (s *Store) MetadataCurrentChanges(ctx context.Context, kind string, id int6
 		return nil, err
 	}
 	if err := annotateMusicBrainzInitialHistory(ctx, tx, kind, id, rows); err != nil {
+		return nil, err
+	}
+	if err := annotateCUEInitialHistory(ctx, tx, kind, id, rows); err != nil {
 		return nil, err
 	}
 	return rows, tx.Commit()

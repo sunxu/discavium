@@ -1664,7 +1664,7 @@ async function run() {
   const cueRoot = path.join(tmp, "cue-album");
   fs.mkdirSync(cueRoot);
   fixture("whole", ["ALBUM=CUE Browser Fixture"], 29, undefined, cueRoot);
-  const cueRaw = Buffer.concat([Buffer.from('TITLE "'), Buffer.from([0xe9]), Buffer.from('"\nREM COMMENT Album note one\nREM COMMENT Album note two\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "Raw track one"\nPERFORMER "Raw artist one"\nREM COMMENT Track note one\nREM COMMENT Track note two\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n')]);
+  const cueRaw = Buffer.concat([Buffer.from('TITLE "'), Buffer.from([0xe9]), Buffer.from('"\nREM DATE 2020-04\nREM COMMENT Album note one\nREM COMMENT Album note two\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "Raw track one"\nPERFORMER "Raw artist one"\nREM COMMENT Track note one\nREM COMMENT Track note two\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n')]);
   fs.writeFileSync(path.join(cueRoot, "whole.cue"), cueRaw);
   const cueSnapshot = () => fs.readdirSync(cueRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(cueRoot,name))).digest("hex")]);
   const cueBefore = cueSnapshot();
@@ -1790,11 +1790,17 @@ async function run() {
   assert.equal(await panel.getByLabel("CUE 新发行标题").inputValue(),"é");
   assert.equal(await panel.getByLabel("CUE 新增轨 1",{exact:true}).isChecked(),false);
   assert.equal(await button(panel,"确认 CUE 建档及关联").isEnabled(),false);
+  assert.equal(await panel.getByLabel("采用 CUE 发行标题",{exact:true}).isChecked(),false);
+  assert.equal(await panel.getByLabel("采用 CUE 发行日期",{exact:true}).isChecked(),false);
+  await panel.getByLabel("采用 CUE 发行标题",{exact:true}).check();
   await panel.getByLabel("CUE 新发行标题").fill("CUE Reviewed New Release");
+  assert.equal(await panel.getByLabel("采用 CUE 发行标题",{exact:true}).isChecked(),false);
+  await panel.getByLabel("采用 CUE 发行日期",{exact:true}).check();
+  assert.equal(await panel.getByLabel("CUE 新发行日期（可空）").inputValue(),"2020-04");
   await panel.getByLabel("CUE 新碟编号（可空）").fill("1");
   for(const n of [1,2]){
     await panel.getByLabel("CUE 新增轨 " + n,{exact:true}).check();
-    await panel.getByLabel("CUE 新增轨 " + n + " 标题",{exact:true}).fill("New reviewed " + n);
+      await panel.getByLabel("CUE 新增轨 " + n + " 标题",{exact:true}).fill("New reviewed " + n);
   }
   await panel.getByLabel("CUE 归属范围").selectOption("partial");
   await panel.getByLabel("我已审核新建或补齐资料、采样区间及所选关系。").check();
@@ -1814,6 +1820,9 @@ async function run() {
   assert.equal(newReceipt.registration.target.release.title,"CUE Reviewed New Release");
   assert.equal(newReceipt.registration.document.fields[0].value,"é");
   assert.equal(newReceipt.registration.target.release.catalog_number,null);
+  assert.equal(newReceipt.registration.target.release.release_date,"2020-04");
+  assert.deepEqual(newReceipt.registration.initial_adoptions.map(v=>[v.track_number,v.field,v.value]),[[0,"release_date","2020-04"]]);
+  assert.equal(newPayload.registration.adopted_fields.length,1);
   await cp.reload();await button(cp,"原始档案").click();await button(cp,ca.name).click();
   const newReplay=cp.waitForRequest(r=>r.url().endsWith("/cue-confirm")&&r.method()==="POST");
   await button(card(cp,"已冻结 CUE 确认请求"),"重试同一 CUE 请求").click();
