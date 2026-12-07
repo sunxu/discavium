@@ -45,7 +45,7 @@ type MusicBrainzBindingRecord struct {
 // 已导入身份与活动手工绑定互斥，不借此合并或重写任何实体。
 func checkMusicBrainzBindingAvailable(ctx context.Context, tx *sql.Tx, releaseID int64, mbid string) error {
 	var exists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM musicbrainz_created_identity WHERE object_type='release' AND (release_id=? OR external_id=?)) OR EXISTS(SELECT 1 FROM musicbrainz_release_binding WHERE ended_at IS NULL AND (release_id=? OR external_release_id=?))", releaseID, mbid, releaseID, mbid).Scan(&exists); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM external_identity WHERE namespace='musicbrainz' AND object_type='release' AND ended_at IS NULL AND (release_id=? OR external_id=?))", releaseID, mbid).Scan(&exists); err != nil {
 		return err
 	}
 	if exists {
@@ -98,7 +98,7 @@ func readMusicBrainzBindingPreview(ctx context.Context, tx *sql.Tx, releaseID in
 	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM metadata_change WHERE release_id=?", releaseID).Scan(&revision); err != nil {
 		return MusicBrainzBindingPreview{}, err
 	}
-	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM musicbrainz_release_binding WHERE release_id=? OR external_release_id=?", releaseID, source.Value.ID).Scan(&bindingRevision); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM external_confirmation WHERE namespace='musicbrainz' AND operation='bind' AND (release_id=? OR external_release_id=?)", releaseID, source.Value.ID).Scan(&bindingRevision); err != nil {
 		return MusicBrainzBindingPreview{}, err
 	}
 	raw, err := json.Marshal(struct {
@@ -148,7 +148,7 @@ func (s *Store) ConfirmMusicBrainzBinding(ctx context.Context, releaseID int64, 
 	defer tx.Rollback()
 	var savedID int64
 	var savedHash, savedReceipt string
-	err = tx.QueryRowContext(ctx, "SELECT release_id,request_hash,receipt_json FROM musicbrainz_release_binding WHERE request_key=?", input.RequestKey).Scan(&savedID, &savedHash, &savedReceipt)
+	savedID, savedHash, savedReceipt, err = readExternalConfirmation(ctx, tx, "musicbrainz", "bind", input.RequestKey)
 	if err == nil {
 		if savedID != releaseID || savedHash != hash {
 			return out, ErrReleaseConflict
@@ -172,19 +172,18 @@ func (s *Store) ConfirmMusicBrainzBinding(ctx context.Context, releaseID int64, 
 		return out, ErrReleaseConflict
 	}
 	out = MusicBrainzBindingReceipt{RequestKey: input.RequestKey, Namespace: "musicbrainz", License: "CC0-1.0", ConfirmedAt: associationStamp(), Preview: p}
-	res, err := tx.ExecContext(ctx, "INSERT INTO musicbrainz_release_binding(request_key,request_hash,release_id,external_release_id,receipt_json,confirmed_at) VALUES(?,?,?,?,?,?)", input.RequestKey, hash, releaseID, input.ReleaseMBID, "{}", out.ConfirmedAt)
+	out.ID, err = insertExternalConfirmation(ctx, tx, "musicbrainz", "bind", input.RequestKey, hash, input.ReleaseMBID, releaseID, "{}", out.ConfirmedAt)
 	if err != nil {
 		return MusicBrainzBindingReceipt{}, err
 	}
-	out.ID, err = res.LastInsertId()
-	if err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO external_identity(namespace,object_type,external_id,release_id,request_key,operation) VALUES('musicbrainz','release',?,?,?,'bind')", input.ReleaseMBID, releaseID, input.RequestKey); err != nil {
 		return MusicBrainzBindingReceipt{}, err
 	}
 	raw, err = json.Marshal(out)
 	if err != nil || len(raw) > maxMusicBrainzImportBytes {
 		return MusicBrainzBindingReceipt{}, ErrInvalidReleaseData
 	}
-	res, err = tx.ExecContext(ctx, "UPDATE musicbrainz_release_binding SET receipt_json=? WHERE id=?", string(raw), out.ID)
+	res, err := tx.ExecContext(ctx, "UPDATE external_confirmation SET receipt_json=? WHERE id=?", string(raw), out.ID)
 	if err != nil {
 		return MusicBrainzBindingReceipt{}, err
 	}
@@ -199,7 +198,7 @@ func (s *Store) EndMusicBrainzBinding(ctx context.Context, releaseID, bindingID 
 	if releaseID <= 0 || bindingID <= 0 {
 		return ErrInvalidReleaseData
 	}
-	res, err := s.db.ExecContext(ctx, "UPDATE musicbrainz_release_binding SET ended_at=? WHERE release_id=? AND id=? AND ended_at IS NULL", associationStamp(), releaseID, bindingID)
+	res, err := s.db.ExecContext(ctx, "UPDATE external_identity SET ended_at=? WHERE namespace='musicbrainz' AND operation='bind' AND release_id=? AND request_key=(SELECT request_key FROM external_confirmation WHERE id=?) AND ended_at IS NULL", associationStamp(), releaseID, bindingID)
 	if err != nil {
 		return err
 	}
@@ -213,7 +212,7 @@ func (s *Store) MusicBrainzActiveBinding(ctx context.Context, releaseID int64) (
 		return out, ErrInvalidReleaseData
 	}
 	var raw string
-	if err := s.db.QueryRowContext(ctx, "SELECT receipt_json FROM musicbrainz_release_binding WHERE release_id=? AND ended_at IS NULL", releaseID).Scan(&raw); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT c.receipt_json FROM external_confirmation c JOIN external_identity i ON i.request_key=c.request_key WHERE c.namespace='musicbrainz' AND c.operation='bind' AND c.release_id=? AND i.ended_at IS NULL", releaseID).Scan(&raw); err != nil {
 		return out, err
 	}
 	err := json.Unmarshal([]byte(raw), &out)
@@ -232,7 +231,7 @@ func (s *Store) MusicBrainzBindingHistory(ctx context.Context, releaseID, after 
 	if releaseID <= 0 || after < 0 || limit <= 0 || limit > 100 {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,external_release_id,confirmed_at,ended_at FROM musicbrainz_release_binding WHERE release_id=? AND id>? ORDER BY id LIMIT ?", releaseID, after, limit)
+	rows, err := s.db.QueryContext(ctx, "SELECT c.id,c.external_release_id,c.confirmed_at,i.ended_at FROM external_confirmation c JOIN external_identity i ON i.request_key=c.request_key WHERE c.namespace='musicbrainz' AND c.operation='bind' AND c.release_id=? AND c.id>? ORDER BY c.id LIMIT ?", releaseID, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +253,7 @@ func (s *Store) MusicBrainzBindingEvidence(ctx context.Context, releaseID, id in
 		return out, ErrInvalidReleaseData
 	}
 	var raw string
-	if err := s.db.QueryRowContext(ctx, "SELECT receipt_json,ended_at FROM musicbrainz_release_binding WHERE release_id=? AND id=?", releaseID, id).Scan(&raw, &out.EndedAt); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT c.receipt_json,i.ended_at FROM external_confirmation c JOIN external_identity i ON i.request_key=c.request_key WHERE c.namespace='musicbrainz' AND c.operation='bind' AND c.release_id=? AND c.id=?", releaseID, id).Scan(&raw, &out.EndedAt); err != nil {
 		return out, err
 	}
 	err := json.Unmarshal([]byte(raw), &out.Receipt)
