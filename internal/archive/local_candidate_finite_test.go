@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // S03/S04/S06/S07 的有限合成子集；真值在候选计算前固定，
@@ -96,10 +97,17 @@ func TestLocalCandidateFiniteAcceptance(t *testing.T) {
 		}
 	}
 	// 候选超过上限必须整项拒绝，而非截断制造假召回率。
+	// 49 个仅用于超限反例的干扰项不测试逐条提交；一次事务真实登记。
+	start := time.Now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	check(t, err)
+	defer tx.Rollback()
 	for i := 0; i < 49; i++ {
-		_, err := s.CreateRelease(ctx, Release{Title: "同名 Album"})
+		_, err := createRelease(ctx, tx, Release{Title: "同名 Album"})
 		check(t, err)
 	}
+	check(t, tx.Commit())
+	t.Logf("CI_TEST_COST test=TestLocalCandidateFiniteAcceptance phase=overflow_seed fixture_rows=49 fixture_commit_count=1 elapsed_ms=%d", time.Since(start).Milliseconds())
 	if _, err := s.LocalReleaseCandidates(ctx, g.ID, sources, "同名 Album"); !errors.Is(err, ErrInvalidReleaseData) {
 		t.Fatal("候选超限未拒绝", err)
 	}
@@ -169,6 +177,7 @@ func TestLocalCandidateBoundedTop5(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
+			setupStart := time.Now()
 			root := t.TempDir()
 			original := map[string][]byte{}
 			for i, row := range tc.tracks {
@@ -181,9 +190,13 @@ func TestLocalCandidateBoundedTop5(t *testing.T) {
 				original[name] = tagFixture(t, tags)
 				check(t, os.WriteFile(filepath.Join(root, name), original[name], 0600))
 			}
+			fileMS := time.Since(setupStart).Milliseconds()
+			start := time.Now()
 			s, err := Open(ctx, t.TempDir())
 			check(t, err)
 			defer s.Close()
+			openMS := time.Since(start).Milliseconds()
+			start = time.Now()
 			_, err = s.Scan(ctx, root, false)
 			check(t, err)
 			files, err := s.List(ctx, 0, 50)
@@ -209,25 +222,36 @@ func TestLocalCandidateBoundedTop5(t *testing.T) {
 			if len(sources) != len(files) {
 				t.Fatal("来源成员数不符")
 			}
+			scanMemberMS := time.Since(start).Milliseconds()
+			start = time.Now()
+			// 候选排序不测试逐条提交语义；真实写入函数和约束不变，
+			// 仅将本例的七个发行夹具合并为一个独立事务。
+			tx, err := s.db.BeginTx(ctx, nil)
+			check(t, err)
+			defer tx.Rollback()
+			fixtureRows := 0
 			create := func(catalog string, rows []track) Release {
 				t.Helper()
 				r := Release{Title: tc.album}
 				if catalog != "" {
 					r.CatalogNumber = &catalog
 				}
-				r, err := s.CreateRelease(ctx, r)
+				r, err := createRelease(ctx, tx, r)
 				check(t, err)
+				fixtureRows++
 				discs := map[int64]int64{}
 				for _, row := range rows {
 					d, exists := discs[row.disc]
 					if !exists {
-						disc, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID, Number: &row.disc})
+						disc, err := createDisc(ctx, tx, Disc{ReleaseID: r.ID, Number: &row.disc})
 						check(t, err)
+						fixtureRows++
 						d = disc.ID
 						discs[row.disc] = d
 					}
-					_, err = s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d, Number: &row.number, Title: &row.title})
+					_, err = createReleaseTrack(ctx, tx, ReleaseTrack{DiscID: d, Number: &row.number, Title: &row.title})
 					check(t, err)
+					fixtureRows++
 				}
 				return r
 			}
@@ -249,8 +273,13 @@ func TestLocalCandidateBoundedTop5(t *testing.T) {
 				create("", changed),
 			}
 			want := create(tc.catalog, tc.tracks)
+			check(t, tx.Commit())
+			seedMS := time.Since(start).Milliseconds()
+			start = time.Now()
 			p, err := s.LocalReleaseCandidates(ctx, g.ID, sources, tc.album)
 			check(t, err)
+			compareMS := time.Since(start).Milliseconds()
+			start = time.Now()
 			if len(p.Candidates) != 7 {
 				t.Fatal("候选分母错误", len(p.Candidates))
 			}
@@ -299,6 +328,7 @@ func TestLocalCandidateBoundedTop5(t *testing.T) {
 				}
 			}
 			hits++
+			t.Logf("CI_TEST_COST test=TestLocalCandidateBoundedTop5 case=%s fixture_files_ms=%d sqlite_open_ms=%d scan_members_ms=%d candidate_seed_ms=%d compare_ms=%d assertions_ms=%d fixture_rows=%d fixture_commit_count=1", tc.name, fileMS, openMS, scanMemberMS, seedMS, compareMS, time.Since(start).Milliseconds(), fixtureRows)
 			t.Logf("N02_TOP5_CASE name=%s candidates=7 distractors=6 truth_last=true rank=%d ambiguous_identity_retained=true unauthorized_links=0 source_unchanged=true", tc.name, rank)
 		})
 	}

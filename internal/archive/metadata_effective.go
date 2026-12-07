@@ -24,6 +24,7 @@ type EffectiveField struct {
 	CreditEvidence     []CreditHistory           `json:"credit_evidence,omitempty"`
 	ExternalRequestKey *string                   `json:"external_request_key,omitempty"`
 	MusicBrainzInitial *MusicBrainzInitialSource `json:"musicbrainz_initial,omitempty"`
+	CUEInitial         *CUEInitialSource         `json:"cue_initial,omitempty"`
 }
 
 type EffectiveMetadata struct {
@@ -183,6 +184,9 @@ func (s *Store) EffectiveMetadata(ctx context.Context, kind string, id int64) (E
 		return EffectiveMetadata{}, err
 	}
 	if err := annotateMusicBrainzInitialEffective(ctx, tx, &out); err != nil {
+		return EffectiveMetadata{}, err
+	}
+	if err := annotateCUEInitialEffective(ctx, tx, &out); err != nil {
 		return EffectiveMetadata{}, err
 	}
 	return out, tx.Commit()
