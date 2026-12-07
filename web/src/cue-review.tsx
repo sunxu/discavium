@@ -53,6 +53,13 @@ function receiptMatches(value: Receipt, payload: Reviewed) {
   }
   return value.mappings.length === expected.length && value.mappings.every((v,i) => v.number === expected[i].number && v.track_id === expected[i].track_id && validID(v.track_asset_link_id) && (v.additional_track_asset_link_ids ?? []).every(validID));
 }
+// 仅控制原始资料展示，重复 REM 与行号仍完整保留，不影响草案或确认。
+const isREM = (field: OriginalField) => field.key === "REM" || field.key.startsWith("REM ");
+// 不继承专辑署名或猜测标题；重复原始声明分行保留，不表示已经采用。
+function originalFieldValues(fields: OriginalField[], key: string) {
+  const values = fields.filter(v => v.key === key);
+  return values.length ? <div>{values.map((v,i) => <div key={v.line + ":" + i}>{v.value || "（空声明）"}</div>)}</div> : "—";
+}
 const range = (span: Span, paths: string[]) => (span.Source === -1 ? "声明静音" : paths[span.Source] ?? "未知来源") + " [" + span.Start + ", " + span.End + ")";
 
 // 仅展示按实际采样计算的时长；精确采样数与范围仍保留，不参与匹配或确认。
@@ -217,8 +224,9 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
       <Button variant="outline" disabled={busy || !cue} onClick={() => void inspect()}>读取 CUE 原始资料</Button>
       {inspection && <div className="space-y-2 border border-border rounded-md p-3">
         <p role="status">已读取 CUE 原始资料：{inspection.decoded_encoding}；{inspection.document.tracks.length} 首曲目；{inspection.files.length} 个 FILE 引用。尚未验证实际采样范围。</p>
-        <Table headers={["专辑资料","原始值"]} rows={inspection.document.fields.map(v => [v.key,v.value])}/>
-        <Table headers={["曲目","类型","原始资料"]} rows={inspection.document.tracks.map(v => [v.raw_number,v.kind,v.fields.map(f => f.key + "：" + f.value).join("；")])}/>
+        <Table headers={["专辑资料","原始值"]} rows={inspection.document.fields.filter(v => !isREM(v)).map(v => [v.key,v.value])}/>
+        <Table headers={["曲目","类型","原始标题","原始署名","其他原始声明"]} rows={inspection.document.tracks.map(v => [v.raw_number,v.kind,originalFieldValues(v.fields,"TITLE"),originalFieldValues(v.fields,"PERFORMER"),v.fields.filter(f => !isREM(f) && f.key !== "TITLE" && f.key !== "PERFORMER").map(f => f.key + "：" + f.value).join("；") || "—"])}/>
+        {[...inspection.document.fields, ...inspection.document.tracks.flatMap(t => t.fields)].some(isREM) && <details key={inspection.cue_sha256}><summary className="cursor-pointer text-sm">其他 REM 原始资料</summary><Table headers={["归属","行号","原始字段","原始值"]} rows={[...inspection.document.fields.filter(isREM).map(v => ["专辑",v.line,v.key,v.value]), ...inspection.document.tracks.flatMap(t => t.fields.filter(isREM).map(v => ["曲目 " + t.raw_number,v.line,v.key,v.value]))]}/></details>}
         {inspection.files.map((f,i) => <div key={i} className="border-t border-border pt-2"><p>{f.reference} · {sourceState(f.state)}</p>
           <Table headers={["登记路径","匹配","格式 / 状态","选择"]} rows={f.candidates.map(v => [v.path,v.match === "exact" ? "精确" : "弱候选",(v.format || "未知格式") + " / " + sourceState(v.state),<Button variant="outline" aria-label={"选择候选来源 #" + v.binding.location_id} disabled={busy || v.match !== "exact" || v.state !== "candidate" || audio.length >= 99 || audio.some(a => bindingEqual(a.binding,v.binding))} onClick={() => chooseCandidate(v)}>选择 {v.path}</Button>])}/>
         </div>)}
