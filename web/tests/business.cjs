@@ -1644,6 +1644,8 @@ async function run() {
   await button(panel, "读取 CUE 原始资料").click();
   await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
   await panel.getByRole("cell", {name:"é",exact:true}).waitFor();
+  await button(panel,"使用 CUE 原始资料作为查询条件").click();
+  assert.equal(await panel.getByLabel("CUE 发行标题条件").inputValue(),"é");
   assert.equal(await button(panel, "预览 CUE 采样区间").isEnabled(), false);
   await button(panel, "选择候选来源 #" + af.location_id).click();
   await button(panel, "预览 CUE 采样区间").click();
@@ -1665,8 +1667,15 @@ async function run() {
     await button(panel, "审核 CUE 来源成员 #" + member.id).click();
     await button(panel, "选择 CUE 固定来源 #" + file.location_id).click();
   }
+  await panel.getByLabel("CUE 发行标题条件").fill("ＣＵＥ Browser Release");
+  const cueQuery = cp.waitForResponse(v => v.url().includes("/api/releases/query?") && v.request().method() === "GET");
+  await button(panel,"查询 CUE 发行候选").click();
+  const cueQueryResponse = await cueQuery;
+  assert.equal(cueQueryResponse.status(),200);
+  assert.deepEqual((await cueQueryResponse.json()).map(v => v.id),[cr.id]);
   await button(panel, "选择 CUE 目标发行版 #" + cr.id).click();
   await button(panel, "选择 CUE 目标碟 #" + cd.id).click();
+  console.log("V040_CUE_RELEASE_QUERY_BROWSER_PASS raw_prefill=true combined_query_reused=true explicit_target=true");
   await button(panel, "预览 CUE 采样区间").click();
   await panel.getByRole("alert").filter({hasText:/编码存在歧义/}).waitFor();
   await panel.getByLabel("CUE 编码", {exact:true}).selectOption("Windows-1252");

@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { api, APIError } from "./api";
 import type { Disc, FileEntry, Member, Release, Track } from "./api";
 import { Field, Paged, Status, Table } from "./common";
-import { Button, Card } from "./ui";
+import { Button, Card, Input } from "./ui";
 
 type Binding = { member_id: number; location_id: number; version_id: number };
 type Selected = { binding: Binding; path: string; storageID: number };
@@ -37,6 +37,9 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   const [cue, setCUE] = useState<Selected>();
   const [audio, setAudio] = useState<Selected[]>([]);
   const [release, setRelease] = useState<Release>();
+  const [releaseTitle, setReleaseTitle] = useState("");
+  const [releaseArtist, setReleaseArtist] = useState("");
+  const [releaseSearch, setReleaseSearch] = useState("");
   const [disc, setDisc] = useState<Disc>();
   const [encoding, setEncoding] = useState("");
   const [mode, setMode] = useState(0);
@@ -79,6 +82,20 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
       setInspection(p);
     } catch (e) { setError(String(e)); }
     finally { inFlight.current = false; setBusy(false); }
+  }
+  function originalValue(key: string) {
+    const values = [...new Set(inspection?.document.fields.filter(v => v.key === key).map(v => v.value).filter(Boolean) ?? [])];
+    return values.length === 1 ? values[0] : "";
+  }
+  function queryReleases(clear = false) {
+    if (inFlight.current) return;
+    const values = new URLSearchParams();
+    if (clear) { setReleaseTitle(""); setReleaseArtist(""); }
+    else {
+      if (releaseTitle.trim()) values.set("title",releaseTitle.trim());
+      if (releaseArtist.trim()) values.set("artist",releaseArtist.trim());
+    }
+    setReleaseSearch(values.toString()); setRelease(undefined); setDisc(undefined); invalidate();
   }
   const compatible = !!cue && audio.length > 0 && audio.every(v => cue.storageID === v.storageID && dir(cue.path) === dir(v.path)) && [ "member_id", "location_id", "version_id" ].every(k => {
     const ids = [cue,...audio].map(v => v.binding[k as keyof Binding]);
@@ -144,7 +161,17 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
         <details><summary className="cursor-pointer text-sm">原始资料技术证据</summary><p className="break-all text-sm">CUE SHA-256：{inspection.cue_sha256}</p><Table headers={["行号","原始指令"]} rows={[...inspection.document.fields,...inspection.document.tracks.flatMap(t => t.fields)].map(v => [v.line,v.raw])}/></details>
       </div>}
       {cue && audio.length > 0 && !compatible && <p role="alert">请选择同一授权目录的不同成员、位置及版本。</p>}
-      <Paged<Release> path="/releases" id={v => v.id} headers={["发行版","标题","选择"]} cells={v => [v.id,v.title,<Button variant="outline" disabled={busy} onClick={() => {setRelease(v);setDisc(undefined);invalidate();}}>选择 CUE 目标发行版 #{v.id}</Button>]}/>
+      <div className="space-y-2">
+        <p className="text-sm font-medium">查询已有发行版（候选不代表确认）</p>
+        {inspection && <Button variant="outline" disabled={busy || (!originalValue("TITLE") && !originalValue("PERFORMER"))} onClick={() => {setReleaseTitle(originalValue("TITLE"));setReleaseArtist(originalValue("PERFORMER"));}}>使用 CUE 原始资料作为查询条件</Button>}
+        <div className="flex flex-wrap gap-2">
+          <Field label="CUE 发行标题条件"><Input value={releaseTitle} disabled={busy} onChange={e => setReleaseTitle(e.target.value)}/></Field>
+          <Field label="CUE 发行艺术家条件"><Input value={releaseArtist} disabled={busy} onChange={e => setReleaseArtist(e.target.value)}/></Field>
+          <Button disabled={busy || (!releaseTitle.trim() && !releaseArtist.trim())} onClick={() => queryReleases()}>查询 CUE 发行候选</Button>
+          <Button variant="outline" disabled={busy} onClick={() => queryReleases(true)}>清除 CUE 查询条件</Button>
+        </div>
+        <Paged<Release> key={releaseSearch} path={releaseSearch ? "/releases/query?" + releaseSearch : "/releases"} id={v => v.id} headers={["发行版","标题","版本 / 日期","厂牌 / 目录号","选择"]} cells={v => [v.id,v.title,[v.edition,v.release_date].filter(Boolean).join(" / ") || "未知",[v.label,v.catalog_number].filter(Boolean).join(" / ") || "未知",<Button variant="outline" disabled={busy} onClick={() => {setRelease(v);setDisc(undefined);invalidate();}}>选择 CUE 目标发行版 #{v.id}</Button>]}/>
+      </div>
       {release && <Paged<Disc> key={release.id} path={"/releases/" + release.id + "/discs"} id={v => v.id} headers={["碟片","编号","选择"]} cells={v => [v.id,v.number ?? v.raw_number ?? "未知",<Button variant="outline" disabled={busy} onClick={() => {setDisc(v);invalidate();}}>选择 CUE 目标碟 #{v.id}</Button>]}/>}
       <p>目标：{release ? release.title + " (#" + release.id + ")" : "未选发行版"}；{disc ? "碟 #" + disc.id : "未选碟"}。</p>
       <div className="flex flex-wrap gap-3">
