@@ -62,11 +62,12 @@ type CUETrackMapping struct {
 	TrackID int64 `json:"track_id"`
 }
 type ReviewedCUE struct {
-	RequestKey string            `json:"request_key"`
-	Preview    CUEPreviewRequest `json:"preview"`
-	Token      string            `json:"token"`
-	Coverage   string            `json:"coverage"`
-	Mappings   []CUETrackMapping `json:"mappings"`
+	RequestKey   string                `json:"request_key"`
+	Preview      CUEPreviewRequest     `json:"preview"`
+	Token        string                `json:"token"`
+	Coverage     string                `json:"coverage"`
+	Mappings     []CUETrackMapping     `json:"mappings"`
+	Registration *CUERegistrationInput `json:"registration,omitempty"`
 }
 type CUEConfirmedTrack struct {
 	CUETrackMapping
@@ -74,12 +75,13 @@ type CUEConfirmedTrack struct {
 	AdditionalLinkIDs []int64 `json:"additional_track_asset_link_ids,omitempty"`
 }
 type CUEConfirmationReceipt struct {
-	RequestKey           string              `json:"request_key"`
-	ArchiveReleaseLinkID int64               `json:"archive_release_link_id"`
-	Preview              CUEPreview          `json:"preview"`
-	Mappings             []CUEConfirmedTrack `json:"mappings"`
-	Coverage             string              `json:"coverage"`
-	ConfirmedAt          string              `json:"confirmed_at"`
+	RequestKey           string                 `json:"request_key"`
+	ArchiveReleaseLinkID int64                  `json:"archive_release_link_id"`
+	Preview              CUEPreview             `json:"preview"`
+	Mappings             []CUEConfirmedTrack    `json:"mappings"`
+	Coverage             string                 `json:"coverage"`
+	ConfirmedAt          string                 `json:"confirmed_at"`
+	Registration         *CUERegistrationResult `json:"registration,omitempty"`
 }
 
 func readCUEReceipt(ctx context.Context, db metadataReader, key, digest string) (CUEConfirmationReceipt, bool, error) {
@@ -102,10 +104,10 @@ func readCUEReceipt(ctx context.Context, db metadataReader, key, digest string) 
 }
 
 // ConfirmCUE 仅接受明确选择的目标碟、曲目及最新令牌，单事务保存原关系和凭据。
-// 历史重试不重建已解除关联；不创建发行资料，不自动选择，不修改任何元数据。
+// 可选登记只创建明确审核的新实体，不修改既有资料；历史重试不恢复已解除关系。
 func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmationReceipt, error) {
 	var out CUEConfirmationReceipt
-	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey || len(input.Token) != 64 || input.Preview.TargetDiscID <= 0 || len(input.Mappings) == 0 || len(input.Mappings) > 99 || (input.Coverage != "unknown" && input.Coverage != "partial") {
+	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey || len(input.Token) != 64 || !validCUERegistrationInput(input) || (input.Coverage != "unknown" && input.Coverage != "partial") {
 		// 首切片只确认部分/未知归属，避免把单份 CUE 推断为整发行。
 		return out, ErrInvalidReleaseData
 	}
@@ -135,11 +137,20 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 		return out, ErrVirtualPreparationBusy
 	}
 	_, err = s.previewCUE(ctx, input.Preview, func(p CUEPreview, frozen cuePreviewSource, c *verifiedObservation, audio []*verifiedObservation) error {
-		if p.Token != input.Token || p.Target == nil {
+		if p.Token != input.Token || input.Registration == nil && p.Target == nil {
 			return ErrReleaseConflict
 		}
-		if err := s.preflightCUEConfirmation(ctx, p, input.Mappings, audio); err != nil {
-			return err
+		var proposal CUERegistrationProposal
+		if input.Registration == nil {
+			if err := s.preflightCUEConfirmation(ctx, p, input.Mappings, audio); err != nil {
+				return err
+			}
+		} else {
+			var err error
+			proposal, err = readCUERegistrationProposal(ctx, p, frozen, c, audio)
+			if err != nil {
+				return err
+			}
 		}
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
@@ -159,16 +170,32 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 		if !reflect.DeepEqual(now, frozen) || !cueSourceStable(frozen, c, audio) {
 			return ErrReleaseConflict
 		}
-		link, err := confirmArchiveReleaseTx(ctx, tx, input.Preview.ArchiveID, p.Target.Release.ID, input.Coverage)
+		work := p
+		mappings := append([]CUETrackMapping(nil), input.Mappings...)
+		var registration *CUERegistrationResult
+		if input.Registration != nil {
+			var added []CUETrackMapping
+			registration, added, err = applyCUERegistrationTx(ctx, tx, proposal, *input.Registration)
+			if err != nil {
+				return err
+			}
+			work.Target = &registration.Target
+			mappings = append(mappings, added...)
+			// 新曲目在同一事务内可读取真实生效资料和封面；不跳过复合资源预检。
+			if err := s.preflightCUEConfirmationTx(ctx, work, mappings, audio, tx); err != nil {
+				return err
+			}
+		}
+		link, err := confirmArchiveReleaseTx(ctx, tx, input.Preview.ArchiveID, work.Target.Release.ID, input.Coverage)
 		if err != nil {
 			return err
 		}
-		receipt := CUEConfirmationReceipt{RequestKey: input.RequestKey, ArchiveReleaseLinkID: link, Preview: p, Coverage: input.Coverage, ConfirmedAt: associationStamp()}
-		for _, mapping := range input.Mappings {
+		receipt := CUEConfirmationReceipt{RequestKey: input.RequestKey, ArchiveReleaseLinkID: link, Preview: p, Coverage: input.Coverage, ConfirmedAt: associationStamp(), Registration: registration}
+		for _, mapping := range mappings {
 			var target *CUETargetTrack
-			for i := range p.Target.Tracks {
-				if p.Target.Tracks[i].Track.ID == mapping.TrackID {
-					target = &p.Target.Tracks[i]
+			for i := range work.Target.Tracks {
+				if work.Target.Tracks[i].Track.ID == mapping.TrackID {
+					target = &work.Target.Tracks[i]
 					break
 				}
 			}

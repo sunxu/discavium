@@ -3,6 +3,7 @@ package archive
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -117,27 +118,126 @@ func (s *Store) PreviewCUERegistration(ctx context.Context, req CUEPreviewReques
 		return out, ErrVirtualPreparationBusy
 	}
 	_, err := s.previewCUE(ctx, req, func(p CUEPreview, frozen cuePreviewSource, c *verifiedObservation, audio []*verifiedObservation) error {
-		data, err := io.ReadAll(cancellableReader{ctx, io.NewSectionReader(c.file, 0, frozen.cue.size)})
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(data)
-		if int64(len(data)) != frozen.cue.size || hex.EncodeToString(sum[:]) != p.CUESHA256 || !cueSourceStable(frozen, c, audio) {
-			return ErrReleaseConflict
-		}
-		decoded, _, err := cue.DecodeText(data, p.DecodedEncoding)
-		if err != nil {
-			return err
-		}
-		doc, err := cue.ParseDocument(decoded)
-		if err != nil {
-			return fmt.Errorf("%w: %v", ErrCUEPlan, err)
-		}
-		out, err = proposeCUERegistration(p, doc)
+		var err error
+		out, err = readCUERegistrationProposal(ctx, p, frozen, c, audio)
 		return err
 	})
 	if err != nil {
 		return CUERegistrationProposal{}, err
 	}
 	return out, nil
+}
+
+func readCUERegistrationProposal(ctx context.Context, p CUEPreview, frozen cuePreviewSource, c *verifiedObservation, audio []*verifiedObservation) (CUERegistrationProposal, error) {
+	data, err := io.ReadAll(cancellableReader{ctx, io.NewSectionReader(c.file, 0, frozen.cue.size)})
+	if err != nil {
+		return CUERegistrationProposal{}, err
+	}
+	sum := sha256.Sum256(data)
+	if int64(len(data)) != frozen.cue.size || hex.EncodeToString(sum[:]) != p.CUESHA256 || !cueSourceStable(frozen, c, audio) {
+		return CUERegistrationProposal{}, ErrReleaseConflict
+	}
+	decoded, _, err := cue.DecodeText(data, p.DecodedEncoding)
+	if err != nil {
+		return CUERegistrationProposal{}, err
+	}
+	doc, err := cue.ParseDocument(decoded)
+	if err != nil {
+		return CUERegistrationProposal{}, fmt.Errorf("%w: %v", ErrCUEPlan, err)
+	}
+	return proposeCUERegistration(p, doc)
+}
+
+// 所有新字段及曲目均由请求明确审核。新发行只允许新碟；既有碟只允许补齐缺失轨号。
+type CUERegistrationInput struct {
+	NewRelease *Release       `json:"new_release,omitempty"`
+	NewDisc    *Disc          `json:"new_disc,omitempty"`
+	Additions  []ReleaseTrack `json:"additions"`
+}
+
+// 保留原始 CUE 资料与实际登记结果，独立于后续管理字段修改。
+type CUERegistrationResult struct {
+	CreatedRelease bool         `json:"created_release"`
+	Target         CUETarget    `json:"target"`
+	AddedTrackIDs  []int64      `json:"added_track_ids"`
+	Document       cue.Document `json:"document"`
+}
+
+func validCUERegistrationInput(input ReviewedCUE) bool {
+	if input.Registration == nil {
+		return input.Preview.TargetDiscID > 0 && len(input.Mappings) > 0 && len(input.Mappings) <= 99
+	}
+	r := input.Registration
+	if len(r.Additions) == 0 || len(r.Additions)+len(input.Mappings) > 99 || input.Preview.TargetDiscID < 0 {
+		return false
+	}
+	if input.Preview.TargetDiscID == 0 {
+		if r.NewRelease == nil || r.NewDisc == nil || r.NewRelease.ID != 0 || r.NewDisc.ID != 0 || r.NewDisc.ReleaseID != 0 || len(input.Mappings) != 0 {
+			return false
+		}
+	} else if r.NewRelease != nil || r.NewDisc != nil {
+		return false
+	}
+	seen := map[int64]bool{}
+	for _, m := range input.Mappings {
+		seen[int64(m.Number)] = true
+	}
+	for _, a := range r.Additions {
+		if a.ID != 0 || a.DiscID != input.Preview.TargetDiscID || a.Number == nil || *a.Number < 1 || *a.Number > 99 || seen[*a.Number] || !validOptionalReleaseText(a.Title) || !validOptionalReleaseText(a.RawNumber) {
+			return false
+		}
+		seen[*a.Number] = true
+	}
+	return true
+}
+
+func applyCUERegistrationTx(ctx context.Context, tx *sql.Tx, p CUERegistrationProposal, input CUERegistrationInput) (*CUERegistrationResult, []CUETrackMapping, error) {
+	// 只允许实际采样可确认、明确无既有目标的轨号；未知或重号不自动补齐。
+	states := map[int]string{}
+	for _, t := range p.Tracks {
+		states[t.Number] = t.State
+	}
+	var discID int64
+	expected := "new"
+	if p.Preview.Target != nil {
+		expected, discID = "missing", p.Preview.Target.Disc.ID
+		if len(p.Preview.Target.Tracks)+len(input.Additions) > 99 {
+			return nil, nil, ErrInvalidReleaseData
+		}
+	}
+	for _, a := range input.Additions {
+		if states[int(*a.Number)] != expected {
+			return nil, nil, ErrReleaseConflict
+		}
+	}
+	out := &CUERegistrationResult{Document: p.Document, AddedTrackIDs: []int64{}}
+	if p.Preview.Target == nil {
+		r, err := createRelease(ctx, tx, *input.NewRelease)
+		if err != nil {
+			return nil, nil, err
+		}
+		d := *input.NewDisc
+		d.ReleaseID = r.ID
+		d, err = createDisc(ctx, tx, d)
+		if err != nil {
+			return nil, nil, err
+		}
+		discID, out.CreatedRelease = d.ID, true
+	}
+	var mappings []CUETrackMapping
+	for _, a := range input.Additions {
+		a.DiscID = discID
+		v, err := createReleaseTrack(ctx, tx, a)
+		if err != nil {
+			return nil, nil, err
+		}
+		out.AddedTrackIDs = append(out.AddedTrackIDs, v.ID)
+		mappings = append(mappings, CUETrackMapping{Number: int(*v.Number), TrackID: v.ID})
+	}
+	target, err := readCUETarget(ctx, tx, discID)
+	if err != nil {
+		return nil, nil, err
+	}
+	out.Target = *target
+	return out, mappings, nil
 }
