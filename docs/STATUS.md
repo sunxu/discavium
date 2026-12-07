@@ -4,6 +4,15 @@
 
 ## 1. 当前阶段
 
+**2026-12-07 — CI 阶段策略合格合并；v0.4.0 在途业务保留。**
+
+- #286 复合覆盖修复、#287 Unicode/组合查询均按旧规范合格合并；#287 同步 #286 后 [CI47765588758](https://github.com/sunxu/discavium/actions/runs/47765588758) 五 Job、合并后 [CI47766210758](https://github.com/sunxu/discavium/actions/runs/47766210758) 成功。业务基线 dab38e24a082bbe799fdcbe70b523a4baef6ffd7，Schema35；尚无 S1 全阶段或 v0.4 产品验收 PASS。
+- [#288](https://github.com/sunxu/discavium/pull/288) 策略自身 [CI47766628164](https://github.com/sunxu/discavium/actions/runs/47766628164) 五 Job SUCCESS，实际 checkout 15a8b34854df42d43cb24c6609c0e7b214eec79a、tree 0cc7fc46e6493254945e18dca357ad83f0a6bd50，与合并提交 2c4d36c70c86613428167ca6227f6b6d62caf8b8 tree 一致。20项分类反例、三平台15项精确测试、Common Chromium/PCM、Linux/Windows 实挂、原生候选及漏洞扫描保持；合并后 [CI47767333357](https://github.com/sunxu/discavium/actions/runs/47767333357) 五 Job SUCCESS，实际 checkout/受测 tree、15项三平台 PASS、Common 浏览器、Linux/Windows 实挂、原生交付及漏洞扫描已核查。
+- [L1 CI47766795319](https://github.com/sunxu/discavium/actions/runs/47766795319) 实际 Go/HTTP 相关包，macOS 单 Job、无 Node/候选上传；[L2 CI47766755987](https://github.com/sunxu/discavium/actions/runs/47766755987) 实际前端构建、Chromium 与相关包，隔离 #289 仅合入 integration/ci-strategy-validation（tree 94bec86563b69db81fef141466944df876c6bf59），不合入业务。真实无匹配/关键 SKIP（Go exit=0）及失败（exit=1）均被 guard 拒绝。[CI47766978651](https://github.com/sunxu/discavium/actions/runs/47766978651) 未知路径正确失败；[CI47766725026](https://github.com/sunxu/discavium/actions/runs/47766725026) 旧开发推送取消，L3 未取消。
+- CI01–06 实现、代表性验证及策略合并后完整 CI PASS；未执行场景保留实际边界。完整 Common/三原生主体逐字相同，workflow_dispatch、缓存与候选上传保持，策略不额外触发 L4；最终实际 L4 仍为 v0.4 门槛。AGENTS §2.1–2.2 是唯一策略规范。服务端普通 branch API protected=false，rulesets 空，管理员保护详情403；不修改设置，不声称强制保护。
+- CI07 性能 PASS_LIMITED：隔离 L1 74s/55 runner-s、L2 136s/132 runner-s、L3 策略 PR 258s/536 runner-s（范围不同，不据此归因比例）。取消49s/45 runner-s、未知路径11s/8 runner-s。至少3个自然可比暖业务样本、实际阶段集成 L3 及最终 L4 随原建设收集，不重跑凑数。五个既有容量 artifact 元数据仍有效至2027-01-06，未下载重验字节、未重建。F409–411 DEFER，业务范围、发布部署与现场边界不变。
+
+
 **2026-12-07 — v0.4.0 S0 收口，Owner 已批准 S1–S4。**
 
 - 基线 main 3d49cac865614c77b5d30a21cea9d92bacb133df，已发布 beta.1 及 Schema35 保持；[S0 实验 CI47760826056](https://github.com/sunxu/discavium/actions/runs/47760826056) Linux Go1.26.11 / SQLite3.50.4，实际四项实验及五项旧回归成功。Unicode/候选收窄缺口、普通匹配跨请求接受同源不同目标、复合成员撤销及实际字节冲突仍计覆盖均已复现；CUE 全轨重叠拒绝、历史重放、51表代际回归通过。首轮浅克隆失败已在实验工作流修正；实验 HEAD 5a8fa0cbb8353140e7cd7cd4a5895a169d338065，不合入 main；追加 [CI47762365931](https://github.com/sunxu/discavium/actions/runs/47762365931) 实际无目标 CUE 预览、独立解码、无音源/无目标确认拒绝、原件与代际中性通过。Owner 批准 CUE-01～08 纳入原 F 体系，具体范围与验收见 ROADMAP。
