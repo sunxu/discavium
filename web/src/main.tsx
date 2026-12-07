@@ -20,6 +20,7 @@ import { VirtualMountPage } from "./virtual-mount";
 import { CollectionOverview, CollectionPanel, ReleaseCollectionPanel, sourceLabel, holdingLabel } from "./collection";
 import { SystemDiagnostics } from "./system-diagnostics";
 import { StoragePage } from "./storage-page";
+import { VerificationPanel } from "./verification-panel";
 import "./index.css";
 
 function Overview() {
@@ -175,7 +176,7 @@ function ArchivePage({ openRelease, selected, setSelected }: { openRelease: (id:
     <Card title="原始档案"><form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={createArchive}><Field label="新档案名称"><Input required value={name} disabled={creating} onChange={e => setName(e.target.value)} /></Field><Button type="submit" disabled={creating || !name.trim()}>创建独立档案</Button></form><Status error={error} loading={creating} /><p className="mb-3 text-sm text-muted-foreground">仅创建逻辑档案；来源与持有事实保持未知，不移动文件、不自动关联发行版。</p><Paged<Archive> key={revision + ":" + batchRevision} path="/archives" id={v => v.id} headers={["ID", "名称", "来源", "持有事实"]} cells={v => [v.id, <Button variant="outline" disabled={creating} aria-pressed={selected === v.id} onClick={() => setSelected(v.id)}>{v.name}</Button>, sourceLabel(v.source_kind), holdingLabel(v.collection_state)]} /></Card>
     <div><Button variant="outline" onClick={() => setPreviewOpen(v => !v)}>{previewOpen ? "收起未归组预览" : "查看未归组文件"}</Button></div>
     {previewOpen && <UngroupedPreview key={revision} onBatchChanged={() => setBatchRevision(v => v + 1)} onConfirmed={id => { setSelected(id); setPreviewOpen(false); setRevision(v => v + 1); }} />}
-    {selected !== null ? <><Card title={"当前档案 #" + selected}><p className="mb-2 text-sm">先核查收藏事实，再批量审核音频来源；保存后保留当前档案。</p><Button type="button" variant="outline" onClick={() => setSelected(null)}>返回档案列表</Button></Card><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={() => setRevision(v => v + 1)} /><Disclosure key={"cue-" + selected} title="CUE 整轨分轨" lazy initialOpen={!!readCUEPending(selected)}><CUEReview archiveID={selected} openRelease={openRelease} /></Disclosure><TagReviewWorkflow key={selected} archiveID={selected} openRelease={openRelease} /></> : <Card title="登记文件"><Paged<FileEntry> path="/files" id={v => v.location_id} headers={["位置", "文件", "版本", "路径", "观察"]} cells={v => [v.location_id, v.original_file_id, v.version_id, v.relative_path, v.observation_state]} /></Card>}
+    {selected !== null ? <><Card title={"当前档案 #" + selected}><p className="mb-2 text-sm">先核查收藏事实，再批量审核音频来源；保存后保留当前档案。</p><Button type="button" variant="outline" onClick={() => setSelected(null)}>返回档案列表</Button></Card><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={() => setRevision(v => v + 1)} /><Disclosure key={"cue-" + selected} title="CUE 整轨分轨" lazy initialOpen={!!readCUEPending(selected)}><CUEReview archiveID={selected} openRelease={openRelease} /></Disclosure><TagReviewWorkflow key={selected} archiveID={selected} openRelease={openRelease} /></> : <VerificationPanel />}
   </div>;
 }
 function ReleaseEditor({ current, done }: { current?: Release; done: (id: number) => void }) {
