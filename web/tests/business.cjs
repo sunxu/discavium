@@ -817,6 +817,17 @@ async function run() {
   await button(selection, "清空选择").click();
   await selection.getByText(/已选 0\/[0-9]+ 个发行版/).waitFor();
   await selection.getByRole("checkbox", { name: "选择挂载发行版 #" + firstID, exact: true }).check();
+  await button(selection, "读取准备进度").click();
+  await selection.getByText(/当前投影 0\/1 个发行版；0\/2 首正式曲目/).waitFor();
+  const preparedResponse = page.waitForResponse(r => r.url().endsWith("/api/virtual-mount/prepare") && r.request().method() === "POST" && r.ok());
+  await button(selection, "准备 / 继续准备").click();
+  const prepared = await (await preparedResponse).json();
+  assert.equal(prepared.current_releases, 1);
+  await selection.getByText(/当前投影 1\/1 个发行版；2\/2 首正式曲目/).waitFor();
+  assert.equal((await api("/virtual-mount")).state, "idle");
+  await button(selection, "读取准备进度").click();
+  await selection.getByText(/当前投影 1\/1 个发行版；2\/2 首正式曲目/).waitFor();
+  console.log("PROJECTION_PREPARATION_BROWSER_PASS explicit=true progress=true idle=true unavailable_not_playable=true");
   await button(selection, "预览虚拟文件").click();
   const preview = card(page, "候选虚拟文件（未发布）");
   await preview.getByText(/可用 0；不可用 2/).waitFor();

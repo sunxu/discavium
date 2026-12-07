@@ -32,71 +32,21 @@ func (s *Store) loadReleaseProjections(ctx context.Context, releaseIDs []int64) 
 	const batchSize = 256
 	for start := 0; start < len(ids); start += batchSize {
 		batch := ids[start:min(start+batchSize, len(ids))]
-		raw, err := json.Marshal(batch)
+		valid, err := s.readProjectionHeaderBatch(ctx, tx, batch, out, &total)
 		if err != nil {
 			return nil, err
-		}
-		rows, err := tx.QueryContext(ctx, `WITH selected AS (SELECT value AS id FROM json_each(?))
- SELECT r.id,e.generation,coalesce(g.generation,0),m.track_count,
- (SELECT count(*) FROM disc d JOIN release_track t ON t.disc_id=d.id WHERE d.release_id=r.id),
- CASE WHEN m.release_id IS NOT NULL THEN (SELECT count(*) FROM virtual_projection_record p WHERE p.release_id=r.id) END
- FROM selected x JOIN release r ON r.id=x.id CROSS JOIN virtual_projection_epoch e
- LEFT JOIN virtual_projection_release g ON g.release_id=r.id
- LEFT JOIN virtual_projection_manifest m ON m.release_id=r.id AND m.global_generation=e.generation
- AND m.release_generation=coalesce(g.generation,0) AND m.format_version=? AND m.output_version=? AND m.naming=?
- WHERE e.singleton=1 ORDER BY r.id`, string(raw), frozenProjectionVersion, VirtualOutputVersion, s.virtualConfig.Naming)
-		if err != nil {
-			return nil, err
-		}
-		var valid []int64
-		n := 0
-		for rows.Next() {
-			var id int64
-			var item releaseProjectionBatch
-			var count, actual sql.NullInt64
-			var current int64
-			if err := rows.Scan(&id, &item.generation.global, &item.generation.release, &count, &current, &actual); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			if n >= len(batch) || id != batch[n] {
-				rows.Close()
-				return nil, sql.ErrNoRows
-			}
-			n++
-			if current < 0 || current > int64(MaxVirtualSnapshotTracks-total) {
-				rows.Close()
-				return nil, ErrInvalidReleaseData
-			}
-			total += int(current)
-			item.count = int(current)
-			if count.Valid {
-				if !actual.Valid || count.Int64 != actual.Int64 || count.Int64 != current {
-					rows.Close()
-					return nil, ErrReleaseConflict
-				}
-				item.hit, item.reusable = true, true
-				valid = append(valid, id)
-				item.records = make([]projectionRecord, 0, item.count)
-			}
-			out[id] = &item
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
-		if n != len(batch) {
-			return nil, sql.ErrNoRows
 		}
 		if len(valid) == 0 {
 			continue
 		}
-		raw, err = json.Marshal(valid)
+		for _, id := range valid {
+			out[id].records = make([]projectionRecord, 0, out[id].count)
+		}
+		raw, err := json.Marshal(valid)
 		if err != nil {
 			return nil, err
 		}
-		rows, err = tx.QueryContext(ctx, `WITH selected AS (SELECT value AS id FROM json_each(?))
+		rows, err := tx.QueryContext(ctx, `WITH selected AS (SELECT value AS id FROM json_each(?))
  SELECT d.release_id,t.id,CASE WHEN length(p.payload) BETWEEN 1 AND ? THEN p.payload END,p.digest
  FROM selected x JOIN disc d ON d.release_id=x.id JOIN release_track t ON t.disc_id=d.id
  LEFT JOIN virtual_projection_record p ON p.release_id=d.release_id AND p.track_id=t.id
@@ -155,4 +105,66 @@ func (s *Store) loadReleaseProjections(ctx context.Context, releaseIDs []int64) 
 		return nil, err
 	}
 	return out, nil
+}
+
+// 进度只读取清单头与行数，不解码或保存冻结正文；完整发布仍走原有加载校验。
+func (s *Store) readProjectionHeaderBatch(ctx context.Context, tx *sql.Tx, batch []int64, out map[int64]*releaseProjectionBatch, total *int) ([]int64, error) {
+	raw, err := json.Marshal(batch)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `WITH selected AS (SELECT value AS id FROM json_each(?))
+ SELECT r.id,e.generation,coalesce(g.generation,0),m.track_count,
+ (SELECT count(*) FROM disc d JOIN release_track t ON t.disc_id=d.id WHERE d.release_id=r.id),
+ CASE WHEN m.release_id IS NOT NULL THEN (SELECT count(*) FROM virtual_projection_record p WHERE p.release_id=r.id) END
+ FROM selected x JOIN release r ON r.id=x.id CROSS JOIN virtual_projection_epoch e
+ LEFT JOIN virtual_projection_release g ON g.release_id=r.id
+ LEFT JOIN virtual_projection_manifest m ON m.release_id=r.id AND m.global_generation=e.generation
+ AND m.release_generation=coalesce(g.generation,0) AND m.format_version=? AND m.output_version=? AND m.naming=?
+ WHERE e.singleton=1 ORDER BY r.id`, string(raw), frozenProjectionVersion, VirtualOutputVersion, s.virtualConfig.Naming)
+	if err != nil {
+		return nil, err
+	}
+	var valid []int64
+	n := 0
+	for rows.Next() {
+		var id int64
+		var item releaseProjectionBatch
+		var count, actual sql.NullInt64
+		var current int64
+		if err := rows.Scan(&id, &item.generation.global, &item.generation.release, &count, &current, &actual); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if n >= len(batch) || id != batch[n] {
+			rows.Close()
+			return nil, sql.ErrNoRows
+		}
+		n++
+		remaining := MaxVirtualSnapshotTracks - *total
+		if current < 0 || current > int64(remaining) {
+			rows.Close()
+			return nil, ErrInvalidReleaseData
+		}
+		*total += int(current)
+		item.count = int(current)
+		if count.Valid {
+			if !actual.Valid || count.Int64 != actual.Int64 || count.Int64 != current {
+				rows.Close()
+				return nil, ErrReleaseConflict
+			}
+			item.hit, item.reusable = true, true
+			valid = append(valid, id)
+		}
+		out[id] = &item
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	if n != len(batch) {
+		return nil, sql.ErrNoRows
+	}
+	return valid, nil
 }

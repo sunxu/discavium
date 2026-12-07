@@ -131,32 +131,13 @@ func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64
 		}
 		end := projectionColdBatchEnd(misses, start, batch)
 		chunk := misses[start:end]
-		cold, err := s.prepareVirtualSnapshotLocked(ctx, chunk, MaxVirtualSnapshotReleases, MaxVirtualSnapshotTracks)
+		cs, err := s.prepareAndStoreProjectionChunk(ctx, chunk, batch, records)
 		if err != nil {
 			return nil, stats, err
 		}
-		coldStats.Ready += cold.stats.Ready
-		coldStats.Reused += cold.stats.Reused
-		coldStats.Recomputed += cold.stats.Recomputed
-		rr, err := projectionRecordsForSnapshot(cold)
-		if err != nil {
-			return nil, stats, err
-		}
-		offset := 0
-		for _, id := range chunk {
-			item := batch[id]
-			if item.count > len(rr)-offset {
-				return nil, stats, ErrReleaseConflict
-			}
-			records[id] = rr[offset : offset+item.count]
-			offset += item.count
-		}
-		if offset != len(rr) {
-			return nil, stats, ErrReleaseConflict
-		}
-		if err := s.replaceProjectionBatch(ctx, chunk, batch, records); err != nil {
-			return nil, stats, err
-		}
+		coldStats.Ready += cs.Ready
+		coldStats.Reused += cs.Reused
+		coldStats.Recomputed += cs.Recomputed
 		stats.RebuiltReleases += len(chunk)
 		start = end
 	}
@@ -268,4 +249,32 @@ func projectionStamps(batch map[int64]*releaseProjectionBatch) map[int64]project
 func (s *Store) PrepareMountSnapshot(ctx context.Context, releaseIDs []int64) (*VirtualSnapshot, error) {
 	v, _, err := s.prepareProjectedSnapshot(ctx, releaseIDs)
 	return v, err
+}
+
+// 预先准备和挂载共用完整冷路径、拆分、代际事务及记录编码。
+func (s *Store) prepareAndStoreProjectionChunk(ctx context.Context, chunk []int64, batch map[int64]*releaseProjectionBatch, records map[int64][]projectionRecord) (VirtualSnapshotStats, error) {
+	cold, err := s.prepareVirtualSnapshotLocked(ctx, chunk, MaxVirtualSnapshotReleases, MaxVirtualSnapshotTracks)
+	if err != nil {
+		return VirtualSnapshotStats{}, err
+	}
+	rr, err := projectionRecordsForSnapshot(cold)
+	if err != nil {
+		return VirtualSnapshotStats{}, err
+	}
+	offset := 0
+	for _, id := range chunk {
+		item := batch[id]
+		if item.count > len(rr)-offset {
+			return VirtualSnapshotStats{}, ErrReleaseConflict
+		}
+		records[id] = rr[offset : offset+item.count]
+		offset += item.count
+	}
+	if offset != len(rr) {
+		return VirtualSnapshotStats{}, ErrReleaseConflict
+	}
+	if err := s.replaceProjectionBatch(ctx, chunk, batch, records); err != nil {
+		return VirtualSnapshotStats{}, err
+	}
+	return cold.stats, nil
 }
