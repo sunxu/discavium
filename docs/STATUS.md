@@ -4,6 +4,20 @@
 
 ## 1. 当前阶段
 
+**2026-12-07 — v0.4.0 冻结候选 L4、独立字节核验及 Linux/macOS 现场恢复验收 PASS；待 Owner 发布裁决。**
+
+- 冻结提交 9ae6b22247a9a145e2c2bea44d4f60a899150053，tree 2b401366da9e65aabe4b7c41ac8eaabdf4a5bf59。[L4 47788749750](https://github.com/sunxu/discavium/actions/runs/47788749750) workflow_dispatch，229s，五 Job SUCCESS；实际 Scope manual-candidate、完整 Chromium 安装及业务/MusicBrainz/CUE、三原生平台15项、无前端、候选及实际二进制漏洞扫描、Linux/Windows 实挂/复合/静音/HTOA 均通过；macOS runner 不代替现场挂载。
+- [独立验证 47789812398](https://github.com/sunxu/discavium/actions/runs/47789812398) SUCCESS，实验提交 d93632397cee0950cfd92761bca3f154db7394f2；实际下载固定三个原始 artifact ZIP，API/实测大小及 SHA256 一致；CRC、安全路径、二进制架构、manifest、Go1.26.11/CGO0/未修改/内嵌Web、build info/第三方许可索引及文件摘要通过。darwin-arm64 artifact 16045626928，11441364B，b4cbb63d08318b99ed18b6fc95285aa9e10a20026e225c4553dff037ee8396ba；linux-amd64 16045861779，11712161B，b376d6b6001443e5925f89b32e7fe57605288cfff03655189cf9496e1def62a7；windows-amd64 16046481540，12025823B，589e2b752d419de6fc638149511de705b4a673391728034a3a8775293225f343。独立核验证据 artifact 16044929505（保留7日）。不得重编译/重打包；正式发布须独立授权。
+- Linux 直接执行冻结 ZIP 内二进制（SHA256 14183bb37f2f8bb5e15815105427063cb3c076e2e5a93f568f0dd668030a2bda），真实 v0.3.0-beta.1→Schema35兼容、旧收据/投影/收藏、独立旧版回退、35项迁移历史一致、新建档/查询、新旧收据独立备份恢复，7个虚拟文件实际FUSE、独立PCM逐字节、精确大小、随机读、只读、正常卸载及旧库/旧备份/原件不变全部通过。
+- Owner 实际 macOS ARM64 现场回传日志（上传 acceptance.log 原始 SHA256 2640c73011bb7d74955af1a0c8264038f00f458f2575a581ea85f923aae0881d；仅归档脱敏证据，不上传本地路径或用户文件）。终端显示两ZIP摘要及CRC、固定脚本blob dbf8d3c645a5e6dfbc866dc7caf28c831e8fce5d 校验完成后实际执行，旧 revision e352988758d0e3ebbe6057c069396b479f445f88、新 revision 9ae6b22247a9a145e2c2bea44d4f60a899150053 均为未修改Go1.26.11/CGO0/内嵌Web。实际四项 marker：
+  - `V040_CANDIDATE_BINARY_IDENTITY_PASS darwin arm64 11d4572b811e7bdf5e5edaee5dc8d6a711352f5aa33ea6e170fce9906a7b17e7`
+  - `V040_SCHEMA35_COMPATIBILITY_PASS old_receipts=true old_projection_equal=true independent_rollback=true migrations_unchanged=true collection_preserved=true`
+  - `V040_SITE_REAL_MOUNT_PASS Darwin files=7 independent_pcm=true exact_size=true random_read=true read_only=true normal_unmount=true`
+  - `V040_SCHEMA35_RECOVERY_PASS old_new_receipts=true new_registration=true collection_query=true projection_equal=true isolated_restore=true old_db_unchanged=true old_backup_unchanged=true sources_unchanged=true`
+- 六个虚拟分轨报告 STREAMINFO MD5 未设置的警告；该警告不是独立解码失败。固定脚本对七个文件实际独立解码与预先生成PCM真值逐字节相等、大小和随机读全部通过。不为消除警告新增挂载全轨解码或更改冻结输出。
+- S0–S4 批准有限范围建设及适用自动/现场验收已通过；十万发行查询 PASS，未重新生成夹具；未执行私人曲库生产切换、真实播放器长期运行及任意元数据历史的全覆盖验证，不扩大支持范围。F409–411 DEFER。冻结后仅证据文档维护，不改变候选字节；未创建 Release/tag、未部署、不自动切换实例。版本号及正式发布须 Owner 独立批准。
+
+
 **2026-12-07 — v0.4.0 S3 退出 PASS；S4 十万发行查询有限验收 PASS。**
 
 - S3 继承 #286 复合逻辑完整覆盖修正。#302 [L2 47781483315](https://github.com/sunxu/discavium/actions/runs/47781483315) 186s/182 runner-s：持有、无活动归属、未知/曾持有/丢失、组合去重分页，明确资料登记非持有；Store/HTTP/真实 Chromium、代际及原件不变。合入阶段 a687741455d8a279fd4eb6a9cb3681c2384552dc，tree 1051ad5947c687d937122a995a02249aa4c9ccfe。#304 [首轮47782437881](https://github.com/sunxu/discavium/actions/runs/47782437881) 134s/130 runner-s FAIL（新增浏览器定位器超时，未删断言）；[修正47782905604](https://github.com/sunxu/discavium/actions/runs/47782905604) 163s/158 runner-s PASS，实际 FILE、已选、待绑定、无可用精确候选及歧义分离，未读取未知、固定技术标识展开、WAVE 声明与 FLAC 支持边界明确；合入 cd54b04b108453704bd519745621464bcd989b5e，tree fc84505d19134d901164055cc2fe78aec500474b。#305 [L2 47783529779](https://github.com/sunxu/discavium/actions/runs/47783529779) 135s/131 runner-s PASS，真实同 stat 内容冲突、成员撤销与结束历史区分；真实 WAV/缺失 FILE 拒绝、零分母明确无已登记目标；合入 61504862042e22e680b3b3aac6ad0b4228fb9b48，tree 644ba243b7923dbcbf5024558c3dd72943c1fa2b。均未新增持久状态或改变音频/来源契约。
