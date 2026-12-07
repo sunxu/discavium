@@ -24,42 +24,81 @@ type FileMove struct {
 	ConfirmedAt          string `json:"confirmed_at"`
 }
 
+// 仅装饰既有拒绝原因，不改变移动/缺失的判断，也不暴露底层路径。
+type pathCheckError struct {
+	reason string
+	cause  error
+}
+
+func (e *pathCheckError) Error() string { return e.cause.Error() }
+func (e *pathCheckError) Unwrap() error { return e.cause }
+
+func pathCheckFailure(reason string, err error) error {
+	return &pathCheckError{reason: reason, cause: err}
+}
+
+func rootCheckFailure(err error) error {
+	switch {
+	case errors.Is(err, os.ErrPermission):
+		return pathCheckFailure("root_access_error", err)
+	case errors.Is(err, os.ErrNotExist):
+		return pathCheckFailure("root_path_not_visible", err)
+	default:
+		return pathCheckFailure("root_unverified", err)
+	}
+}
+
+func fileCheckFailure(err error) error {
+	switch {
+	case errors.Is(err, os.ErrPermission):
+		return pathCheckFailure("file_access_error", err)
+	case errors.Is(err, os.ErrNotExist):
+		return pathCheckFailure("file_path_not_visible", err)
+	default:
+		return pathCheckFailure("file_unverified", err)
+	}
+}
+
 // 复核授权根及路径。只接受普通目录链；旧位置必须现场不可见，
 // 而不是因为权限失败、掉线、链接或旧扫描而被当作已移动。
 func (s *Store) checkMovePath(x verifySource, missing bool) error {
 	canonical, err := CanonicalDir(x.root)
 	if err != nil {
-		return err
+		return rootCheckFailure(err)
 	}
 	if canonical != x.root || Overlap(canonical, s.dataDir) || !fs.ValidPath(x.path) || x.path == "." {
-		return errors.New("登记根或相对路径已变化")
+		return pathCheckFailure("unsafe_registered_path", errors.New("登记根或相对路径已变化"))
 	}
 	root, err := os.OpenRoot(canonical)
 	if err != nil {
-		return err
+		return rootCheckFailure(err)
 	}
 	defer root.Close()
 	dir, err := root.Open(".")
 	if err != nil {
-		return err
+		return rootCheckFailure(err)
 	}
 	defer dir.Close()
 	info, err := dir.Stat()
 	if err != nil {
-		return err
+		return rootCheckFailure(err)
 	}
 	key, err := observedKey(dir, info)
 	if err != nil || key != x.rootKey {
-		return errors.New("根身份观察值冲突")
+		reason := "root_identity_conflict"
+		if err != nil {
+			reason = "root_identity_unknown"
+		}
+		return pathCheckFailure(reason, errors.New("根身份观察值冲突"))
 	}
 	management, err := os.Stat(s.dataDir)
 	if err != nil || os.SameFile(info, management) {
-		return errors.New("管理目录边界异常")
+		return pathCheckFailure("unsafe_management_boundary", errors.New("管理目录边界异常"))
 	}
 	checkRoot := func() error {
 		current, err := os.Stat(canonical)
 		if err != nil || !os.SameFile(info, current) {
-			return errors.New("根目录已变化")
+			return pathCheckFailure("root_changed_during_check", errors.New("根目录已变化"))
 		}
 		return nil
 	}
@@ -71,51 +110,51 @@ func (s *Store) checkMovePath(x verifySource, missing bool) error {
 			return checkRoot()
 		}
 		if err != nil {
-			return err
+			return fileCheckFailure(err)
 		}
 		if i < len(parts)-1 {
 			if !st.IsDir() || os.SameFile(st, management) {
-				return errors.New("目录链不安全")
+				return pathCheckFailure("unsafe_directory_chain", errors.New("目录链不安全"))
 			}
 			f, err := root.Open(rel)
 			if err != nil {
-				return err
+				return fileCheckFailure(err)
 			}
 			actual, err := f.Stat()
 			if err != nil {
 				f.Close()
-				return err
+				return fileCheckFailure(err)
 			}
 			k, err := observedKey(f, actual)
 			f.Close()
 			if err != nil || !os.SameFile(st, actual) || deviceKey(k) != deviceKey(key) {
-				return errors.New("目录设备或身份变化")
+				return pathCheckFailure("directory_identity_conflict", errors.New("目录设备或身份变化"))
 			}
 			continue
 		}
 		if missing {
-			return errors.New("旧位置仍存在，不允许确认移动")
+			return pathCheckFailure("file_still_present", errors.New("旧位置仍存在，不允许确认移动"))
 		}
 		if !st.Mode().IsRegular() {
-			return errors.New("目标不是普通文件")
+			return pathCheckFailure("not_regular_file", errors.New("目标不是普通文件"))
 		}
 		f, err := root.Open(rel)
 		if err != nil {
-			return err
+			return fileCheckFailure(err)
 		}
 		actual, err := f.Stat()
 		if err != nil {
 			f.Close()
-			return err
+			return fileCheckFailure(err)
 		}
 		k, err := observedKey(f, actual)
 		f.Close()
 		if err != nil || !os.SameFile(st, actual) || k != x.key || deviceKey(k) != deviceKey(key) || actual.Size() != x.size || actual.ModTime().UnixNano() != x.mtime {
-			return errors.New("目标文件观察变化")
+			return pathCheckFailure("file_observation_conflict", errors.New("目标文件观察变化"))
 		}
 		return checkRoot()
 	}
-	return errors.New("无效路径")
+	return pathCheckFailure("unsafe_registered_path", errors.New("无效路径"))
 }
 
 // ConfirmMove 是人工确认的管理关系调整，不执行物理移动。

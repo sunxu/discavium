@@ -1148,6 +1148,34 @@ async function run() {
   assert.equal(fs.readFileSync(path.join(multiRoot, "extra.log"), "utf8"), "new root");
   assert.deepEqual(snapshot(), before);
   console.log("N01_MULTI_ROOT_SCAN_BROWSER_PASS explicit_authorization=true sequential=true rejected_root_continues=true existing_roots=true new_root=true source_unchanged=true");
+  // 真实 HTTP 检查：只移动独立合成目录，恢复原路径，不触碰用户原件。
+  const checkedStorage=(await api("/storages")).find(v=>v.root_path===multiRoot);
+  const checkedFile=(await api("/files?storage_id="+checkedStorage.id+"&dir=.")).find(v=>v.relative_path==="extra.log");
+  assert.ok(checkedFile);
+  const checkPath="/files/"+checkedFile.location_id+"/availability";
+  const liveCheck=await api(checkPath);
+  assert.equal(liveCheck.current_check,"openable_unverified");
+  assert.equal(liveCheck.check_reason,"matching_observation");
+  const movedCheckRoot=multiRoot+"-temporary";
+  const scanEvidenceBefore=await api("/scans");
+  fs.renameSync(multiRoot,movedCheckRoot);
+  try {
+    const absent=await api(checkPath);
+    assert.equal(absent.current_check,"needs_rescan");
+    assert.equal(absent.check_reason,"root_path_not_visible");
+    assert.equal(absent.version_id,checkedFile.version_id);
+    fs.mkdirSync(multiRoot);
+    try {
+      const replaced=await api(checkPath);
+      assert.equal(replaced.current_check,"needs_rescan");
+      assert.equal(replaced.check_reason,"root_identity_conflict");
+      assert.equal(replaced.version_id,checkedFile.version_id);
+    } finally { fs.rmdirSync(multiRoot); }
+  } finally { fs.renameSync(movedCheckRoot,multiRoot); }
+  assert.equal((await api(checkPath)).check_reason,"matching_observation");
+  assert.deepEqual(await api("/scans"),scanEvidenceBefore);
+  assert.equal(fs.readFileSync(path.join(multiRoot,"extra.log"),"utf8"),"new root");
+  console.log("V050_STORAGE_CHECK_HTTP_PASS root_not_visible=true replaced_root=true history_unchanged=true source_unchanged=true");
   // 丢失扫描响应后不启动后续根；明确核对既有任务再选剩余根。
   const scanRecoveryRoot = path.join(tmp, "scan-recovery-original");
   fs.mkdirSync(scanRecoveryRoot);

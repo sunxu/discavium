@@ -14,6 +14,7 @@ type Availability struct {
 	ObservationState string `json:"observation_state"`
 	ParseState       string `json:"parse_state"`
 	CurrentCheck     string `json:"current_check"`
+	CheckReason      string `json:"check_reason"`
 	CheckedAt        string `json:"checked_at"`
 }
 
@@ -50,11 +51,11 @@ func (s *Store) CheckAvailability(ctx context.Context, id int64) (Availability, 
 	}
 	out = Availability{
 		LocationID: id, VersionID: a.source.version, StorageState: a.storageState,
-		ObservationState: a.observation, ParseState: a.parse, CurrentCheck: "needs_rescan",
+		ObservationState: a.observation, ParseState: a.parse, CurrentCheck: "needs_rescan", CheckReason: "observation_not_current",
 	}
 	switch {
 	case a.running || a.storageState == "running":
-		out.CurrentCheck = "scan_in_progress"
+		out.CurrentCheck, out.CheckReason = "scan_in_progress", "not_checked_running_scan"
 	case a.storageState == "complete" && a.covered && a.observation == "unseen_unverified":
 		// 仅此分支有完整适用扫描证据；现场确认旧路径不存在才报告缺失。
 		err = s.checkMovePath(a.source, true)
@@ -72,6 +73,22 @@ func (s *Store) CheckAvailability(ctx context.Context, id int64) (Availability, 
 			out.CurrentCheck = "openable_unverified"
 		case a.storageState != "complete":
 			out.CurrentCheck = "storage_not_ready"
+		}
+	}
+	// 只报告同一次检查得到的有限原因。根不可见不等于设备离线或文件丢失。
+	var failure *pathCheckError
+	if errors.As(err, &failure) {
+		out.CheckReason = failure.reason
+	} else if err != nil {
+		out.CheckReason = "check_unverified"
+	} else {
+		switch out.CurrentCheck {
+		case "missing_at_check":
+			out.CheckReason = "file_missing_confirmed"
+		case "openable_unverified":
+			out.CheckReason = "matching_observation"
+		case "storage_not_ready":
+			out.CheckReason = "storage_scan_incomplete"
 		}
 	}
 	if err = ctx.Err(); err != nil {
