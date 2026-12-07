@@ -38,3 +38,28 @@ WHEN NEW.external_request_key IS NOT NULL AND NOT EXISTS (
 BEGIN
     SELECT RAISE(ABORT,'external adoption scope mismatch');
 END;
+
+-- 有序署名采用仅作用于本发行的已映射 Artist，复用现有署名历史。
+ALTER TABLE release_artist_credit ADD COLUMN external_request_key TEXT REFERENCES external_confirmation(request_key);
+CREATE TRIGGER external_release_credit_scope_insert BEFORE INSERT ON release_artist_credit
+WHEN NEW.external_request_key IS NOT NULL AND (
+    NEW.source_track_id IS NOT NULL OR NEW.cue_request_key IS NOT NULL OR NOT EXISTS (
+        SELECT 1 FROM external_confirmation c JOIN external_identity i ON i.namespace=c.namespace
+        WHERE c.request_key=NEW.external_request_key AND c.namespace='musicbrainz' AND c.operation='adopt'
+        AND c.release_id=NEW.release_id AND i.object_type='artist' AND i.artist_id=NEW.artist_id AND i.ended_at IS NULL
+    )
+)
+BEGIN
+    SELECT RAISE(ABORT,'external credit scope mismatch');
+END;
+CREATE TRIGGER external_release_credit_scope_update BEFORE UPDATE ON release_artist_credit
+WHEN NEW.external_request_key IS NOT NULL AND (
+    NEW.source_track_id IS NOT NULL OR NEW.cue_request_key IS NOT NULL OR NOT EXISTS (
+        SELECT 1 FROM external_confirmation c JOIN external_identity i ON i.namespace=c.namespace
+        WHERE c.request_key=NEW.external_request_key AND c.namespace='musicbrainz' AND c.operation='adopt'
+        AND c.release_id=NEW.release_id AND i.object_type='artist' AND i.artist_id=NEW.artist_id AND i.ended_at IS NULL
+    )
+)
+BEGIN
+    SELECT RAISE(ABORT,'external credit scope mismatch');
+END;

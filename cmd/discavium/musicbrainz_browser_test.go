@@ -111,10 +111,12 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	defer s.Close()
 	one := 1
 	trackTitle := "Fixture Track"
+	artistName, join := "Fixture Artist", ""
 	source := &browserMusicBrainzSource{detail: musicbrainz.SourceResult[musicbrainz.Release]{
 		FetchedAt: "2026-01-01T00:00:00Z",
 		Value: musicbrainz.Release{
 			ID: "11111111-1111-4111-8111-111111111111", Title: "Browser External Fixture",
+			ArtistCredit: []musicbrainz.Credit{{Artist: musicbrainz.Artist{ID: "55555555-5555-4555-8555-555555555555", Name: artistName}, Name: &artistName, JoinPhrase: &join}},
 			Media: []musicbrainz.Medium{{Position: &one, TrackCount: &one, Tracks: []musicbrainz.Track{
 				{ID: "22222222-2222-4222-8222-222222222222", Position: &one, Title: &trackTitle, Recording: &musicbrainz.Recording{ID: "33333333-3333-4333-8333-333333333333", Title: trackTitle}},
 			}}},
