@@ -51,7 +51,7 @@ func (s *Store) CreateBackup(ctx context.Context) (string, BackupManifest, error
 	return BackupDirectory(ctx, dir)
 }
 
-// BackupDirectory 不调用 Open，不创建或升级源管理库；仅接受已存在且迁移链已知的版本。
+// BackupDirectory 不调用 Open，不创建或升级源管理库；仅接受当前新版完整 Schema。
 func BackupDirectory(ctx context.Context, dataDir string) (string, BackupManifest, error) {
 	var manifest BackupManifest
 	if err := ctx.Err(); err != nil {
@@ -196,6 +196,9 @@ func validateBackupDatabase(ctx context.Context, path string) (int, error) {
 }
 
 func checkBackupSource(ctx context.Context, source, dir string) error {
+	if err := checkCurrentDatabaseHeader(source); err != nil {
+		return err
+	}
 	db, err := sql.Open("sqlite", backupURI(source, "ro"))
 	if err != nil {
 		return err

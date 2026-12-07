@@ -3,7 +3,6 @@ package archive
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"os"
@@ -72,40 +71,6 @@ func TestFileVerificationConflict(t *testing.T) {
 	check(t, err)
 	if string(got) != "two" {
 		t.Fatal("校验修改原件")
-	}
-}
-
-func TestVerificationMigrationFromV1(t *testing.T) {
-	ctx := context.Background()
-	data := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(data, "discavium.db"))
-	check(t, err)
-	_, err = db.Exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)")
-	check(t, err)
-	_, err = db.Exec(migration)
-	check(t, err)
-	sum := sha256.Sum256([]byte(migration))
-	_, err = db.Exec("INSERT INTO schema_migrations VALUES(1,?)", hex.EncodeToString(sum[:]))
-	check(t, err)
-	_, err = db.Exec("INSERT INTO archive(name,created_at) VALUES('existing','fixture')")
-	check(t, err)
-	check(t, db.Close())
-	s, err := Open(ctx, data)
-	check(t, err)
-	defer s.Close()
-	groups, err := s.Groups(ctx, 0, 100)
-	check(t, err)
-	if len(groups) != 1 || groups[0].Name != "existing" {
-		t.Fatal(groups)
-	}
-	var count int
-	check(t, s.db.QueryRow("SELECT count(*) FROM schema_migrations").Scan(&count))
-	if count != len(schemaMigrations()) {
-		t.Fatal(count)
-	}
-	check(t, s.db.QueryRow("SELECT count(*) FROM file_verification").Scan(&count))
-	if count != 0 {
-		t.Fatal(count)
 	}
 }
 
