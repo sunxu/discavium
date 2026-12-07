@@ -65,7 +65,7 @@ func checkReleaseProjectionStorage(t *testing.T, s *Store, v *VirtualSnapshot, g
 	// 恢复副本不得复用备份现场观察，重新准备须与冻结结果一致。
 	dir, manifest, err := s.CreateBackup(ctx)
 	check(t, err)
-	if manifest.SchemaVersion != 35 {
+	if manifest.SchemaVersion != len(schemaMigrations()) {
 		t.Fatal("备份版本不符", manifest.SchemaVersion)
 	}
 	verified, err := VerifyBackup(ctx, dir)

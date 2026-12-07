@@ -59,6 +59,47 @@ func registerCollectionRoutes(mux *http.ServeMux, s *archive.Store) {
 			return s.HeldArchiveCoveragePage(ctx, id, after, limit)
 		}, func(err error) { managementError(w, err) })
 	})
+	mux.HandleFunc("GET /api/releases/{id}/collection-reference-preview", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		v, err := s.PreviewCollectionReference(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, v)
+	})
+	mux.HandleFunc("GET /api/releases/{id}/collection-reference", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		v, err := s.CollectionReferenceStatus(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, v)
+	})
+	mux.HandleFunc("POST /api/releases/{id}/collection-reference", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var v archive.CollectionReferenceRequest
+		if !decodeManagementJSON(w, r, &v) {
+			return
+		}
+		out, err := s.ConfirmCollectionReference(r.Context(), id, v)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	registerChildList(mux, "/api/releases/{id}/collection-reference-history", s.CollectionReferenceHistory)
 	mux.HandleFunc("GET /api/releases/{id}/collection", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {

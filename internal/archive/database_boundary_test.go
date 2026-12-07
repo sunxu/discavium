@@ -58,7 +58,7 @@ func TestFreshDatabaseBoundary(t *testing.T) {
 
 func TestRejectLegacyDatabaseWithoutWrites(t *testing.T) {
 	// 以当前初始化脚本的不同前缀构造无新版格式标识的库；不宣称 028 之后是历史精确 Schema。
-	for _, version := range []int{1, 4, 8, 9, 24, 33, 35} {
+	for _, version := range []int{1, 4, 8, 9, 24, 33, len(schemaMigrations())} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			ctx := t.Context()
 			dir := t.TempDir()

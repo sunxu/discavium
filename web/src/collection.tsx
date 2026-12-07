@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { api } from "./api";
+import { api, APIError } from "./api";
 import type { ArchiveCollection, CollectionChange, CollectionSummary, ReleaseCollection, HeldArchiveCoverage } from "./api";
 import { Button, Card } from "./ui";
 import { Field, Paged, Status, Table, useLoad } from "./common";
@@ -56,6 +56,74 @@ export function CollectionOverview() {
     <Button variant="outline" onClick={state.reload}>刷新收藏统计</Button>
   </Card>;
 }
+type ReferenceTrack = { disc_id: number; disc_number: number | null; disc_raw_number: string | null; track_id: number; track_number: number | null; track_raw_number: string | null; title: string | null };
+type ReferencePreview = { release_id: number; prior_revision: number; tracks: ReferenceTrack[]; structure_hash: string; token: string };
+type ReferenceReceipt = { id: number; request_key: string; confirmed_at: string; source: string; preview: ReferencePreview };
+type ReferenceStatus = { state: "unknown" | "confirmed" | "stale"; reference: ReferenceReceipt | null; covered_tracks: number | null; complete_archives: number | null };
+type ReferenceRequest = { request_key: string; token: string; confirmed: boolean };
+function ReferenceTracks({ tracks }: { tracks: ReferenceTrack[] }) {
+  return <Table headers={["碟片位置", "曲目位置", "标题"]} rows={tracks.map(t => [t.disc_number ?? t.disc_raw_number ?? "未知", t.track_number ?? t.track_raw_number ?? "未知", t.title ?? "未知"])} />;
+}
+function CollectionReferenceReview({ releaseID }: { releaseID: number }) {
+  const path = "/releases/" + releaseID + "/collection-reference";
+  const key = "discavium:collection-reference:" + releaseID;
+  const state = useLoad<ReferenceStatus>(path);
+  const [preview, setPreview] = useState<ReferencePreview>();
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState<ReferenceRequest | null>(() => {
+    try {
+      const v = JSON.parse(sessionStorage.getItem(key) ?? "null") as ReferenceRequest | null;
+      return v?.confirmed === true && typeof v.request_key === "string" && typeof v.token === "string" ? v : null;
+    } catch { return null; }
+  });
+  const [showHistory, setShowHistory] = useState(false);
+  const v = state.data;
+  async function review() {
+    setBusy(true); setError(""); setPreview(undefined); setConfirmed(false);
+    try { setPreview(await api<ReferencePreview>(path + "-preview")); }
+    catch (e) { setError(String(e)); } finally { setBusy(false); }
+  }
+  async function send(input: ReferenceRequest) {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      sessionStorage.setItem(key, JSON.stringify(input)); setPending(input);
+      const result = await api<ReferenceReceipt>(path, "POST", input);
+      if (result.request_key !== input.request_key || result.preview.release_id !== releaseID || result.preview.token !== input.token) throw new Error("参考确认凭据不匹配");
+      sessionStorage.removeItem(key); setPending(null); setPreview(undefined); setConfirmed(false); setShowHistory(false); state.reload();
+    } catch (e) {
+      setError(String(e));
+      if (e instanceof APIError && (e.status === 400 || e.status === 409 || e.status === 404)) {
+        sessionStorage.removeItem(key); setPending(null); setPreview(undefined); setConfirmed(false); state.reload();
+      }
+    } finally { setBusy(false); }
+  }
+  return <div className="space-y-2 border rounded-md p-3">
+    <h3 className="font-medium">适用参考清单</h3>
+    <Status error={state.error || error} loading={!v || busy} />
+    {v && <><p>参考状态：{v.state === "confirmed" ? "人工已确认" : v.state === "stale" ? "轨结构已变化，待重新审核" : "未知，尚未明确确认"}</p>
+      {v.reference && <p>确认时间：{v.reference.confirmed_at}；历史参考含 {v.reference.preview.tracks.length} 首。</p>}
+      {v.state === "confirmed" && v.reference && <><p>参考轨覆盖：{v.covered_tracks} / {v.reference.preview.tracks.length}</p><p>单档案覆盖全部参考轨：{v.complete_archives} 个</p></>}
+    </>}
+    <p className="text-sm text-muted-foreground">仅人工确认现有登记轨集合适用于本版收藏比较；不是官方曲目清单、独立物理副本、完整原抓或可播放性证明。</p>
+    {!pending && <Button variant="outline" disabled={busy} onClick={() => void review()}>审核现有参考曲目</Button>}
+    {preview && !pending && <><ReferenceTracks tracks={preview.tracks} /><Field label="我已审核全部所列曲目并确认适用范围"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e => setConfirmed(e.target.checked)} /></Field>
+      <div className="flex flex-wrap gap-2"><Button disabled={!confirmed || busy} onClick={() => void send({request_key: crypto.randomUUID(), token: preview.token, confirmed: true})}>确认适用参考清单</Button><Button variant="outline" disabled={busy} onClick={() => {setPreview(undefined); setConfirmed(false);}}>取消参考审核</Button></div></>}
+    {pending && <><p>确认响应尚未核实，请重试同一冻结请求。</p><Button disabled={busy} onClick={() => void send(pending)}>重试同一参考确认</Button></>}
+    <Button variant="outline" disabled={busy} onClick={() => {state.reload(); setShowHistory(false);}}>刷新参考状态</Button>
+    <Button variant="outline" onClick={() => setShowHistory(x => !x)}>{showHistory ? "收起参考修订历史" : "查看参考修订历史"}</Button>
+    {showHistory && <CollectionReferenceHistory path={path} />}
+  </div>;
+}
+function CollectionReferenceHistory({ path }: { path: string }) {
+  const [cursors, setCursors] = useState([0]);
+  const state = useLoad<ReferenceReceipt[]>(path + "-history?limit=10&after=" + cursors[cursors.length - 1]);
+  return <><Status error={state.error} loading={!state.data} />{state.data?.map(v => <details key={v.id}><summary>{v.confirmed_at} · 人工确认 {v.preview.tracks.length} 首</summary><ReferenceTracks tracks={v.preview.tracks} /></details>)}
+    <div className="flex gap-2"><Button variant="outline" disabled={cursors.length <= 1} onClick={() => setCursors(v => v.slice(0,-1))}>上一页</Button><Button variant="outline" disabled={!state.data || state.data.length < 10} onClick={() => {const rows=state.data; if(rows?.length) setCursors(v=>[...v,rows[rows.length-1].id]);}}>下一页</Button></div></>;
+}
+
 export function ReleaseCollectionPanel({ releaseID }: { releaseID: number }) {
   const state = useLoad<ReleaseCollection>("/releases/" + releaseID + "/collection");
   const v = state.data;
@@ -71,6 +139,7 @@ export function ReleaseCollectionPanel({ releaseID }: { releaseID: number }) {
     ]} />}
     <p className="text-sm text-muted-foreground">已登记目标轨覆盖不代表完整原抓、官方曲目清单或现场可播放性；离线不取消收藏。</p>
     <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={state.reload}>刷新发行版收藏证据</Button><Button variant="outline" onClick={() => setShowIndividual(v => !v)}>{showIndividual ? "收起逐档案覆盖证据" : "逐档案查看覆盖证据"}</Button></div>
+    <CollectionReferenceReview key={releaseID} releaseID={releaseID} />
     {showIndividual && <div className="space-y-2"><p>各档案独立统计已登记目标轨的有效归属；人工声明不代表参考清单已确认，不能相加推定完整原抓。</p><Paged<HeldArchiveCoverage> key={releaseID} path={"/releases/"+releaseID+"/collection-archives"} id={v=>v.archive_id} headers={["档案","来源","人工声明覆盖","本档案已覆盖目标轨数"]} cells={v=>[v.archive_name,sourceLabel(v.source_kind),({unknown:"未知",partial:"部分",whole:"全部"} as Record<string,string>)[v.declared_coverage] ?? "未知",v.covered_known_tracks]}/></div>}
   </Card>;
 }
