@@ -1881,6 +1881,14 @@ async function run() {
   cp.once("dialog",d=>d.accept());
   await button(panel,"确认 CUE 建档及关联").click();
   await card(cp,"已冻结 CUE 确认请求").getByRole("alert").waitFor();
+  const frozenCard=card(cp,"已冻结 CUE 确认请求");
+  await frozenCard.getByText(/新发行版：CUE Reviewed New Release；已有 0 首，新增 2 首/).waitFor();
+  const frozenTechnical=frozenCard.locator("details").filter({hasText:"冻结请求技术证据"});
+  assert.equal(await frozenTechnical.getAttribute("open"),null);
+  await frozenCard.getByText("冻结请求技术证据",{exact:true}).click();
+  assert.ok((await frozenTechnical.innerText()).includes(newPayload.request_key));
+  await frozenCard.getByText("冻结请求技术证据",{exact:true}).click();
+  console.log("V050_CUE_PENDING_PRESENTATION_PASS title=true exact_request=true technical_collapsed=true");
   assert.equal(newReceipt.registration.created_release,true);
   assert.equal(newReceipt.registration.target.release.title,"CUE Reviewed New Release");
   assert.equal(newReceipt.registration.document.fields[0].value,"é");
