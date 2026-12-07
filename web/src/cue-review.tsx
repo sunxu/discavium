@@ -234,7 +234,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   const activePerformers = (proposal?.initial_credits ?? []).filter(v => !v.track_number ? newDraft : !!additions[v.track_number]);
   const activeDraftKeys = [...new Set(activePerformers.map(v=>performerDraftKeys[v.track_number] || 0).filter(Boolean))];
   const performerDraftsValid = activeDraftKeys.every(key => !!performerDraftNames[key]?.trim() && new TextEncoder().encode(performerDraftNames[key].trim()).length <= 4096);
-  const selectedPerformers: CUEPerformerSelection[] = activePerformers.flatMap(v => {
+  const selectedPerformers: CUEPerformerSelection[] = activePerformers.flatMap<CUEPerformerSelection>(v => {
     const key = performerDraftKeys[v.track_number] || 0;
     if (key) return [{...v,artist_id:0,new_artist:{key,name:(performerDraftNames[key] ?? "").trim()}}];
     const id = Number(performerArtists[v.track_number]);
