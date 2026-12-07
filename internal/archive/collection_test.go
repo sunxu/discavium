@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -71,6 +72,17 @@ func TestCollectionFacts(t *testing.T) {
 	if v.HeldRipArchives != 2 || v.CoveredKnownTracks != 2 || v.DeclaredWholeRips != 0 || v.VerifiedCompleteRips != nil {
 		t.Fatal("两份部分档案被误认完整原抓", v)
 	}
+	individual, err := s.HeldArchiveCoveragePage(ctx, r.ID, 0, 1)
+	check(t, err)
+	if len(individual) != 1 || individual[0].ArchiveID != ids[0] || individual[0].CoveredKnownTracks != 1 || individual[0].DeclaredCoverage != "partial" {
+		t.Fatal("首个独立档案覆盖错误", individual)
+	}
+	next, err := s.HeldArchiveCoveragePage(ctx, r.ID, individual[0].ArchiveID, 1)
+	check(t, err)
+	if len(next) != 1 || next[0].ArchiveID != ids[1] || next[0].CoveredKnownTracks != 1 {
+		t.Fatal("档案分页或跨档案误计", next)
+	}
+	individual = append(individual, next...)
 	summary, err := s.CollectionSummary(ctx)
 	check(t, err)
 	if summary.HeldAssociatedReleases != 1 || len(summary.ArchiveCounts) != 1 || summary.ArchiveCounts[0].Archives != 2 {
@@ -86,6 +98,11 @@ func TestCollectionFacts(t *testing.T) {
 	check(t, err)
 	if off != v {
 		t.Fatal("离线改变收藏事实", off)
+	}
+	offIndividual, err := s.HeldArchiveCoveragePage(ctx, r.ID, 0, 10)
+	check(t, err)
+	if !reflect.DeepEqual(offIndividual, individual) {
+		t.Fatal("离线改变独立档案覆盖事实", offIndividual)
 	}
 	check(t, os.Rename(offline, root))
 	_, err = s.ScanRegistered(ctx, scan.StorageID, false)
@@ -103,6 +120,11 @@ func TestCollectionFacts(t *testing.T) {
 	if v.HeldArchives != 1 || v.CoveredKnownTracks != 1 {
 		t.Fatal("历史持有被计入当前收藏", v)
 	}
+	remaining, err := s.HeldArchiveCoveragePage(ctx, r.ID, 0, 10)
+	check(t, err)
+	if len(remaining) != 1 || remaining[0] != individual[0] {
+		t.Fatal("曾持有档案被计入", remaining)
+	}
 	after, afterSize, err := sampleSnapshot(root)
 	check(t, err)
 	if afterSize != size || len(after) != len(before) {
@@ -113,4 +135,5 @@ func TestCollectionFacts(t *testing.T) {
 			t.Fatal("原件变化")
 		}
 	}
+	t.Log("V050_INDIVIDUAL_COLLECTION_PASS union_distinct=true paged=true offline_preserved=true former_excluded=true source_unchanged=true")
 }

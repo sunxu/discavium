@@ -50,6 +50,15 @@ func registerCollectionRoutes(mux *http.ServeMux, s *archive.Store) {
 		writeJSON(w, out)
 	})
 	registerChildList(mux, "/api/archives/{id}/collection-changes", s.CollectionChanges)
+	mux.HandleFunc("GET /api/releases/{id}/collection-archives", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.HeldArchiveCoverage, error) {
+			return s.HeldArchiveCoveragePage(ctx, id, after, limit)
+		}, func(err error) { managementError(w, err) })
+	})
 	mux.HandleFunc("GET /api/releases/{id}/collection", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {

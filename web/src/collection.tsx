@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "./api";
-import type { ArchiveCollection, CollectionChange, CollectionSummary, ReleaseCollection } from "./api";
+import type { ArchiveCollection, CollectionChange, CollectionSummary, ReleaseCollection, HeldArchiveCoverage } from "./api";
 import { Button, Card } from "./ui";
 import { Field, Paged, Status, Table, useLoad } from "./common";
 
@@ -59,6 +59,7 @@ export function CollectionOverview() {
 export function ReleaseCollectionPanel({ releaseID }: { releaseID: number }) {
   const state = useLoad<ReleaseCollection>("/releases/" + releaseID + "/collection");
   const v = state.data;
+  const [showIndividual, setShowIndividual] = useState(false);
   return <Card title="发行版收藏证据">
     <Status error={state.error} loading={!v} />
     {v && <Table headers={["统计口径", "数量"]} rows={[
@@ -69,6 +70,7 @@ export function ReleaseCollectionPanel({ releaseID }: { releaseID: number }) {
       ["已独立证明完整的抓轨档案", v.verified_complete_rips ?? "未知"],
     ]} />}
     <p className="text-sm text-muted-foreground">已登记目标轨覆盖不代表完整原抓、官方曲目清单或现场可播放性；离线不取消收藏。</p>
-    <Button variant="outline" onClick={state.reload}>刷新发行版收藏证据</Button>
+    <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={state.reload}>刷新发行版收藏证据</Button><Button variant="outline" onClick={() => setShowIndividual(v => !v)}>{showIndividual ? "收起逐档案覆盖证据" : "逐档案查看覆盖证据"}</Button></div>
+    {showIndividual && <div className="space-y-2"><p>各档案独立统计已登记目标轨的有效归属；人工声明不代表参考清单已确认，不能相加推定完整原抓。</p><Paged<HeldArchiveCoverage> key={releaseID} path={"/releases/"+releaseID+"/collection-archives"} id={v=>v.archive_id} headers={["档案","来源","人工声明覆盖","本档案已覆盖目标轨数"]} cells={v=>[v.archive_name,sourceLabel(v.source_kind),({unknown:"未知",partial:"部分",whole:"全部"} as Record<string,string>)[v.declared_coverage] ?? "未知",v.covered_known_tracks]}/></div>}
   </Card>;
 }
