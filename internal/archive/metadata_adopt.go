@@ -239,7 +239,7 @@ func applyMetadataEvidenceTx(ctx context.Context, tx *sql.Tx, kind string, scope
 }
 
 func applyMetadataEvidenceWithExternalTx(ctx context.Context, tx *sql.Tx, kind string, scope metadataScope, id int64, field string, value json.RawMessage, source *MetadataAdoptionSource, restoredFrom *int64, restoreSide, externalKey *string) error {
-	if externalKey != nil && (source != nil || kind != "release") {
+	if externalKey != nil && (source != nil || kind != "release" && (kind != "track" || field != "title")) {
 		return ErrInvalidReleaseData
 	}
 	query := "SELECT " + metadataChangeColumns + " FROM metadata_change WHERE " + scope.key + "=? AND field=? ORDER BY id DESC LIMIT 1"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/sunxu/discavium/internal/musicbrainz"
@@ -130,4 +131,95 @@ func TestReviewedMusicBrainzFields(t *testing.T) {
 		t.Fatal("恢复丢失采用凭据", saved)
 	}
 	t.Log("N03_FIELD_ADOPTION_PASS explicit_fields=true source_stale_rejected=true local_stale_rejected=true unselected_protected=true cleared_explicit=true offline_replay=true manual_protected=true provenance_restored=true backup=true")
+}
+
+func TestReviewedMusicBrainzTrackTitle(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	source := musicbrainz.Release{
+		ID: "11111111-1111-4111-8111-111111111111", Title: "Album",
+		Media: []musicbrainz.Medium{{Position: mbTestPtr(1), TrackCount: mbTestPtr(1), Tracks: []musicbrainz.Track{
+			{ID: "22222222-2222-4222-8222-222222222222", Position: mbTestPtr(1), Title: mbTestPtr("Initial"), Recording: &musicbrainz.Recording{ID: "33333333-3333-4333-8333-333333333333", Title: "Recording"}},
+		}}},
+	}
+	snapshot := musicbrainz.SourceResult[musicbrainz.Release]{Value: source, FetchedAt: "2026-01-01T00:00:00Z"}
+	initial, err := BuildMusicBrainzImportPreview(snapshot)
+	check(t, err)
+	imported, err := s.ConfirmMusicBrainzImport(ctx, ReviewedMusicBrainzImport{RequestKey: "mb-track-title-import", ReleaseMBID: source.ID, EvidenceKey: initial.EvidenceKey}, &snapshot)
+	check(t, err)
+	id, trackID := imported.Release.ID, imported.Discs[0].Tracks[0].ID
+	field := "track_title:" + strconv.FormatInt(trackID, 10)
+	snapshot.Value.Media[0].Tracks[0].Title = mbTestPtr("Reviewed title")
+	preview, err := s.PreviewMusicBrainzFields(ctx, id, snapshot)
+	check(t, err)
+	if len(preview.Fields) != 5 || preview.Fields[4].Field != field || !preview.Fields[4].Selectable {
+		t.Fatal(preview.Fields)
+	}
+	input := ReviewedMusicBrainzFields{RequestKey: "mb-track-title-review", ReleaseMBID: source.ID, Token: preview.Token, Fields: []string{field}}
+	track, err := s.ReleaseTrack(ctx, trackID)
+	check(t, err)
+	track.Title = mbTestPtr("Manual title")
+	check(t, s.UpdateReleaseTrack(ctx, track))
+	if _, err := s.ConfirmMusicBrainzFields(ctx, id, input, &snapshot); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("陈旧曲目审核被接受", err)
+	}
+	preview, err = s.PreviewMusicBrainzFields(ctx, id, snapshot)
+	check(t, err)
+	input.Token = preview.Token
+	receipt, err := s.ConfirmMusicBrainzFields(ctx, id, input, &snapshot)
+	check(t, err)
+	track, err = s.ReleaseTrack(ctx, trackID)
+	check(t, err)
+	if track.Title == nil || *track.Title != "Reviewed title" || len(receipt.Adopted) != 1 {
+		t.Fatal(track, receipt)
+	}
+	track.Title = mbTestPtr("Later manual")
+	check(t, s.UpdateReleaseTrack(ctx, track))
+	replayed, err := s.ConfirmMusicBrainzFields(ctx, id, input, nil)
+	check(t, err)
+	track, err = s.ReleaseTrack(ctx, trackID)
+	check(t, err)
+	if !reflect.DeepEqual(replayed, receipt) || *track.Title != "Later manual" {
+		t.Fatal("重放修改曲目", track)
+	}
+	check(t, s.RestoreMetadata(ctx, "track", trackID, MetadataRestoreRequest{HistoryID: receipt.Adopted[0].ValueHistoryID, Side: "value"}))
+	history, err := s.MetadataCurrentChanges(ctx, "track", trackID)
+	check(t, err)
+	found := false
+	for _, row := range history {
+		if row.Field == "title" {
+			found = row.ExternalRequestKey != nil && *row.ExternalRequestKey == input.RequestKey && row.RestoredFromID != nil
+		}
+	}
+	if !found {
+		t.Fatal("曲目标题恢复丢失来源", history)
+	}
+	// 即使同一发行中有同名同序的人工曲目，也不能使用无精确映射的采用凭据。
+	other, err := s.CreateRelease(ctx, Release{Title: "Another release"})
+	check(t, err)
+	disc, err := s.CreateDisc(ctx, Disc{ReleaseID: other.ID, Number: mbTestPtr(int64(1))})
+	check(t, err)
+	unmapped, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: mbTestPtr(int64(1)), Title: mbTestPtr("Reviewed title")})
+	check(t, err)
+	if _, err = s.db.ExecContext(ctx, "INSERT INTO metadata_change(track_id,field,previous_json,value_json,changed_at,external_request_key) VALUES(?,'title','null','\"Reviewed title\"','now',?)", unmapped.ID, input.RequestKey); err == nil {
+		t.Fatal("跨发行曲目接受外部来源")
+	}
+	preview, err = s.PreviewMusicBrainzFields(ctx, id, snapshot)
+	check(t, err)
+	bad := input
+	bad.RequestKey = "mb-track-title-unmapped"
+	bad.Token = preview.Token
+	bad.Fields = []string{"track_title:" + strconv.FormatInt(unmapped.ID, 10)}
+	if _, err := s.ConfirmMusicBrainzFields(ctx, id, bad, &snapshot); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("未映射曲目被接受", err)
+	}
+	snapshot.Value.Media[0].Tracks[0].Position = mbTestPtr(2)
+	preview, err = s.PreviewMusicBrainzFields(ctx, id, snapshot)
+	check(t, err)
+	if preview.Fields[4].Selectable || preview.Fields[4].State != "position_conflict" {
+		t.Fatal("位置冲突被允许采用", preview.Fields[4])
+	}
+	t.Log("V050_MB_TRACK_TITLE_PASS exact_identity=true explicit=true stale=true replay=true restore=true position_conflict=true")
 }

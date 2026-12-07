@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/sunxu/discavium/internal/musicbrainz"
 )
@@ -35,7 +37,7 @@ type MusicBrainzFieldAdoptionReceipt struct {
 }
 
 func normalizeReviewedMusicBrainzFields(input ReviewedMusicBrainzFields) (ReviewedMusicBrainzFields, error) {
-	if !validBatchKey(input.RequestKey) || len(input.ReleaseMBID) != 36 || len(input.Token) != 64 || len(input.Fields) < 1 || len(input.Fields) > 4 {
+	if !validBatchKey(input.RequestKey) || len(input.ReleaseMBID) != 36 || len(input.Token) != 64 || len(input.Fields) < 1 || len(input.Fields) > 32 {
 		return input, ErrInvalidReleaseData
 	}
 	if _, err := hex.DecodeString(input.Token); err != nil {
@@ -47,7 +49,10 @@ func normalizeReviewedMusicBrainzFields(input ReviewedMusicBrainzFields) (Review
 		switch field {
 		case "title", "release_date", "label", "catalog_number":
 		default:
-			return input, ErrInvalidReleaseData
+			id, err := strconv.ParseInt(strings.TrimPrefix(field, "track_title:"), 10, 64)
+			if err != nil || id <= 0 || field != "track_title:"+strconv.FormatInt(id, 10) {
+				return input, ErrInvalidReleaseData
+			}
 		}
 		if i > 0 && field == input.Fields[i-1] {
 			return input, ErrInvalidReleaseData
@@ -117,23 +122,28 @@ func (s *Store) ConfirmMusicBrainzFields(ctx context.Context, releaseID int64, i
 	if err != nil {
 		return out, err
 	}
-	scope, err := metadataTarget("release")
-	if err != nil {
-		return out, err
-	}
 	out = MusicBrainzFieldAdoptionReceipt{
 		ReleaseID: releaseID, RequestKey: input.RequestKey, Namespace: "musicbrainz", License: "CC0-1.0",
 		ConfirmedAt: stamp, Preview: preview, Adopted: make([]MusicBrainzFieldAdopted, 0, len(input.Fields)),
 	}
 	for _, field := range input.Fields {
-		value, err := json.Marshal(rows[field].SourceValue)
+		row := rows[field]
+		kind, id, targetField := "release", releaseID, field
+		if row.TrackID != 0 {
+			kind, id, targetField = "track", row.TrackID, "title"
+		}
+		scope, err := metadataTarget(kind)
 		if err != nil {
 			return MusicBrainzFieldAdoptionReceipt{}, err
 		}
-		if err = applyMetadataEvidenceWithExternalTx(ctx, tx, "release", scope, releaseID, field, value, nil, nil, nil, &input.RequestKey); err != nil {
+		value, err := json.Marshal(row.SourceValue)
+		if err != nil {
 			return MusicBrainzFieldAdoptionReceipt{}, err
 		}
-		history, err := scanMetadataChange(tx.QueryRowContext(ctx, "SELECT "+metadataChangeColumns+" FROM metadata_change WHERE release_id=? AND field=? ORDER BY id DESC LIMIT 1", releaseID, field))
+		if err = applyMetadataEvidenceWithExternalTx(ctx, tx, kind, scope, id, targetField, value, nil, nil, nil, &input.RequestKey); err != nil {
+			return MusicBrainzFieldAdoptionReceipt{}, err
+		}
+		history, err := scanMetadataChange(tx.QueryRowContext(ctx, "SELECT "+metadataChangeColumns+" FROM metadata_change WHERE "+scope.key+"=? AND field=? ORDER BY id DESC LIMIT 1", id, targetField))
 		if err != nil {
 			return MusicBrainzFieldAdoptionReceipt{}, err
 		}

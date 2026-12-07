@@ -43,9 +43,10 @@ func TestMusicBrainzFieldPreview(t *testing.T) {
 	}
 	p, err := s.PreviewMusicBrainzFields(ctx, id, next)
 	check(t, err)
-	if len(p.Fields) != 4 || len(p.Token) != 64 || p.Fields[0].State != "different" || !p.Fields[0].Selectable ||
+	if len(p.Fields) != 5 || len(p.Token) != 64 || p.Fields[0].State != "different" || !p.Fields[0].Selectable ||
 		p.Fields[1].State != "source_more_precise" || !p.Fields[1].Selectable || p.Fields[2].State != "ambiguous" ||
-		p.Fields[3].State != "ambiguous" || p.Fields[2].Selectable || p.Fields[3].Selectable {
+		p.Fields[3].State != "ambiguous" || p.Fields[2].Selectable || p.Fields[3].Selectable ||
+		p.Fields[4].TrackID != imported.Discs[0].Tracks[0].ID || p.Fields[4].State != "source_unknown" || p.Fields[4].Selectable || p.Fields[4].SourceValue != nil {
 		t.Fatal(p)
 	}
 	again, err := s.PreviewMusicBrainzFields(ctx, id, next)
