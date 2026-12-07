@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/sunxu/discavium/internal/externalid"
 )
 
 const endpoint = "https://musicbrainz.org/ws/2/"
@@ -146,19 +148,7 @@ func searchURL(q SearchQuery) (string, error) {
 }
 
 func validID(id string) bool {
-	if len(id) != 36 {
-		return false
-	}
-	for i, ch := range id {
-		if i == 8 || i == 13 || i == 18 || i == 23 {
-			if ch != '-' {
-				return false
-			}
-		} else if !(ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'f') {
-			return false
-		}
-	}
-	return id != "00000000-0000-0000-0000-000000000000"
+	return externalid.ValidMusicBrainzID(id)
 }
 
 func (c *Client) Search(ctx context.Context, q SearchQuery) (SearchResult, error) {
