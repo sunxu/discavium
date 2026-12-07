@@ -55,8 +55,18 @@ func TestCUEExternalTrackEvidence(t *testing.T) {
 	}
 	out, err = compareCUEDiscogs(p, []byte(`{"id":42,"title":"Album","tracklist":[{"type_":"heading","title":"Side A"},{"type_":"track","position":"A1","title":"One"},{"type_":"index","position":"2","title":"Suite","sub_tracks":[{"type_":"track","position":"2a","title":"Two"}]}]}`))
 	check(t, err)
-	if out.StructureState != "partial_or_unknown" || len(out.Rows) != 5 || out.Rows[0].PositionState != "unknown" || out.Rows[1].PositionState != "unknown" || out.Rows[2].PositionState != "ambiguous" || out.Rows[3].RawPosition != "A1" || out.Rows[4].PositionState != "ambiguous" {
+	if out.StructureState != "partial_or_unknown" || len(out.Rows) != 5 || out.Rows[0].PositionState != "unknown" || out.Rows[1].PositionState != "unknown" || out.Rows[2].PositionState != "ambiguous" || out.Rows[3].RawPosition != "A1" || out.Rows[4].PositionState != "ambiguous" || out.Rows[4].ChildRows != 1 || out.Rows[4].ExternalKind != "index" {
 		t.Fatal("层级或非数字位置被猜测/展开", out)
+	}
+	out, err = compareCUEDiscogs(p, []byte(`{"id":43,"title":"Album","tracklist":[{"type_":"track","position":"1","title":"One"}]}`))
+	check(t, err)
+	if out.StructureState != "partial_or_unknown" || out.Rows[1].PositionState != "position_absent" || out.ComparisonScope != "explicit_discogs_returned_list" {
+		t.Fatal("返回位置缺失被误认为一致", out)
+	}
+	out, err = compareCUEDiscogs(p, []byte(`{"id":44,"title":"Album","tracklist":[{"type_":"track","position":"1","title":"One"},{"type_":"track","position":"2","title":"Two"},{"type_":"track","position":"3","title":"Extra"}]}`))
+	check(t, err)
+	if len(out.Rows) != 3 || out.Rows[2].PositionState != "cue_position_absent" || out.StructureState != "partial_or_unknown" {
+		t.Fatal("额外位置被丢弃", out)
 	}
 	if readProjectionTestEpoch(t, s.db, 0) != epoch {
 		t.Fatal("只读比较改变投影")

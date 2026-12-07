@@ -15,6 +15,8 @@ type CUEExternalTrackEvidence struct {
 	CUENumber     int    `json:"cue_number,omitempty"`
 	ExternalRow   int    `json:"external_row,omitempty"`
 	RawPosition   string `json:"raw_position,omitempty"`
+	ExternalKind  string `json:"external_kind,omitempty"`
+	ChildRows     int    `json:"child_rows,omitempty"`
 	ExternalID    string `json:"external_track_id,omitempty"`
 	ExternalTitle string `json:"external_title,omitempty"`
 	CUETitle      string `json:"cue_title,omitempty"`
@@ -28,10 +30,11 @@ type CUEExternalTrackEvidence struct {
 }
 
 type CUEExternalComparison struct {
-	Release        externalid.Key             `json:"release"`
-	MediumPosition *int                       `json:"medium_position,omitempty"`
-	StructureState string                     `json:"structure_state"`
-	Rows           []CUEExternalTrackEvidence `json:"rows"`
+	Release         externalid.Key             `json:"release"`
+	MediumPosition  *int                       `json:"medium_position,omitempty"`
+	ComparisonScope string                     `json:"comparison_scope"`
+	StructureState  string                     `json:"structure_state"`
+	Rows            []CUEExternalTrackEvidence `json:"rows"`
 }
 
 type externalTrackEvidence struct {
@@ -46,7 +49,7 @@ func compareCUEMusicBrainz(p CUERegistrationProposal, r musicbrainz.Release, med
 	if !r.ValidCore() || medium <= 0 {
 		return CUEExternalComparison{}, ErrInvalidReleaseData
 	}
-	out := CUEExternalComparison{Release: externalid.Key{Namespace: externalid.MusicBrainz, ObjectType: externalid.Release, ExternalID: r.ID}, MediumPosition: &medium}
+	out := CUEExternalComparison{Release: externalid.Key{Namespace: externalid.MusicBrainz, ObjectType: externalid.Release, ExternalID: r.ID}, MediumPosition: &medium, ComparisonScope: "selected_musicbrainz_medium"}
 	var selected *musicbrainz.Medium
 	for i := range r.Media {
 		m := &r.Media[i]
@@ -90,11 +93,11 @@ func compareCUEDiscogs(p CUERegistrationProposal, raw []byte) (CUEExternalCompar
 	if err != nil {
 		return CUEExternalComparison{}, err
 	}
-	out := CUEExternalComparison{Release: externalid.Key{Namespace: externalid.Discogs, ObjectType: externalid.Release, ExternalID: strconv.FormatInt(r.ID, 10)}}
+	out := CUEExternalComparison{Release: externalid.Key{Namespace: externalid.Discogs, ObjectType: externalid.Release, ExternalID: strconv.FormatInt(r.ID, 10)}, ComparisonScope: "explicit_discogs_returned_list"}
 	rows := make([]externalTrackEvidence, 0, len(r.Tracklist))
 	complete := len(r.Tracklist) > 0
 	for i, t := range r.Tracklist {
-		row := CUEExternalTrackEvidence{ExternalRow: i + 1, RawPosition: t.Position, ExternalTitle: t.Title, PrecisionMS: 1000}
+		row := CUEExternalTrackEvidence{ExternalRow: i + 1, RawPosition: t.Position, ExternalTitle: t.Title, PrecisionMS: 1000, ExternalKind: t.Type, ChildRows: len(t.SubTracks)}
 		if d, ok := t.DurationSeconds(); ok {
 			ms := d * 1000
 			row.DurationMS = &ms
@@ -133,7 +136,7 @@ func compareCUEExternalRows(p CUERegistrationProposal, out CUEExternalComparison
 			localComplete = false
 		}
 	}
-	// 保留外部行顺序与原始位置；只为唯一位置建立比较，不自动选择确认关系。
+	// 保留外部原始行号、位置及未展开的层级标记；只为唯一位置建立比较，不自动选择确认关系。
 	matched := map[int]bool{}
 	allEqual := complete && localComplete && len(external) == len(p.Preview.Tracks)
 	for _, t := range p.Preview.Tracks {
@@ -160,6 +163,7 @@ func compareCUEExternalRows(p CUERegistrationProposal, out CUEExternalComparison
 				matched[i] = true
 				row.ExternalRow, row.RawPosition, row.ExternalID, row.ExternalTitle = e.row.ExternalRow, e.row.RawPosition, e.row.ExternalID, e.row.ExternalTitle
 				row.DurationMS, row.PrecisionMS = e.row.DurationMS, e.row.PrecisionMS
+				row.ExternalKind, row.ChildRows = e.row.ExternalKind, e.row.ChildRows
 				row.PositionState = "position_equal"
 				row.TitleState = compareCUEExternalTitle(row.CUETitle, row.ExternalTitle)
 				if row.Samples > 0 && row.DurationMS != nil {
