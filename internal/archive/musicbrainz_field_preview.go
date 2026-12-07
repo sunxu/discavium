@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,10 @@ import (
 
 type MusicBrainzFieldDifference struct {
 	Field          string  `json:"field"`
+	TrackID        int64   `json:"track_id,omitempty"`
+	DiscNumber     *int64  `json:"disc_number,omitempty"`
+	TrackNumber    *int64  `json:"track_number,omitempty"`
+	ExternalTrack  string  `json:"external_track,omitempty"`
 	Managed        *string `json:"managed"`
 	SourceValue    *string `json:"source_value"`
 	Mode           string  `json:"mode"`
@@ -62,7 +67,7 @@ func musicBrainzDifference(field string, local, source *string, unavailable stri
 	return row
 }
 
-// 仅覆盖已导入或明确审核的活动精确发行身份及四个标量字段。
+// 发行级标量，以及已通过同一导入凭据固定精确身份的曲目标题。
 // 绑定ID参与令牌，解除或重新绑定不能复用旧审核。
 func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int64, snapshot musicbrainz.SourceResult[musicbrainz.Release]) (MusicBrainzFieldPreview, error) {
 	var out MusicBrainzFieldPreview
@@ -111,13 +116,71 @@ func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int6
 			musicBrainzDifference("catalog_number", r.CatalogNumber, catalog, unavailable),
 		},
 	}
-	for i := range out.Fields {
-		row := &out.Fields[i]
-		row.Mode, err = readMetadataMode(ctx, tx, "release_id", releaseID, row.Field)
+	if mapped {
+		// 只读取同一发行导入凭据创建的精确曲目身份；不按顺序或同名推断。
+		rows, err := tx.QueryContext(ctx, `SELECT i.external_id,t.id,t.title,d.number,t.number FROM external_identity i
+ JOIN external_confirmation c ON c.request_key=i.request_key
+ JOIN release_track t ON t.id=i.track_id JOIN disc d ON d.id=t.disc_id
+ WHERE i.namespace='musicbrainz' AND i.object_type='track' AND i.operation='import' AND i.ended_at IS NULL
+ AND c.namespace='musicbrainz' AND c.operation='import' AND c.release_id=? AND c.external_release_id=? AND d.release_id=c.release_id
+ ORDER BY d.id,t.id LIMIT 501`, releaseID, source.ID)
 		if err != nil {
 			return MusicBrainzFieldPreview{}, err
 		}
-		row.ValueHistoryID, row.ModeHistoryID, err = latestBatchHistoryFor(ctx, tx, "release_id", releaseID, row.Field)
+		type mappedTrack struct {
+			id           int64
+			title        *string
+			disc, number *int64
+		}
+		mappedTracks := map[string]mappedTrack{}
+		for rows.Next() {
+			var mbid string
+			var t mappedTrack
+			if err = rows.Scan(&mbid, &t.id, &t.title, &t.disc, &t.number); err != nil {
+				rows.Close()
+				return MusicBrainzFieldPreview{}, err
+			}
+			mappedTracks[mbid] = t
+			if len(mappedTracks) > 500 {
+				rows.Close()
+				return MusicBrainzFieldPreview{}, ErrInvalidReleaseData
+			}
+		}
+		err = rows.Err()
+		closeErr := rows.Close()
+		if err != nil {
+			return MusicBrainzFieldPreview{}, err
+		}
+		if closeErr != nil {
+			return MusicBrainzFieldPreview{}, closeErr
+		}
+		for _, medium := range source.Media {
+			for _, track := range medium.Tracks {
+				local, ok := mappedTracks[track.ID]
+				if !ok {
+					continue
+				}
+				unavailable := ""
+				if medium.Position == nil || track.Position == nil || local.disc == nil || local.number == nil || int64(*medium.Position) != *local.disc || int64(*track.Position) != *local.number {
+					unavailable = "position_conflict"
+				}
+				row := musicBrainzDifference("track_title:"+strconv.FormatInt(local.id, 10), local.title, track.Title, unavailable)
+				row.TrackID, row.DiscNumber, row.TrackNumber, row.ExternalTrack = local.id, local.disc, local.number, track.ID
+				out.Fields = append(out.Fields, row)
+			}
+		}
+	}
+	for i := range out.Fields {
+		row := &out.Fields[i]
+		key, id, field := "release_id", releaseID, row.Field
+		if row.TrackID != 0 {
+			key, id, field = "track_id", row.TrackID, "title"
+		}
+		row.Mode, err = readMetadataMode(ctx, tx, key, id, field)
+		if err != nil {
+			return MusicBrainzFieldPreview{}, err
+		}
+		row.ValueHistoryID, row.ModeHistoryID, err = latestBatchHistoryFor(ctx, tx, key, id, field)
 		if err != nil {
 			return MusicBrainzFieldPreview{}, err
 		}
