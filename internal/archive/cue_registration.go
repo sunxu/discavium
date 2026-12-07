@@ -48,7 +48,8 @@ func proposeCUERegistration(p CUEPreview, doc cue.Document) (CUERegistrationProp
 	out := CUERegistrationProposal{Preview: p, Document: doc, Tracks: []CUERegistrationTrack{}}
 	unknownNumber := false
 	if p.Target == nil {
-		out.DraftRelease = &Release{CatalogNumber: uniqueCUEField(doc.Fields, "CATALOG")}
+		// CATALOG 是 CUE 的介质目录/UPC 声明，不等同于厂牌目录号。
+		out.DraftRelease = &Release{}
 		if title := uniqueCUEField(doc.Fields, "TITLE"); title != nil {
 			out.DraftRelease.Title = *title
 		}
