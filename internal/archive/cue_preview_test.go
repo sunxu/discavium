@@ -24,7 +24,13 @@ func TestCUEPreviewAuthorizedSource(t *testing.T) {
 
 func cueAuthorizedFixture(t *testing.T, enc cue.Encoding) (*Store, CUEPreviewRequest, string, string, []byte, []byte) {
 	t.Helper()
-	return cueAuthorizedFixtureText(t, enc, "REM 中文音樂\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:01\n")
+	return cueAuthorizedFixtureWithOpen(t, enc, false)
+}
+
+// 仅已审核的纯夹具用例可明确选择模板；默认仍真实初始化。
+func cueAuthorizedFixtureWithOpen(t *testing.T, enc cue.Encoding, useTemplate bool) (*Store, CUEPreviewRequest, string, string, []byte, []byte) {
+	t.Helper()
+	return cueAuthorizedFixtureTextWithOpen(t, enc, "REM 中文音樂\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:01\n", useTemplate)
 }
 
 func cueAuthorizedFixtureText(t *testing.T, enc cue.Encoding, sourceText string) (*Store, CUEPreviewRequest, string, string, []byte, []byte) {
@@ -113,7 +119,7 @@ func cueAuthorizedFixtureTextWithOpen(t *testing.T, enc cue.Encoding, sourceText
 func testCUEPreviewAuthorizedSource(t *testing.T, enc cue.Encoding) {
 	ctx := t.Context()
 	// 仅三个编码/预览用例试用空库副本；其余 CUE、备份、恢复和初始化仍走原路径。
-	s, req, root, _, audio, cueData := cueAuthorizedFixtureTextWithOpen(t, enc, "REM 中文音樂\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:01\n", true)
+	s, req, root, _, audio, cueData := cueAuthorizedFixtureWithOpen(t, enc, true)
 	p, err := s.PreviewCUE(ctx, req)
 	check(t, err)
 	if len(p.Token) != 64 || len(p.CUESHA256) != 64 || len(p.FrameEvidenceSHA256) != 64 || p.DecodedEncoding != enc || p.Rate != 44100 || len(p.Tracks) != 2 || !p.Tracks[0].Confirmable || !p.Tracks[1].Confirmable || p.Tracks[0].Samples != 588 || p.Tracks[1].Samples != 1176 || p.Tracks[1].Spans[0].Start != 588 || p.Tracks[1].Spans[0].End != 1764 {

@@ -15,7 +15,7 @@ func TestCUEInspectWithoutTarget(t *testing.T) {
 	for _, enc := range []cue.Encoding{cue.EncodingUTF8, cue.EncodingUTF16LE, cue.EncodingGB18030} {
 		t.Run(string(enc), func(t *testing.T) {
 			ctx := t.Context()
-			s, req, root, _, audio, raw := cueAuthorizedFixture(t, enc)
+			s, req, root, _, audio, raw := cueAuthorizedFixtureWithOpen(t, enc, true)
 			in := CUEInspectionRequest{ArchiveID: req.ArchiveID, CUE: req.CUE, Encoding: req.Encoding}
 			epoch := readProjectionTestEpoch(t, s.db, 0)
 			p, err := s.InspectCUE(ctx, in)
@@ -74,7 +74,7 @@ func TestCUEInspectWithoutTarget(t *testing.T) {
 func TestCUEInspectCandidateBoundaries(t *testing.T) {
 	ctx := t.Context()
 	sheet := "FILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nFILE \"a.FLAC\" WAVE\nTRACK 02 AUDIO\nINDEX 01 00:00:00\nFILE \"absent.flac\" WAVE\nTRACK 03 AUDIO\nINDEX 01 00:00:00\nFILE \"unsupported.wav\" WAVE\nTRACK 04 AUDIO\nINDEX 01 00:00:00\nFILE \"../escape.flac\" WAVE\nTRACK 05 AUDIO\nINDEX 01 00:00:00\nFILE \"sub/remote.flac\" WAVE\nTRACK 06 AUDIO\nINDEX 01 00:00:00\nFILE \"unapproved.flac\" WAVE\nTRACK 07 AUDIO\nINDEX 01 00:00:00\n"
-	s, req, root, _, audio, raw := cueAuthorizedFixtureText(t, cue.EncodingUTF8, sheet)
+	s, req, root, _, audio, raw := cueAuthorizedFixtureTextWithOpen(t, cue.EncodingUTF8, sheet, true)
 	check(t, os.Mkdir(filepath.Join(root, "sub"), 0700))
 	original := map[string][]byte{"A.flac": audio, "A.cue": raw, "unsupported.wav": []byte("not a supported FLAC"), "sub/remote.flac": audio, "unapproved.flac": audio}
 	for _, name := range []string{"unsupported.wav", "sub/remote.flac", "unapproved.flac"} {
@@ -120,7 +120,7 @@ func TestCUEInspectCandidateBoundaries(t *testing.T) {
 
 func TestCUEInspectAmbiguousCandidates(t *testing.T) {
 	ctx := t.Context()
-	s, req, root, _, audio, raw := cueAuthorizedFixture(t, cue.EncodingUTF8)
+	s, req, root, _, audio, raw := cueAuthorizedFixtureWithOpen(t, cue.EncodingUTF8, true)
 	// 不依赖文件系统大小写敏感性：全角 A 和半角 A 是独立文件。
 	name := "Ａ.flac"
 	check(t, os.WriteFile(filepath.Join(root, name), audio, 0600))
