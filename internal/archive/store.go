@@ -154,6 +154,10 @@ func OpenConfigured(ctx context.Context, dataDir string, config VirtualConfig) (
 			return nil, err
 		}
 	}
+	fresh, err := prepareDatabaseFile(path)
+	if err != nil {
+		return nil, err
+	}
 	uriPath := filepath.ToSlash(path)
 	if !strings.HasPrefix(uriPath, "/") {
 		uriPath = "/" + uriPath
@@ -172,6 +176,17 @@ func OpenConfigured(ctx context.Context, dataDir string, config VirtualConfig) (
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	fail := func(e error) (*Store, error) { db.Close(); return nil, e }
+	if fresh {
+		// 先在默认回滚日志模式下原子初始化，格式标识落入数据库主文件后再启用 WAL。
+		if err = initializeSchema(ctx, db); err != nil {
+			return fail(err)
+		}
+		if err = checkCurrentDatabaseHeader(path); err != nil {
+			return fail(err)
+		}
+	} else if _, err = checkMigrationRecords(ctx, db); err != nil {
+		return fail(err)
+	}
 	var mode string
 	if err = db.QueryRowContext(ctx, "PRAGMA journal_mode=WAL").Scan(&mode); err != nil {
 		return fail(err)
@@ -179,53 +194,32 @@ func OpenConfigured(ctx context.Context, dataDir string, config VirtualConfig) (
 	if mode != "wal" {
 		return fail(fmt.Errorf("未启用 WAL: %s", mode))
 	}
-	if err = applyMigrations(ctx, db); err != nil {
-		return fail(err)
-	}
 	return &Store{db: db, dataDir: dir, virtualConfig: config, prepareSlot: make(chan struct{}, 1)}, nil
 }
 
-// 复用正式迁移事务；恢复仅在已校验的独立暂存副本执行。
-func applyMigrations(ctx context.Context, db *sql.DB) error {
+// initializeSchema 仅供全新数据库使用。既有库只验证当前完整定义，不执行跨版本迁移。
+func initializeSchema(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)"); err != nil {
-		tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)"); err != nil {
 		return err
 	}
-	migrations := schemaMigrations()
-	var maxVersion, count int
-	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(version),0),count(*) FROM schema_migrations").Scan(&maxVersion, &count); err != nil || maxVersion < 0 || maxVersion > len(migrations) || count != maxVersion {
-		tx.Rollback()
-		return fmt.Errorf("不支持的数据库迁移历史 %d/%d: %v", maxVersion, count, err)
-	}
-	for index, script := range migrations {
-		version := index + 1
+	for i, script := range schemaMigrations() {
 		sum := sha256.Sum256([]byte(script))
-		checksum := hex.EncodeToString(sum[:])
-		if version <= maxVersion {
-			var existing string
-			err = tx.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE version=?", version).Scan(&existing)
-			if err == nil && existing != checksum {
-				err = errors.New("迁移校验值不一致")
-			}
-		} else {
-			if _, err = tx.ExecContext(ctx, script); err == nil {
-				_, err = tx.ExecContext(ctx, "INSERT INTO schema_migrations VALUES(?,?)", version, checksum)
-			}
+		if _, err = tx.ExecContext(ctx, script); err != nil {
+			return err
 		}
-		if err != nil {
-			tx.Rollback()
+		if _, err = tx.ExecContext(ctx, "INSERT INTO schema_migrations VALUES(?,?)", i+1, hex.EncodeToString(sum[:])); err != nil {
 			return err
 		}
 	}
-	if err = tx.Commit(); err != nil {
+	if _, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA application_id=%d", currentDatabaseApplicationID)); err != nil {
 		return err
 	}
-	return nil
+	return tx.Commit()
 }
 
 // 管理目录必须是可信的独立目录；不承诺抵抗并发恶意替换。
