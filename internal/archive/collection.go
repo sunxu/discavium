@@ -168,6 +168,7 @@ type ReleaseCollection struct {
 }
 
 // 仅统计本版已登记目标位置上的有效归属证据，不依赖在线状态，不推定清单完整。
+// CUE 逻辑音轨必须由同一确认组的全部有效物理关系共同覆盖；其他独立有效关系仍可贡献覆盖。
 // 独立完整原抓需要额外参考证据，首版保持未知；人工声明 whole 不替代该证据。
 func (s *Store) ReleaseCollection(ctx context.Context, id int64) (ReleaseCollection, error) {
 	out := ReleaseCollection{ReleaseID: id}
@@ -193,7 +194,8 @@ func (s *Store) ReleaseCollection(ctx context.Context, id int64) (ReleaseCollect
 	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE d.release_id=?", id).Scan(&out.KnownTracks); err != nil {
 		return out, err
 	}
-	query := `SELECT count(DISTINCT l.track_id) FROM track_asset_link l
+	query := `WITH valid_links AS (
+ SELECT l.id,l.track_id,l.archive_release_link_id FROM track_asset_link l
  JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
  JOIN archive a ON a.id=ar.archive_id
  JOIN archive_member m ON m.id=l.archive_member_id AND m.archive_id=a.id
@@ -203,7 +205,17 @@ func (s *Store) ReleaseCollection(ctx context.Context, id int64) (ReleaseCollect
  WHERE ar.release_id=? AND a.collection_state='held' AND ar.ended_at IS NULL AND m.ended_at IS NULL AND l.ended_at IS NULL
  AND EXISTS(SELECT 1 FROM location_binding b JOIN file_location f ON f.id=b.location_id
  WHERE b.version_id=v.id AND b.ended_at IS NULL AND f.retired_at IS NULL)
- AND NOT ` + versionConflicted("v.id")
+ AND NOT ` + versionConflicted("v.id") + `
+ )
+ SELECT count(DISTINCT l.track_id) FROM valid_links l
+ WHERE NOT EXISTS (
+ SELECT 1 FROM cue_confirmation_track anchor
+ JOIN cue_confirmation_track part ON part.confirmation_id=anchor.confirmation_id
+ AND part.cue_track_number=anchor.cue_track_number
+ WHERE anchor.track_asset_link_id=l.id
+ AND NOT EXISTS (SELECT 1 FROM valid_links v WHERE v.id=part.track_asset_link_id
+ AND v.track_id=l.track_id AND v.archive_release_link_id=l.archive_release_link_id)
+ )`
 	if err = tx.QueryRowContext(ctx, query, id).Scan(&out.CoveredKnownTracks); err != nil {
 		return out, err
 	}
