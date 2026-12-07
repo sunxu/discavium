@@ -82,7 +82,20 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 			t.Fatal("只读统计改变代际")
 		}
 	}
+	assertConflict := func(want bool) {
+		t.Helper()
+		epoch := readProjectionTestEpoch(t, s.db, r.ID)
+		got, e := s.QueryReleases(ctx, ReleaseQuery{ID: r.ID, Holding: "held", SourceConflict: true}, 0, 10)
+		check(t, e)
+		if want && (len(got) != 1 || got[0].ID != r.ID) || !want && len(got) != 0 {
+			t.Fatal("冲突筛选错误", got, want)
+		}
+		if epoch != readProjectionTestEpoch(t, s.db, r.ID) {
+			t.Fatal("冲突筛选改变代际")
+		}
+	}
 	assertCoverage(1, 1)
+	assertConflict(false)
 	epoch := readProjectionTestEpoch(t, s.db, r.ID)
 	singleErr := s.EndTrackAsset(ctx, receipt.Mappings[0].AdditionalLinkIDs[0])
 	if !errors.Is(singleErr, ErrReleaseConflict) || epoch != readProjectionTestEpoch(t, s.db, r.ID) {
@@ -114,6 +127,7 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 		check(t, os.Chtimes(path, st.ModTime(), st.ModTime()))
 	}
 	assertCoverage(0, 1)
+	assertConflict(!revoke)
 	if epoch == readProjectionTestEpoch(t, s.db, r.ID) {
 		t.Fatal("来源失效未改变代际")
 	}
@@ -158,6 +172,7 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	_, err = s.SetArchiveCollection(ctx, other.ID, CollectionUpdate{SourceKind: "digital", CollectionState: "held", ExpectedRevision: &zero})
 	check(t, err)
 	assertCoverage(1, 2)
+	assertConflict(false)
 	for name, want := range original {
 		got, e := os.ReadFile(filepath.Join(root, name))
 		check(t, e)
@@ -170,5 +185,6 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	if !bytes.Equal(otherRaw, got) {
 		t.Fatal("独立原件改变")
 	}
+	t.Log("V040_COLLECTION_CONFLICT_QUERY_PASS real_conflict=true revoked_distinct=true ended_excluded=true held_independent=true generation_neutral=true")
 	t.Log("V040_COMPOSITE_COLLECTION_PASS complete=true partial_invalid=true alternate_after_explicit_end=true range_guard=true held_preserved=true query_neutral=true source_unchanged=true")
 }

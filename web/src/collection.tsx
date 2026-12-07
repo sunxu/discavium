@@ -65,7 +65,7 @@ export function ReleaseCollectionPanel({ releaseID }: { releaseID: number }) {
       ["当前持有且归属本版的档案", v.held_archives],
       ["其中实体抓轨 / 数字发行 / 未知", [v.held_rip_archives, v.held_digital_archives, v.held_unknown_archives].join(" / ")],
       ["人工声明全部覆盖的抓轨档案", v.declared_whole_rips],
-      ["已确认归属的目标轨覆盖 / 已登记轨数", v.covered_known_tracks + " / " + v.known_tracks],
+      ["已确认归属的目标轨覆盖 / 已登记轨数", v.known_tracks === 0 ? "未登记目标曲目（无覆盖分母）" : v.covered_known_tracks + " / " + v.known_tracks],
       ["已独立证明完整的抓轨档案", v.verified_complete_rips ?? "未知"],
     ]} />}
     <p className="text-sm text-muted-foreground">已登记目标轨覆盖不代表完整原抓、官方曲目清单或现场可播放性；离线不取消收藏。</p>
