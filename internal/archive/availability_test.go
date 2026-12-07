@@ -32,13 +32,17 @@ func TestAvailabilitySeparatesHistoryFromLiveCheck(t *testing.T) {
 		}
 		return a
 	}
-	assertState("openable_unverified")
+	if a := assertState("openable_unverified"); a.CheckReason != "matching_observation" {
+		t.Fatal(a)
+	}
 	check(t, os.Remove(path))
-	assertState("needs_rescan")
+	if a := assertState("needs_rescan"); a.CheckReason != "file_path_not_visible" {
+		t.Fatal(a)
+	}
 	_, err = s.ScanRegistered(ctx, scan.StorageID, false)
 	check(t, err)
 	a := assertState("missing_at_check")
-	if a.ObservationState != "unseen_unverified" {
+	if a.ObservationState != "unseen_unverified" || a.CheckReason != "file_missing_confirmed" {
 		t.Fatal(a)
 	}
 	check(t, os.WriteFile(path, []byte("one"), 0600))
@@ -46,12 +50,20 @@ func TestAvailabilitySeparatesHistoryFromLiveCheck(t *testing.T) {
 	check(t, os.Remove(path))
 	check(t, os.Rename(root, filepath.Join(parent, "moved")))
 	// 即使数据库最后扫描成功，现场根不可用也不能报告缺失。
-	assertState("needs_rescan")
+	if a := assertState("needs_rescan"); a.CheckReason != "root_path_not_visible" {
+		t.Fatal(a)
+	}
+	// 同名替换目录仍不能继承原根身份或冒充完整扫描后的缺失。
+	check(t, os.Mkdir(root, 0700))
+	if a := assertState("needs_rescan"); a.CheckReason != "root_identity_conflict" {
+		t.Fatal(a)
+	}
+	check(t, os.Remove(root))
 	if _, err = s.ScanRegistered(ctx, scan.StorageID, false); err == nil {
 		t.Fatal("不可访问根扫描成功")
 	}
 	a = assertState("storage_not_ready")
-	if a.StorageState != "unavailable" {
+	if a.StorageState != "unavailable" || a.CheckReason != "root_path_not_visible" {
 		t.Fatal(a)
 	}
 	after, err := s.List(ctx, 0, 100)
@@ -59,6 +71,7 @@ func TestAvailabilitySeparatesHistoryFromLiveCheck(t *testing.T) {
 	if len(after) != 1 || after[0].ObservationState != "unseen_unverified" || after[0].OriginalFileID != files[0].OriginalFileID {
 		t.Fatal(after)
 	}
+	t.Log("V050_STORAGE_CHECK_REASON_PASS root_missing_distinct=true replacement_rejected=true file_missing_requires_scan=true original_identity_preserved=true")
 }
 
 func TestAvailabilityIncompleteAndRunning(t *testing.T) {
@@ -81,7 +94,7 @@ func TestAvailabilityIncompleteAndRunning(t *testing.T) {
 	check(t, err)
 	a, err := s.CheckAvailability(ctx, id)
 	check(t, err)
-	if a.CurrentCheck != "scan_in_progress" {
+	if a.CurrentCheck != "scan_in_progress" || a.CheckReason != "not_checked_running_scan" {
 		t.Fatal(a)
 	}
 	check(t, s.AbandonScan(ctx, task))
@@ -121,7 +134,7 @@ func TestAvailabilityPermissionError(t *testing.T) {
 	}
 	a, err := s.CheckAvailability(ctx, files[0].ID)
 	check(t, err)
-	if a.CurrentCheck != "access_error" || a.ObservationState != "observed_unverified" {
+	if a.CurrentCheck != "access_error" || a.ObservationState != "observed_unverified" || a.CheckReason != "file_access_error" {
 		t.Fatal(a)
 	}
 }
