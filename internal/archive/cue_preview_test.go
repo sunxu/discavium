@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 	"unicode/utf16"
 
 	"github.com/sunxu/discavium/internal/cue"
@@ -29,6 +30,7 @@ func cueAuthorizedFixture(t *testing.T, enc cue.Encoding) (*Store, CUEPreviewReq
 func cueAuthorizedFixtureText(t *testing.T, enc cue.Encoding, sourceText string) (*Store, CUEPreviewRequest, string, string, []byte, []byte) {
 	t.Helper()
 	ctx := t.Context()
+	start := time.Now()
 	root, data := t.TempDir(), t.TempDir()
 	audio, err := hex.DecodeString("664c614380000022024c024c0000000000000ac442f0000006e400000000000000000000000000000000fff8701000024b1100000100ffffd197fff8701001024b7a00000200fffe6036fff8701002024bc700000300fffde2d3")
 	check(t, err)
@@ -46,9 +48,13 @@ func cueAuthorizedFixtureText(t *testing.T, enc cue.Encoding, sourceText string)
 	}
 	check(t, os.WriteFile(filepath.Join(root, "A.flac"), audio, 0600))
 	check(t, os.WriteFile(filepath.Join(root, "A.cue"), cueData, 0600))
+	fileMS := time.Since(start).Milliseconds()
+	start = time.Now()
 	s, err := Open(ctx, data)
 	check(t, err)
 	t.Cleanup(func() { s.Close() })
+	openMS := time.Since(start).Milliseconds()
+	start = time.Now()
 	_, err = s.Scan(ctx, root, false)
 	check(t, err)
 	files, err := s.List(ctx, 0, 100)
@@ -56,13 +62,20 @@ func cueAuthorizedFixtureText(t *testing.T, enc cue.Encoding, sourceText string)
 	if len(files) != 2 {
 		t.Fatal("扫描源数不符")
 	}
+	scanMS := time.Since(start).Milliseconds()
+	start = time.Now()
 	g, err := s.CreateGroup(ctx, "CUE fixture")
 	check(t, err)
+	// 该公共夹具不测试逐条成员提交；AddMember 本身委托同一批量入口。
+	ids := make([]int64, 0, len(files))
 	for _, f := range files {
-		check(t, s.AddMember(ctx, g.ID, f.OriginalFileID))
+		ids = append(ids, f.OriginalFileID)
 	}
+	check(t, s.AddMembers(ctx, g.ID, ids))
 	members, err := s.Members(ctx, g.ID, 0, 100)
 	check(t, err)
+	memberMS := time.Since(start).Milliseconds()
+	start = time.Now()
 	req := CUEPreviewRequest{ArchiveID: g.ID, Mode: cue.AppendGap}
 	if enc == cue.EncodingGB18030 {
 		req.Encoding = enc
@@ -83,6 +96,7 @@ func cueAuthorizedFixtureText(t *testing.T, enc cue.Encoding, sourceText string)
 			req.Audio = b
 		}
 	}
+	t.Logf("CI_TEST_COST fixture=cueAuthorizedFixtureText encoding=%s fixture_files_ms=%d sqlite_open_ms=%d scan_list_ms=%d archive_members_ms=%d binding_ms=%d member_commits=1 isolated_db=true", enc, fileMS, openMS, scanMS, memberMS, time.Since(start).Milliseconds())
 	return s, req, root, data, audio, cueData
 }
 
