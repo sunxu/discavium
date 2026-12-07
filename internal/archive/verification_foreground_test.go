@@ -2,17 +2,36 @@ package archive
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/sunxu/discavium/internal/cue"
 )
+
+// VerifyBatch 在取得独占校验锁后才首次调用 Err。仅测试同步起点；
+// 不暂停实际 I/O，不修改生产 Store，不在校验抢锁前用 TryLock 竞争。
+type verificationStartContext struct {
+	context.Context
+	once    sync.Once
+	entered chan struct{}
+	resume  chan struct{}
+}
+
+func (c *verificationStartContext) Err() error {
+	c.once.Do(func() {
+		close(c.entered)
+		<-c.resume
+	})
+	return c.Context.Err()
+}
 
 // 用真实 Store、固定 CUE 虚拟句柄和校验批次观察并发正确性。
 // 小型合成文件、缓存及 Runner 不代表独立物理介质或生产前台延迟 SLA。
@@ -91,17 +110,22 @@ func TestVerificationForegroundEvidence(t *testing.T) {
 		err   error
 		at    time.Time
 	}
-	started := make(chan time.Time, 1)
+	gate := &verificationStartContext{Context: ctx, entered: make(chan struct{}), resume: make(chan struct{})}
 	done := make(chan finished, 1)
 	joined := make(chan struct{})
 	go func() {
 		defer close(joined)
-		started <- time.Now()
-		batch, err := s.VerifyBatch(ctx, targets)
+		batch, err := s.VerifyBatch(gate, targets)
 		done <- finished{batch, err, time.Now()}
 	}()
 	defer func() { <-joined }()
-	start := <-started
+	select {
+	case <-gate.entered:
+	case early := <-done:
+		t.Fatal("校验未进入有效批次", early.err)
+	}
+	start := time.Now()
+	close(gate.resume)
 	type observation struct {
 		start, end time.Time
 		elapsed    time.Duration
