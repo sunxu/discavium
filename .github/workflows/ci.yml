@@ -240,7 +240,13 @@ jobs:
           set -euxo pipefail
           start=$SECONDS
           npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
-          node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium
+            echo "CI_CHROMIUM_INSTALL mode=full cold_candidate=true"
+          else
+            node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium --only-shell
+            echo "CI_CHROMIUM_INSTALL mode=only-shell cold_candidate=false"
+          fi
           echo "CI_PHASE phase=common_chromium elapsed_seconds=$((SECONDS-start)) exit=0"
       - name: Common 真实浏览器业务及 MusicBrainz 回归
         run: |
