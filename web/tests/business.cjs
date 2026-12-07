@@ -1676,6 +1676,8 @@ async function run() {
   await button(panel, "选择 CUE 目标发行版 #" + cr.id).click();
   await button(panel, "选择 CUE 目标碟 #" + cd.id).click();
   console.log("V040_CUE_RELEASE_QUERY_BROWSER_PASS raw_prefill=true combined_query_reused=true explicit_target=true");
+  // 档案面板允许保留本次明确编码；独立验证旧自动歧义路径时明确切回自动。
+  await panel.getByLabel("CUE 编码", {exact:true}).selectOption("");
   await button(panel, "预览 CUE 采样区间").click();
   await panel.getByRole("alert").filter({hasText:/编码存在歧义/}).waitFor();
   await panel.getByLabel("CUE 编码", {exact:true}).selectOption("Windows-1252");
