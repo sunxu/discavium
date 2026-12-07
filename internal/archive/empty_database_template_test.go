@@ -30,11 +30,10 @@ func emptyTestDatabaseBytes(t *testing.T) ([]byte, error) {
 			emptyTestDatabase.err = err
 			return
 		}
-		var busy, logFrames, checkpointed int
-		err = s.db.QueryRowContext(t.Context(), "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &checkpointed)
-		closeErr := s.Close()
-		if err != nil || closeErr != nil || busy != 0 || logFrames != 0 || checkpointed != 0 {
-			emptyTestDatabase.err = errors.Join(err, closeErr, fmt.Errorf("空库 checkpoint 未完整结束: %d/%d/%d", busy, logFrames, checkpointed))
+		// 真实 Open 在进入 WAL 之前完成初始化。此后不写任何业务数据。
+		// 正常关闭唯一连接，并严格检查所有附属文件消失；不复制未收口的 WAL。
+		if err = s.Close(); err != nil {
+			emptyTestDatabase.err = err
 			return
 		}
 		path := filepath.Join(dir, "discavium.db")
@@ -43,6 +42,10 @@ func emptyTestDatabaseBytes(t *testing.T) ([]byte, error) {
 				emptyTestDatabase.err = fmt.Errorf("空库残留附属文件: %s (%v)", suffix, err)
 				return
 			}
+		}
+		if err := checkCurrentDatabaseHeader(path); err != nil {
+			emptyTestDatabase.err = err
+			return
 		}
 		emptyTestDatabase.data, emptyTestDatabase.err = os.ReadFile(path)
 		t.Logf("CI_TEST_COST fixture=empty_db_template phase=build bytes=%d elapsed_ms=%d", len(emptyTestDatabase.data), time.Since(start).Milliseconds())
