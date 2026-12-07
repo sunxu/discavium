@@ -1664,7 +1664,7 @@ async function run() {
   const cueRoot = path.join(tmp, "cue-album");
   fs.mkdirSync(cueRoot);
   fixture("whole", ["ALBUM=CUE Browser Fixture"], 29, undefined, cueRoot);
-  const cueRaw = Buffer.concat([Buffer.from('TITLE "'), Buffer.from([0xe9]), Buffer.from('"\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n')]);
+  const cueRaw = Buffer.concat([Buffer.from('TITLE "'), Buffer.from([0xe9]), Buffer.from('"\nREM COMMENT Album note one\nREM COMMENT Album note two\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nREM COMMENT Track note one\nREM COMMENT Track note two\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n')]);
   fs.writeFileSync(path.join(cueRoot, "whole.cue"), cueRaw);
   const cueSnapshot = () => fs.readdirSync(cueRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(cueRoot,name))).digest("hex")]);
   const cueBefore = cueSnapshot();
@@ -1712,6 +1712,19 @@ async function run() {
   await identifiers.getByRole("cell",{name:[cm.find(v=>v.original_file_id===cf.original_file_id).id,cf.location_id,cf.version_id].join(" / "),exact:true}).waitFor();
   await panel.getByText("固定来源技术标识",{exact:true}).click();
   await panel.getByRole("cell", {name:"é",exact:true}).waitFor();
+  const rem = panel.locator("summary").filter({hasText:/^其他 REM 原始资料$/}).locator("..");
+  assert.equal(await rem.evaluate(el=>el.open),false);
+  assert.equal(await rem.getByRole("cell",{name:"Album note one",exact:true}).count(),0);
+  await panel.getByText("其他 REM 原始资料",{exact:true}).click();
+  for (const [scope,value] of [["专辑","Album note one"],["专辑","Album note two"],["曲目 01","Track note one"],["曲目 01","Track note two"]]) {
+    const row = rem.getByRole("row").filter({has:cp.getByRole("cell",{name:value,exact:true})});
+    await row.getByRole("cell",{name:scope,exact:true}).waitFor();
+    await row.getByRole("cell",{name:"REM COMMENT",exact:true}).waitFor();
+  }
+  await panel.getByText("其他 REM 原始资料",{exact:true}).click();
+  assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
+  assert.deepEqual(cueSnapshot(),cueBefore);
+  console.log("V050_CUE_REM_DISCLOSURE_PASS collapsed=true duplicates=true scope=true no_write=true source_unchanged=true");
   await button(panel,"使用 CUE 原始资料作为查询条件").click();
   assert.equal(await panel.getByLabel("CUE 发行标题条件").inputValue(),"é");
   await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
