@@ -148,12 +148,12 @@ func (s *Store) readProjectionHeaderBatch(ctx context.Context, tx *sql.Tx, batch
 		*total += int(current)
 		item.count = int(current)
 		if count.Valid {
-		if !actual.Valid || count.Int64 != actual.Int64 || count.Int64 != current {
-			rows.Close()
-			return nil, ErrReleaseConflict
-		}
-		item.hit, item.reusable = true, true
-		valid = append(valid, id)
+			if !actual.Valid || count.Int64 != actual.Int64 || count.Int64 != current {
+				rows.Close()
+				return nil, ErrReleaseConflict
+			}
+			item.hit, item.reusable = true, true
+			valid = append(valid, id)
 		}
 		out[id] = &item
 	}
