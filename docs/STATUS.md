@@ -4,6 +4,10 @@
 
 ## 1. 当前阶段
 
+**2026-12-07 — F503 存储异常证据切片验收通过。**
+
+- [#341](https://github.com/sunxu/discavium/pull/341) [PR L3 47862427290](https://github.com/sunxu/discavium/actions/runs/47862427290) 205s/473 runner-s、[main L3 47863245444](https://github.com/sunxu/discavium/actions/runs/47863245444) 300s/549 runner-s，均首次五 Job SUCCESS，同 tree 155889fc898d418b01bf2452e1783e94ed66be31；合并 745007a75bf98eb98511ab0d23bf4d5cb602ef7e。三平台 V050_STORAGE_CHECK_REASON_PASS，Common V050_STORAGE_CHECK_HTTP_PASS 与 #340 CUE 回归；适用 Linux/Windows 实挂及候选/漏洞扫描实际通过。新增 check_reason 区分同一检查的根路径不可见、身份冲突、权限、文件观察异常等；保留缺失判定、原件、历史及移动/重绑边界。真实物理设备离线、克隆、别名、独立故障域现场仍 NOT_RUN。CI24 实际2 Run、505s累计墙钟/1022 runner-s，无重试，未启用等价去重。候选 F503 前端按需检查和 F504 单档案覆盖证据查询同属收藏核查流程，独立 commit，待完整验收；参考清单的明确确认和独立完整性尚未完成，未知分母保持未知。
+
 **2026-12-07 — CI21/VCI14 自然高风险建设包 PASS；CUE 初始 COMMENT/GENRE 明确采用。**
 
 - [#340](https://github.com/sunxu/discavium/pull/340) V050-CUE-INITIAL-METADATA：独立 COMMENT 2f18d9974f4a6c64e2cf9fa14feebe6c3f17bc61、GENRE 06cb046268027e4c662d9e490df3f3078dea56f5 及共同父层审核修正 0bee99146a682616e8937c854c0f406a67aafe20。同一原子建档/来源/恢复契约，未逐切片执行 L2/L3。[PR L3 47860376114](https://github.com/sunxu/discavium/actions/runs/47860376114) 202s/471 runner-s，checkout aa394189af7c72a31155735570a07a40510bdd7a、tree 835ed36feea71719055c6511bd4c2334a1de92d0；保留 commit 合并 d0acfb49d97b59e142df27269d894a61d3e0a551，同 tree，[main L3 47861194249](https://github.com/sunxu/discavium/actions/runs/47861194249) 228s/487 runner-s，均五 Job SUCCESS、attempt1。三平台实际 V050_CUE_COMMENT_PASS / V050_CUE_GENRE_PASS、原生15项/无前端/候选/漏洞扫描、Linux/Windows 实挂及 Common V050_CUE_INITIAL_EXTRA_BROWSER_PASS。显式单值备注冲突拒绝、多值流派保留原始顺序和重复、伪造值/顺序拒绝、局部覆盖/继承、父层审核与恢复、重放、备份及原件不变；不扩大跨发行批量白名单、不新增 Schema。不是 S1 全阶段通过。

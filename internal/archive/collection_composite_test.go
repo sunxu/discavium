@@ -78,6 +78,15 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 		if got.CoveredKnownTracks != covered || got.HeldArchives != held || got.KnownTracks != 1 || got.VerifiedCompleteRips != nil {
 			t.Fatal("覆盖或收藏口径错误", got)
 		}
+		individual, e := s.HeldArchiveCoveragePage(ctx, r.ID, 0, 10)
+		check(t, e)
+		var sum int64
+		for _, v := range individual {
+			sum += v.CoveredKnownTracks
+		}
+		if int64(len(individual)) != held || sum != covered || len(individual) == 0 || individual[0].ArchiveID != g.ID || (held == 2 && individual[0].CoveredKnownTracks != 0) {
+			t.Fatal("独立档案复合覆盖错误", individual)
+		}
 		if epoch != readProjectionTestEpoch(t, s.db, r.ID) {
 			t.Fatal("只读统计改变代际")
 		}

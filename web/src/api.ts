@@ -22,6 +22,7 @@ export type CollectionChange = { id: number; previous_source_kind: string; sourc
 export type CollectionSummary = { archive_counts: { source_kind: string; collection_state: string; archives: number }[]; registered_releases: number; held_associated_releases: number };
 export type ReleaseCollection = { release_id: number; held_archives: number; held_rip_archives: number; held_digital_archives: number; held_unknown_archives: number; declared_whole_rips: number; known_tracks: number; covered_known_tracks: number; verified_complete_rips: number | null };
 export type Member = { id: number; original_file_id: number; confirmed_at: string; ended_at: string | null };
+export type HeldArchiveCoverage = { archive_id: number; archive_name: string; source_kind: string; declared_coverage: string; covered_known_tracks: number };
 export type FileEntry = { location_id: number; original_file_id: number; version_id: number; relative_path: string; storage_id: number; size: number; format: string; parse_state: string; observation_state: string };
 export type ArchiveLink = { id: number; archive_id: number; release_id: number; coverage: string; confirmed_at: string; ended_at: string | null };
 
