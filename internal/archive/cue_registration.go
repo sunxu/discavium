@@ -177,7 +177,7 @@ func validCUERegistrationInput(input ReviewedCUE) bool {
 		return input.Preview.TargetDiscID > 0 && len(input.Mappings) > 0 && len(input.Mappings) <= 99
 	}
 	r := input.Registration
-	if len(r.AdoptedFields) > 201 || len(r.AdoptedCredits) > 100 || len(r.Additions) == 0 || len(r.Additions)+len(input.Mappings) > 99 || input.Preview.TargetDiscID < 0 {
+	if len(r.AdoptedFields) > 301 || len(r.AdoptedCredits) > 100 || len(r.Additions) == 0 || len(r.Additions)+len(input.Mappings) > 99 || input.Preview.TargetDiscID < 0 {
 		return false
 	}
 	if input.Preview.TargetDiscID == 0 {
@@ -266,7 +266,7 @@ func applyCUERegistrationTx(ctx context.Context, tx *sql.Tx, p CUERegistrationPr
 		if id <= 0 {
 			return nil, nil, ErrReleaseConflict
 		}
-		if field.Field == "comment" {
+		if field.Field == "comment" || field.Field == "genres" {
 			kind := "release"
 			if field.TrackNumber > 0 {
 				kind = "track"

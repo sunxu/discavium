@@ -14,7 +14,7 @@ import (
 
 func TestCUEInitialExtraMetadata(t *testing.T) {
 	ctx := t.Context()
-	sheet := "TITLE \"Album\"\nREM COMMENT Album note\nREM COMMENT Album note\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"One\"\nREM COMMENT Track note\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Two\"\nREM COMMENT Conflict A\nREM COMMENT Conflict B\nINDEX 01 00:00:01\n"
+	sheet := "TITLE \"Album\"\nREM COMMENT Album note\nREM COMMENT Album note\nREM GENRE Rock\nREM GENRE Pop\nREM GENRE Rock\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"One\"\nREM COMMENT Track note\nREM GENRE Jazz\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Two\"\nREM COMMENT Conflict A\nREM COMMENT Conflict B\nINDEX 01 00:00:01\n"
 	s, req, root, _, audio, raw := cueAuthorizedFixtureText(t, cue.EncodingUTF8, sheet)
 	p, err := s.PreviewCUERegistration(ctx, req)
 	check(t, err)
@@ -50,7 +50,12 @@ func TestCUEInitialExtraMetadata(t *testing.T) {
 	if readProjectionTestEpoch(t, s.db, 0) != epoch {
 		t.Fatal("拒绝后代际变化")
 	}
-	reg.AdoptedFields = []CUEInitialSelection{album, track}
+	genre := find(0, "genres")
+	localGenre := find(1, "genres")
+	if !reflect.DeepEqual(genre.Values, []string{"Rock", "Pop", "Rock"}) {
+		t.Fatal("多值原始证据丢失", genre)
+	}
+	reg.AdoptedFields = []CUEInitialSelection{album, track, genre, localGenre}
 	out, err := s.ConfirmCUE(ctx, input)
 	check(t, err)
 	id := out.Registration.Target.Release.ID
@@ -79,6 +84,9 @@ func TestCUEInitialExtraMetadata(t *testing.T) {
 	assertField(s, "release", id, "comment", `"Album note"`, "cue_initial", 2)
 	assertField(s, "track", t1, "comment", `"Track note"`, "cue_initial", 1)
 	assertField(s, "track", t2, "comment", "null", "unknown", 0)
+	assertField(s, "release", id, "genres", `["Rock","Pop","Rock"]`, "cue_initial", 3)
+	assertField(s, "track", t1, "genres", `["Jazz"]`, "cue_initial", 1)
+	assertField(s, "track", t2, "genres", `["Rock","Pop","Rock"]`, "cue_initial", 3)
 	history, err := s.MetadataChanges(ctx, "release", id, 0, 50)
 	check(t, err)
 	if len(history) != 0 {
@@ -127,5 +135,7 @@ func TestCUEInitialExtraMetadata(t *testing.T) {
 	check(t, err)
 	defer rs.Close()
 	assertField(rs, "release", id, "comment", `"Album note"`, "cue_initial", 2)
+	assertField(rs, "track", t2, "genres", `["Rock","Pop","Rock"]`, "cue_initial", 3)
+	t.Log("V050_CUE_GENRE_PASS ordered=true duplicate=true local_override=true inherited=true backup=true source_unchanged=true")
 	t.Log("V050_CUE_COMMENT_PASS explicit=true conflict_rejected=true provenance=true restore=true batch_restore=true replay=true backup=true source_unchanged=true")
 }

@@ -97,9 +97,16 @@ func initialCUEReference(ctx context.Context, tx *sql.Tx, receipt *CUEConfirmati
 			}
 		}
 		out := &CUEInitialSource{RequestKey: receipt.RequestKey, CUEVersionID: receipt.Preview.Request.CUE.VersionID, CUESHA256: receipt.Preview.CUESHA256, CUEPath: receipt.Preview.CUEPath, TrackNumber: adopted.TrackNumber}
-		for _, line := range adopted.Lines {
+		for i, line := range adopted.Lines {
+			value := adopted.Value
+			if adopted.Field == "genres" {
+				if len(adopted.Values) != len(adopted.Lines) {
+					return nil, ErrReleaseConflict
+				}
+				value = adopted.Values[i]
+			}
 			for _, f := range source {
-				if f.Line == line && f.Value == adopted.Value {
+				if f.Line == line && f.Value == value {
 					out.Fields = append(out.Fields, f)
 					break
 				}
@@ -124,7 +131,7 @@ func annotateCUEInitialEffective(ctx context.Context, tx *sql.Tx, out *Effective
 		if v.Origin != "registered" && v.Origin != "manual" {
 			continue
 		}
-		if v.OwnerField != "title" && v.OwnerField != "release_date" && v.OwnerField != "comment" {
+		if v.OwnerField != "title" && v.OwnerField != "release_date" && v.OwnerField != "comment" && v.OwnerField != "genres" {
 			continue
 		}
 		k := target{v.OwnerKind, v.OwnerID}
@@ -167,7 +174,7 @@ func annotateCUEInitialHistory(ctx context.Context, tx *sql.Tx, kind string, id 
 }
 
 func annotateReleaseBatchCUEInitialSource(ctx context.Context, tx *sql.Tx, id int64, p *ParentImpactPreview) error {
-	if p.Request.Field != "title" && p.Request.Field != "release_date" && p.Request.Field != "comment" {
+	if p.Request.Field != "title" && p.Request.Field != "release_date" && p.Request.Field != "comment" && p.Request.Field != "genres" {
 		return nil
 	}
 	if len(p.Items) == 0 || len(p.Items[0].Before) != 1 || len(p.Items[0].After) != 1 {

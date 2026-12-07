@@ -29,6 +29,9 @@ type CUEInitialAdoption struct {
 
 // 新建附加字段复用原有 MetadataFields 语义，不补造初始编辑历史。
 func cueInitialExtraValue(field CUEInitialField) (json.RawMessage, error) {
+	if field.Field == "genres" {
+		return json.Marshal(field.Values)
+	}
 	return json.Marshal(field.Value)
 }
 
@@ -44,6 +47,8 @@ func writeCUEInitialExtraTx(ctx context.Context, tx *sql.Tx, kind string, id int
 	switch field.Field {
 	case "comment":
 		v.Comment = &field.Value
+	case "genres":
+		v.Genres = field.Values
 	default:
 		return ErrInvalidReleaseData
 	}
@@ -76,10 +81,27 @@ func cueInitialCandidates(p CUERegistrationProposal) []CUEInitialField {
 			out = append(out, item)
 		}
 	}
+	addGenres := func(number int, fields []cue.DocumentField) {
+		item := CUEInitialField{CUEInitialSelection: CUEInitialSelection{TrackNumber: number, Field: "genres"}}
+		for _, f := range fields {
+			if f.Key != "REM GENRE" {
+				continue
+			}
+			if f.Line <= 0 || !validReleaseText(f.Value) {
+				return
+			}
+			item.Lines = append(item.Lines, f.Line)
+			item.Values = append(item.Values, f.Value)
+		}
+		if len(item.Values) > 0 && validMetadataList(item.Values) {
+			out = append(out, item)
+		}
+	}
 	if p.DraftRelease != nil {
 		add(0, p.Document.Fields, "TITLE", "title")
 		add(0, p.Document.Fields, "REM DATE", "release_date")
 		add(0, p.Document.Fields, "REM COMMENT", "comment")
+		addGenres(0, p.Document.Fields)
 	}
 	for _, t := range p.Tracks {
 		if t.Draft == nil {
@@ -89,6 +111,7 @@ func cueInitialCandidates(p CUERegistrationProposal) []CUEInitialField {
 			if source.Number == t.Number {
 				add(t.Number, source.Fields, "TITLE", "title")
 				add(t.Number, source.Fields, "REM COMMENT", "comment")
+				addGenres(t.Number, source.Fields)
 				break
 			}
 		}
@@ -121,7 +144,7 @@ func reviewCUEInitialFields(p CUERegistrationProposal, input CUERegistrationInpu
 		if candidate == nil {
 			return nil, ErrReleaseConflict
 		}
-		if selection.Field == "comment" {
+		if selection.Field == "comment" || selection.Field == "genres" {
 			// 附加字段的请求包含完整原始值及行号，只允许本次新增对象。
 			if selection.TrackNumber == 0 && input.NewRelease == nil {
 				return nil, ErrReleaseConflict
