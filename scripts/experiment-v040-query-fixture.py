@@ -22,7 +22,10 @@ assert ids==list(range(1,100001))
 assert all(title==f"C3 Album {i-1:05d}" for i,title in db.execute("SELECT id,title FROM release ORDER BY id"))
 expected=hashlib.sha256((root/"fixture.flac").read_bytes()).hexdigest()
 source=root/"source"
-assert source.is_dir()
+assert source.is_dir() and not source.is_symlink()
+root_path, root_key = db.execute("SELECT root_path,root_key FROM storage_location").fetchone()
+st = source.stat()
+assert root_path == str(source) and root_key == f"{st.st_dev}:{st.st_ino}"
 assert len(list(source.iterdir()))==100000
 h=hashlib.sha256()
 n=0
