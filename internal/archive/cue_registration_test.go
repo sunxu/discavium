@@ -19,7 +19,7 @@ func TestCUERegistrationProposal(t *testing.T) {
 	epoch := readProjectionTestEpoch(t, s.db, 0)
 	p, err := s.PreviewCUERegistration(ctx, req)
 	check(t, err)
-	if p.Preview.Target != nil || p.DraftRelease == nil || p.DraftRelease.ID != 0 || p.DraftRelease.Title != "原始专辑" || p.DraftRelease.CatalogNumber == nil || *p.DraftRelease.CatalogNumber != "1234567890123" || p.DraftDisc == nil || p.DraftDisc.Number != nil || len(p.Tracks) != 2 {
+	if p.Preview.Target != nil || p.DraftRelease == nil || p.DraftRelease.ID != 0 || p.DraftRelease.Title != "原始专辑" || p.DraftRelease.CatalogNumber != nil || uniqueCUEField(p.Document.Fields, "CATALOG") == nil || *uniqueCUEField(p.Document.Fields, "CATALOG") != "1234567890123" || p.DraftDisc == nil || p.DraftDisc.Number != nil || len(p.Tracks) != 2 {
 		t.Fatal("新建草案不符", p)
 	}
 	if p.Tracks[0].State != "new" || p.Tracks[0].Draft == nil || p.Tracks[0].Draft.Title == nil || *p.Tracks[0].Draft.Title != "原始第一首" || *p.Tracks[0].Draft.RawNumber != "01" || p.Tracks[1].State != "new" || p.Tracks[0].Draft.ID != 0 {
