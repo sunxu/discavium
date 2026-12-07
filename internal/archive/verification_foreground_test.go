@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -47,7 +48,12 @@ func TestVerificationForegroundEvidence(t *testing.T) {
 	check(t, err)
 	_, err = s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: "s3a-foreground-verify-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, tr.ID}}})
 	check(t, err)
-	v, err := s.OpenVirtualTrack(ctx, tr.ID)
+	snapshot, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	check(t, err)
+	if len(snapshot.Files()) != 1 || snapshot.Files()[0].TrackID != tr.ID {
+		t.Fatal("未得到固定发布候选", snapshot.Files())
+	}
+	v, err := snapshot.Open(ctx, snapshot.Files()[0].Path)
 	check(t, err)
 	defer v.Close()
 	want, err := io.ReadAll(io.NewSectionReader(v, 0, v.Size()))
@@ -59,6 +65,10 @@ func TestVerificationForegroundEvidence(t *testing.T) {
 	read := func(i int) time.Duration {
 		t.Helper()
 		offset := (i * 37) % len(want)
+		if i%2 == 0 {
+			header := int(v.HeaderSize())
+			offset = header + (i*37)%(len(want)-header)
+		}
 		size := min(257, len(want)-offset)
 		got := make([]byte, size)
 		start := time.Now()
@@ -95,8 +105,17 @@ func TestVerificationForegroundEvidence(t *testing.T) {
 	type observation struct {
 		start, end time.Time
 		elapsed    time.Duration
+		busy       bool
 	}
 	var observed []observation
+	// 不把仅进入 goroutine 或排队的时间冒充校验活跃时间。
+	verificationBusy := func() bool {
+		if s.verifyMu.TryLock() {
+			s.verifyMu.Unlock()
+			return false
+		}
+		return true
+	}
 	var result finished
 	complete := false
 	for i := 0; i < 512 && !complete; i++ {
@@ -104,9 +123,13 @@ func TestVerificationForegroundEvidence(t *testing.T) {
 		case result = <-done:
 			complete = true
 		default:
+			busyBefore := verificationBusy()
 			at := time.Now()
 			elapsed := read(i)
-			observed = append(observed, observation{at, time.Now(), elapsed})
+			end := time.Now()
+			busyAfter := verificationBusy()
+			observed = append(observed, observation{at, end, elapsed, busyBefore && busyAfter})
+			runtime.Gosched()
 		}
 	}
 	if !complete {
@@ -127,7 +150,7 @@ func TestVerificationForegroundEvidence(t *testing.T) {
 	var overlap int
 	var concurrentMax time.Duration
 	for _, v := range observed {
-		if !v.start.Before(start) && !v.end.After(result.at) {
+		if v.busy && !v.start.Before(start) && !v.end.After(result.at) {
 			overlap++
 			concurrentMax = max(concurrentMax, v.elapsed)
 		}
@@ -137,7 +160,12 @@ func TestVerificationForegroundEvidence(t *testing.T) {
 	if !bytes.Equal(again, want) {
 		t.Fatal("校验提交污染旧虚拟句柄")
 	}
-	next, err := s.OpenVirtualTrack(ctx, tr.ID)
+	nextSnapshot, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	check(t, err)
+	if len(nextSnapshot.Files()) != 1 || nextSnapshot.Files()[0].TrackID != tr.ID {
+		t.Fatal("校验后冻结布局不完整", nextSnapshot.Files())
+	}
+	next, err := nextSnapshot.Open(ctx, nextSnapshot.Files()[0].Path)
 	check(t, err)
 	after, err := io.ReadAll(io.NewSectionReader(next, 0, next.Size()))
 	check(t, err)
@@ -152,5 +180,8 @@ func TestVerificationForegroundEvidence(t *testing.T) {
 			t.Fatal("原件发生变化", name)
 		}
 	}
-	t.Logf("V050_VERIFY_FOREGROUND_CORRECTNESS_PASS source_unchanged=true old_new_bytes_equal=true batch_bytes=%d observed_reads=%d batch_interval_overlap_reads=%d idle_max_us=%d concurrent_max_us=%d batch_ms=%d physical_io_sla=NOT_RUN", result.batch.ChargedBytes, len(observed), overlap, idleMax.Microseconds(), concurrentMax.Microseconds(), result.at.Sub(start).Milliseconds())
+	if overlap == 0 {
+		t.Log("V050_VERIFY_FOREGROUND_OVERLAP_NOT_OBSERVED")
+	}
+	t.Logf("V050_VERIFY_FOREGROUND_CORRECTNESS_PASS source_unchanged=true old_new_bytes_equal=true batch_bytes=%d observed_reads=%d verification_lock_overlap_reads=%d idle_max_us=%d concurrent_max_us=%d batch_ms=%d physical_io_sla=NOT_RUN", result.batch.ChargedBytes, len(observed), overlap, idleMax.Microseconds(), concurrentMax.Microseconds(), result.at.Sub(start).Milliseconds())
 }
