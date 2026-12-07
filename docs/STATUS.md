@@ -4,6 +4,11 @@
 
 ## 1. 当前阶段
 
+**2026-12-07 — CI14–18 v0.5 定向适配已授权，策略候选。**
+
+- CI14 预审：externalid 精确两文件经 MusicBrainz 客户端影响 MB/Store/HTTP，生产键 FULL、纯键测试 NONE，必需 TestKeyValidity/TestKeyDistinctIdentity；已有 Discogs 解析消费方时加入其包。生产 musicbrainz/client.go 仍 L3（网络、鉴权、缓存等），不重跑 #312。实际离线 Discogs 候选 feat/v050-discogs-core 固定 ef567b769bc5ab713b28e5453df6a48debf5ec24：core.go/core_test.go，纯核心 JSON、有界层级、无网络/DB/UI 消费者，仅依赖 externalid；TestParseCoreRelease/TestRejectInvalidCoreRelease，NONE。后续接入真实消费者前必须重新审核。公共匹配包未形成，不预填路径。
+- CI15/16 候选：沿用精确 A/M、实际受测树、REQUIRED、真实 RUN/PASS、build_web/NONE/FULL 与阶段聚合；新增 #313 的 V050_VERIFY_BATCH_BROWSER_PASS 为定向 FULL 必需 marker。保留旧规则正式 L3/L4、权限、concurrency、工具链、容量资产；策略独立 L3 与 main 回归合格后才准入。CI17/18 实际路由/收益尚未完成，后续自然业务计量；历史 #312 的 L2 阻断 10s、双 L3 runner 952s 为对照，不能认定已节省。
+
 **2026-12-07 — v0.5.0 S0 集中裁决已批准，启动 S1–S6。**
 
 - Owner 明确取消旧版本管理数据兼容要求；新库初始化、正确性及新版独立备份恢复替代旧版升级验收。完整优先裁决见 [ROADMAP](ROADMAP.md#v050-建设范围与执行授权approved2026-12-07)。旧版证据保留为历史，不作为本版兼容承诺。
