@@ -95,7 +95,7 @@ jobs:
           node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium
           export NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules"
           node web/tests/business.cjs "$RUNNER_TEMP/discavium-dev" | tee "$RUNNER_TEMP/dev-business.log"
-          for marker in CUE_BROWSER_ACCEPTANCE_PASS CUE_MULTI_FILE_BROWSER_PASS CUE_SILENCE_BROWSER_PASS CUE_HTOA_BROWSER_PASS; do
+          for marker in V040_RELEASE_QUERY_BROWSER_PASS N02_LOCAL_CANDIDATE_BROWSER_PASS CUE_BROWSER_ACCEPTANCE_PASS CUE_MULTI_FILE_BROWSER_PASS CUE_SILENCE_BROWSER_PASS CUE_HTOA_BROWSER_PASS; do
             grep -q "^$marker " "$RUNNER_TEMP/dev-business.log"
           done
           DISCAVIUM_TEST_MB_BROWSER=1 go test -mod=readonly -count=1 -v -timeout 3m ./cmd/discavium -run '^TestMusicBrainzPositiveBrowser$' | tee "$RUNNER_TEMP/dev-mb.log"
