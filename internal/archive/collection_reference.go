@@ -16,42 +16,42 @@ const maxCollectionReferenceBytes = 4 << 20
 
 // 参考是用户明确确认适用于本发行版的登记轨集合，不是官方资料或物理原抓证明。
 type CollectionReferenceTrack struct {
-	DiscID         int64   `json:"disc_id"`
-	DiscNumber     *int64  `json:"disc_number"`
-	DiscRawNumber  *string `json:"disc_raw_number"`
-	TrackID        int64   `json:"track_id"`
-	TrackNumber    *int64  `json:"track_number"`
-	TrackRawNumber *string `json:"track_raw_number"`
-	Title          *string `json:"title"`
+	DiscID	int64	`json:"disc_id"`
+	DiscNumber	*int64	`json:"disc_number"`
+	DiscRawNumber	*string	`json:"disc_raw_number"`
+	TrackID	int64	`json:"track_id"`
+	TrackNumber	*int64	`json:"track_number"`
+	TrackRawNumber	*string	`json:"track_raw_number"`
+	Title	*string	`json:"title"`
 }
 
 type CollectionReferencePreview struct {
-	ReleaseID     int64                      `json:"release_id"`
-	PriorRevision int64                      `json:"prior_revision"`
-	Tracks        []CollectionReferenceTrack `json:"tracks"`
-	StructureHash string                     `json:"structure_hash"`
-	Token         string                     `json:"token"`
+	ReleaseID	int64	`json:"release_id"`
+	PriorRevision	int64	`json:"prior_revision"`
+	Tracks	[]CollectionReferenceTrack	`json:"tracks"`
+	StructureHash	string	`json:"structure_hash"`
+	Token	string	`json:"token"`
 }
 
 type CollectionReferenceRequest struct {
-	RequestKey string `json:"request_key"`
-	Token      string `json:"token"`
-	Confirmed  bool   `json:"confirmed"`
+	RequestKey	string	`json:"request_key"`
+	Token	string	`json:"token"`
+	Confirmed	bool	`json:"confirmed"`
 }
 
 type CollectionReference struct {
-	ID          int64                      `json:"id"`
-	RequestKey  string                     `json:"request_key"`
-	ConfirmedAt string                     `json:"confirmed_at"`
-	Source      string                     `json:"source"`
-	Preview     CollectionReferencePreview `json:"preview"`
+	ID	int64	`json:"id"`
+	RequestKey	string	`json:"request_key"`
+	ConfirmedAt	string	`json:"confirmed_at"`
+	Source	string	`json:"source"`
+	Preview	CollectionReferencePreview	`json:"preview"`
 }
 
 type CollectionReferenceStatus struct {
-	State            string               `json:"state"`
-	Reference        *CollectionReference `json:"reference"`
-	CoveredTracks    *int64               `json:"covered_tracks"`
-	CompleteArchives *int64               `json:"complete_archives"`
+	State	string	`json:"state"`
+	Reference	*CollectionReference	`json:"reference"`
+	CoveredTracks	*int64	`json:"covered_tracks"`
+	CompleteArchives	*int64	`json:"complete_archives"`
 }
 
 func referenceDigest(v any) (string, error) {
@@ -267,7 +267,7 @@ func (s *Store) CollectionReferenceHistory(ctx context.Context, id, after int64,
 	}
 	// 清单较大，独立分页限制；不加载不必要的历史。
 	if limit > 20 {
-		return nil, ErrInvalidReleaseData
+		limit = 20
 	}
 	rows, err := s.db.QueryContext(ctx, "SELECT "+collectionReferenceColumns+" FROM collection_reference WHERE release_id=? AND id>? ORDER BY id LIMIT ?", id, after, limit)
 	if err != nil {

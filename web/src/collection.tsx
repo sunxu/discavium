@@ -62,7 +62,7 @@ type ReferenceReceipt = { id: number; request_key: string; confirmed_at: string;
 type ReferenceStatus = { state: "unknown" | "confirmed" | "stale"; reference: ReferenceReceipt | null; covered_tracks: number | null; complete_archives: number | null };
 type ReferenceRequest = { request_key: string; token: string; confirmed: boolean };
 function ReferenceTracks({ tracks }: { tracks: ReferenceTrack[] }) {
-  return <Table headers={["碟片位置", "曲目位置", "标题"]} rows={tracks.map(t => [t.disc_raw_number ?? t.disc_number ?? "未知", t.track_raw_number ?? t.track_number ?? "未知", t.title ?? "未知"])} />;
+  return <Table headers={["碟片位置", "曲目位置", "标题"]} rows={tracks.map(t => [t.disc_number ?? t.disc_raw_number ?? "未知", t.track_number ?? t.track_raw_number ?? "未知", t.title ?? "未知"])} />;
 }
 function CollectionReferenceReview({ releaseID }: { releaseID: number }) {
   const path = "/releases/" + releaseID + "/collection-reference";

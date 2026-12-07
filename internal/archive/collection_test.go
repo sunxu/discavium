@@ -179,7 +179,7 @@ func TestCollectionFacts(t *testing.T) {
 	}
 	refStatus, err = s.CollectionReferenceStatus(ctx, r.ID)
 	check(t, err)
-	if refStatus.State != "confirmed" || *refStatus.CoveredTracks != 1 || *refStatus.CompleteArchives != 0 {
+	if refStatus.State != "confirmed" || refStatus.CoveredTracks == nil || refStatus.CompleteArchives == nil || *refStatus.CoveredTracks != 1 || *refStatus.CompleteArchives != 0 {
 		t.Fatal("曾持有档案被计入参考覆盖", refStatus)
 	}
 	// 单档案同时覆盖两条既有目标；仍不宣称独立物理副本、故障域或完整原抓。
@@ -204,7 +204,7 @@ func TestCollectionFacts(t *testing.T) {
 	check(t, err)
 	refStatus, err = s.CollectionReferenceStatus(ctx, r.ID)
 	check(t, err)
-	if refStatus.State != "confirmed" || *refStatus.CoveredTracks != 2 || *refStatus.CompleteArchives != 1 {
+	if refStatus.State != "confirmed" || refStatus.CoveredTracks == nil || refStatus.CompleteArchives == nil || *refStatus.CoveredTracks != 2 || *refStatus.CompleteArchives != 1 {
 		t.Fatal("独立档案参考覆盖错误", refStatus)
 	}
 	rawPosition := "A1"
