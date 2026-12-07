@@ -246,7 +246,7 @@ jobs:
             echo "CI_CHROMIUM_INSTALL mode=only-shell cold_candidate=false"
           fi
           echo "CI_PHASE phase=common_chromium elapsed_seconds=$((SECONDS-start)) exit=0"
-      - name: Common 真实浏览器业务及 MusicBrainz 回归
+      - name: Common 真实业务浏览器回归
         run: |
           set -euxo pipefail
           start=$SECONDS
@@ -255,10 +255,77 @@ jobs:
           grep -q "^CUE_MULTI_FILE_BROWSER_PASS " "$RUNNER_TEMP/discavium-common-business.log"
           grep -q "^CUE_SILENCE_BROWSER_PASS " "$RUNNER_TEMP/discavium-common-business.log"
           grep -q "^CUE_HTOA_BROWSER_PASS " "$RUNNER_TEMP/discavium-common-business.log"
+          echo "CI_COMMON_BROWSER_PASS business=true cue=true"
+          echo "CI_PHASE phase=common_browser elapsed_seconds=$((SECONDS-start)) exit=0"
+  common-musicbrainz:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_WEB: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: ${{ github.event_name != 'workflow_dispatch' }}
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: 固定受测树与独立 MusicBrainz 浏览器环境
+        env:
+          CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
+          CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$CI_TESTED_SHA"
+          test "$GITHUB_SHA" = "$CI_TESTED_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$CI_TESTED_TREE"
+          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)/$(go env GOTOOLCHAIN)" = darwin/arm64/0/go1.26.11/local
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo "CI_COMMON_MB_BROWSER_PLAN checkout=$CI_TESTED_SHA tree=$CI_TESTED_TREE run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
+          cache-dependency-path: web/package-lock.json
+      - name: 公共前端锁定依赖与构建
+        working-directory: web
+        run: |
+          set -euxo pipefail
+          start=$SECONDS
+          npm ci
+          git diff --exit-code -- package-lock.json
+          npm run build
+          test -f ../cmd/discavium/web/dist/index.html
+          echo "CI_PHASE phase=common_web elapsed_seconds=$((SECONDS-start)) exit=0"
+      - name: Common 固定 Chromium 准备
+        run: |
+          set -euxo pipefail
+          start=$SECONDS
+          npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium
+            echo "CI_CHROMIUM_INSTALL mode=full cold_candidate=true"
+          else
+            node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium --only-shell
+            echo "CI_CHROMIUM_INSTALL mode=only-shell cold_candidate=false"
+          fi
+          echo "CI_PHASE phase=common_chromium elapsed_seconds=$((SECONDS-start)) exit=0"
+      - name: 独立 MusicBrainz 真实浏览器回归
+        run: |
+          set -euxo pipefail
+          start=$SECONDS
           NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" DISCAVIUM_TEST_MB_BROWSER=1 go test -mod=readonly -count=1 -v -timeout 3m ./cmd/discavium -run '^TestMusicBrainzPositiveBrowser$' | tee "$RUNNER_TEMP/discavium-common-mb.log"
           grep -qE '^--- PASS: TestMusicBrainzPositiveBrowser \(' "$RUNNER_TEMP/discavium-common-mb.log"
-          echo "CI_COMMON_BROWSER_PASS business=true musicbrainz=true cue=true"
-          echo "CI_PHASE phase=common_browser elapsed_seconds=$((SECONDS-start)) exit=0"
+          echo "CI_COMMON_MB_BROWSER_PASS musicbrainz=true"
+          echo "CI_PHASE phase=common_mb_browser elapsed_seconds=$((SECONDS-start)) exit=0"
   common-pcm:
     needs: scope
     if: needs.scope.outputs.full == 'true'
