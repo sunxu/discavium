@@ -40,7 +40,7 @@ func readCUETarget(ctx context.Context, tx *sql.Tx, discID int64) (*CUETarget, e
 		return nil, err
 	}
 	defer rows.Close()
-	out := &CUETarget{Release: r, Disc: d}
+	out := &CUETarget{Release: r, Disc: d, Tracks: []CUETargetTrack{}}
 	for rows.Next() {
 		var v CUETargetTrack
 		if err := rows.Scan(&v.Track.ID, &v.Track.DiscID, &v.Track.Number, &v.Track.RawNumber, &v.Track.Title, &v.ActiveLinks); err != nil {
@@ -51,7 +51,7 @@ func readCUETarget(ctx context.Context, tx *sql.Tx, discID int64) (*CUETarget, e
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if len(out.Tracks) == 0 || len(out.Tracks) > 99 {
+	if len(out.Tracks) > 99 {
 		return nil, ErrInvalidReleaseData
 	}
 	return out, nil
