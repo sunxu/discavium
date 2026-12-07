@@ -39,6 +39,9 @@ func (s *Store) loadReleaseProjections(ctx context.Context, releaseIDs []int64) 
 		if len(valid) == 0 {
 			continue
 		}
+		for _, id := range valid {
+			out[id].records = make([]projectionRecord, 0, out[id].count)
+		}
 		raw, err := json.Marshal(valid)
 		if err != nil {
 			return nil, err
