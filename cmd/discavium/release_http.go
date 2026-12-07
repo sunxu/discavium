@@ -205,7 +205,51 @@ func registerCreditRoutes(mux *http.ServeMux, path string, get func(context.Cont
 	})
 }
 
+// 新组合查询使用独立入口；旧 q 与挂载选择语义不变。
+func registerReleaseQuery(mux *http.ServeMux, s *archive.Store) {
+	mux.HandleFunc("GET /api/releases/query", func(w http.ResponseWriter, r *http.Request) {
+		values := r.URL.Query()
+		q := archive.ReleaseQuery{Text: values.Get("q"), Title: values.Get("title"), Artist: values.Get("artist"), Label: values.Get("label"), CatalogNumber: values.Get("catalog_number")}
+		for key, v := range values {
+			if len(v) != 1 {
+				managementError(w, archive.ErrInvalidReleaseData)
+				return
+			}
+			switch key {
+			case "q", "title", "artist", "label", "catalog_number", "after", "limit":
+			case "id", "artist_id", "group_id":
+				id, err := strconv.ParseInt(v[0], 10, 64)
+				if err != nil || id <= 0 {
+					managementError(w, archive.ErrInvalidReleaseData)
+					return
+				}
+				switch key {
+				case "id":
+					q.ID = id
+				case "artist_id":
+					q.ArtistID = id
+				case "group_id":
+					q.GroupID = id
+				}
+			case "ungrouped":
+				if v[0] != "true" && v[0] != "false" {
+					managementError(w, archive.ErrInvalidReleaseData)
+					return
+				}
+				q.Ungrouped = v[0] == "true"
+			default:
+				managementError(w, archive.ErrInvalidReleaseData)
+				return
+			}
+		}
+		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.Release, error) {
+			return s.QueryReleases(ctx, q, after, limit)
+		}, func(err error) { managementError(w, err) })
+	})
+}
+
 func registerReleaseRoutes(mux *http.ServeMux, s *archive.Store) {
+	registerReleaseQuery(mux, s)
 	registerAssociationRoutes(mux, s)
 	registerTagPreviewRoutes(mux, s)
 	registerMetadataRoutes(mux, s)
