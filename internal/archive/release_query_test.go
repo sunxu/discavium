@@ -70,3 +70,16 @@ func TestReleaseQueryTruth(t *testing.T) {
 	}
 	t.Log("V040_RELEASE_QUERY_PASS unicode=true short_words=true exact_id=true exact_catalog=true same_name_independent=true active_credit=true pagination=true legacy_mount=true original_values=true query_neutral=true")
 }
+
+// 仅 CI 策略隔离验收：实际空库组合查询。
+func TestCIDevFixtureQuery(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	rows, err := s.QueryReleases(ctx, ReleaseQuery{Title: "不存在"}, 0, 10)
+	check(t, err)
+	if len(rows) != 0 {
+		t.Fatal("空库查询出现记录", rows)
+	}
+}
