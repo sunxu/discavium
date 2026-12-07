@@ -75,6 +75,13 @@ EMBED_TEST_ONLY = {"cmd/discavium/web_ui_test.go"}
 BUSINESS_MARKERS = [
     "V08_BROWSER_ROOT_PASS",
     "V050_VERIFY_BATCH_BROWSER_PASS",
+    "V050_COPY_COMPARISON_BROWSER_PASS",
+    "V050_CUE_RAW_TRACK_STRUCTURE_PASS",
+    "V050_CUE_REM_DISCLOSURE_PASS",
+    "V050_CUE_DURATION_DISPLAY_PASS",
+    "V050_CUE_EXTERNAL_COMPARISON_BROWSER_PASS",
+    "V050_CUE_NEW_ARTIST_BROWSER_PASS",
+    "V050_CUE_PERFORMER_BROWSER_PASS",
     "N01_CANDIDATE_EVIDENCE_BROWSER_PASS",
     "N01_UNGROUPED_BROWSER_PASS",
     "V08_BROWSER_ARCHIVE_PASS",
@@ -166,9 +173,12 @@ def classify(changes, discogs_present=False):
             if not path.endswith("_test.go"):
                 build_web, browser = True, "FULL"
         elif path in DISCOGS_CORE:
-            # 已审核实际候选：纯解析，仅依赖 externalid，尚无生产 HTTP/Store 消费者。
-            # 后续接入消费者之前须重新审阅该组依赖；不能用名单降低实际风险。
+            # #335 已接入 archive 的 CUE 外部结构证据；生产解析变更须覆盖真实消费者。
+            # 测试文件仍为独立纯解析，不放开新的联网/持久化路径。
             packages.update(("internal/discogs", "internal/externalid"))
+            if not path.endswith("_test.go"):
+                packages.update(("internal/archive", "cmd/discavium"))
+                build_web, browser = True, "FULL"
         elif path in MB:
             packages.update(("internal/musicbrainz", "internal/archive", "cmd/discavium"))
         elif path in ("README.md", "AGENTS.md") or path.startswith("docs/") and path.endswith(".md"):
@@ -316,8 +326,10 @@ def selftest():
     for status in ("A", "M"):
         require(classify([(status, "internal/externalid/key.go")]) == (identity, True, "FULL"), "生产键依赖")
         require(classify([(status, "internal/externalid/key_test.go")]) == (identity, False, "NONE"), "键测试依赖")
+        require(classify([(status, "internal/discogs/core_test.go")]) ==
+                (["internal/discogs", "internal/externalid"], False, "NONE"), "纯解析测试依赖")
         require(classify([(status, "internal/discogs/core.go"), ("A", "internal/discogs/core_test.go")]) ==
-                (["internal/discogs", "internal/externalid"], False, "NONE"), "核心解析依赖")
+                (["cmd/discavium", "internal/archive", "internal/discogs", "internal/externalid"], True, "FULL"), "核心解析实际消费方")
     both = sorted(identity + ["internal/discogs"])
     require(classify([("M", "internal/externalid/key_test.go")], True) == (both, False, "NONE"), "已有解析消费方")
     for changes in (
@@ -356,6 +368,18 @@ def selftest():
                 continue
             raise ValueError("新 REQUIRED 或空计划反例误通过")
     print("CI_DEV_V050_GUARD_PASS identity=true parser=true consumers=true mixed_full=true unknown=true risky=true required=true empty=false")
+    # 当前主线新增浏览器场景不能因纯展示建设包漏测；仍使用原唯一 marker 守卫。
+    business = [m + " actual" for m in BUSINESS_MARKERS]
+    mb = [m + " actual" for m in MB_MARKERS] + ["--- PASS: TestMusicBrainzPositiveBrowser (1.0s)"]
+    verify_browser(business, mb, BUSINESS_MARKERS)
+    for marker in ("V050_CUE_EXTERNAL_COMPARISON_BROWSER_PASS", "V050_CUE_NEW_ARTIST_BROWSER_PASS", "V050_COPY_COMPARISON_BROWSER_PASS"):
+        for log in ([line for line in business if not line.startswith(marker + " ")], business + [marker + " duplicate"]):
+            try:
+                verify_browser(log, mb, BUSINESS_MARKERS)
+            except ValueError:
+                continue
+            raise ValueError("新增场景漏测或重复: " + marker)
+    print("CI_DEV_V13_CONSUMER_GUARD_PASS actual_consumers=true browser_union=true missing=true duplicate=true")
 
 
 
