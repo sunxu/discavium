@@ -67,5 +67,11 @@ func TestCollectionHTTP(t *testing.T) {
 		t.Fatal(releases, err)
 	}
 	request("GET", "/api/releases/1/collection", "", "", "", 200)
+	w = request("GET", "/api/releases/1/collection-archives?limit=1", "", "", "", 200)
+	var coverage []archive.HeldArchiveCoverage
+	if err = json.Unmarshal(w.Body.Bytes(), &coverage); err != nil || coverage == nil || len(coverage) != 0 {
+		t.Fatal(coverage, err)
+	}
+	request("GET", "/api/releases/999/collection-archives", "", "", "", 404)
 	request("GET", "/api/releases/999/collection", "", "", "", 404)
 }

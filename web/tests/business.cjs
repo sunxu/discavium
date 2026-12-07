@@ -692,6 +692,18 @@ async function run() {
   await reviewedSources.getByText("已确认", { exact: true }).waitFor();
   assert.equal((await api("/release-tracks/" + tracks[1][0].id + "/asset-links")).length, 0);
   assert.equal((await api("/release-tracks/" + track.id + "/asset-links"))[0].content_version_id, source.content_version_id);
+  const individualCollection=card(page,"发行版收藏证据");
+  await button(individualCollection,"逐档案查看覆盖证据").click();
+  const individualRows=await api("/releases/"+firstID+"/collection-archives");
+  assert.equal(individualRows.length,1);
+  assert.equal(individualRows[0].archive_id,group.id);
+  assert.equal(individualRows[0].covered_known_tracks,1);
+  assert.equal(individualRows[0].declared_coverage,"partial");
+  await individualCollection.getByRole("row").filter({hasText:individualRows[0].archive_name}).getByRole("cell",{name:"1",exact:true}).waitFor();
+  await button(individualCollection,"收起逐档案覆盖证据").click();
+  assert.equal((await api("/releases/"+firstID+"/collection")).verified_complete_rips,null);
+  assert.deepEqual(snapshot(),before);
+  console.log("V050_INDIVIDUAL_COLLECTION_BROWSER_PASS explicit=true separate_archive=true reference_unknown=true source_unchanged=true");
   async function openTrack() {
     await openSection(page, "碟片与曲目");
     await button(page, "碟片详情").first().click();

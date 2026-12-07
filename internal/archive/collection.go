@@ -194,8 +194,16 @@ func (s *Store) ReleaseCollection(ctx context.Context, id int64) (ReleaseCollect
 	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE d.release_id=?", id).Scan(&out.KnownTracks); err != nil {
 		return out, err
 	}
-	query := `WITH valid_links AS (
- SELECT l.id,l.track_id,l.archive_release_link_id FROM track_asset_link l
+	query := `WITH valid_links AS (` + collectionValidLinks() + `), covered_links AS (` + collectionCoveredLinks + `) SELECT count(DISTINCT track_id) FROM covered_links`
+	if err = tx.QueryRowContext(ctx, query, id).Scan(&out.CoveredKnownTracks); err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+// 同一覆盖事实供发行版并集和单档案分页复用；不能以跨档案并集证明独立原抓。
+func collectionValidLinks() string {
+	return ` SELECT l.id,l.track_id,l.archive_release_link_id FROM track_asset_link l
  JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
  JOIN archive a ON a.id=ar.archive_id
  JOIN archive_member m ON m.id=l.archive_member_id AND m.archive_id=a.id
@@ -205,9 +213,10 @@ func (s *Store) ReleaseCollection(ctx context.Context, id int64) (ReleaseCollect
  WHERE ar.release_id=? AND a.collection_state='held' AND ar.ended_at IS NULL AND m.ended_at IS NULL AND l.ended_at IS NULL
  AND EXISTS(SELECT 1 FROM location_binding b JOIN file_location f ON f.id=b.location_id
  WHERE b.version_id=v.id AND b.ended_at IS NULL AND f.retired_at IS NULL)
- AND NOT ` + versionConflicted("v.id") + `
- )
- SELECT count(DISTINCT l.track_id) FROM valid_links l
+ AND NOT ` + versionConflicted("v.id") + ``
+}
+
+const collectionCoveredLinks = `SELECT l.track_id,l.archive_release_link_id FROM valid_links l
  WHERE NOT EXISTS (
  SELECT 1 FROM cue_confirmation_track anchor
  JOIN cue_confirmation_track part ON part.confirmation_id=anchor.confirmation_id
@@ -216,8 +225,59 @@ func (s *Store) ReleaseCollection(ctx context.Context, id int64) (ReleaseCollect
  AND NOT EXISTS (SELECT 1 FROM valid_links v WHERE v.id=part.track_asset_link_id
  AND v.track_id=l.track_id AND v.archive_release_link_id=l.archive_release_link_id)
  )`
-	if err = tx.QueryRowContext(ctx, query, id).Scan(&out.CoveredKnownTracks); err != nil {
-		return out, err
+
+type HeldArchiveCoverage struct {
+	ArchiveID          int64  `json:"archive_id"`
+	ArchiveName        string `json:"archive_name"`
+	SourceKind         string `json:"source_kind"`
+	DeclaredCoverage   string `json:"declared_coverage"`
+	CoveredKnownTracks int64  `json:"covered_known_tracks"`
+}
+
+// HeldArchiveCoveragePage 按独立持有档案查询已登记目标的覆盖证据。
+// 仅对本页档案计算逻辑来源，包含零覆盖，不依赖在线状态，不推断参考清单完整性。
+func (s *Store) HeldArchiveCoveragePage(ctx context.Context, releaseID, after int64, limit int) ([]HeldArchiveCoverage, error) {
+	if releaseID <= 0 || !validReleasePage(after, limit) {
+		return nil, ErrInvalidReleaseData
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var found int64
+	if err = tx.QueryRowContext(ctx, "SELECT id FROM release WHERE id=?", releaseID).Scan(&found); err != nil {
+		return nil, err
+	}
+	query := `WITH held_page AS (
+ SELECT a.id AS archive_id,a.name AS archive_name,a.source_kind,ar.id AS link_id,ar.coverage
+ FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id
+ WHERE ar.release_id=? AND ar.ended_at IS NULL AND a.collection_state='held' AND a.id>?
+ ORDER BY a.id LIMIT ?
+ ), valid_links AS (` + collectionValidLinks() + `
+ AND ar.id IN (SELECT link_id FROM held_page)
+ ), covered_links AS (` + collectionCoveredLinks + `)
+ SELECT p.archive_id,p.archive_name,p.source_kind,p.coverage,count(DISTINCT l.track_id)
+ FROM held_page p LEFT JOIN covered_links l ON l.archive_release_link_id=p.link_id
+ GROUP BY p.archive_id,p.archive_name,p.source_kind,p.coverage ORDER BY p.archive_id`
+	rows, err := tx.QueryContext(ctx, query, releaseID, after, limit, releaseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]HeldArchiveCoverage, 0)
+	for rows.Next() {
+		var v HeldArchiveCoverage
+		if err = rows.Scan(&v.ArchiveID, &v.ArchiveName, &v.SourceKind, &v.DeclaredCoverage, &v.CoveredKnownTracks); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if err = rows.Close(); err != nil {
+		return nil, err
 	}
 	return out, tx.Commit()
 }
