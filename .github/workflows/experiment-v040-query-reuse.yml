@@ -1,0 +1,77 @@
+name: V040 retained release query scale
+on:
+  push:
+    branches: [experiment/v040-query-reuse]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  query:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_V040_QUERY_WORKSPACE: /mnt/discavium-capacity-fixture
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: '16030467430'
+          run-id: '47750199241'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/fixture-artifacts
+          merge-multiple: true
+      - name: Restore retained cold image without rebuilding
+        run: |
+          set -euxo pipefail
+          start=$(date +%s)
+          cd "$RUNNER_TEMP/fixture-artifacts"
+          sha256sum -c SHA256SUMS
+          grep -Fx 'kind=ordinary' fixture.txt
+          grep -Fx 'state=cold' fixture.txt
+          grep -Fx 'schema=35' fixture.txt
+          grep -Fx 'tracks=100000' fixture.txt
+          grep -Fx 'mount=/mnt/discavium-capacity-fixture' fixture.txt
+          grep -Fx 'loop=63' fixture.txt
+          zstd -q -d fixture.img.zst -o "$RUNNER_TEMP/fixture.img"
+          sudo modprobe loop
+          test ! -e /dev/loop63 || ! sudo losetup /dev/loop63
+          test -b /dev/loop63 || sudo mknod -m 0600 /dev/loop63 b 7 63
+          sudo losetup /dev/loop63 "$RUNNER_TEMP/fixture.img"
+          sudo mkdir -p "$DISCAVIUM_V040_QUERY_WORKSPACE"
+          sudo mount /dev/loop63 "$DISCAVIUM_V040_QUERY_WORKSPACE"
+          test "$(stat -c %d "$DISCAVIUM_V040_QUERY_WORKSPACE")" = "$((7*256+63))"
+          echo "V040_QUERY_RESTORE_PASS seconds=$(($(date +%s)-start)) artifact=16030467430"
+      - name: Verify actual identity and immutable business facts
+        run: |
+          set -euxo pipefail
+          python3 scripts/experiment-v040-query-fixture.py | tee "$RUNNER_TEMP/before.log"
+          grep -q '^V040_RETAINED_QUERY_FIXTURE_PASS ' "$RUNNER_TEMP/before.log"
+      - name: Actual historical connection-cold and warm HTTP handler query
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 12m ./cmd/discavium -run '^TestV040RetainedReleaseQueryScale$' | tee "$RUNNER_TEMP/query.log"
+          grep -q 'V040_QUERY_SCALE_PASS releases=100000 tracks=100000 cases=14 ' "$RUNNER_TEMP/query.log"
+      - name: Confirm no changes to source or logical database
+        run: |
+          set -euxo pipefail
+          python3 scripts/experiment-v040-query-fixture.py | tee "$RUNNER_TEMP/after.log"
+          cmp "$RUNNER_TEMP/before.log" "$RUNNER_TEMP/after.log"
+      - name: Unmount isolated image
+        if: always()
+        run: |
+          set -euxo pipefail
+          if mountpoint -q "$DISCAVIUM_V040_QUERY_WORKSPACE"; then
+            sync
+            sudo umount "$DISCAVIUM_V040_QUERY_WORKSPACE"
+          fi
+          if sudo losetup /dev/loop63 | grep -F "$RUNNER_TEMP/fixture.img"; then
+            sudo losetup -d /dev/loop63
+          fi
