@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""有限开发 CI：固定路径计划与实际测试事件核验，不接受任意命令。"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SHA = re.compile(r"[0-9a-f]{40}")
+MODULE = "github.com/sunxu/discavium/"
+# 相关包完整执行；直接调用入口含 HTTP。高风险或未知路径转 L3。
+# 仅收录实际批准的低风险开发切片；其他路径不猜测。
+QUERY = {
+    "internal/archive/release_query.go",
+    "internal/archive/release_query_test.go",
+    "internal/archive/local_candidates.go",
+    "internal/archive/local_candidates_test.go",
+    "internal/archive/local_candidate_finite_test.go",
+    "internal/archive/collection.go",
+    "internal/archive/collection_composite_test.go",
+    "internal/archive/collection_test.go",
+}
+HTTP = {
+    "cmd/discavium/release_query_http_test.go",
+    "cmd/discavium/release_http.go",
+    "cmd/discavium/release_http_test.go",
+    "cmd/discavium/collection_http.go",
+    "cmd/discavium/tag_preview_http.go",
+    "cmd/discavium/cue_http.go",
+    "cmd/discavium/cue_http_test.go",
+}
+WEB = {
+    "web/src/main.tsx", "web/src/local-candidates.tsx", "web/src/cue-review.tsx",
+    "web/src/collection.tsx", "web/src/common.tsx", "web/src/ui.tsx",
+    "web/src/tag-review.tsx", "web/src/named-picker.tsx",
+    "web/src/index.css", "web/src/api.ts", "web/tests/business.cjs",
+    "web/tests/musicbrainz-import.cjs",
+}
+REQUIRED = {
+    "internal/archive": ["TestMountReleaseSelection", "TestCollectionFacts",
+                         "TestReviewedLocalMatchSourceConflict", "TestCompositeCollectionCoverage", "TestReleaseQueryTruth"],
+    "internal/cue": ["TestGapModes", "TestCUEUnicodeEncoding", "TestRejectInvalidCue"],
+    "internal/musicbrainz": ["TestSearchCoreFields", "TestLookupCoreFields", "TestSessionCache"],
+    "cmd/discavium": ["TestEmbeddedWeb", "TestReleaseManagementHTTP", "TestReleaseQueryHTTP"],
+}
+# 独立解析与外部查询可日常验收；正式关系、迁移、源/投影/平台仍需 L3。
+CUE = {"internal/cue/document.go", "internal/cue/document_test.go",
+       "internal/cue/metadata.go", "internal/cue/metadata_test.go",
+       "internal/cue/encoding_test.go", "internal/cue/legacy_encoding_test.go"}
+MB = {"internal/musicbrainz/client_test.go", "internal/musicbrainz/service_test.go"}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args]).decode().strip()
+
+
+def classify(changes):
+    packages = set()
+    web = False
+    require(bool(changes), "空差异须 L3")
+    for status, path in changes:
+        require(status in ("A", "M"), "删除、重命名或特殊变更须 L3: " + path)
+        if path in QUERY:
+            packages.update(("internal/archive", "cmd/discavium"))
+        elif path in HTTP:
+            packages.update(("internal/archive", "cmd/discavium"))
+            web = True
+        elif path in WEB:
+            packages.update(("internal/archive", "cmd/discavium"))
+            web = True
+        elif path in CUE:
+            packages.update(("internal/cue", "internal/archive", "cmd/discavium"))
+        elif path in MB:
+            packages.update(("internal/musicbrainz", "internal/archive", "cmd/discavium"))
+        elif path in ("README.md", "AGENTS.md") or path.startswith("docs/") and path.endswith(".md"):
+            continue
+        else:
+            raise ValueError("未知或高风险路径须 L3: " + path)
+    require(bool(packages), "纯文档使用正式 L0；不以空定向测试计 PASS")
+    return sorted(packages), web
+
+
+def plan():
+    event = json.load(open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8"))
+    mode = os.environ["GITHUB_EVENT_NAME"]
+    checkout = os.environ["GITHUB_SHA"]
+    require(SHA.fullmatch(checkout) and git("rev-parse", "HEAD") == checkout, "checkout SHA 不一致")
+    if mode == "pull_request":
+        pr = event["pull_request"]
+        require(pr["base"]["ref"].startswith("integration/"), "非阶段 PR 不允许 L2")
+        base, head = pr["base"]["sha"], pr["head"]["sha"]
+        require(SHA.fullmatch(base) and SHA.fullmatch(head), "PR SHA 无效")
+        require(git("rev-parse", "HEAD^1") == base and git("rev-parse", "HEAD^2") == head, "实际合并父提交不一致")
+        level = "L2"
+    elif mode == "push":
+        require(os.environ["GITHUB_REF"].startswith("refs/heads/dev/"), "非开发分支不允许 L1")
+        base, head = event["before"], event["after"]
+        require(SHA.fullmatch(base) and base != "0"*40 and head == checkout, "push 基线未知；先建立固定开发分支")
+        require(subprocess.call(["git", "merge-base", "--is-ancestor", base, head]) == 0, "非快进推送须 L3")
+        level = "L1"
+    else:
+        raise ValueError("未知事件")
+    # PR 比较实际合并树；push 比较确定前后提交；禁用重命名合并。
+    raw = subprocess.check_output(["git", "diff", "--no-renames", "--name-status", "-z", base, checkout, "--"])
+    values = raw.decode().split("\0")
+    require(values[-1] == "" and len(values) % 2 == 1, "差异格式无效")
+    changes = list(zip(values[0:-1:2], values[1:-1:2]))
+    packages, web = classify(changes)
+    expected = []
+    for _, path in changes:
+        if path.endswith("_test.go"):
+            package = str(Path(path).parent)
+            names = re.findall(r"^func (Test[A-Z0-9_][A-Za-z0-9_]*)\s*\(", Path(path).read_text(encoding="utf-8"), re.M)
+            require(bool(names), "变更测试文件未找到可执行测试: " + path)
+            expected.extend((package, name) for name in names)
+    Path(os.environ["RUNNER_TEMP"], "ci-dev-expected.json").write_text(json.dumps(expected), encoding="utf-8")
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+        print("packages=" + " ".join("./" + p for p in packages), file=out)
+        print("web=" + str(web).lower(), file=out)
+    print("CI_DEV_PLAN level=%s base=%s head=%s checkout=%s tree=%s web=%s packages=%s" %
+          (level, base, head, checkout, git("rev-parse", "HEAD^{tree}"), str(web).lower(), ",".join(packages)))
+
+
+def verify(log, packages, extra=()):
+    events = [json.loads(line) for line in log if line.strip()]
+    for package in packages:
+        name = package.removeprefix("./")
+        require(name in REQUIRED, "未授权包: " + name)
+        key = MODULE + name
+        rows = [e for e in events if e.get("Package") == key]
+        require(any(e["Action"] == "pass" and not e.get("Test") for e in rows), "包未实际 PASS: " + name)
+        ran = {e["Test"] for e in rows if e["Action"] == "run" and e.get("Test")}
+        passed = {e["Test"] for e in rows if e["Action"] == "pass" and e.get("Test")}
+        require(bool(ran & passed), "无匹配或无实际测试: " + name)
+        required = list(REQUIRED[name])
+        required += [t for p, t in extra if p == name]
+        for test in required:
+            require(test in ran and test in passed, "预期测试缺少 RUN/PASS: " + name + "/" + test)
+        require(not any(e["Action"] == "fail" for e in rows), "实际测试失败: " + name)
+        print("CI_DEV_PACKAGE_PASS package=%s ran=%d passed=%d required=%d" %
+              (name, len(ran), len(passed), len(required)))
+
+
+def selftest():
+    require(classify([("M", "internal/archive/release_query.go")]) == (["cmd/discavium", "internal/archive"], False), "Go 计划")
+    require(classify([("M", "web/src/main.tsx")])[1], "Web 计划")
+    for changes in ([], [("D", "docs/STATUS.md")], [("M", "go.mod")],
+                    [("M", "internal/archive/035.sql")], [("M", "internal/archive/unknown.go")],
+                    [("M", ".github/workflows/ci.yml")], [("M", "README.md")]):
+        try:
+            classify(changes)
+        except ValueError:
+            continue
+        raise ValueError("高风险误通过: " + str(changes))
+    key = MODULE + "internal/cue"
+    def rows(*items):
+        return [json.dumps({"Package": key, "Action": a, **({"Test": t} if t else {})}) for a, t in items]
+    baseline = [(a, t) for t in REQUIRED["internal/cue"] for a in ("run", "pass")]
+    verify(rows(*baseline, ("run", "TestGood"), ("pass", "TestGood"), ("pass", "")), ["./internal/cue"], [("internal/cue", "TestGood")])
+    for bad in (rows(("pass", "")), rows(*baseline, ("run", "TestGood"), ("skip", "TestGood"), ("pass", "")),
+                rows(*baseline, ("run", "TestOther"), ("pass", "TestOther"), ("pass", "")),
+                rows(*baseline, ("run", "TestGood"), ("fail", "TestGood"), ("fail", ""))):
+        try:
+            verify(bad, ["./internal/cue"], [("internal/cue", "TestGood")])
+        except ValueError:
+            continue
+        raise ValueError("漏测或失败误通过")
+    print("CI_DEV_GUARD_PASS path=true unknown=true deletion=true no_match=true skip=true failure=true")
+
+
+
+def fixture():
+    # 实际 Go 退出码为 0 的无匹配和 SKIP 也必须被拒绝。
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        (root / "go.mod").write_text("module " + MODULE + "internal/cue\\n\\ngo 1.26.11\\n".replace("\\n", "\n"))
+        tests = "package cue\nimport \"testing\"\n"
+        tests += "".join("func %s(t *testing.T) {}\n" % name for name in REQUIRED["internal/cue"])
+        tests += "func TestSkipFixture(t *testing.T) { t.Skip(\"fixture\") }\n"
+        tests += "func TestFailFixture(t *testing.T) { t.Fatal(\"fixture\") }\n"
+        (root / "fixture_test.go").write_text(tests)
+        positive = subprocess.run(["go", "test", "-mod=readonly", "-count=1", "-json", "-run", "^(" + "|".join(REQUIRED["internal/cue"]) + ")$", "."], cwd=work, capture_output=True, text=True)
+        require(positive.returncode == 0, "实际正例失败")
+        verify(positive.stdout.splitlines(), ["./internal/cue"])
+        for test, code in (("TestDoesNotExist", 0), ("TestSkipFixture", 0), ("TestFailFixture", 1)):
+            selected = [test] if test == "TestDoesNotExist" else REQUIRED["internal/cue"] + [test]
+            result = subprocess.run(["go", "test", "-mod=readonly", "-count=1", "-json", "-run", "^(" + "|".join(selected) + ")$", "."],
+                                    cwd=work, capture_output=True, text=True)
+            require(result.returncode == code, "实际 Go 反例退出码异常: " + test)
+            try:
+                verify(result.stdout.splitlines(), ["./internal/cue"], [("internal/cue", test)])
+            except ValueError:
+                print("CI_DEV_REAL_GUARD_PASS case=" + test + " go_exit=" + str(code))
+            else:
+                raise ValueError("实际 Go 反例误通过: " + test)
+
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1:] == ["plan"]:
+            plan()
+        elif sys.argv[1:] == ["selftest"]:
+            selftest()
+        elif sys.argv[1:] == ["fixture"]:
+            fixture()
+        elif len(sys.argv) >= 5 and sys.argv[1] == "verify":
+            with open(sys.argv[2], encoding="utf-8") as log:
+                verify(log, sys.argv[4:], json.loads(Path(sys.argv[3]).read_text(encoding="utf-8")))
+        else:
+            raise ValueError("未知操作")
+    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as exc:
+        print("CI_DEV_BLOCKED: " + str(exc), file=sys.stderr)
+        sys.exit(1)

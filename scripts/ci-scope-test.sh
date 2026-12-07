@@ -23,7 +23,7 @@ count=0
 check() {
   local label="$1" event="$2" head="$3" full="$4" native="$5" reason="$6" before="${7:-$base}" out
   : > "$work/outputs"
-  out="$(EVENT="$event" PR_BASE="$before" PR_HEAD="$head" PUSH_BEFORE="$before" PUSH_AFTER="$head" GITHUB_OUTPUT="$work/outputs" bash "$work/classify.sh")"
+  out="$(EVENT="$event" PR_BASE="$before" PR_HEAD="$head" TESTED_SHA="$head" PUSH_BEFORE="$before" PUSH_AFTER="$head" GITHUB_OUTPUT="$work/outputs" bash "$work/classify.sh")"
   grep -Fx "full=$full" "$work/outputs"
   grep -Fx "full_native=$native" "$work/outputs"
   grep -Fx "CI_SCOPE full=$full full_native=$native reason=$reason" <<< "$out"
@@ -37,10 +37,10 @@ change() {
   git rev-parse HEAD
 }
 head="$(change web/src/index.css)"
-check ordinary_pr pull_request "$head" true false ordinary
-check ordinary_push push "$head" true false ordinary
+check ordinary_pr pull_request "$head" true true ordinary-full
+check ordinary_push push "$head" true true ordinary-full
 head="$(change internal/musicbrainz/service_test.go)"
-check isolated_tests pull_request "$head" true false ordinary
+check isolated_tests pull_request "$head" true true ordinary-full
 head="$(change internal/archive/store.go)"
 check database pull_request "$head" true true database-sensitive
 head="$(change internal/musicbrainz/service.go)"
@@ -63,6 +63,10 @@ git commit -qm rename
 check rename pull_request "$(git rev-parse HEAD)" true true added-or-deleted
 head="$(change docs/STATUS.md)"
 check docs pull_request "$head" false false documentation-only
+git checkout -q --detach "$base"
+git rm -q docs/STATUS.md
+git commit -qm delete-doc
+check deleted_doc pull_request "$(git rev-parse HEAD)" true true deleted-document
 check manual workflow_dispatch "$head" true true manual-candidate
 check missing_sha pull_request "$head" true true missing-pr-sha invalid
 # 显式无效 SHA：check 的默认参数回退对空串，改为非空坏 SHA。

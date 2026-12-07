@@ -1,0 +1,107 @@
+name: Go Dev CI
+on:
+  push:
+    branches: ['dev/**']
+  pull_request:
+    branches: ['integration/**']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  macos-dev:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_FLAC: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 固定开发范围及失败关闭
+        id: plan
+        run: |
+          set -euo pipefail
+          python3 scripts/ci-dev.py selftest
+          python3 scripts/ci-dev.py plan
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: 实际 Go 漏测与失败反例
+        run: python3 scripts/ci-dev.py fixture
+      - name: 环境及源码检查
+        run: |
+          set -euxo pipefail
+          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)" = darwin/arm64/0
+          test "$(go env GOVERSION)" = go1.26.11
+          test -z "$(gofmt -l cmd internal)"
+          go mod verify
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+          if ! command -v flac; then HOMEBREW_NO_AUTO_UPDATE=1 brew install flac; fi
+          flac --version
+      - uses: actions/setup-node@v4
+        if: steps.plan.outputs.web == 'true'
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: 真实前端产物
+        if: steps.plan.outputs.web == 'true'
+        working-directory: web
+        run: |
+          set -euxo pipefail
+          npm ci
+          git diff --exit-code -- package-lock.json
+          npm run build
+          test -f ../cmd/discavium/web/dist/index.html
+      - name: 相关包完整测试及实际测试事件
+        env:
+          PACKAGES: ${{ steps.plan.outputs.packages }}
+          WEB: ${{ steps.plan.outputs.web }}
+        run: |
+          set -euxo pipefail
+          read -r -a packages <<< "$PACKAGES"
+          test "${#packages[@]}" -gt 0
+          if [ "$WEB" = true ]; then
+            export DISCAVIUM_REQUIRE_WEB=1
+            test -f cmd/discavium/web/dist/index.html
+          else
+            export DISCAVIUM_REQUIRE_WEB=0
+            test ! -f cmd/discavium/web/dist/index.html
+          fi
+          go test -mod=readonly -count=1 -json "${packages[@]}" | tee "$RUNNER_TEMP/dev-go.json"
+          python3 scripts/ci-dev.py verify "$RUNNER_TEMP/dev-go.json" "$RUNNER_TEMP/ci-dev-expected.json" "${packages[@]}"
+          go vet -mod=readonly "${packages[@]}"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium-dev" ./cmd/discavium
+          go version -m "$RUNNER_TEMP/discavium-dev"
+      - name: 实际 Chromium 业务及外部资料回归
+        if: steps.plan.outputs.web == 'true'
+        env:
+          DISCAVIUM_REQUIRE_WEB: '1'
+        run: |
+          set -euxo pipefail
+          npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
+          node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium
+          export NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules"
+          node web/tests/business.cjs "$RUNNER_TEMP/discavium-dev" | tee "$RUNNER_TEMP/dev-business.log"
+          for marker in V040_RELEASE_QUERY_BROWSER_PASS N02_LOCAL_CANDIDATE_BROWSER_PASS CUE_BROWSER_ACCEPTANCE_PASS CUE_MULTI_FILE_BROWSER_PASS CUE_SILENCE_BROWSER_PASS CUE_HTOA_BROWSER_PASS; do
+            grep -q "^$marker " "$RUNNER_TEMP/dev-business.log"
+          done
+          DISCAVIUM_TEST_MB_BROWSER=1 go test -mod=readonly -count=1 -v -timeout 3m ./cmd/discavium -run '^TestMusicBrainzPositiveBrowser$' | tee "$RUNNER_TEMP/dev-mb.log"
+          grep -qE '^--- PASS: TestMusicBrainzPositiveBrowser \(' "$RUNNER_TEMP/dev-mb.log"
+          echo 'CI_DEV_BROWSER_PASS business=true musicbrainz=true cue=true'
+      - name: 记录有限验收结果
+        env:
+          WEB: ${{ steps.plan.outputs.web }}
+        run: echo "CI_DEV_PASS web=$WEB platform=$RUNNER_OS checkout=$GITHUB_SHA not_main_acceptance=true"
