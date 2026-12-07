@@ -1,10 +1,6 @@
 package archive
 
 import (
-	"crypto/sha256"
-	"database/sql"
-	"encoding/hex"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -151,36 +147,4 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 		t.Fatal("重启后配置或代际丢失")
 	}
 	t.Logf("PROJECTION_GENERATION_PASS tables=%d scoped=%d global=%d excluded=%d rollback=true old_new_release=true replace=true batch_local=true revoked=true derived_write_neutral=true restart=true", count, 18, 25, 8)
-}
-
-func TestProjectionGenerationUpgrade33(t *testing.T) {
-	ctx := t.Context()
-	data := t.TempDir()
-	// 使用已冻结的前33项迁移生成旧库，不修改旧迁移文本。
-	db, err := sql.Open("sqlite", backupURI(filepath.Join(data, "discavium.db"), "rwc"))
-	check(t, err)
-	defer db.Close()
-	_, err = db.ExecContext(ctx, "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)")
-	check(t, err)
-	for i, script := range schemaMigrations()[:33] {
-		_, err = db.ExecContext(ctx, script)
-		check(t, err)
-		sum := sha256.Sum256([]byte(script))
-		_, err = db.ExecContext(ctx, "INSERT INTO schema_migrations VALUES(?,?)", i+1, hex.EncodeToString(sum[:]))
-		check(t, err)
-	}
-	_, err = db.ExecContext(ctx, "INSERT INTO release(id,title) VALUES(1,'old')")
-	check(t, err)
-	check(t, db.Close())
-	s, err := Open(ctx, data)
-	check(t, err)
-	defer s.Close()
-	var title string
-	var version int
-	check(t, s.db.QueryRowContext(ctx, "SELECT title FROM release WHERE id=1").Scan(&title))
-	check(t, s.db.QueryRowContext(ctx, "SELECT max(version) FROM schema_migrations").Scan(&version))
-	if title != "old" || version != len(schemaMigrations()) || readProjectionTestEpoch(t, s.db, 1) != (projectionTestEpoch{1, 0}) {
-		t.Fatal("Schema33升级或原业务状态错误", title, version)
-	}
-	t.Logf("PROJECTION_GENERATION_UPGRADE_PASS old_schema=33 new_schema=%d old_business=true", version)
 }

@@ -33,14 +33,16 @@ func checkBackupSchema(ctx context.Context, db *sql.DB) (int, error) {
 	return checkMigrationRecords(ctx, db)
 }
 
-// E01 首个正式备份格式从迁移 024 开始；之后只接受程序内已知的完整迁移链。
-const minBackupSchemaVersion = 24
-
+// v0.5 只恢复当前完整 Schema 的新版备份，不迁移旧库。
 func compatibleBackupVersion(version int) bool {
-	return version >= minBackupSchemaVersion && version <= len(schemaMigrations())
+	return version == len(schemaMigrations())
 }
 
 func checkMigrationRecords(ctx context.Context, db *sql.DB) (int, error) {
+	var applicationID int64
+	if err := db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&applicationID); err != nil || applicationID != currentDatabaseApplicationID {
+		return 0, errors.Join(ErrLegacyDatabase, err)
+	}
 	scripts := schemaMigrations()
 	var err error
 	var version, count int
@@ -130,6 +132,9 @@ func openVerifiedBackup(ctx context.Context, dir string) (BackupManifest, *sql.D
 		}
 	}
 	if err = verifyBackupBytes(ctx, path, m, io.Discard); err != nil {
+		return m, nil, err
+	}
+	if err = checkCurrentDatabaseHeader(path); err != nil {
 		return m, nil, err
 	}
 	// 完成清单对应独立数据库；验证时禁止创建日志或修改备份。
@@ -291,9 +296,6 @@ func prepareRestoredDatabase(ctx context.Context, path, stage string) error {
 		return err
 	}
 	if _, err = db.ExecContext(ctx, "PRAGMA foreign_keys=ON"); err != nil {
-		return err
-	}
-	if err = applyMigrations(ctx, db); err != nil {
 		return err
 	}
 	tx, err := db.BeginTx(ctx, nil)
