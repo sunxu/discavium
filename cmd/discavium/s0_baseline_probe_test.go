@@ -2,12 +2,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -27,25 +27,14 @@ func TestS0CUEBaselineEightTrack(t *testing.T) {
 		}
 	}
 	root := t.TempDir()
-	raw := filepath.Join(t.TempDir(), "eight.raw")
-	pcm := make([]byte, 8*44100*4)
-	for i := range pcm {
-		pcm[i] = byte(i % 251)
-	}
-	must(os.WriteFile(raw, pcm, 0600))
-	encoder, err := exec.LookPath("flac")
+	// 独立 flac 1.5.0 编码并校验的 8×588 采样合成文件；测试不依赖 Runner 安装时序。
+	audio, err := base64.StdEncoding.DecodeString("ZkxhQwAAACICTAJMAAAQAAAQCsRC8AAAEmBcmruI7yCmKDdRhIAmn6GGhAAAKCAAAAByZWZlcmVuY2UgbGliRkxBQyAxLjUuMCAyMDI1MDIxMQAAAAD/+HkYAAJL2gAAAAAAAGuo//h5GAECS7EAAAAAAABmDP/4eRgCAksMAAAAAAAAcOD/+HkYAwJLZwAAAAAAAH1E//h5GAQCS3EAAAAAAADKTf/4eRgFAksaAAAAAAAAx+n/+HkYBgJLpwAAAAAAANEF//h5GAcCS8wAAAAAAADcoQ==")
 	must(err)
-	audioPath := filepath.Join(root, "A.flac")
-	cmd := exec.CommandContext(ctx, encoder, "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=2", "--bps=16", "--sample-rate=44100", "-o", audioPath, raw)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("合成 FLAC 失败：%v %s", err, out)
-	}
-	audio, err := os.ReadFile(audioPath)
-	must(err)
+	must(os.WriteFile(filepath.Join(root, "A.flac"), audio, 0600))
 	var sheet strings.Builder
 	sheet.WriteString("TITLE \"\xd6\xd0\xce\xc4\"\nPERFORMER \"Album Artist\"\nREM DATE 2021\nREM GENRE Rock\nREM GENRE Jazz\nREM COMMENT Original comment\nCATALOG 1234567890123\nFILE \"A.flac\" WAVE\n")
 	for i := 1; i <= 8; i++ {
-		fmt.Fprintf(&sheet, "  TRACK %02d AUDIO\n    TITLE \"Track %d\"\n    PERFORMER \"Track Artist\"\n    ISRC USABC210000%d\n    INDEX 01 00:%02d:00\n", i, i, i, i-1)
+		fmt.Fprintf(&sheet, "  TRACK %02d AUDIO\n    TITLE \"Track %d\"\n    PERFORMER \"Track Artist\"\n    ISRC USABC210000%d\n    INDEX 01 00:00:%02d\n", i, i, i, i-1)
 	}
 	cueData := []byte(sheet.String())
 	must(os.WriteFile(filepath.Join(root, "A.cue"), cueData, 0600))
@@ -99,7 +88,7 @@ func TestS0CUEBaselineEightTrack(t *testing.T) {
 	prefix := fmt.Sprintf("/api/archives/%d", g.ID)
 	var plan archive.CUERegistrationProposal
 	post(prefix+"/cue-registration-preview", req, &plan)
-	if plan.DraftRelease == nil || plan.DraftDisc == nil || plan.DraftRelease.Title != "中文" || plan.Preview.DecodedEncoding != cue.EncodingGB18030 || len(plan.Tracks) != 8 || len(plan.Document.Tracks) != 8 {
+	if plan.DraftRelease == nil || plan.DraftDisc == nil || plan.DraftRelease.Title != "中文" || plan.Preview.DecodedEncoding != cue.EncodingGB18030 || len(plan.Tracks) != 8 || len(plan.Preview.Tracks) != 8 || len(plan.Document.Tracks) != 8 {
 		t.Fatal("八轨草案或编码不符", plan)
 	}
 	if plan.DraftRelease.Date != nil || plan.DraftRelease.CatalogNumber != nil {
@@ -114,7 +103,7 @@ func TestS0CUEBaselineEightTrack(t *testing.T) {
 	}
 	var additions []archive.ReleaseTrack
 	for i, tr := range plan.Tracks {
-		if tr.Draft == nil || tr.Draft.Title == nil || *tr.Draft.Title != fmt.Sprintf("Track %d", i+1) || tr.State != "new" || plan.Preview.Tracks[i].Samples != 44100 {
+		if tr.Draft == nil || tr.Draft.Title == nil || *tr.Draft.Title != fmt.Sprintf("Track %d", i+1) || tr.State != "new" || plan.Preview.Tracks[i].Samples != 588 {
 			t.Fatal("轨草案或采样不符", i, tr)
 		}
 		additions = append(additions, *tr.Draft)
