@@ -189,14 +189,41 @@ func normalizeVirtualReleases(ids []int64, maxReleases int) ([]int64, error) {
 	return out, nil
 }
 
+// 与投影批量加载同样使用有界 json_each 选择；同一读事务保留完整集合。
+const virtualSnapshotIDBatchSize = 256
+
 func readVirtualSnapshotIDs(ctx context.Context, tx *sql.Tx, releases []int64, maxTracks int) ([]int64, error) {
 	ids := make([]int64, 0)
-	for _, releaseID := range releases {
-		var found int64
-		if err := tx.QueryRowContext(ctx, "SELECT id FROM release WHERE id=?", releaseID).Scan(&found); err != nil {
+	for start := 0; start < len(releases); start += virtualSnapshotIDBatchSize {
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT t.id FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE d.release_id=? ORDER BY t.id LIMIT ?", releaseID, maxTracks-len(ids)+1)
+		batch := releases[start:min(start+virtualSnapshotIDBatchSize, len(releases))]
+		raw, err := json.Marshal(batch)
+		if err != nil {
+			return nil, err
+		}
+		// 空发行合法；缺失发行不是空发行。只读取首个缺失位置，
+		// 先检查此前的曲目上限，保持原逐发行实现的拒绝顺序。
+		valid := len(batch)
+		var missing int
+		err = tx.QueryRowContext(ctx, `SELECT x.key FROM json_each(?) x LEFT JOIN release r ON r.id=x.value
+ WHERE r.id IS NULL ORDER BY x.key LIMIT 1`, string(raw)).Scan(&missing)
+		switch {
+		case err == nil:
+			valid = missing
+		case errors.Is(err, sql.ErrNoRows):
+		default:
+			return nil, err
+		}
+		if valid == 0 {
+			return nil, sql.ErrNoRows
+		}
+		// key 保留入参顺序；每版按轨 ID 排序，不把不同碟片的轨任意重排。
+		// 整批最多向 Go 交付剩余容量加一个反例，不截断成成功集合。
+		rows, err := tx.QueryContext(ctx, `SELECT t.id FROM json_each(?) x
+ JOIN disc d ON d.release_id=x.value JOIN release_track t ON t.disc_id=d.id
+ WHERE x.key<? ORDER BY x.key,t.id LIMIT ?`, string(raw), valid, maxTracks-len(ids)+1)
 		if err != nil {
 			return nil, err
 		}
@@ -216,6 +243,9 @@ func readVirtualSnapshotIDs(ctx context.Context, tx *sql.Tx, releases []int64, m
 		rows.Close()
 		if err != nil {
 			return nil, err
+		}
+		if valid != len(batch) {
+			return nil, sql.ErrNoRows
 		}
 	}
 	return ids, nil
