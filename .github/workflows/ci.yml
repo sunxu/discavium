@@ -530,58 +530,7 @@ jobs:
           test ! -f cmd/discavium/web/dist/index.html
           test -z "$(git status --porcelain --untracked-files=all)"
           echo "CI_WINDOWS_NO_WEB_PLAN checkout=$CI_TESTED_SHA tree=$CI_TESTED_TREE run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT event=$GITHUB_EVENT_NAME repo=$GITHUB_REPOSITORY workflow=$(git rev-parse HEAD:.github/workflows/ci.yml) go_mod=$(git rev-parse HEAD:go.mod) go_sum=$(git rev-parse HEAD:go.sum) go=go1.26.11 platform=windows/amd64 cgo=0"
-          go test -mod=readonly -count=1 -v ./cmd/discavium -run '^TestEmbeddedWeb    needs: scope
-    if: needs.scope.outputs.full == 'true'
-    runs-on: windows-2025
-    timeout-minutes: 15
-    env:
-      CGO_ENABLED: '0'
-      GOTOOLCHAIN: local
-      DISCAVIUM_REQUIRE_FLAC: '1'
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.11'
-          cache: ${{ github.event_name != 'workflow_dispatch' }}
-          cache-dependency-path: |
-            go.mod
-            go.sum
-      - name: 检查依赖锁定
-        run: |
-          set -eu
-          go mod verify
-          go mod tidy
-          git diff --exit-code -- go.mod go.sum
-      - name: 只读恢复现有固定 Windows 工具包缓存
-        if: github.event_name != 'workflow_dispatch'
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ${{ runner.temp }}/discavium-native-tools/winfsp-2.2.26323.msi
-            ${{ runner.temp }}/discavium-native-tools/flac-1.3.4-win.zip
-          key: windows-native-tools-v1-winfsp-2.2.26323-flac-1.3.4-${{ hashFiles('scripts/ci-windows-tools.ps1') }}
-      - name: Windows Archive 独立 FLAC 先于主测试就绪
-        shell: powershell
-        run: ./scripts/ci-windows-tools.ps1 -Tool Flac
-      - name: Archive 核心测试及必需事件（其余精确分配 Native）
-        env:
-          CI_FULL_NATIVE: ${{ needs.scope.outputs.full_native }}
-          CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
-          CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
-        run: |
-          set -euo pipefail
-          test ! -f cmd/discavium/web/dist/index.html
-          start=$SECONDS
-          rc=0
-          python scripts/ci-windows-test.py archive-core || rc=$?
-          echo "CI_PHASE phase=go_test elapsed_seconds=$((SECONDS-start)) exit=$rc"
-          test "$rc" = 0
-          echo "CI_WINDOWS_ARCHIVE_PASS"
- | tee "$RUNNER_TEMP/discavium-no-web.log"
+          go test -mod=readonly -count=1 -v ./cmd/discavium -run '^TestEmbeddedWeb$' | tee "$RUNNER_TEMP/discavium-no-web.log"
           test "$(grep -cE '^--- PASS: TestEmbeddedWeb \(' "$RUNNER_TEMP/discavium-no-web.log")" = 1
           echo "CI_NO_WEB_PASS platform=$RUNNER_OS"
           echo "CI_WINDOWS_NO_WEB_PASS"
