@@ -1720,6 +1720,15 @@ async function run() {
   const cf = cueFiles.find(v => v.relative_path.endsWith(".cue"));
   const af = cueFiles.find(v => v.relative_path.endsWith(".flac"));
   await button(panel, "审核 CUE 来源成员 #" + cm.find(v => v.original_file_id === cf.original_file_id).id).click();
+  const sourceRow=panel.getByRole("row").filter({has:cp.getByRole("button",{name:"选择 CUE 固定来源 #" + cf.location_id,exact:true})});
+  await sourceRow.getByRole("cell",{name:cf.relative_path,exact:true}).waitFor();
+  await sourceRow.getByRole("cell",{name:(cf.format || "其他")+" / "+cf.observation_state,exact:true}).waitFor();
+  await sourceRow.getByRole("cell",{name:String(cf.size),exact:true}).waitFor();
+  const sourceIDs=sourceRow.locator("details");
+  assert.equal(await sourceIDs.evaluate(el=>el.open),false);
+  await sourceRow.getByText("位置及版本",{exact:true}).click();
+  await sourceIDs.getByText(cf.location_id+" / "+cf.version_id,{exact:true}).waitFor();
+  await sourceRow.getByText("位置及版本",{exact:true}).click();
   await button(panel, "选择 CUE 固定来源 #" + cf.location_id).click();
   await button(panel, "读取 CUE 原始资料").click();
   await panel.getByRole("alert").filter({hasText:/编码存在歧义/}).waitFor();
