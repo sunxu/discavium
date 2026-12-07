@@ -33,8 +33,8 @@
 ### 2.2 开发流程
 
 1. 确认授权、依赖和受测基线，完成最小实现及正反例；每项保留可定位差异、英文 Conventional Commits 与实际测试证据。
-2. L0 真正纯文档由实际 diff 认定；L1 dev/ 推送和 L2 指向 integration/ 的 PR 使用 Go Dev CI（macos-15）。L2 必须通过相关包完整测试、实际预期测试 RUN/PASS、必要 HTTP、vet/build 及真实前端/Chromium；未匹配、关键 SKIP、失败、未知或高风险路径明确阻断/升级 L3。不得用标签、任意命令或手工输入绕过。开发 workflow 仅取消同一开发 ref 或 PR 的过时 Run，不取消正式 CI。L1/L2 不代表跨平台或实挂验收。
-3. 阶段集成 PR 汇入前核实实际 head/base/checkout/tree、相关必要测试及安全断言；独立无依赖切片可并行，不跨越阶段门槛。阶段结束先同步最新 main、冻结集成树，再开正式 main PR。高风险（迁移、固定来源、事务/代际、采样、文件身份、平台、依赖、CI）必要时直接使用独立 main PR 执行 L3；定向阻断不得通过改名或删除测试绕过。
+2. L0 真正纯文档由实际 diff 认定；L1 dev/ 推送和 L2 指向 integration/ 的 PR 使用 Go Dev CI（macos-15）。L2 必须通过相关包完整测试、实际预期测试 RUN/PASS、必要 HTTP、vet/build 及按依赖执行真实前端/Chromium。仅已逐文件审核的测试变更可使用 NONE，内嵌 Web 测试独立 build_web=true；生产查询、CUE 文本、HTTP 契约及共享 Web/fixture 采用 FULL，混合变更取并集；FULL 实际 marker 缺失或重复阻断，NONE 明确标为范围外。具名浏览器子集尚未证明隔离，不拆分；未匹配、关键 SKIP、失败、未知或高风险路径明确阻断/升级 L3。不得用标签、任意命令或手工输入绕过。开发 workflow 仅取消同一开发 ref 或 PR 的过时 Run，不取消正式 CI。L1/L2 不代表跨平台或实挂验收。
+3. 阶段集成 PR 汇入前核实实际 head/base/checkout/tree、相关必要测试及安全断言；独立无依赖切片可并行，不跨越阶段门槛。优先按真实依赖聚合 2–4 个可独立验收的低风险切片，不凑数、不延迟安全修复；切片已具备 PR 条件时直接 L2，不重复等价 L1。阶段结束先同步最新 main、冻结集成树，再开正式 main PR。高风险（迁移、固定来源、事务/代际、采样、文件身份、平台、依赖、CI）必要时直接使用独立 main PR 执行 L3；定向阻断不得通过改名或删除测试绕过。
 4. L3 任何非文档 main PR 和非文档 main push 强制完整 Go CI（scope、Common、Linux/macOS/Windows 三原生）；逐一核查同一受测树和实际 Job/marker：CI_COMMON_TESTS 唯一15项三平台实际 PASS、原生无前端专项 CI_NO_WEB_PASS、正式内嵌 Web、Common Chromium 与独立 FLAC、Linux/Windows D03/CUE/C3、原生隔离候选与实际二进制漏洞扫描。macOS runner 不冒充 FSKit 实挂。取消、失败、非预期跳过或缺失不得合并。只有实际 diff 认定的纯文档可合法跳过昂贵 Job；未知、删除、重命名、SHA 不一致默认完整或阻断。
 5. L4 原 Go CI 无参数 workflow_dispatch 保持手动完整候选、原冷构建缓存策略及三平台附件；适用升级恢复和现场验收及 Owner 发布裁决不变。不自动发布。
 6. 审核 PR 实际 base/head、checkout SHA（PR 合并测试提交）及 tree；任何受测树、base/head 或 workflow 改变须重新验证，不以旧绿标代替。合格后按 PR 合并；合并后核查实际远端 main 和相应 CI，失败暂停依赖工作。服务端保护另行核查，不以本规范冒充强制保护。禁止自行修改保护配置。
