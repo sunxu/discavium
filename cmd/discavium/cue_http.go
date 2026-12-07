@@ -9,8 +9,30 @@ import (
 	"github.com/sunxu/discavium/internal/cue"
 )
 
-// 两个入口只转发既有 Store 事务，不接受任意文件路径或直接采样写入。
+// 资料检查、采样预览与正式确认分离，不接受任意文件路径。
 func registerCUERoutes(mux *http.ServeMux, s *archive.Store) {
+	mux.HandleFunc("POST /api/archives/{id}/cue-inspect", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var input *archive.CUEInspectionRequest
+		if !decodeManagementJSON(w, r, &input) {
+			return
+		}
+		if input == nil || input.ArchiveID != id {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		ctx, cancel := mountContext(w, r)
+		defer cancel()
+		p, err := s.InspectCUE(ctx, *input)
+		if err != nil {
+			cueHTTPError(w, err)
+			return
+		}
+		writeJSON(w, p)
+	})
 	mux.HandleFunc("POST /api/archives/{id}/cue-preview", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {

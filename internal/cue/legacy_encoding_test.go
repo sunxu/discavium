@@ -79,3 +79,37 @@ func TestCUELegacyAmbiguity(t *testing.T) {
 	}
 	t.Log("CUE_LEGACY_AMBIGUITY_PASS explicit=true invalid=7 bom_priority=true")
 }
+
+func TestCUEDocumentEncoding(t *testing.T) {
+	raw := append([]byte("TITLE \""), 0xe9)
+	raw = append(raw, []byte("\"\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n")...)
+	before := bytes.Clone(raw)
+	if _, _, err := DecodeDocumentText(raw, EncodingAuto); !errors.Is(err, ErrEncodingAmbiguous) {
+		t.Fatal("独立文本歧义未拒绝", err)
+	}
+	for _, item := range []struct {
+		enc  Encoding
+		want string
+	}{{EncodingWindows1252, "é"}, {EncodingWindows1251, "й"}} {
+		got, actual, err := DecodeDocumentText(raw, item.enc)
+		if err != nil || actual != item.enc {
+			t.Fatal(item.enc, actual, err)
+		}
+		doc, err := ParseDocument(got)
+		if err != nil || len(doc.Fields) != 1 || doc.Fields[0].Value != item.want {
+			t.Fatal(item.enc, doc, err)
+		}
+	}
+	if _, _, err := DecodeDocumentText(raw, EncodingUTF8); !errors.Is(err, ErrEncoding) {
+		t.Fatal("明确错误编码未拒绝", err)
+	}
+	if _, _, err := DecodeDocumentText(append([]byte{0xef, 0xbb, 0xbf}, raw...), EncodingAuto); !errors.Is(err, ErrEncoding) {
+		t.Fatal("非法 BOM 回退", err)
+	}
+	utf := []byte("TITLE \"中文\"\n")
+	got, actual, err := DecodeDocumentText(utf, EncodingAuto)
+	if err != nil || got != string(utf) || actual != EncodingUTF8 || !bytes.Equal(raw, before) {
+		t.Fatal("UTF-8 优先或原件保护失败", got, actual, err)
+	}
+	t.Log("V040_CUE_DOCUMENT_ENCODING_PASS ambiguity=true explicit=true bom_priority=true utf8_priority=true raw_unchanged=true")
+}
