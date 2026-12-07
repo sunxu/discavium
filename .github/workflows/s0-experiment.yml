@@ -1,0 +1,32 @@
+name: v0.4 S0 isolated counterexamples
+on:
+  push:
+    branches: [experiment/v040-s0-counterexamples]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  counterexamples:
+    if: github.ref == 'refs/heads/experiment/v040-s0-counterexamples'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: 固定基线与实验范围
+        run: |
+          git rev-parse HEAD
+          go version
+          git diff --name-only 3d49cac865614c77b5d30a21cea9d92bacb133df HEAD
+      - name: 执行实际 SQLite 与 Store 有限反例
+        run: |
+          go test ./internal/archive -count=1 -v -run '^TestS0Experiment'
+      - name: 复用既有小型安全回归
+        if: always()
+        run: |
+          go test ./internal/archive -count=1 -v -run '^(TestReviewedLocalMatch|TestCUEConfirmRanges|TestCUEConfirmStaleBytes|TestCollectionFacts|TestProjectionGenerationCoverage)$'
