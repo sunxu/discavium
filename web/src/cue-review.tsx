@@ -18,10 +18,10 @@ type Target = { release: Release; disc: Disc; tracks: { track: Track; active_lin
 type Preview = { request: Request; target?: Target; decoded_encoding: string; cue_path: string; audio_path: string; cue_sha256: string; frame_evidence_sha256: string; additional_evidence?: { path: string; frame_evidence_sha256: string }[]; rate: number; bits: number; tracks: PreviewTrack[]; hidden: Span[] | null; token: string };
 type Mapping = { number: number; track_id: number };
 type RegistrationTrack = { number: number; state: string; existing: Target["tracks"]; draft?: Track };
-type CUEInitialSelection = { track_number: number; field: string; lines: number[] };
+type CUEInitialSelection = { track_number: number; field: string; lines: number[]; values?: string[] };
 type CUEInitialField = CUEInitialSelection & { value: string };
 const initialKey = (v: CUEInitialSelection) => v.track_number + ":" + v.field;
-const initialLabel = (v: CUEInitialSelection) => v.track_number ? "曲目 " + v.track_number + " 标题" : v.field === "release_date" ? "发行日期" : "发行标题";
+const initialLabel = (v: CUEInitialSelection) => (v.track_number ? "曲目 " + v.track_number + " " : "发行") + (v.field === "release_date" ? "日期" : v.field === "comment" ? "备注" : v.field === "genres" ? "流派" : "标题");
 type CUEPerformerCandidate = { track_number: number; value: string; lines: number[] };
 type CUEArtistDraft = { key: number; name: string };
 type CUEPerformerSelection = CUEPerformerCandidate & { artist_id: number; new_artist?: CUEArtistDraft };
@@ -64,8 +64,8 @@ function receiptMatches(value: Receipt, payload: Reviewed) {
       const q = adopted[i];
       const draft = reg.additions.find(t => t.number === q.track_number);
       const id = q.track_number ? target.tracks.find(t => t.track.number === q.track_number)?.track.id : target.release.id;
-      const sourceValue = q.track_number ? draft?.title : q.field === "release_date" ? reg.new_release?.release_date : reg.new_release?.title;
-      return initialKey(v) !== initialKey(q) || v.lines.length !== q.lines.length || v.lines.some((line,j) => line !== q.lines[j]) || v.target_id !== id || v.value !== sourceValue;
+      const sourceValue = q.field === "genres" ? "" : q.field === "comment" ? q.values?.[0] : q.track_number ? draft?.title : q.field === "release_date" ? reg.new_release?.release_date : reg.new_release?.title;
+      return initialKey(v) !== initialKey(q) || v.lines.length !== q.lines.length || v.lines.some((line,j) => line !== q.lines[j]) || v.target_id !== id || v.value !== sourceValue || JSON.stringify(v.values ?? []) !== JSON.stringify(q.values ?? []);
     })) return false;
     const actualCredits = result.initial_credits ?? [], chosenCredits = reg.adopted_credits ?? [];
     const draftIDs = new Map<number,number>();
@@ -242,7 +242,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   });
   function chooseInitial(v: CUEInitialField, checked: boolean) {
     setInitialSelected(old => ({...old,[initialKey(v)]:checked}));
-    if (checked) {
+    if (checked && v.field !== "comment" && v.field !== "genres") {
       if (v.track_number) setDraftTrackTitles(old => ({...old,[v.track_number]:v.value}));
       else if (v.field === "release_date") setDraftDate(v.value);
       else setDraftTitle(v.value);
@@ -253,7 +253,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   const canRegister = !!proposal && !!preview && chosenDrafts.length > 0 && performerDraftsValid && (!newDraft || (!release && !!draftTitle.trim() && dateOK && numberOK));
   function confirmRegistration() {
     if (!canRegister || !preview || !proposal || !ack || !coverage || inFlight.current || pending || new Set(selected.map(v => v.track_id)).size !== selected.length) return;
-    const registration: RegistrationInput = {additions:chosenDrafts, ...(selectedInitial.length ? {adopted_fields:selectedInitial.map(({track_number,field,lines}) => ({track_number,field,lines}))} : {}), ...(selectedPerformers.length ? {adopted_credits:selectedPerformers} : {})};
+    const registration: RegistrationInput = {additions:chosenDrafts, ...(selectedInitial.length ? {adopted_fields:selectedInitial.map(({track_number,field,lines,values}) => ({track_number,field,lines,...(values ? {values} : {})}))} : {}), ...(selectedPerformers.length ? {adopted_credits:selectedPerformers} : {})};
     if (newDraft) {
       if (!proposal.draft_release || !proposal.draft_disc) return;
       registration.new_release = {...proposal.draft_release,title:initialSelected["0:title"] ? draftTitle : draftTitle.trim(),release_date:draftDate.trim() || null,catalog_number:null};
@@ -328,8 +328,8 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
             <Field label="CUE 新碟编号（可空）"><Input value={draftDiscNumber} disabled={busy} onChange={e => {setDraftDiscNumber(e.target.value);setAck(false);}}/></Field>
           </div>}
           <details><summary>建档原始资料</summary><Table headers={["原始字段","值"]} rows={proposal.document.fields.map(v => [v.key,v.value])}/></details>
-          <Table headers={["轨号","候选状态","新增选择","审核后标题"]} rows={proposal.tracks.map(v => [v.number,registrationState(v.state),v.draft && (v.state === "new" || v.state === "missing") ? <label><input type="checkbox" aria-label={"CUE 新增轨 " + v.number} checked={!!additions[v.number]} disabled={busy} onChange={e => {setAdditions(old => ({...old,[v.number]:e.target.checked}));if (!e.target.checked) {setInitialSelected(old => ({...old,[v.number + ":title"]:false}));setPerformerArtists(old => ({...old,[v.number]:""}));setPerformerDraftKeys(old => ({...old,[v.number]:0}));}setAck(false);}}/> 新增并关联</label> : "—",v.draft ? <Input aria-label={"CUE 新增轨 " + v.number + " 标题"} value={draftTrackTitles[v.number] ?? ""} disabled={busy} onChange={e => {setDraftTrackTitles(old => ({...old,[v.number]:e.target.value}));setInitialSelected(old => ({...old,[v.number + ":title"]:false}));setAck(false);}}/> : v.existing.map(x => x.track.title ?? "未知").join(" / ")])}/>
-          {(proposal.initial_fields ?? []).length > 0 && <div className="space-y-2"><p className="text-sm">明确采用原始字段（默认不选；人工修改会解除采用标记）。</p><Table headers={["字段","原始值","原始行","采用"]} rows={proposal.initial_fields.map(v => [initialLabel(v),v.value,v.lines.join("、"),<label><input type="checkbox" aria-label={"采用 CUE " + initialLabel(v)} checked={!!initialSelected[initialKey(v)]} disabled={busy || (v.track_number > 0 && !additions[v.track_number])} onChange={e => chooseInitial(v,e.target.checked)}/> 采用</label>])}/></div>}
+          <Table headers={["轨号","候选状态","新增选择","审核后标题"]} rows={proposal.tracks.map(v => [v.number,registrationState(v.state),v.draft && (v.state === "new" || v.state === "missing") ? <label><input type="checkbox" aria-label={"CUE 新增轨 " + v.number} checked={!!additions[v.number]} disabled={busy} onChange={e => {setAdditions(old => ({...old,[v.number]:e.target.checked}));if (!e.target.checked) {setInitialSelected(old => ({...old,[v.number + ":title"]:false,[v.number + ":comment"]:false,[v.number + ":genres"]:false}));setPerformerArtists(old => ({...old,[v.number]:""}));setPerformerDraftKeys(old => ({...old,[v.number]:0}));}setAck(false);}}/> 新增并关联</label> : "—",v.draft ? <Input aria-label={"CUE 新增轨 " + v.number + " 标题"} value={draftTrackTitles[v.number] ?? ""} disabled={busy} onChange={e => {setDraftTrackTitles(old => ({...old,[v.number]:e.target.value}));setInitialSelected(old => ({...old,[v.number + ":title"]:false}));setAck(false);}}/> : v.existing.map(x => x.track.title ?? "未知").join(" / ")])}/>
+          {(proposal.initial_fields ?? []).length > 0 && <div className="space-y-2"><p className="text-sm">明确采用原始字段（默认不选；人工修改会解除采用标记）。</p><Table headers={["字段","原始值","原始行","采用"]} rows={proposal.initial_fields.map(v => [initialLabel(v),v.field === "genres" ? <div>{v.values?.map((value,i)=><div key={i}>{value}</div>)}</div> : v.value,v.lines.join("、"),<label><input type="checkbox" aria-label={"采用 CUE " + initialLabel(v)} checked={!!initialSelected[initialKey(v)]} disabled={busy || (v.track_number > 0 && !additions[v.track_number])} onChange={e => chooseInitial(v,e.target.checked)}/> 采用</label>])}/></div>}
           {(proposal.initial_credits ?? []).length > 0 && <div className="space-y-2"><p className="text-sm">CUE 原始 PERFORMER 仅证明署名文字。可明确选择已有艺术家，或在本次确认内新建身份；未选不采用。只有明确共用同一新建草案才复用新身份，不按名称自动合并。</p>{activePerformers.map(v => {
             const own = v.track_number + 1, key = performerDraftKeys[v.track_number] || 0;
             return <div key={v.track_number} className="rounded-md border p-2 space-y-1"><p>{performerLabel(v)}：{v.value}（原始行 {v.lines.join("、")}）</p>

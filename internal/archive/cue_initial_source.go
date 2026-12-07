@@ -78,7 +78,7 @@ func initialCUEReference(ctx context.Context, tx *sql.Tx, receipt *CUEConfirmati
 			kind == "track" && adopted.TrackNumber <= 0 {
 			continue
 		}
-		initial, err := json.Marshal(adopted.Value)
+		initial, err := cueInitialExtraValue(adopted.CUEInitialField)
 		if err != nil || !bytes.Equal(value, initial) {
 			return nil, err
 		}
@@ -97,9 +97,16 @@ func initialCUEReference(ctx context.Context, tx *sql.Tx, receipt *CUEConfirmati
 			}
 		}
 		out := &CUEInitialSource{RequestKey: receipt.RequestKey, CUEVersionID: receipt.Preview.Request.CUE.VersionID, CUESHA256: receipt.Preview.CUESHA256, CUEPath: receipt.Preview.CUEPath, TrackNumber: adopted.TrackNumber}
-		for _, line := range adopted.Lines {
+		for i, line := range adopted.Lines {
+			value := adopted.Value
+			if adopted.Field == "genres" {
+				if len(adopted.Values) != len(adopted.Lines) {
+					return nil, ErrReleaseConflict
+				}
+				value = adopted.Values[i]
+			}
 			for _, f := range source {
-				if f.Line == line && f.Value == adopted.Value {
+				if f.Line == line && f.Value == value {
 					out.Fields = append(out.Fields, f)
 					break
 				}
@@ -124,7 +131,7 @@ func annotateCUEInitialEffective(ctx context.Context, tx *sql.Tx, out *Effective
 		if v.Origin != "registered" && v.Origin != "manual" {
 			continue
 		}
-		if v.OwnerField != "title" && v.OwnerField != "release_date" {
+		if v.OwnerField != "title" && v.OwnerField != "release_date" && v.OwnerField != "comment" && v.OwnerField != "genres" {
 			continue
 		}
 		k := target{v.OwnerKind, v.OwnerID}
@@ -170,6 +177,10 @@ func annotateReleaseBatchCUEInitialSource(ctx context.Context, tx *sql.Tx, id in
 	if p.Request.Field != "title" && p.Request.Field != "release_date" {
 		return nil
 	}
+	return annotateCUEParentSource(ctx, tx, id, p)
+}
+
+func annotateCUEParentSource(ctx context.Context, tx *sql.Tx, id int64, p *ParentImpactPreview) error {
 	if len(p.Items) == 0 || len(p.Items[0].Before) != 1 || len(p.Items[0].After) != 1 {
 		return ErrReleaseConflict
 	}
@@ -209,6 +220,42 @@ func annotateReleaseBatchCUEInitialSource(ctx context.Context, tx *sql.Tx, id in
 	for i := range p.Items {
 		apply(p.Items[i].Before, before)
 		apply(p.Items[i].After, after)
+	}
+	return nil
+}
+
+// 附加字段使用现有单发行父层审核；局部流派不受父层修改影响。
+func annotateCUEParentExtraSource(ctx context.Context, tx *sql.Tx, p *ParentImpactPreview) error {
+	if p.Request.Kind != "release" || p.Request.Field != "genres" && p.Request.Field != "comment" {
+		return nil
+	}
+	if err := annotateCUEParentSource(ctx, tx, p.Request.ParentID, p); err != nil {
+		return err
+	}
+	for i := range p.Items {
+		item := &p.Items[i]
+		if item.Kind != "track" {
+			continue
+		}
+		for _, fields := range [][]EffectiveField{item.Before, item.After} {
+			for j := range fields {
+				v := &fields[j]
+				if v.OwnerKind != "track" || v.OwnerID != item.ID || v.OwnerField != p.Request.Field || v.Origin != "registered" && v.Origin != "manual" {
+					continue
+				}
+				receipt, err := readCUEInitialReceipt(ctx, tx, "track", item.ID)
+				if err != nil {
+					return err
+				}
+				ref, err := initialCUEReference(ctx, tx, receipt, "track", item.ID, v.OwnerField, v.Value, v.ChangeID)
+				if err != nil {
+					return err
+				}
+				if ref != nil {
+					v.Origin, v.CUEInitial = "cue_initial", ref
+				}
+			}
+		}
 	}
 	return nil
 }
