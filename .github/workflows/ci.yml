@@ -1,13 +1,14 @@
 name: Go CI
 on:
   pull_request:
+    branches-ignore: ['integration/**']
   workflow_dispatch:
   push:
     branches: [main, feat/archive-registration]
 permissions:
   contents: read
 env:
-  # 唯一精确白名单；普通变更 Common 执行，敏感变更三平台全量。新增测试默认不排除。
+  # 保留唯一精确白名单及历史分层主体；L3/L4 一律三原生全量。
   CI_COMMON_TESTS: >-
     TestMetadataBatchList
     TestMetadataBatchNumbers
@@ -35,6 +36,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: 核对实际 checkout、合并父提交及受测树
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+            test "$(git rev-parse HEAD^1)" = "$PR_BASE"
+            test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+          fi
+          echo "CI_TESTED_TREE event=$GITHUB_EVENT_NAME base=$PR_BASE head=$PR_HEAD checkout=$EXPECTED_SHA tree=$(git rev-parse HEAD^{tree})"
       - name: 判断实际变更范围（未知时执行完整 CI）
         id: classify
         env:
@@ -75,11 +92,12 @@ jobs:
           non_docs=false
           while IFS= read -r -d '' file; do
             case "$file" in
-              README.md|AGENTS.md|LICENSE|LICENSE.md|docs/*.md) continue ;;
+              README.md|AGENTS.md|LICENSE|LICENSE.md|docs/*.md)
+                git cat-file -e "$head:$file" || full deleted-document
+                continue ;;
             esac
             non_docs=true
-            # 仅已逐文件审阅的浏览器组件及两份隔离外部资料测试可分层；
-            # 其测试仍三平台执行。新建/删除（含重命名）任一端保守全量。
+            # 保留实际路径诊断；普通非文档也执行 L3 全量。新增/删除保守全量。
             git cat-file -e "$base:$file" && git cat-file -e "$head:$file" || full added-or-deleted
             case "$file" in
               web/src/index.css|web/src/ui.tsx|web/src/common.tsx|web/src/named-picker.tsx|web/src/collection.tsx|internal/musicbrainz/client_test.go|internal/musicbrainz/service_test.go)
@@ -93,8 +111,8 @@ jobs:
           done < "$changes"
           if [ "$non_docs" = true ]; then
             echo "full=true" >> "$GITHUB_OUTPUT"
-            echo "full_native=false" >> "$GITHUB_OUTPUT"
-            echo "CI_SCOPE full=true full_native=false reason=ordinary"
+            echo "full_native=true" >> "$GITHUB_OUTPUT"
+            echo "CI_SCOPE full=true full_native=true reason=ordinary-full"
           else
             # 文档快通道仍有实际差异检查；不读取/执行文档内的命令。
             git diff --check "$base" "$head" --
