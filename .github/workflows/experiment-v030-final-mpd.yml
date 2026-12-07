@@ -1,0 +1,39 @@
+name: Final baseline Linux actual MPD CUE mount
+on:
+  push:
+    branches: [experiment/v030-final-player-regression]
+permissions:
+  contents: read
+jobs:
+  player:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_MOUNT: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: Native driver and actual player
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flac fuse3 mpd
+          mpd --version
+          flac --version
+          ls -l /dev/fuse
+      - name: Actual mounted files and MPD
+        run: |
+          set -euxo pipefail
+          export DISCAVIUM_TEST_MPD_SCRIPT="$PWD/scripts/experiment-v030-mpd.py"
+          test -z "$(gofmt -l internal/virtualmount/cue_platform_acceptance_test.go)"
+          go test -mod=readonly -count=1 -v -timeout 8m ./internal/virtualmount -run '^TestRealCUEMountAcceptance$/^htoa$' | tee "$RUNNER_TEMP/mpd-cue.log"
+          grep -q "MPD_INODE_LOW32_UNIQUE True" "$RUNNER_TEMP/mpd-cue.log"
+          grep -q CUE_MPD_PLAY_PASS "$RUNNER_TEMP/mpd-cue.log"
+          grep -q CUE_MPD_RESCAN_PASS "$RUNNER_TEMP/mpd-cue.log"
+          grep -q CUE_HTOA_REAL_MOUNT_PASS "$RUNNER_TEMP/mpd-cue.log"
