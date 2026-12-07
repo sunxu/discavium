@@ -29,6 +29,11 @@ func cueAuthorizedFixture(t *testing.T, enc cue.Encoding) (*Store, CUEPreviewReq
 
 func cueAuthorizedFixtureText(t *testing.T, enc cue.Encoding, sourceText string) (*Store, CUEPreviewRequest, string, string, []byte, []byte) {
 	t.Helper()
+	return cueAuthorizedFixtureTextWithOpen(t, enc, sourceText, false)
+}
+
+func cueAuthorizedFixtureTextWithOpen(t *testing.T, enc cue.Encoding, sourceText string, useTemplate bool) (*Store, CUEPreviewRequest, string, string, []byte, []byte) {
+	t.Helper()
 	ctx := t.Context()
 	start := time.Now()
 	root, data := t.TempDir(), t.TempDir()
@@ -50,7 +55,12 @@ func cueAuthorizedFixtureText(t *testing.T, enc cue.Encoding, sourceText string)
 	check(t, os.WriteFile(filepath.Join(root, "A.cue"), cueData, 0600))
 	fileMS := time.Since(start).Milliseconds()
 	start = time.Now()
-	s, err := Open(ctx, data)
+	var s *Store
+	if useTemplate {
+		s, err = openEmptyTestDatabase(t, data)
+	} else {
+		s, err = Open(ctx, data)
+	}
 	check(t, err)
 	t.Cleanup(func() { s.Close() })
 	openMS := time.Since(start).Milliseconds()
@@ -96,13 +106,14 @@ func cueAuthorizedFixtureText(t *testing.T, enc cue.Encoding, sourceText string)
 			req.Audio = b
 		}
 	}
-	t.Logf("CI_TEST_COST fixture=cueAuthorizedFixtureText encoding=%s fixture_files_ms=%d sqlite_open_ms=%d scan_list_ms=%d archive_members_ms=%d binding_ms=%d member_commits=1 isolated_db=true", enc, fileMS, openMS, scanMS, memberMS, time.Since(start).Milliseconds())
+	t.Logf("CI_TEST_COST fixture=cueAuthorizedFixtureText encoding=%s fixture_files_ms=%d sqlite_open_ms=%d scan_list_ms=%d archive_members_ms=%d binding_ms=%d member_commits=1 isolated_db=true template=%t", enc, fileMS, openMS, scanMS, memberMS, time.Since(start).Milliseconds(), useTemplate)
 	return s, req, root, data, audio, cueData
 }
 
 func testCUEPreviewAuthorizedSource(t *testing.T, enc cue.Encoding) {
 	ctx := t.Context()
-	s, req, root, _, audio, cueData := cueAuthorizedFixture(t, enc)
+	// 仅三个编码/预览用例试用空库副本；其余 CUE、备份、恢复和初始化仍走原路径。
+	s, req, root, _, audio, cueData := cueAuthorizedFixtureTextWithOpen(t, enc, "REM 中文音樂\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:01\n", true)
 	p, err := s.PreviewCUE(ctx, req)
 	check(t, err)
 	if len(p.Token) != 64 || len(p.CUESHA256) != 64 || len(p.FrameEvidenceSHA256) != 64 || p.DecodedEncoding != enc || p.Rate != 44100 || len(p.Tracks) != 2 || !p.Tracks[0].Confirmable || !p.Tracks[1].Confirmable || p.Tracks[0].Samples != 588 || p.Tracks[1].Samples != 1176 || p.Tracks[1].Spans[0].Start != 588 || p.Tracks[1].Spans[0].End != 1764 {
