@@ -16,3 +16,17 @@ CREATE TABLE cue_confirmation_track (
     cue_track_number INTEGER NOT NULL CHECK(cue_track_number>0 AND cue_track_number<=99),
     UNIQUE(confirmation_id,cue_track_number)
 );
+
+-- 初始 CUE 署名沿用既有历史行；凭据外键及小型原始行证据随恢复保留。
+ALTER TABLE release_artist_credit ADD COLUMN cue_request_key TEXT REFERENCES cue_confirmation(request_key);
+ALTER TABLE release_artist_credit ADD COLUMN cue_source_json TEXT CHECK(
+    (cue_request_key IS NULL AND cue_source_json IS NULL) OR
+    (cue_request_key IS NOT NULL AND cue_source_json IS NOT NULL AND json_valid(cue_source_json)
+     AND json_extract(cue_source_json,'$.request_key') IS cue_request_key AND source_track_id IS NULL)
+);
+ALTER TABLE track_artist_credit ADD COLUMN cue_request_key TEXT REFERENCES cue_confirmation(request_key);
+ALTER TABLE track_artist_credit ADD COLUMN cue_source_json TEXT CHECK(
+    (cue_request_key IS NULL AND cue_source_json IS NULL) OR
+    (cue_request_key IS NOT NULL AND cue_source_json IS NOT NULL AND json_valid(cue_source_json)
+     AND json_extract(cue_source_json,'$.request_key') IS cue_request_key AND source_track_id IS NULL)
+);

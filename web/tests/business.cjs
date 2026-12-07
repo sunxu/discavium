@@ -1802,6 +1802,17 @@ async function run() {
     await panel.getByLabel("CUE 新增轨 " + n,{exact:true}).check();
       await panel.getByLabel("CUE 新增轨 " + n + " 标题",{exact:true}).fill("New reviewed " + n);
   }
+  const cueArtistA = await cuePost("/artists",{name:"CUE Identical Artist"});
+  const cueArtistB = await cuePost("/artists",{name:"CUE Identical Artist"});
+  assert.notEqual(cueArtistA.id,cueArtistB.id);
+  assert.equal(await panel.getByLabel("CUE 曲目 1 署名 Artist ID",{exact:true}).inputValue(),"");
+  const performerBox = panel.getByText(/^曲目 1 署名：Raw artist one/).locator("..");
+  await button(performerBox,"选择艺术家").click();
+  await performerBox.getByLabel("搜索艺术家").fill("CUE Identical Artist");
+  await button(performerBox,"搜索艺术家").click();
+  await button(performerBox,"选择艺术家：CUE Identical Artist (#"+cueArtistA.id+")").waitFor();
+  await button(performerBox,"选择艺术家：CUE Identical Artist (#"+cueArtistB.id+")").click();
+  assert.equal(await performerBox.getByLabel("CUE 曲目 1 署名 Artist ID",{exact:true}).inputValue(),String(cueArtistB.id));
   await panel.getByLabel("CUE 归属范围").selectOption("partial");
   await panel.getByLabel("我已审核新建或补齐资料、采样区间及所选关系。").check();
   cp.once("dialog",d=>d.dismiss());
@@ -1823,6 +1834,13 @@ async function run() {
   assert.equal(newReceipt.registration.target.release.release_date,"2020-04");
   assert.deepEqual(newReceipt.registration.initial_adoptions.map(v=>[v.track_number,v.field,v.value]),[[0,"release_date","2020-04"]]);
   assert.equal(newPayload.registration.adopted_fields.length,1);
+  assert.deepEqual(newReceipt.registration.initial_credits.map(v=>[v.track_number,v.value,v.artist_id]),[[1,"Raw artist one",cueArtistB.id]]);
+  const creditedTrack = newReceipt.registration.initial_credits[0].target_id;
+  const creditRows = await api("/release-tracks/"+creditedTrack+"/metadata/credit-history");
+  assert.equal(creditRows.length,1);
+  assert.equal(creditRows[0].artist_id,cueArtistB.id);
+  assert.equal(creditRows[0].cue_initial.request_key,newReceipt.request_key);
+  assert.equal(creditRows[0].cue_initial.fields[0].value,"Raw artist one");
   await cp.reload();await button(cp,"原始档案").click();await button(cp,ca.name).click();
   const newReplay=cp.waitForRequest(r=>r.url().endsWith("/cue-confirm")&&r.method()==="POST");
   await button(card(cp,"已冻结 CUE 确认请求"),"重试同一 CUE 请求").click();
@@ -1831,6 +1849,8 @@ async function run() {
   assert.equal((await api("/releases?limit=500")).length,releaseBefore.length+1);
   assert.equal((await api("/discs/"+newReceipt.registration.target.disc.id+"/tracks")).length,2);
   assert.deepEqual(cueSnapshot(),cueBefore);
+  assert.deepEqual(await api("/release-tracks/"+creditedTrack+"/metadata/credit-history"),creditRows);
+  console.log("V050_CUE_PERFORMER_BROWSER_PASS explicit_artist=true same_name_distinct=true no_default=true provenance=true replay=true");
   console.log("V040_CUE_NEW_REGISTRATION_BROWSER_PASS no_default=true cancel_no_write=true atomic=true raw_separate=true lost_ack_replay=true source_unchanged=true");
   await button(card(cp,"CUE 分轨确认成功"),"继续审核其他 CUE").click();
   const cr = await cuePost("/releases",{title:"CUE Browser Release"});
