@@ -88,15 +88,19 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 	if len(files) != 3*albums {
 		t.Fatal("源数量不符", len(files))
 	}
+	scanMS := time.Since(phase).Milliseconds()
 	// 每组仅包含其真实 CUE 与两个物理来源；多个发行版可以明确关联同一档案。
 	requests := make([]CUEPreviewRequest, albums)
 	for i := range albums {
 		g, err := s.CreateGroup(ctx, fmt.Sprintf("CUE capacity %04d", i))
 		check(t, err)
 		names := []string{fmt.Sprintf("A-%04d.flac", i), fmt.Sprintf("B-%04d.flac", i), fmt.Sprintf("album-%04d.cue", i)}
+		// AddMember 本身委托 AddMembers；此处只准备真实成员集合，不测试单条提交。
+		memberIDs := make([]int64, 0, len(names))
 		for _, name := range names {
-			check(t, s.AddMember(ctx, g.ID, files[name].OriginalFileID))
+			memberIDs = append(memberIDs, files[name].OriginalFileID)
 		}
+		check(t, s.AddMembers(ctx, g.ID, memberIDs))
 		members, err := s.Members(ctx, g.ID, 0, 100)
 		check(t, err)
 		bindings := make([]CUEBinding, 3)
@@ -116,27 +120,41 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 	scanMembersMS := time.Since(phase).Milliseconds()
 	phase = time.Now()
 	var releaseIDs []int64
+	var seedTime, confirmTime time.Duration
 	compositeTracks := make(map[int64]bool)
 	for i := range count / 2 {
-		r, err := s.CreateRelease(ctx, Release{Title: fmt.Sprintf("CUE capacity %04d", i)})
+		seedStart := time.Now()
+		// 每版的纯结构夹具合并提交，保留真实创建函数、外键与触发器。
+		// 随后的真实预览、原子确认与所有资源断言完全不变。
+		tx, err := s.db.BeginTx(ctx, nil)
 		check(t, err)
-		d, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID})
-		check(t, err)
+		var r Release
 		req := requests[i%albums]
-		req.TargetDiscID = d.ID
 		var mappings []CUETrackMapping
-		for _, n := range []int64{1, 2} {
-			tr, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &n})
+		func() {
+			defer tx.Rollback()
+			r, err = createRelease(ctx, tx, Release{Title: fmt.Sprintf("CUE capacity %04d", i)})
 			check(t, err)
-			mappings = append(mappings, CUETrackMapping{int(n), tr.ID})
-			if n == 1 {
-				compositeTracks[tr.ID] = true
+			d, err := createDisc(ctx, tx, Disc{ReleaseID: r.ID})
+			check(t, err)
+			req.TargetDiscID = d.ID
+			for _, n := range []int64{1, 2} {
+				tr, err := createReleaseTrack(ctx, tx, ReleaseTrack{DiscID: d.ID, Number: &n})
+				check(t, err)
+				mappings = append(mappings, CUETrackMapping{int(n), tr.ID})
+				if n == 1 {
+					compositeTracks[tr.ID] = true
+				}
 			}
-		}
+			check(t, tx.Commit())
+		}()
+		seedTime += time.Since(seedStart)
+		confirmStart := time.Now()
 		p, err := s.PreviewCUE(ctx, req)
 		check(t, err)
 		_, err = s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: fmt.Sprintf("cue-capacity-%06d", i), Preview: req, Token: p.Token, Coverage: "partial", Mappings: mappings})
 		check(t, err)
+		confirmTime += time.Since(confirmStart)
 		releaseIDs = append(releaseIDs, r.ID)
 	}
 	registrationMS := time.Since(phase).Milliseconds()
@@ -263,6 +281,7 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 	if count == 1000 && independent {
 		checkProjectedChunkRecovery(t, s, releaseIDs, warm)
 	}
+	t.Logf("CI_TEST_COST test=TestCUECompositeCapacity phase=fixture_batch tracks=%d independent=%t scan_list_ms=%d archive_members_ms=%d registration_seed_ms=%d cue_preview_confirm_ms=%d member_commits=%d registration_seed_commits=%d", count, independent, scanMS, scanMembersMS-scanMS, seedTime.Milliseconds(), confirmTime.Milliseconds(), albums, count/2)
 	t.Logf("CI_TEST_COST test=TestCUECompositeCapacity tracks=%d independent=%t fixture_files_ms=%d sqlite_open_ms=%d scan_members_ms=%d registration_ms=%d cold_ms=%d warm_ms=%d projection_evidence_ms=%d open_read_ms=%d original_read_ms=%d projected_check_ms=%d", count, independent, fixtureFilesMS, sqliteOpenMS, scanMembersMS, registrationMS, coldMS, warmMS, projectionEvidenceMS, openMS, originalReadMS, time.Since(phase).Milliseconds())
 	t.Logf("CUE_COMPOSITE_CAPACITY_PASS tracks=%d composite=%d releases=%d physical_sources=%d setup_ms=%d cold_ms=%d warm_ms=%d heap_before=%d heap_two_snapshots=%d peak_virtual_handles=%d peak_physical_sources=%d retained_index_bytes=%d retained_header_bytes=%d open_read_ms=%d bounded=true exhaustion=true cancellation=true released=true originals=true", count, count/2, len(releaseIDs), albums*2, setupMS, coldMS, warmMS, before.HeapAlloc, after.HeapAlloc, stats.ActiveHandles, config.MaxHandles, stats.IndexBytes, stats.HeaderBytes, openMS)
 }
