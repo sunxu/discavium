@@ -1664,7 +1664,7 @@ async function run() {
   const cueRoot = path.join(tmp, "cue-album");
   fs.mkdirSync(cueRoot);
   fixture("whole", ["ALBUM=CUE Browser Fixture"], 29, undefined, cueRoot);
-  const cueRaw = Buffer.concat([Buffer.from('TITLE "'), Buffer.from([0xe9]), Buffer.from('"\nREM COMMENT Album note one\nREM COMMENT Album note two\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nREM COMMENT Track note one\nREM COMMENT Track note two\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n')]);
+  const cueRaw = Buffer.concat([Buffer.from('TITLE "'), Buffer.from([0xe9]), Buffer.from('"\nREM COMMENT Album note one\nREM COMMENT Album note two\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "Raw track one"\nPERFORMER "Raw artist one"\nREM COMMENT Track note one\nREM COMMENT Track note two\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n')]);
   fs.writeFileSync(path.join(cueRoot, "whole.cue"), cueRaw);
   const cueSnapshot = () => fs.readdirSync(cueRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(cueRoot,name))).digest("hex")]);
   const cueBefore = cueSnapshot();
@@ -1712,6 +1712,15 @@ async function run() {
   await identifiers.getByRole("cell",{name:[cm.find(v=>v.original_file_id===cf.original_file_id).id,cf.location_id,cf.version_id].join(" / "),exact:true}).waitFor();
   await panel.getByText("固定来源技术标识",{exact:true}).click();
   await panel.getByRole("cell", {name:"é",exact:true}).waitFor();
+  const rawTrackTable = panel.getByRole("table").filter({has:cp.getByRole("columnheader",{name:"原始标题",exact:true})});
+  const rawFirst = rawTrackTable.getByRole("row").filter({has:cp.getByRole("cell",{name:"01",exact:true})});
+  const rawSecond = rawTrackTable.getByRole("row").filter({has:cp.getByRole("cell",{name:"02",exact:true})});
+  await rawFirst.getByRole("cell",{name:"Raw track one",exact:true}).waitFor();
+  await rawFirst.getByRole("cell",{name:"Raw artist one",exact:true}).waitFor();
+  assert.equal(await rawSecond.getByRole("cell").nth(2).innerText(),"—");
+  assert.equal(await rawSecond.getByRole("cell").nth(3).innerText(),"—");
+  assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
+  console.log("V050_CUE_RAW_TRACK_STRUCTURE_PASS title=true performer=true unknown=true no_write=true");
   const rem = panel.locator("summary").filter({hasText:/^其他 REM 原始资料$/}).locator("..");
   assert.equal(await rem.evaluate(el=>el.open),false);
   assert.equal(await rem.getByRole("cell",{name:"Album note one",exact:true}).count(),0);
