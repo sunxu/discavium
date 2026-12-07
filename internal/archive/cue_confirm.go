@@ -253,6 +253,9 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 		if err != nil {
 			return err
 		}
+		if err := attachCUEPerformerEvidence(ctx, tx, receipt); err != nil {
+			return err
+		}
 		for _, m := range receipt.Mappings {
 			for position, linkID := range append([]int64{m.LinkID}, m.AdditionalLinkIDs...) {
 				if _, err = tx.ExecContext(ctx, "INSERT INTO cue_confirmation_track(track_asset_link_id,confirmation_id,cue_track_number,physical_position) VALUES(?,?,?,?)", linkID, id, m.Number, position); err != nil {
