@@ -28,10 +28,12 @@ func TestCollectionFacts(t *testing.T) {
 	check(t, err)
 	r, err := s.CreateRelease(ctx, Release{Title: "album"})
 	check(t, err)
-	d, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID})
+	discNumber := int64(1)
+	d, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID, Number: &discNumber})
 	check(t, err)
 	ids := make([]int64, 0, 2)
-	for _, f := range files {
+	trackIDs := make([]int64, 0, 2)
+	for i, f := range files {
 		g, err := s.CreateGroup(ctx, "independent archive")
 		check(t, err)
 		ids = append(ids, g.ID)
@@ -40,8 +42,10 @@ func TestCollectionFacts(t *testing.T) {
 		check(t, err)
 		a, err := s.ConfirmArchiveRelease(ctx, g.ID, r.ID, "partial")
 		check(t, err)
-		track, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID})
+		number := int64(i + 1)
+		track, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &number})
 		check(t, err)
+		trackIDs = append(trackIDs, track.ID)
 		_, err = s.ConfirmTrackAsset(ctx, track.ID, a, members[0].ID, f.VersionID)
 		check(t, err)
 	}
@@ -83,6 +87,44 @@ func TestCollectionFacts(t *testing.T) {
 		t.Fatal("档案分页或跨档案误计", next)
 	}
 	individual = append(individual, next...)
+	refStatus, err := s.CollectionReferenceStatus(ctx, r.ID)
+	check(t, err)
+	if refStatus.State != "unknown" || refStatus.CoveredTracks != nil || refStatus.CompleteArchives != nil {
+		t.Fatal("未确认参考却产生分母", refStatus)
+	}
+	preview, err := s.PreviewCollectionReference(ctx, r.ID)
+	check(t, err)
+	if len(preview.Tracks) != 2 || preview.PriorRevision != 0 {
+		t.Fatal(preview)
+	}
+	input := CollectionReferenceRequest{RequestKey: "collection-reference-fixture", Token: preview.Token}
+	if _, err = s.ConfirmCollectionReference(ctx, r.ID, input); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("没有明确确认", err)
+	}
+	input.Confirmed = true
+	track, err := s.ReleaseTrack(ctx, trackIDs[0])
+	check(t, err)
+	title := "reviewed title"
+	track.Title = &title
+	check(t, s.UpdateReleaseTrack(ctx, track))
+	if _, err = s.ConfirmCollectionReference(ctx, r.ID, input); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("陈旧审核被接受", err)
+	}
+	preview, err = s.PreviewCollectionReference(ctx, r.ID)
+	check(t, err)
+	input.Token = preview.Token
+	receipt, err := s.ConfirmCollectionReference(ctx, r.ID, input)
+	check(t, err)
+	replay, err := s.ConfirmCollectionReference(ctx, r.ID, input)
+	check(t, err)
+	if !reflect.DeepEqual(receipt, replay) || receipt.Source != "manual_release_review" {
+		t.Fatal("重放产生新修订", receipt, replay)
+	}
+	refStatus, err = s.CollectionReferenceStatus(ctx, r.ID)
+	check(t, err)
+	if refStatus.State != "confirmed" || refStatus.CoveredTracks == nil || *refStatus.CoveredTracks != 2 || refStatus.CompleteArchives == nil || *refStatus.CompleteArchives != 0 {
+		t.Fatal("并集覆盖被误认为独立档案完整", refStatus)
+	}
 	summary, err := s.CollectionSummary(ctx)
 	check(t, err)
 	if summary.HeldAssociatedReleases != 1 || len(summary.ArchiveCounts) != 1 || summary.ArchiveCounts[0].Archives != 2 {
@@ -135,5 +177,54 @@ func TestCollectionFacts(t *testing.T) {
 			t.Fatal("原件变化")
 		}
 	}
+	refStatus, err = s.CollectionReferenceStatus(ctx, r.ID)
+	check(t, err)
+	if refStatus.State != "confirmed" || *refStatus.CoveredTracks != 1 || *refStatus.CompleteArchives != 0 {
+		t.Fatal("曾持有档案被计入参考覆盖", refStatus)
+	}
+	// 真实独立档案同时覆盖两条既有目标；仍不宣称物理故障域或完整原抓。
+	full, err := s.CreateGroup(ctx, "complete reference coverage")
+	check(t, err)
+	link, err := s.ConfirmArchiveRelease(ctx, full.ID, r.ID, "whole")
+	check(t, err)
+	for i, f := range files {
+		check(t, s.AddMember(ctx, full.ID, f.OriginalFileID))
+		members, err := s.Members(ctx, full.ID, 0, 100)
+		check(t, err)
+		var memberID int64
+		for _, m := range members {
+			if m.OriginalFileID == f.OriginalFileID {
+				memberID = m.ID
+			}
+		}
+		_, err = s.ConfirmTrackAsset(ctx, trackIDs[i], link, memberID, f.VersionID)
+		check(t, err)
+	}
+	_, err = s.SetArchiveCollection(ctx, full.ID, CollectionUpdate{SourceKind: "rip", CollectionState: "held", ExpectedRevision: &zero})
+	check(t, err)
+	refStatus, err = s.CollectionReferenceStatus(ctx, r.ID)
+	check(t, err)
+	if refStatus.State != "confirmed" || *refStatus.CoveredTracks != 2 || *refStatus.CompleteArchives != 1 {
+		t.Fatal("独立档案参考覆盖错误", refStatus)
+	}
+	rawPosition := "A1"
+	_, err = s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, RawNumber: &rawPosition})
+	check(t, err)
+	refStatus, err = s.CollectionReferenceStatus(ctx, r.ID)
+	check(t, err)
+	if refStatus.State != "stale" || refStatus.CoveredTracks != nil || refStatus.CompleteArchives != nil || refStatus.Reference.ID != receipt.ID {
+		t.Fatal("轨集合变化未使参考失效", refStatus)
+	}
+	preview, err = s.PreviewCollectionReference(ctx, r.ID)
+	check(t, err)
+	if len(preview.Tracks) != 3 || preview.Tracks[2].TrackRawNumber == nil || *preview.Tracks[2].TrackRawNumber != "A1" {
+		t.Fatal("非数值位置丢失", preview)
+	}
+	history, err := s.CollectionReferenceHistory(ctx, r.ID, 0, 20)
+	check(t, err)
+	if len(history) != 1 || !reflect.DeepEqual(history[0], receipt) {
+		t.Fatal("参考历史错误", history)
+	}
+	t.Log("V050_COLLECTION_REFERENCE_PASS explicit=true stale=true replay=true union_not_independent=true raw_position=true")
 	t.Log("V050_INDIVIDUAL_COLLECTION_PASS union_distinct=true paged=true offline_preserved=true former_excluded=true source_unchanged=true")
 }

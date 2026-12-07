@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 )
 
 const maxCollectionReferenceTracks = 500
@@ -14,11 +16,13 @@ const maxCollectionReferenceBytes = 4 << 20
 
 // 参考是用户明确确认适用于本发行版的登记轨集合，不是官方资料或物理原抓证明。
 type CollectionReferenceTrack struct {
-	DiscID      int64   `json:"disc_id"`
-	DiscNumber  int64   `json:"disc_number"`
-	TrackID     int64   `json:"track_id"`
-	TrackNumber int64   `json:"track_number"`
-	Title       *string `json:"title"`
+	DiscID         int64   `json:"disc_id"`
+	DiscNumber     *int64  `json:"disc_number"`
+	DiscRawNumber  *string `json:"disc_raw_number"`
+	TrackID        int64   `json:"track_id"`
+	TrackNumber    *int64  `json:"track_number"`
+	TrackRawNumber *string `json:"track_raw_number"`
+	Title          *string `json:"title"`
 }
 
 type CollectionReferencePreview struct {
@@ -62,6 +66,17 @@ func referenceDigest(v any) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// 不将 A1 等原始位置解释成数值，也不以标题或数组索引替代缺失位置。
+func referencePosition(number *int64, raw *string) string {
+	if number != nil && *number > 0 {
+		return strconv.FormatInt(*number, 10)
+	}
+	if raw != nil {
+		return strings.TrimSpace(*raw)
+	}
+	return ""
+}
+
 func readCollectionReferencePreview(ctx context.Context, tx *sql.Tx, id int64) (CollectionReferencePreview, error) {
 	out := CollectionReferencePreview{ReleaseID: id}
 	if id <= 0 {
@@ -73,33 +88,35 @@ func readCollectionReferencePreview(ctx context.Context, tx *sql.Tx, id int64) (
 	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM collection_reference WHERE release_id=?", id).Scan(&out.PriorRevision); err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT d.id,d.number,t.id,t.number,t.title FROM disc d
+	rows, err := tx.QueryContext(ctx, `SELECT d.id,d.number,d.raw_number,t.id,t.number,t.raw_number,t.title FROM disc d
  LEFT JOIN release_track t ON t.disc_id=d.id WHERE d.release_id=? ORDER BY d.id,t.id LIMIT ?`, id, maxCollectionReferenceTracks+1)
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
-	discNumbers := make(map[int64]int64)
-	positions := make(map[[2]int64]bool)
-	structure := make([][4]int64, 0)
+	discNumbers := make(map[string]int64)
+	positions := make(map[[2]string]bool)
+	structure := make([]CollectionReferenceTrack, 0)
 	for rows.Next() {
 		var v CollectionReferenceTrack
-		var discNumber, trackID, trackNumber sql.NullInt64
-		if err = rows.Scan(&v.DiscID, &discNumber, &trackID, &trackNumber, &v.Title); err != nil {
+		var trackID sql.NullInt64
+		if err = rows.Scan(&v.DiscID, &v.DiscNumber, &v.DiscRawNumber, &trackID, &v.TrackNumber, &v.TrackRawNumber, &v.Title); err != nil {
 			return CollectionReferencePreview{}, err
 		}
-		if !discNumber.Valid || discNumber.Int64 <= 0 || !trackID.Valid || !trackNumber.Valid || trackNumber.Int64 <= 0 || len(out.Tracks) == maxCollectionReferenceTracks {
+		discPosition, trackPosition := referencePosition(v.DiscNumber, v.DiscRawNumber), referencePosition(v.TrackNumber, v.TrackRawNumber)
+		if discPosition == "" || trackPosition == "" || !trackID.Valid || len(out.Tracks) == maxCollectionReferenceTracks {
 			return CollectionReferencePreview{}, ErrInvalidReleaseData
 		}
-		v.DiscNumber, v.TrackID, v.TrackNumber = discNumber.Int64, trackID.Int64, trackNumber.Int64
-		pair := [2]int64{v.DiscNumber, v.TrackNumber}
-		if other, ok := discNumbers[v.DiscNumber]; ok && other != v.DiscID || positions[pair] {
+		v.TrackID = trackID.Int64
+		pair := [2]string{discPosition, trackPosition}
+		if other, ok := discNumbers[discPosition]; ok && other != v.DiscID || positions[pair] {
 			return CollectionReferencePreview{}, ErrInvalidReleaseData
 		}
-		discNumbers[v.DiscNumber] = v.DiscID
+		discNumbers[discPosition] = v.DiscID
 		positions[pair] = true
-		structure = append(structure, [4]int64{v.DiscID, v.DiscNumber, v.TrackID, v.TrackNumber})
 		out.Tracks = append(out.Tracks, v)
+		v.Title = nil
+		structure = append(structure, v)
 	}
 	if err = rows.Err(); err != nil {
 		return CollectionReferencePreview{}, err
@@ -250,7 +267,7 @@ func (s *Store) CollectionReferenceHistory(ctx context.Context, id, after int64,
 	}
 	// 清单较大，独立分页限制；不加载不必要的历史。
 	if limit > 20 {
-		limit = 20
+		return nil, ErrInvalidReleaseData
 	}
 	rows, err := s.db.QueryContext(ctx, "SELECT "+collectionReferenceColumns+" FROM collection_reference WHERE release_id=? AND id>? ORDER BY id LIMIT ?", id, after, limit)
 	if err != nil {
