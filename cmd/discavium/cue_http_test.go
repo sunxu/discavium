@@ -112,6 +112,19 @@ func TestCUEHTTP(t *testing.T) {
 	}
 	request(fmt.Sprintf("/api/archives/%d/cue-inspect", g.ID+1), encode(inspection), "1", "", 400)
 	t.Log("V040_CUE_INSPECT_HTTP_PASS independent=true explicit_encoding=true ambiguity=true fixed_binding=true same_origin=true")
+	registration := prefix + "/cue-registration-preview"
+	regReq := req
+	regReq.TargetDiscID = 0
+	regReq.Encoding = cue.EncodingWindows1252
+	request(registration, encode(regReq), "", "", 403)
+	request(registration, "null", "1", "", 400)
+	var plan archive.CUERegistrationProposal
+	must(json.Unmarshal(request(registration, encode(regReq), "1", "", 200), &plan))
+	if plan.DraftRelease == nil || plan.DraftRelease.Title != "é" || plan.Preview.Target != nil || len(plan.Tracks) != 2 || plan.Tracks[0].State != "new" {
+		t.Fatal("独立建档草案无效", plan)
+	}
+	t.Log("V040_CUE_REGISTRATION_HTTP_PASS targetless=true original_fields=true no_auto_mapping=true same_origin=true")
+
 	request(preview, encode(req), "", "", 403)
 	request(preview, encode(req), "1", "http://evil.test", 403)
 	request(preview, "null", "1", "", 400)
