@@ -1784,10 +1784,10 @@ async function run() {
   await panel.getByLabel("CUE 新增轨 2 标题",{exact:true}).fill("Added title");
   await panel.getByLabel("CUE 归属范围").selectOption("partial");
   await panel.getByLabel("我已审核新建或补齐资料、采样区间及所选关系。").check();
-  const partialResponse=cp.waitForResponse(r=>r.url().endsWith("/cue-confirm")&&r.request().method()==="POST");
+  const cuePartialResponse=cp.waitForResponse(r=>r.url().endsWith("/cue-confirm")&&r.request().method()==="POST");
   cp.once("dialog",d=>d.accept());
   await button(panel,"确认 CUE 建档及关联").click();
-  const partialRes=await partialResponse;assert.equal(partialRes.status(),200,await partialRes.text());
+  const partialRes=await cuePartialResponse;assert.equal(partialRes.status(),200,await partialRes.text());
   const partialReceipt=await partialRes.json();
   await card(cp,"CUE 分轨确认成功").getByRole("status").filter({hasText:/已确认 2 首/}).waitFor();
   assert.equal(partialReceipt.registration.created_release,false);
