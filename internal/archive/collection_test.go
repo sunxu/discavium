@@ -182,7 +182,7 @@ func TestCollectionFacts(t *testing.T) {
 	if refStatus.State != "confirmed" || *refStatus.CoveredTracks != 1 || *refStatus.CompleteArchives != 0 {
 		t.Fatal("曾持有档案被计入参考覆盖", refStatus)
 	}
-	// 真实独立档案同时覆盖两条既有目标；仍不宣称物理故障域或完整原抓。
+	// 单档案同时覆盖两条既有目标；仍不宣称独立物理副本、故障域或完整原抓。
 	full, err := s.CreateGroup(ctx, "complete reference coverage")
 	check(t, err)
 	link, err := s.ConfirmArchiveRelease(ctx, full.ID, r.ID, "whole")
@@ -225,6 +225,44 @@ func TestCollectionFacts(t *testing.T) {
 	if len(history) != 1 || !reflect.DeepEqual(history[0], receipt) {
 		t.Fatal("参考历史错误", history)
 	}
-	t.Log("V050_COLLECTION_REFERENCE_PASS explicit=true stale=true replay=true union_not_independent=true raw_position=true")
+	input2 := CollectionReferenceRequest{RequestKey: "collection-reference-revision-two", Token: preview.Token, Confirmed: true}
+	second, err := s.ConfirmCollectionReference(ctx, r.ID, input2)
+	check(t, err)
+	if second.ID <= receipt.ID || second.Preview.PriorRevision != receipt.ID {
+		t.Fatal("参考修订未保留前序", second)
+	}
+	oldReplay, err := s.ConfirmCollectionReference(ctx, r.ID, input)
+	check(t, err)
+	if !reflect.DeepEqual(oldReplay, receipt) {
+		t.Fatal("历史请求重放错误", oldReplay)
+	}
+	refStatus, err = s.CollectionReferenceStatus(ctx, r.ID)
+	check(t, err)
+	if refStatus.State != "confirmed" || refStatus.Reference.ID != second.ID || *refStatus.CoveredTracks != 2 || *refStatus.CompleteArchives != 0 {
+		t.Fatal("旧重放改变当前参考", refStatus)
+	}
+	backup, _, err := s.CreateBackup(ctx)
+	check(t, err)
+	restoredDir, err := RestoreBackup(ctx, backup, t.TempDir())
+	check(t, err)
+	restored, err := Open(ctx, restoredDir)
+	check(t, err)
+	defer restored.Close()
+	restoredStatus, err := restored.CollectionReferenceStatus(ctx, r.ID)
+	check(t, err)
+	if !reflect.DeepEqual(restoredStatus, refStatus) {
+		t.Fatal("独立恢复丢失参考", restoredStatus)
+	}
+	restoredHistory, err := restored.CollectionReferenceHistory(ctx, r.ID, 0, 20)
+	check(t, err)
+	if len(restoredHistory) != 2 || !reflect.DeepEqual(restoredHistory[0], receipt) || !reflect.DeepEqual(restoredHistory[1], second) {
+		t.Fatal("独立恢复丢失参考历史", restoredHistory)
+	}
+	after, afterSize, err = sampleSnapshot(root)
+	check(t, err)
+	if afterSize != size || !reflect.DeepEqual(after, before) {
+		t.Fatal("参考确认或恢复改变原件")
+	}
+	t.Log("V050_COLLECTION_REFERENCE_PASS explicit=true stale=true replay=true union_not_independent=true raw_position=true backup_restore=true")
 	t.Log("V050_INDIVIDUAL_COLLECTION_PASS union_distinct=true paged=true offline_preserved=true former_excluded=true source_unchanged=true")
 }
