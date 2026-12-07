@@ -1,6 +1,9 @@
 package archive
 
 import (
+	"context"
+	"database/sql"
+	"encoding/json"
 	"reflect"
 
 	"github.com/sunxu/discavium/internal/cue"
@@ -8,9 +11,10 @@ import (
 
 // 只描述本次新建对象的可明确采用字段；0 是发行，正数是 CUE 原轨号。
 type CUEInitialSelection struct {
-	TrackNumber int    `json:"track_number"`
-	Field       string `json:"field"`
-	Lines       []int  `json:"lines"`
+	TrackNumber int      `json:"track_number"`
+	Field       string   `json:"field"`
+	Lines       []int    `json:"lines"`
+	Values      []string `json:"values,omitempty"`
 }
 
 type CUEInitialField struct {
@@ -21,6 +25,32 @@ type CUEInitialField struct {
 type CUEInitialAdoption struct {
 	CUEInitialField
 	TargetID int64 `json:"target_id"`
+}
+
+// 新建附加字段复用原有 MetadataFields 语义，不补造初始编辑历史。
+func cueInitialExtraValue(field CUEInitialField) (json.RawMessage, error) {
+	return json.Marshal(field.Value)
+}
+
+func writeCUEInitialExtraTx(ctx context.Context, tx *sql.Tx, kind string, id int64, field CUEInitialField) error {
+	scope, err := metadataTarget(kind)
+	if err != nil {
+		return err
+	}
+	v, err := readMetadataFields(ctx, tx, scope, id)
+	if err != nil {
+		return err
+	}
+	switch field.Field {
+	case "comment":
+		v.Comment = &field.Value
+	default:
+		return ErrInvalidReleaseData
+	}
+	if !validMetadataFields(kind, v) {
+		return ErrInvalidReleaseData
+	}
+	return writeMetadataFieldsTx(ctx, tx, kind, scope, id, v)
 }
 
 func cueInitialCandidates(p CUERegistrationProposal) []CUEInitialField {
@@ -37,6 +67,9 @@ func cueInitialCandidates(p CUERegistrationProposal) []CUEInitialField {
 					return
 				}
 				item.Lines = append(item.Lines, f.Line)
+				if field == "comment" {
+					item.Values = append(item.Values, f.Value)
+				}
 			}
 		}
 		if len(item.Lines) > 0 {
@@ -46,6 +79,7 @@ func cueInitialCandidates(p CUERegistrationProposal) []CUEInitialField {
 	if p.DraftRelease != nil {
 		add(0, p.Document.Fields, "TITLE", "title")
 		add(0, p.Document.Fields, "REM DATE", "release_date")
+		add(0, p.Document.Fields, "REM COMMENT", "comment")
 	}
 	for _, t := range p.Tracks {
 		if t.Draft == nil {
@@ -54,6 +88,7 @@ func cueInitialCandidates(p CUERegistrationProposal) []CUEInitialField {
 		for _, source := range p.Document.Tracks {
 			if source.Number == t.Number {
 				add(t.Number, source.Fields, "TITLE", "title")
+				add(t.Number, source.Fields, "REM COMMENT", "comment")
 				break
 			}
 		}
@@ -85,6 +120,23 @@ func reviewCUEInitialFields(p CUERegistrationProposal, input CUERegistrationInpu
 		}
 		if candidate == nil {
 			return nil, ErrReleaseConflict
+		}
+		if selection.Field == "comment" {
+			// 附加字段的请求包含完整原始值及行号，只允许本次新增对象。
+			if selection.TrackNumber == 0 && input.NewRelease == nil {
+				return nil, ErrReleaseConflict
+			}
+			if selection.TrackNumber > 0 {
+				found := false
+				for _, t := range input.Additions {
+					found = found || t.Number != nil && int64(selection.TrackNumber) == *t.Number
+				}
+				if !found {
+					return nil, ErrReleaseConflict
+				}
+			}
+			selected = append(selected, *candidate)
+			continue
 		}
 		var value *string
 		if selection.TrackNumber == 0 && input.NewRelease != nil {

@@ -1686,7 +1686,7 @@ async function run() {
   const cueRoot = path.join(tmp, "cue-album");
   fs.mkdirSync(cueRoot);
   fixture("whole", ["ALBUM=CUE Browser Fixture"], 29, undefined, cueRoot);
-  const cueRaw = Buffer.concat([Buffer.from('TITLE "'), Buffer.from([0xe9]), Buffer.from('"\nPERFORMER "Raw album artist"\nREM DATE 2020-04\nREM COMMENT Album note one\nREM COMMENT Album note two\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "Raw track one"\nPERFORMER "Raw artist one"\nREM COMMENT Track note one\nREM COMMENT Track note two\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n')]);
+  const cueRaw = Buffer.concat([Buffer.from('TITLE "'), Buffer.from([0xe9]), Buffer.from('"\nPERFORMER "Raw album artist"\nREM DATE 2020-04\nREM COMMENT Album note one\nREM COMMENT Album note two\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "Raw track one"\nPERFORMER "Raw artist one"\nREM COMMENT Track note one\nREM COMMENT Track note two\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nREM COMMENT Track two note\nINDEX 01 00:00:03\n')]);
   fs.writeFileSync(path.join(cueRoot, "whole.cue"), cueRaw);
   const cueSnapshot = () => fs.readdirSync(cueRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(cueRoot,name))).digest("hex")]);
   const cueBefore = cueSnapshot();
@@ -1861,6 +1861,14 @@ async function run() {
     await panel.getByLabel("CUE 新增轨 " + n,{exact:true}).check();
       await panel.getByLabel("CUE 新增轨 " + n + " 标题",{exact:true}).fill("New reviewed " + n);
   }
+  assert.equal(await panel.getByLabel("采用 CUE 发行备注",{exact:true}).count(),0);
+  assert.equal(await panel.getByLabel("采用 CUE 曲目 1 备注",{exact:true}).count(),0);
+  assert.equal(await panel.getByLabel("采用 CUE 曲目 2 备注",{exact:true}).isChecked(),false);
+  await panel.getByLabel("采用 CUE 曲目 2 备注",{exact:true}).check();
+  await panel.getByLabel("CUE 新增轨 2",{exact:true}).uncheck();
+  assert.equal(await panel.getByLabel("采用 CUE 曲目 2 备注",{exact:true}).isChecked(),false);
+  await panel.getByLabel("CUE 新增轨 2",{exact:true}).check();
+  await panel.getByLabel("采用 CUE 曲目 2 备注",{exact:true}).check();
   await panel.getByLabel("CUE 发行署名 身份方式",{exact:true}).selectOption("1");
   assert.equal(await panel.getByLabel("CUE 发行署名 新 Artist 名称",{exact:true}).inputValue(),"Raw album artist");
   const cueArtistA = await cuePost("/artists",{name:"CUE Identical Artist"});
@@ -1895,8 +1903,14 @@ async function run() {
   assert.equal(newReceipt.registration.document.fields[0].value,"é");
   assert.equal(newReceipt.registration.target.release.catalog_number,null);
   assert.equal(newReceipt.registration.target.release.release_date,"2020-04");
-  assert.deepEqual(newReceipt.registration.initial_adoptions.map(v=>[v.track_number,v.field,v.value]),[[0,"release_date","2020-04"]]);
-  assert.equal(newPayload.registration.adopted_fields.length,1);
+  assert.deepEqual(newReceipt.registration.initial_adoptions.map(v=>[v.track_number,v.field,v.value]),[[0,"release_date","2020-04"],[2,"comment","Track two note"]]);
+  assert.equal(newPayload.registration.adopted_fields.length,2);
+  const newTrackTwo=newReceipt.registration.added_track_ids[1];
+  assert.equal((await api("/release-tracks/"+newTrackTwo+"/metadata")).comment,"Track two note");
+  assert.equal((await api("/releases/"+newReceipt.registration.target.release.id+"/metadata")).comment,null);
+  const commentEvidence=(await api("/release-tracks/"+newTrackTwo+"/metadata/effective")).fields.find(v=>v.field==="comment");
+  assert.equal(commentEvidence.origin,"cue_initial");
+  assert.equal(commentEvidence.cue_initial.fields[0].value,"Track two note");
   const initialCredits = newReceipt.registration.initial_credits;
   assert.equal(initialCredits.length,2);
   assert.deepEqual(initialCredits[0].new_artist,{key:1,name:"Raw album artist"});

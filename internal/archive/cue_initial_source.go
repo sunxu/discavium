@@ -78,7 +78,7 @@ func initialCUEReference(ctx context.Context, tx *sql.Tx, receipt *CUEConfirmati
 			kind == "track" && adopted.TrackNumber <= 0 {
 			continue
 		}
-		initial, err := json.Marshal(adopted.Value)
+		initial, err := cueInitialExtraValue(adopted.CUEInitialField)
 		if err != nil || !bytes.Equal(value, initial) {
 			return nil, err
 		}
@@ -124,7 +124,7 @@ func annotateCUEInitialEffective(ctx context.Context, tx *sql.Tx, out *Effective
 		if v.Origin != "registered" && v.Origin != "manual" {
 			continue
 		}
-		if v.OwnerField != "title" && v.OwnerField != "release_date" {
+		if v.OwnerField != "title" && v.OwnerField != "release_date" && v.OwnerField != "comment" {
 			continue
 		}
 		k := target{v.OwnerKind, v.OwnerID}
@@ -167,7 +167,7 @@ func annotateCUEInitialHistory(ctx context.Context, tx *sql.Tx, kind string, id 
 }
 
 func annotateReleaseBatchCUEInitialSource(ctx context.Context, tx *sql.Tx, id int64, p *ParentImpactPreview) error {
-	if p.Request.Field != "title" && p.Request.Field != "release_date" {
+	if p.Request.Field != "title" && p.Request.Field != "release_date" && p.Request.Field != "comment" {
 		return nil
 	}
 	if len(p.Items) == 0 || len(p.Items[0].Before) != 1 || len(p.Items[0].After) != 1 {

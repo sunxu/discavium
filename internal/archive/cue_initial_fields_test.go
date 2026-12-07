@@ -19,10 +19,10 @@ func TestCUEInitialFieldEvidence(t *testing.T) {
 	p, err := s.PreviewCUERegistration(ctx, req)
 	check(t, err)
 	want := []CUEInitialField{
-		{CUEInitialSelection{0, "title", []int{1, 2}}, "原始专辑"},
-		{CUEInitialSelection{0, "release_date", []int{3}}, "2020-04"},
-		{CUEInitialSelection{1, "title", []int{7}}, "原始一"},
-		{CUEInitialSelection{2, "title", []int{10}}, "原始二"},
+		{CUEInitialSelection{0, "title", []int{1, 2}, nil}, "原始专辑"},
+		{CUEInitialSelection{0, "release_date", []int{3}, nil}, "2020-04"},
+		{CUEInitialSelection{1, "title", []int{7}, nil}, "原始一"},
+		{CUEInitialSelection{2, "title", []int{10}, nil}, "原始二"},
 	}
 	if !reflect.DeepEqual(p.InitialFields, want) || p.DraftRelease.Date != nil || p.DraftRelease.CatalogNumber != nil {
 		t.Fatal("候选或未选字段不符", p.InitialFields, p.DraftRelease)
@@ -34,10 +34,10 @@ func TestCUEInitialFieldEvidence(t *testing.T) {
 	input := ReviewedCUE{RequestKey: "v050-cue-initial-fields-01", Preview: req, Token: p.Preview.Token, Coverage: "partial", Registration: &reg}
 	epoch := readProjectionTestEpoch(t, s.db, 0)
 	for _, invalid := range [][]CUEInitialSelection{
-		{{0, "title", []int{1}}},
-		{{0, "release_date", []int{4}}},
-		{{0, "catalog_number", []int{4}}},
-		{{2, "title", []int{7}}},
+		{{0, "title", []int{1}, nil}},
+		{{0, "release_date", []int{4}, nil}},
+		{{0, "catalog_number", []int{4}, nil}},
+		{{2, "title", []int{7}, nil}},
 		{want[0].CUEInitialSelection, want[0].CUEInitialSelection},
 	} {
 		bad := reg
