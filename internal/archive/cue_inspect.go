@@ -179,7 +179,7 @@ func (s *Store) InspectCUE(ctx context.Context, req CUEInspectionRequest) (CUEIn
 	if int64(len(data)) != frozen.size || !virtualObservationStable(v) {
 		return CUEInspection{}, ErrReleaseConflict
 	}
-	decoded, encoding, err := cue.DecodeText(data, req.Encoding)
+	decoded, encoding, err := cue.DecodeDocumentText(data, req.Encoding)
 	if err != nil {
 		return CUEInspection{}, err
 	}

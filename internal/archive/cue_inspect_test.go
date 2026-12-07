@@ -117,3 +117,48 @@ func TestCUEInspectCandidateBoundaries(t *testing.T) {
 	}
 	t.Log("V040_CUE_SOURCE_CANDIDATES_PASS exact=true weak_not_confirmed=true missing=true unsupported=true directory_boundary=true unapproved_hidden=true source_unchanged=true")
 }
+
+func TestCUEInspectAmbiguousCandidates(t *testing.T) {
+	ctx := t.Context()
+	s, req, root, _, audio, raw := cueAuthorizedFixture(t, cue.EncodingUTF8)
+	// 不依赖文件系统大小写敏感性：全角 A 和半角 A 是独立文件。
+	name := "Ａ.flac"
+	check(t, os.WriteFile(filepath.Join(root, name), audio, 0600))
+	_, err := s.Scan(ctx, root, false)
+	check(t, err)
+	files, err := s.List(ctx, 0, 100)
+	check(t, err)
+	var added bool
+	for _, f := range files {
+		if f.Path == name {
+			check(t, s.AddMember(ctx, req.ArchiveID, f.OriginalFileID))
+			added = true
+		}
+	}
+	if !added {
+		t.Fatal("未登记独立候选")
+	}
+	p, err := s.InspectCUE(ctx, CUEInspectionRequest{ArchiveID: req.ArchiveID, CUE: req.CUE})
+	check(t, err)
+	if len(p.Files) != 1 || p.Files[0].State != "ambiguous" || len(p.Files[0].Candidates) != 2 {
+		t.Fatal("多候选未明确表达歧义", p.Files)
+	}
+	seen := map[string]bool{}
+	for _, candidate := range p.Files[0].Candidates {
+		seen[candidate.Match] = true
+		if candidate.Match == "weak" && candidate.State != "name_mismatch" {
+			t.Fatal("弱候选被误认为可确认", candidate)
+		}
+	}
+	if !seen["exact"] || !seen["weak"] {
+		t.Fatal(p.Files)
+	}
+	for filename, want := range map[string][]byte{"A.cue": raw, "A.flac": audio, name: audio} {
+		got, e := os.ReadFile(filepath.Join(root, filename))
+		check(t, e)
+		if !bytes.Equal(got, want) {
+			t.Fatal("原件变化", filename)
+		}
+	}
+	t.Log("V040_CUE_SOURCE_AMBIGUITY_PASS distinct_sources=true exact_and_weak=true no_auto_binding=true source_unchanged=true")
+}
