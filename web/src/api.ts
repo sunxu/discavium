@@ -44,10 +44,10 @@ export type MetadataRaw = { source: MetadataRawSource; observation_state: string
 export type MetadataSelection = { position: number; comment: string };
 export type MetadataAdoptionSource = MetadataRawSource & { selections: MetadataSelection[] };
 export type MusicBrainzInitialSource = { release_id: number; request_key: string };
-export type MetadataChange = { id: number; field: string; previous: unknown; value: unknown; changed_at: string; source: MetadataAdoptionSource | null; restored_from_id: number | null; restore_side: "value" | "baseline" | null; musicbrainz_request_key?: string; musicbrainz_initial?: MusicBrainzInitialSource };
+export type MetadataChange = { id: number; field: string; previous: unknown; value: unknown; changed_at: string; source: MetadataAdoptionSource | null; restored_from_id: number | null; restore_side: "value" | "baseline" | null; external_request_key?: string; musicbrainz_initial?: MusicBrainzInitialSource };
 export type CreditHistory = ArtistCredit & { id: number; position: number; confirmed_at: string; ended_at: string | null; source: MetadataAdoptionSource | null; restored_from_id: number | null };
 
-export type EffectiveField = { field: string; owner_kind: MetadataKind; owner_id: number; owner_field: string; state: string; mode: string; owner_mode: string; managed: unknown; value: unknown; inherited: boolean; origin: string; change_id?: number; source?: MetadataAdoptionSource; credit_evidence?: CreditHistory[]; musicbrainz_request_key?: string; musicbrainz_initial?: MusicBrainzInitialSource };
+export type EffectiveField = { field: string; owner_kind: MetadataKind; owner_id: number; owner_field: string; state: string; mode: string; owner_mode: string; managed: unknown; value: unknown; inherited: boolean; origin: string; change_id?: number; source?: MetadataAdoptionSource; credit_evidence?: CreditHistory[]; external_request_key?: string; musicbrainz_initial?: MusicBrainzInitialSource };
 export type EffectiveMetadata = { kind: MetadataKind; id: number; fields: EffectiveField[] };
 
 export type MetadataModeChange = { id: number; field: string; previous_mode: string; mode: string; changed_at: string };

@@ -73,12 +73,12 @@ func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int6
 		return out, ErrInvalidReleaseData
 	}
 	var mapped bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM musicbrainz_created_identity WHERE namespace='musicbrainz' AND object_type='release' AND external_id=? AND release_id=?)", snapshot.Value.ID, releaseID).Scan(&mapped); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM external_identity WHERE namespace='musicbrainz' AND object_type='release' AND operation='import' AND external_id=? AND release_id=? AND ended_at IS NULL)", snapshot.Value.ID, releaseID).Scan(&mapped); err != nil {
 		return out, err
 	}
 	var bindingID int64
 	if !mapped {
-		err := tx.QueryRowContext(ctx, "SELECT id FROM musicbrainz_release_binding WHERE release_id=? AND external_release_id=? AND ended_at IS NULL", releaseID, snapshot.Value.ID).Scan(&bindingID)
+		err := tx.QueryRowContext(ctx, "SELECT c.id FROM external_confirmation c JOIN external_identity i ON i.request_key=c.request_key WHERE c.namespace='musicbrainz' AND c.operation='bind' AND c.release_id=? AND c.external_release_id=? AND i.ended_at IS NULL", releaseID, snapshot.Value.ID).Scan(&bindingID)
 		if err == sql.ErrNoRows {
 			return out, ErrReleaseConflict
 		}

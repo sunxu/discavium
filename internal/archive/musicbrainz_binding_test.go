@@ -78,8 +78,16 @@ func TestReviewedMusicBrainzBinding(t *testing.T) {
 		t.Fatal("未绑定当前映射修订", field)
 	}
 	adoption := ReviewedMusicBrainzFields{RequestKey: "mb-binding-adopt-first", ReleaseMBID: source.Value.ID, Token: field.Token, Fields: []string{"release_date"}}
+	clash := adoption
+	clash.RequestKey = input.RequestKey
+	if _, err := s.ConfirmMusicBrainzFields(ctx, local.ID, clash, &source); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("不同外部确认操作复用同一请求键", err)
+	}
 	adopted, err := s.ConfirmMusicBrainzFields(ctx, local.ID, adoption, &source)
 	check(t, err)
+	if _, err := s.db.ExecContext(ctx, "UPDATE metadata_change SET external_request_key=? WHERE id=?", input.RequestKey, adopted.Adopted[0].ValueHistoryID); err == nil {
+		t.Fatal("字段历史接受非采用凭据")
+	}
 	check(t, s.EndMusicBrainzBinding(ctx, local.ID, bound.ID))
 	replay, err := s.ConfirmMusicBrainzBinding(ctx, local.ID, input, nil)
 	check(t, err)
