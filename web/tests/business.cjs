@@ -1686,7 +1686,7 @@ async function run() {
   const cueRoot = path.join(tmp, "cue-album");
   fs.mkdirSync(cueRoot);
   fixture("whole", ["ALBUM=CUE Browser Fixture"], 29, undefined, cueRoot);
-  const cueRaw = Buffer.concat([Buffer.from('TITLE "'), Buffer.from([0xe9]), Buffer.from('"\nREM DATE 2020-04\nREM COMMENT Album note one\nREM COMMENT Album note two\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "Raw track one"\nPERFORMER "Raw artist one"\nREM COMMENT Track note one\nREM COMMENT Track note two\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n')]);
+  const cueRaw = Buffer.concat([Buffer.from('TITLE "'), Buffer.from([0xe9]), Buffer.from('"\nPERFORMER "Raw album artist"\nREM DATE 2020-04\nREM COMMENT Album note one\nREM COMMENT Album note two\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "Raw track one"\nPERFORMER "Raw artist one"\nREM COMMENT Track note one\nREM COMMENT Track note two\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n')]);
   fs.writeFileSync(path.join(cueRoot, "whole.cue"), cueRaw);
   const cueSnapshot = () => fs.readdirSync(cueRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(cueRoot,name))).digest("hex")]);
   const cueBefore = cueSnapshot();
@@ -1824,6 +1824,8 @@ async function run() {
     await panel.getByLabel("CUE 新增轨 " + n,{exact:true}).check();
       await panel.getByLabel("CUE 新增轨 " + n + " 标题",{exact:true}).fill("New reviewed " + n);
   }
+  await panel.getByLabel("CUE 发行署名 身份方式",{exact:true}).selectOption("1");
+  assert.equal(await panel.getByLabel("CUE 发行署名 新 Artist 名称",{exact:true}).inputValue(),"Raw album artist");
   const cueArtistA = await cuePost("/artists",{name:"CUE Identical Artist"});
   const cueArtistB = await cuePost("/artists",{name:"CUE Identical Artist"});
   assert.notEqual(cueArtistA.id,cueArtistB.id);
@@ -1837,8 +1839,10 @@ async function run() {
   assert.equal(await performerBox.getByLabel("CUE 曲目 1 署名 Artist ID",{exact:true}).inputValue(),String(cueArtistB.id));
   await panel.getByLabel("CUE 归属范围").selectOption("partial");
   await panel.getByLabel("我已审核新建或补齐资料、采样区间及所选关系。").check();
+  const artistBeforeCUE = await api("/artists?limit=500");
   cp.once("dialog",d=>d.dismiss());
   await button(panel,"确认 CUE 建档及关联").click();
+  assert.deepEqual(await api("/artists?limit=500"),artistBeforeCUE);
   assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
   let newPayload,newReceipt;
   await cp.route("**/api/archives/*/cue-confirm",async route=>{
@@ -1856,8 +1860,15 @@ async function run() {
   assert.equal(newReceipt.registration.target.release.release_date,"2020-04");
   assert.deepEqual(newReceipt.registration.initial_adoptions.map(v=>[v.track_number,v.field,v.value]),[[0,"release_date","2020-04"]]);
   assert.equal(newPayload.registration.adopted_fields.length,1);
-  assert.deepEqual(newReceipt.registration.initial_credits.map(v=>[v.track_number,v.value,v.artist_id]),[[1,"Raw artist one",cueArtistB.id]]);
-  const creditedTrack = newReceipt.registration.initial_credits[0].target_id;
+  const initialCredits = newReceipt.registration.initial_credits;
+  assert.equal(initialCredits.length,2);
+  assert.deepEqual(initialCredits[0].new_artist,{key:1,name:"Raw album artist"});
+  assert.equal(initialCredits[0].track_number,0);
+  assert.notEqual(initialCredits[0].artist_id,cueArtistA.id);
+  assert.notEqual(initialCredits[0].artist_id,cueArtistB.id);
+  assert.deepEqual(initialCredits.slice(1).map(v=>[v.track_number,v.value,v.artist_id]),[[1,"Raw artist one",cueArtistB.id]]);
+  assert.equal((await api("/artists?limit=500")).length,artistBeforeCUE.length+1);
+  const creditedTrack = initialCredits[1].target_id;
   const creditRows = await api("/release-tracks/"+creditedTrack+"/metadata/credit-history");
   assert.equal(creditRows.length,1);
   assert.equal(creditRows[0].artist_id,cueArtistB.id);
@@ -1872,6 +1883,8 @@ async function run() {
   assert.equal((await api("/discs/"+newReceipt.registration.target.disc.id+"/tracks")).length,2);
   assert.deepEqual(cueSnapshot(),cueBefore);
   assert.deepEqual(await api("/release-tracks/"+creditedTrack+"/metadata/credit-history"),creditRows);
+  assert.equal((await api("/artists?limit=500")).length,artistBeforeCUE.length+1);
+  console.log("V050_CUE_NEW_ARTIST_BROWSER_PASS atomic=true cancel_no_write=true replay=true");
   console.log("V050_CUE_PERFORMER_BROWSER_PASS explicit_artist=true same_name_distinct=true no_default=true provenance=true replay=true");
   console.log("V040_CUE_NEW_REGISTRATION_BROWSER_PASS no_default=true cancel_no_write=true atomic=true raw_separate=true lost_ack_replay=true source_unchanged=true");
   await button(card(cp,"CUE 分轨确认成功"),"继续审核其他 CUE").click();
