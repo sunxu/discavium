@@ -4,6 +4,16 @@
 
 ## 1. 当前阶段
 
+**2026-12-07 — P0-D 十万首普通及混合 CUE 正式 HTTP/FUSE 专项 PASS；#279 已合并，冻结候选及 V305 macOS 现场仍待验。**
+
+- [#279](https://github.com/sunxu/discavium/pull/279) 显式可见准备、停止/继续、当前代际清单进度、单步最多4096发行及批次间30秒软预算；沿用300秒HTTP硬预算、128发行/1024轨批次原子提交、无额外任务表或后台队列。固定HEAD1740f3a69c72911193d72860860529211cd9c53b，[CI47750349585](https://github.com/sunxu/discavium/actions/runs/47750349585) 五Job成功：三平台实际 PROJECTION_PREPARATION_STEP_PASS（restart/cancelled/local_invalidation/resumed/warm_rebuilt=0）、HTTP explicit/progress/resume/idle/auth；Common Chromium实际 PROJECTION_PREPARATION_BROWSER_PASS，准备不隐式发布且不可用项不可播放。此前Common gofmt失败，按实际Go1.26差异修正；浏览器测试改为断言真实POST响应。合并d03234e0466bb253a2b96e8467496216800c6d3f，main CI47750751861记录时未结束。
+- 普通分轨 [CI47747010868](https://github.com/sunxu/discavium/actions/runs/47747010868) 两Job成功，固定02c27cd1dbc2f6f8f239d1e617f371f010f82b2e（#279早期等价功能候选）。十万首job146391007222：100000发行/独立源，建档777228ms（独立统计）；显式准备25步303723ms，准备后正式HTTP挂载10765ms，正常卸载后暖10734ms（同ID），无变化10427ms，忙碌拒绝10355ms，局部编辑11334ms，完整枚举100000/精确大小/独立PCM抽样32/旧会话/只读/扫描保护/原件不变/正常卸载/active0。整库573091840B/WAL4354872B；采样峰值RSS1371185152B/heap1172514680B（含测试夹具和客户端，不是独立服务内存或SLA）。万首准备27414ms/三步、挂载735ms、暖727ms、无变化699ms、局部782ms，完整验收成功。
+- 混合 CUE [CI47746915039](https://github.com/sunxu/discavium/actions/runs/47746915039) 两Job成功，固定af10ad935fb1ced69584089c5eb2e21bb06b125e。十万首job146390705571：50000发行/50000复合轨/100000独立物理音频来源，14步显式准备411.563s，准备中途正常退出重开后进度不变，无隐式发布；正式挂载19.352s，卸载并重启暖挂载19.214s同ID，无变化19.303s、局部19.661s，完整枚举/原件哈希/正常卸载通过，整库794570752B/WAL4746272B。万首40.413s两步（中途重启）、挂载1.838s、暖1.879s、无变化1.877s、局部1.911s。混合规模脚本仅检查FLAC标志、枚举及原件哈希，独立PCM仍由此前正式复合/HTOA/长整轨实挂专项及最终候选现场验证提供；不宣称十万首逐首PCM验证。
+- 以上证明冷生产与暖发布分离后真实十万首可用。此前三次300秒冷挂载408为历史失败证据，不抹去首次准备总成本；不提高预算。冻结候选最终核查仍须覆盖适用来源撤销/外部变化、取消、旧挂载保护、三平台及升级恢复等，不将容量专项当整个V312 PASS。此前实际300首HTTP批次故障/旧会话保护CI47691186160及三平台外部来源和代际回归继续有效。
+- Owner要求复用大容量数据：[#280](https://github.com/sunxu/discavium/pull/280) 已合并95ef4db178fc208f92b5a39271e8a60d7e132e63，AGENTS明确不重复建档，main CI47749777156成功。跨Runner冷/暖固定文件系统镜像 [CI47748506586](https://github.com/sunxu/discavium/actions/runs/47748506586) 三Job成功，1000混合曲目，暖0准备/禁止投影写入/真实FUSE/同ID；附件16028912227保留至2027-01-06。独立跨工作流只下载已有附件 [CI47750433685](https://github.com/sunxu/discavium/actions/runs/47750433685) 成功，实际恢复1s、no_registration=true、暖零准备/无投影写入。此前十万首Runner仅保存日志，无法取回，故一次性固化普通/混合各冷暖两镜像 [CI47750199241](https://github.com/sunxu/discavium/actions/runs/47750199241) 正在执行，尚无十万首附件；夹具复用为测试基础设施，与产品候选及现场验收并行，不作为无关任务的阻塞门槛。禁止再启动重复生成十万首业务夹具的测试。
+- 下一步：核查#279合并后CI、固定三平台候选字节及独立校验、真实已发布Schema31→35升级/失败回滚/隔离恢复与复合/HTOA真实挂载、真实播放器及macOS现场。P1不启动；不自动切换Owner现有实例，不发布Release，最终Owner裁决不变。
+
+
 **2026-12-07 — V303 有界冷准备正式收口，万首混合 CUE 独立进程重启 PASS；十万首 P0-D 仍 HOLD。**
 
 - [#277](https://github.com/sunxu/discavium/pull/277) 固定 HEAD 362cdd837370c29495e9f3d7d92e66309bcd0b4e，合并 8c006b540b6089bac740fa2946cadff1c3a06f1b；[PR CI47690103666](https://github.com/sunxu/discavium/actions/runs/47690103666) 与 [main CI47690515405](https://github.com/sunxu/discavium/actions/runs/47690515405) 五 Job 均成功。每批最多128发行或1024正式轨，单大发行完整原子性，沿用完整冷准备、逐发行代际/集合/摘要校验及最终发布核查。无Schema/SQLite持久性/300秒预算调整。
