@@ -193,7 +193,9 @@ func (s *Store) ReleaseCollection(ctx context.Context, id int64) (ReleaseCollect
 	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE d.release_id=?", id).Scan(&out.KnownTracks); err != nil {
 		return out, err
 	}
-	query := `SELECT count(DISTINCT l.track_id) FROM track_asset_link l
+	// 先筛选有效物理关系，再以完整逻辑曲目为单位统计。复合 CUE 的任一必要
+	// 成员失效时整组不贡献覆盖；其他独立有效关系仍可覆盖同一曲目。
+	query := `WITH valid_link AS (SELECT l.id,l.track_id,l.archive_release_link_id FROM track_asset_link l
  JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
  JOIN archive a ON a.id=ar.archive_id
  JOIN archive_member m ON m.id=l.archive_member_id AND m.archive_id=a.id
@@ -203,7 +205,14 @@ func (s *Store) ReleaseCollection(ctx context.Context, id int64) (ReleaseCollect
  WHERE ar.release_id=? AND a.collection_state='held' AND ar.ended_at IS NULL AND m.ended_at IS NULL AND l.ended_at IS NULL
  AND EXISTS(SELECT 1 FROM location_binding b JOIN file_location f ON f.id=b.location_id
  WHERE b.version_id=v.id AND b.ended_at IS NULL AND f.retired_at IS NULL)
- AND NOT ` + versionConflicted("v.id")
+ AND NOT ` + versionConflicted("v.id") + `)
+ SELECT count(DISTINCT v.track_id) FROM valid_link v
+ WHERE NOT EXISTS(
+ SELECT 1 FROM cue_confirmation_track c
+ JOIN cue_confirmation_track sibling ON sibling.confirmation_id=c.confirmation_id AND sibling.cue_track_number=c.cue_track_number
+ WHERE c.track_asset_link_id=v.id AND NOT EXISTS(
+ SELECT 1 FROM valid_link member WHERE member.id=sibling.track_asset_link_id
+ AND member.track_id=v.track_id AND member.archive_release_link_id=v.archive_release_link_id))`
 	if err = tx.QueryRowContext(ctx, query, id).Scan(&out.CoveredKnownTracks); err != nil {
 		return out, err
 	}
