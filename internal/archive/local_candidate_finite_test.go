@@ -103,6 +103,32 @@ func TestLocalCandidateFiniteAcceptance(t *testing.T) {
 	if _, err := s.LocalReleaseCandidates(ctx, g.ID, sources, "同名 Album"); !errors.Is(err, ErrInvalidReleaseData) {
 		t.Fatal("候选超限未拒绝", err)
 	}
+	artist, err := s.CreateArtist(ctx, Artist{Name: "Édith"})
+	check(t, err)
+	check(t, s.SetReleaseCredits(ctx, want.ID, []ArtistCredit{{ArtistID: artist.ID, CreditedName: "Édith"}}))
+	epoch := readProjectionTestEpoch(t, s.db, want.ID)
+	conditions := ReleaseQuery{Title: "同名 Ａｌｂｕｍ", Artist: "e\u0301dith", ArtistID: artist.ID, CatalogNumber: "CN-10"}
+	narrow, err := s.LocalReleaseCandidatesQuery(ctx, g.ID, sources, conditions)
+	check(t, err)
+	if len(narrow.Candidates) != 1 || narrow.Candidates[0].Release.ID != want.ID || narrow.Conditions == nil || *narrow.Conditions != conditions {
+		t.Fatal("51同名候选未正确收窄", narrow)
+	}
+	byID, err := s.LocalReleaseCandidatesQuery(ctx, g.ID, sources, ReleaseQuery{ID: want.ID})
+	check(t, err)
+	if len(byID.Candidates) != 1 || byID.Candidates[0].EvidenceKey != narrow.Candidates[0].EvidenceKey {
+		t.Fatal("筛选条件改变同一业务证据", byID)
+	}
+	for _, q := range []ReleaseQuery{{}, {Text: " "}, {GroupID: 1, Ungrouped: true}, {Title: "同名 Album"}} {
+		if _, err := s.LocalReleaseCandidatesQuery(ctx, g.ID, sources, q); !errors.Is(err, ErrInvalidReleaseData) {
+			t.Fatal("无条件、矛盾或过宽查询未拒绝", q, err)
+		}
+	}
+	empty, err := s.LocalReleaseCandidatesQuery(ctx, g.ID, sources, ReleaseQuery{ID: want.ID, Artist: "不存在"})
+	check(t, err)
+	if len(empty.Candidates) != 0 || epoch != readProjectionTestEpoch(t, s.db, want.ID) {
+		t.Fatal("组合查询不满足 AND 或改变代际", empty)
+	}
+	t.Log("V040_LOCAL_CANDIDATE_QUERY_PASS overflow_rejected=true narrow=true unicode=true evidence_same=true empty=true query_neutral=true")
 	for _, table := range []string{"archive_release_link", "track_asset_link", "audio_asset"} {
 		var count int
 		check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count))

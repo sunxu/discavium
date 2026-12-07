@@ -53,6 +53,7 @@ const maxLocalEvidenceBytes = 8 << 20
 
 type LocalCandidatePreview struct {
 	Query      string                  `json:"query"`
+	Conditions *ReleaseQuery           `json:"conditions,omitempty"`
 	Candidates []LocalReleaseCandidate `json:"candidates"`
 }
 
@@ -80,10 +81,25 @@ func localField(field string, source TagField, target []string) LocalFieldEviden
 // LocalReleaseCandidates 复用本地发行搜索及固定成员版本标签，只读、有界。
 // 查询过宽时拒绝，不把按 ID 截断的结果冒充完整候选。排序不是概率或确认。
 func (s *Store) LocalReleaseCandidates(ctx context.Context, archiveID int64, sources []TagSource, query string) (LocalCandidatePreview, error) {
-	query = strings.TrimSpace(query)
-	out := LocalCandidatePreview{Query: query, Candidates: []LocalReleaseCandidate{}}
-	if query == "" {
+	return s.localReleaseCandidates(ctx, archiveID, sources, strings.TrimSpace(query), nil)
+}
+
+// LocalReleaseCandidatesQuery 仅扩展只读候选收窄，沿用同一证据及确认契约。
+func (s *Store) LocalReleaseCandidatesQuery(ctx context.Context, archiveID int64, sources []TagSource, conditions ReleaseQuery) (LocalCandidatePreview, error) {
+	return s.localReleaseCandidates(ctx, archiveID, sources, "", &conditions)
+}
+
+func (s *Store) localReleaseCandidates(ctx context.Context, archiveID int64, sources []TagSource, query string, conditions *ReleaseQuery) (LocalCandidatePreview, error) {
+	out := LocalCandidatePreview{Query: query, Conditions: conditions, Candidates: []LocalReleaseCandidate{}}
+	if conditions == nil && query == "" {
 		return out, ErrInvalidReleaseData
+	}
+	if conditions != nil {
+		q := *conditions
+		q.Text, q.Title, q.Artist, q.Label = strings.TrimSpace(q.Text), strings.TrimSpace(q.Title), strings.TrimSpace(q.Artist), strings.TrimSpace(q.Label)
+		if q == (ReleaseQuery{}) {
+			return out, ErrInvalidReleaseData
+		}
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -98,7 +114,12 @@ func (s *Store) LocalReleaseCandidates(ctx context.Context, archiveID int64, sou
 	if err != nil {
 		return out, err
 	}
-	releases, err := readSearchReleases(ctx, tx, query, 0, 51)
+	var releases []Release
+	if conditions == nil {
+		releases, err = readSearchReleases(ctx, tx, query, 0, 51)
+	} else {
+		releases, err = readQueryReleases(ctx, tx, *conditions, 0, 51)
+	}
 	if err != nil {
 		return out, err
 	}
