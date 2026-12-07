@@ -110,6 +110,7 @@ async function run() {
   // 用同一独立编码 fixture 验证 Owner 本机验收入口，不读取用户文件。
   execFileSync("go", ["test", "-mod=readonly", "-count=1", "-v", "./internal/archive", "-run", "^TestLocalBackupAcceptance$"], { env: { ...process.env, DISCAVIUM_ACCEPT_ROOT: root }, stdio: "inherit" });
   await start();
+  // 隔离 CI 验收：保持默认 Headless Shell，禁止误换浏览器 channel。
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   page.setDefaultTimeout(15000);
