@@ -135,6 +135,33 @@ async function run() {
   assert.ok(coverFile);
   await button(page, "原始档案").click();
   const verificationPanel = card(page, "登记文件");
+  const availabilityPanel=card(page,"文件现场检查");
+  const observedPath="/files/"+coverFile.location_id+"/availability";
+  const scanBeforeAvailability=await api("/scans");
+  await button(verificationPanel,"现场检查 #"+coverFile.location_id).click();
+  await availabilityPanel.getByText("检查结果：可打开（未校验内容）",{exact:true}).waitFor();
+  await availabilityPanel.getByText("证据：基础观察一致",{exact:true}).waitFor();
+  const temporaryRoot=root+"-availability-temporary";
+  fs.renameSync(root,temporaryRoot);
+  try {
+    await button(availabilityPanel,"重新检查此登记版本").click();
+    await availabilityPanel.getByText("证据：授权根路径当前不可见；不代表设备已离线或文件已丢失",{exact:true}).waitFor();
+  } finally { fs.renameSync(temporaryRoot,root); }
+  await page.route("**/api"+observedPath,async route=>{
+    const response=await route.fetch();
+    const actual=await response.json();
+    await route.fulfill({response,json:{...actual,version_id:actual.version_id+1}});
+  },{times:1});
+  await button(availabilityPanel,"重新检查此登记版本").click();
+  await availabilityPanel.getByText(/登记版本已变化，请刷新登记文件后重新选择/).waitFor();
+  assert.equal(await availabilityPanel.getByText("证据：基础观察一致",{exact:true}).count(),0);
+  await button(availabilityPanel,"重新检查此登记版本").click();
+  await availabilityPanel.getByText("证据：基础观察一致",{exact:true}).waitFor();
+  await button(availabilityPanel,"关闭现场检查").click();
+  assert.deepEqual(await api("/scans"),scanBeforeAvailability);
+  assert.equal((await api("/files/"+coverFile.location_id+"/verifications")).length,0);
+  assert.deepEqual(snapshot(),before);
+  console.log("V050_STORAGE_CHECK_BROWSER_PASS explicit=true unavailable_distinct=true stale_rejected=true no_write=true source_unchanged=true");
   await verificationPanel.getByLabel("校验位置 #" + coverFile.location_id, { exact: true }).check();
   page.once("dialog", dialog => dialog.dismiss());
   await button(verificationPanel, "确认校验所选文件").click();
