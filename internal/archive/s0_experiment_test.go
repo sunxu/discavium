@@ -157,6 +157,12 @@ func TestS0ExperimentCUEOverlap(t *testing.T) {
 }
 
 func TestS0ExperimentCompositeCoverage(t *testing.T) {
+	t.Run("member_revoked", func(t *testing.T) { testS0CompositeCoverage(t, true) })
+	t.Run("verified_content_conflict", func(t *testing.T) { testS0CompositeCoverage(t, false) })
+}
+
+func testS0CompositeCoverage(t *testing.T, revoke bool) {
+	t.Helper()
 	ctx:=t.Context()
 	root:=t.TempDir()
 	a,err:=hex.DecodeString("664c614380000022024c024c0000000000000ac442f0000006e400000000000000000000000000000000fff8701000024b1100000100ffffd197fff8701001024b7a00000200fffe6036fff8701002024bc700000300fffde2d3")
@@ -203,12 +209,39 @@ func TestS0ExperimentCompositeCoverage(t *testing.T) {
 	epoch:=readProjectionTestEpoch(t,s.db,r.ID)
 	singleErr:=s.EndTrackAsset(ctx,receipt.Mappings[0].AdditionalLinkIDs[0])
 	if !errors.Is(singleErr,ErrReleaseConflict) || epoch!=readProjectionTestEpoch(t,s.db,r.ID) {t.Fatal("单个复合成员解除保护",singleErr)}
-	// 合法业务操作撤销档案成员，而非手工伪造数据库状态。
-	check(t,s.EndMember(ctx,g.ID,bind["B.flac"].MemberID))
+	reason:="member_revoked"
+	if revoke {
+		// 合法业务操作撤销档案成员，而非手工伪造数据库状态。
+		check(t,s.EndMember(ctx,g.ID,bind["B.flac"].MemberID))
+	} else {
+		reason="verified_content_conflict"
+		binding:=bind["B.flac"]
+		baseline,e:=s.VerifyFile(ctx,binding.LocationID)
+		check(t,e)
+		if baseline.Outcome!="baseline" {t.Fatal(baseline)}
+		epoch=readProjectionTestEpoch(t,s.db,r.ID)
+		path:=filepath.Join(root,"B.flac")
+		st,e:=os.Stat(path)
+		check(t,e)
+		changed:=bytes.Clone(b)
+		changed[len(changed)-1]^=1
+		// 隔离合成样本模拟外部程序改写；保持相同大小和 mtime，验证真实内容冲突。
+		check(t,os.WriteFile(path,changed,0600))
+		check(t,os.Chtimes(path,st.ModTime(),st.ModTime()))
+		conflict,e:=s.VerifyFile(ctx,binding.LocationID)
+		if !errors.Is(e,ErrContentConflict) || conflict.Outcome!="conflict" {t.Fatal("未得到真实冲突",conflict,e)}
+		var observedConflict bool
+		check(t,s.db.QueryRowContext(ctx,"SELECT "+versionConflicted("?"),binding.VersionID).Scan(&observedConflict))
+		if !observedConflict {t.Fatal("冲突未记录")}
+		// 恢复测试夹具字节；不伪造业务证据，也不自动撤销冲突。
+		check(t,os.WriteFile(path,b,0600))
+		check(t,os.Chtimes(path,st.ModTime(),st.ModTime()))
+		t.Logf("S0_VERIFIED_CONFLICT actual=true version=%d same_size=true restored_mtime=true",binding.VersionID)
+	}
 	after,err:=s.ReleaseCollection(ctx,r.ID)
 	check(t,err)
 	next:=readProjectionTestEpoch(t,s.db,r.ID)
-	t.Logf("S0_COMPOSITE before=%d after_member_revoked=%d held_before=%d held_after=%d single_end_rejected=true generation_changed=%t",before.CoveredKnownTracks,after.CoveredKnownTracks,before.HeldArchives,after.HeldArchives,next!=epoch)
+	t.Logf("S0_COMPOSITE reason=%s before=%d after=%d held_before=%d held_after=%d single_end_rejected=true generation_changed=%t",reason,before.CoveredKnownTracks,after.CoveredKnownTracks,before.HeldArchives,after.HeldArchives,next!=epoch)
 	if after.HeldArchives!=1 || next==epoch {t.Fatal("收藏事实或代际错误",after)}
 	for name,want:=range original {got,e:=os.ReadFile(filepath.Join(root,name));check(t,e);if !bytes.Equal(want,got){t.Fatal("原件改变",name)}}
 	t.Log("S0_COMPOSITE_SOURCE unchanged=true")
