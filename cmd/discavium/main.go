@@ -323,6 +323,7 @@ func run(ctx context.Context, args []string) error {
 	registerSystemRoutes(mux, s, mount, *port)
 	registerBackupRoutes(mux, s, ctx)
 	registerScanRoutes(mux, s, ctx)
+	registerVerificationRoutes(mux, s, ctx)
 	registerWebRoutes(mux)
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
 	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: localAPIHandler(markMountChanges(mux, mount, previews), addr, net.JoinHostPort("localhost", strconv.Itoa(*port)))}

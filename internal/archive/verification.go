@@ -69,6 +69,14 @@ func (r cancellableReader) Read(p []byte) (int, error) {
 // VerifyFile 按需读取一次已登记文件。基准只证明此次实际读取的字节，
 // 不证明来源、历史健康状态、PCM 或之后的文件内容；不自动合并身份。
 func (s *Store) VerifyFile(ctx context.Context, locationID int64) (Verification, error) {
+	if !s.verifyMu.TryLock() {
+		return Verification{}, ErrVerificationBusy
+	}
+	defer s.verifyMu.Unlock()
+	return s.verifyFile(ctx, locationID, 0, nil)
+}
+
+func (s *Store) verifyFile(ctx context.Context, locationID, expectedVersion int64, remaining *int64) (Verification, error) {
 	var out Verification
 	if locationID <= 0 {
 		return out, errors.New("位置 ID 无效")
@@ -76,6 +84,16 @@ func (s *Store) VerifyFile(ctx context.Context, locationID int64) (Verification,
 	x, err := readVerifySource(s.db.QueryRowContext(ctx, verifyQuery, locationID))
 	if err != nil {
 		return out, err
+	}
+	if expectedVersion != 0 && x.version != expectedVersion {
+		return out, ErrVerificationVersion
+	}
+	if remaining != nil {
+		// 预留全部可能读取字节（含 EOF 检查）；失败也不返还预算。
+		if x.size < 0 || x.size >= *remaining {
+			return out, ErrVerificationBudget
+		}
+		*remaining -= x.size + 1
 	}
 	canonical, err := CanonicalDir(x.root)
 	if err != nil || canonical != x.root || Overlap(canonical, s.dataDir) || !fs.ValidPath(x.path) || x.path == "." {

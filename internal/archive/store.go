@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	_ "modernc.org/sqlite"
 )
@@ -131,6 +132,7 @@ type Store struct {
 	dataDir       string
 	virtualConfig VirtualConfig
 	prepareSlot   chan struct{}
+	verifyMu      sync.Mutex
 }
 
 // 管理目录须由操作人显式建立；不在扫描目录创建任何文件。
@@ -140,6 +142,9 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 }
 
 func OpenConfigured(ctx context.Context, dataDir string, config VirtualConfig) (*Store, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
