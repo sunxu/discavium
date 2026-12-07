@@ -14,18 +14,20 @@ import (
 )
 
 type MusicBrainzFieldDifference struct {
-	Field          string  `json:"field"`
-	TrackID        int64   `json:"track_id,omitempty"`
-	DiscNumber     *int64  `json:"disc_number,omitempty"`
-	TrackNumber    *int64  `json:"track_number,omitempty"`
-	ExternalTrack  string  `json:"external_track,omitempty"`
-	Managed        *string `json:"managed"`
-	SourceValue    *string `json:"source_value"`
-	Mode           string  `json:"mode"`
-	State          string  `json:"state"`
-	Selectable     bool    `json:"selectable"`
-	ValueHistoryID *int64  `json:"value_history_id"`
-	ModeHistoryID  *int64  `json:"mode_history_id"`
+	Field          string            `json:"field"`
+	TrackID        int64             `json:"track_id,omitempty"`
+	DiscNumber     *int64            `json:"disc_number,omitempty"`
+	TrackNumber    *int64            `json:"track_number,omitempty"`
+	ExternalTrack  string            `json:"external_track,omitempty"`
+	Managed        *string           `json:"managed"`
+	SourceValue    *string           `json:"source_value"`
+	Mode           string            `json:"mode"`
+	State          string            `json:"state"`
+	Selectable     bool              `json:"selectable"`
+	ValueHistoryID *int64            `json:"value_history_id"`
+	ModeHistoryID  *int64            `json:"mode_history_id"`
+	CreditState    *BatchCreditState `json:"credit_state,omitempty"`
+	SourceCredits  []ArtistCredit    `json:"source_credits,omitempty"`
 }
 
 type MusicBrainzFieldPreview struct {
@@ -188,6 +190,13 @@ func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int6
 		if row.Mode == "cleared" && row.State == "equal" {
 			row.Selectable = true
 		}
+	}
+	if len(source.ArtistCredit) > 0 {
+		row, err := previewMusicBrainzReleaseCredits(ctx, tx, releaseID, source.ArtistCredit)
+		if err != nil {
+			return MusicBrainzFieldPreview{}, err
+		}
+		out.Fields = append(out.Fields, row)
 	}
 	raw, err := json.Marshal(out)
 	if err != nil || len(raw) > maxMusicBrainzImportBytes {

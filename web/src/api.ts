@@ -47,7 +47,7 @@ export type MetadataAdoptionSource = MetadataRawSource & { selections: MetadataS
 export type CUEInitialSource = { request_key: string; cue_version_id: number; cue_sha256: string; cue_path: string; track_number: number; fields: {key: string; value: string; raw: string; line: number}[] };
 export type MusicBrainzInitialSource = { release_id: number; request_key: string };
 export type MetadataChange = { id: number; field: string; previous: unknown; value: unknown; changed_at: string; source: MetadataAdoptionSource | null; restored_from_id: number | null; restore_side: "value" | "baseline" | null; external_request_key?: string; musicbrainz_initial?: MusicBrainzInitialSource; cue_initial?: CUEInitialSource };
-export type CreditHistory = ArtistCredit & { id: number; position: number; confirmed_at: string; ended_at: string | null; source: MetadataAdoptionSource | null; restored_from_id: number | null; cue_initial?: CUEInitialSource };
+export type CreditHistory = ArtistCredit & { id: number; position: number; confirmed_at: string; ended_at: string | null; source: MetadataAdoptionSource | null; restored_from_id: number | null; cue_initial?: CUEInitialSource; external_request_key?: string };
 
 export type EffectiveField = { field: string; owner_kind: MetadataKind; owner_id: number; owner_field: string; state: string; mode: string; owner_mode: string; managed: unknown; value: unknown; inherited: boolean; origin: string; change_id?: number; source?: MetadataAdoptionSource; credit_evidence?: CreditHistory[]; external_request_key?: string; musicbrainz_initial?: MusicBrainzInitialSource; cue_initial?: CUEInitialSource };
 export type EffectiveMetadata = { kind: MetadataKind; id: number; fields: EffectiveField[] };

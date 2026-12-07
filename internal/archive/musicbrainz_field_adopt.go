@@ -22,8 +22,9 @@ type ReviewedMusicBrainzFields struct {
 }
 
 type MusicBrainzFieldAdopted struct {
-	Field          string `json:"field"`
-	ValueHistoryID int64  `json:"value_history_id"`
+	Field            string  `json:"field"`
+	ValueHistoryID   int64   `json:"value_history_id"`
+	CreditHistoryIDs []int64 `json:"credit_history_ids,omitempty"`
 }
 
 type MusicBrainzFieldAdoptionReceipt struct {
@@ -47,7 +48,7 @@ func normalizeReviewedMusicBrainzFields(input ReviewedMusicBrainzFields) (Review
 	sort.Strings(input.Fields)
 	for i, field := range input.Fields {
 		switch field {
-		case "title", "release_date", "label", "catalog_number":
+		case "title", "release_date", "label", "catalog_number", "release_credits":
 		default:
 			id, err := strconv.ParseInt(strings.TrimPrefix(field, "track_title:"), 10, 64)
 			if err != nil || id <= 0 || field != "track_title:"+strconv.FormatInt(id, 10) {
@@ -128,6 +129,14 @@ func (s *Store) ConfirmMusicBrainzFields(ctx context.Context, releaseID int64, i
 	}
 	for _, field := range input.Fields {
 		row := rows[field]
+		if field == "release_credits" {
+			ids, err := adoptMusicBrainzReleaseCredits(ctx, tx, releaseID, row.SourceCredits, input.RequestKey, stamp)
+			if err != nil {
+				return MusicBrainzFieldAdoptionReceipt{}, err
+			}
+			out.Adopted = append(out.Adopted, MusicBrainzFieldAdopted{Field: field, CreditHistoryIDs: ids})
+			continue
+		}
 		kind, id, targetField := "release", releaseID, field
 		if row.TrackID != 0 {
 			kind, id, targetField = "track", row.TrackID, "title"

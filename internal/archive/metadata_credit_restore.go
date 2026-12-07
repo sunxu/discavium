@@ -64,7 +64,7 @@ func restoreCreditsTx(ctx context.Context, tx *sql.Tx, kind string, id int64, in
 	}
 	for i, row := range selected {
 		if i < len(current) && equalCredits([]ArtistCredit{current[i].ArtistCredit}, []ArtistCredit{row.ArtistCredit}) {
-			if reflect.DeepEqual(current[i].Source, row.Source) && reflect.DeepEqual(current[i].CUEInitial, row.CUEInitial) {
+			if reflect.DeepEqual(current[i].Source, row.Source) && reflect.DeepEqual(current[i].CUEInitial, row.CUEInitial) && reflect.DeepEqual(current[i].ExternalRequestKey, row.ExternalRequestKey) {
 				continue
 			}
 			// 值相同、来源不同：仅结束原活动行，新增历史，不覆写。
@@ -92,7 +92,15 @@ func restoreCreditsTx(ctx context.Context, tx *sql.Tx, kind string, id int64, in
 			}
 			cueKey, cueJSON = row.CUEInitial.RequestKey, string(raw)
 		}
-		result, err := tx.ExecContext(ctx, "UPDATE "+table+" SET source_track_id=?,source_member_id=?,source_version_id=?,source_selections_json=?,restored_from_id=?,cue_request_key=?,cue_source_json=? WHERE "+key+"=? AND position=? AND ended_at IS NULL", track, member, version, selections, row.ID, cueKey, cueJSON, id, i+1)
+		query := "UPDATE "+table+" SET source_track_id=?,source_member_id=?,source_version_id=?,source_selections_json=?,restored_from_id=?,cue_request_key=?,cue_source_json=?"
+		args := []any{track, member, version, selections, row.ID, cueKey, cueJSON}
+		if kind == "release" {
+			query += ",external_request_key=?"
+			args = append(args, row.ExternalRequestKey)
+		}
+		query += " WHERE "+key+"=? AND position=? AND ended_at IS NULL"
+		args = append(args, id, i+1)
+		result, err := tx.ExecContext(ctx, query, args...)
 		if err != nil {
 			return err
 		}
