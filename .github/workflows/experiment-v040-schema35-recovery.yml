@@ -1,0 +1,69 @@
+name: V040 actual old-release Schema35 recovery preflight
+on:
+  push:
+    branches: [experiment/v040-schema35-recovery]
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_SITE_SOURCE_EXPERIMENT: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Fetch exact published v0.3.0-beta.1 Linux ZIP
+        run: |
+          set -euxo pipefail
+          mkdir "$RUNNER_TEMP/old" "$RUNNER_TEMP/new"
+          curl --fail --location --retry 2 'https://github.com/sunxu/discavium/releases/download/v0.3.0-beta.1/discavium-linux-amd64-v0.3.0-beta.1.zip' -o "$RUNNER_TEMP/old.zip"
+          printf '%s  %s\n' 'a8ae57616f54b1fc9c8f242b16222e069e90ea36d86cf45ef5a3a9f131d60298' "$RUNNER_TEMP/old.zip" | sha256sum -c -
+          test "$(stat -c %s "$RUNNER_TEMP/old.zip")" = 11432809
+          python3 - <<'PY'
+          import os,zipfile,stat
+          from pathlib import Path,PurePosixPath
+          root=Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(root/"old.zip") as z:
+              assert z.testzip() is None
+              for n in z.infolist():
+                  p=PurePosixPath(n.filename)
+                  assert not p.is_absolute() and ".." not in p.parts and "\\" not in n.filename
+                  assert not stat.S_ISLNK(n.external_attr>>16)
+              z.extractall(root/"old")
+          PY
+          old=$(find "$RUNNER_TEMP/old" -type f -name discavium)
+          test -n "$old"
+          chmod +x "$old"
+          "$old" -version
+          echo "V040_OLD_RELEASE_ZIP_PASS bytes=11432809 sha256=a8ae57616f54b1fc9c8f242b16222e069e90ea36d86cf45ef5a3a9f131d60298"
+      - name: Build exact product source preflight only
+        run: |
+          set -euxo pipefail
+          (cd web && npm ci && npm run build)
+          test -f cmd/discavium/web/dist/index.html
+          test -z "$(git status --porcelain --untracked-files=all)"
+          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/new/discavium" ./cmd/discavium
+          "$RUNNER_TEMP/new/discavium" -version
+          sudo apt-get update && sudo apt-get install -y flac fuse3
+      - name: Real old binary, independent copies, new receipts and actual PCM
+        run: |
+          set -euxo pipefail
+          old=$(find "$RUNNER_TEMP/old" -type f -name discavium)
+          python3 scripts/experiment-v040-schema35-recovery.py "$old" "$RUNNER_TEMP/new/discavium" "$GITHUB_SHA" | tee "$RUNNER_TEMP/recovery.log"
+          grep -q '^V040_SCHEMA35_COMPATIBILITY_PASS ' "$RUNNER_TEMP/recovery.log"
+          grep -q '^V040_SCHEMA35_RECOVERY_PASS ' "$RUNNER_TEMP/recovery.log"
+          grep -q '^V040_SITE_REAL_MOUNT_PASS Linux files=7 ' "$RUNNER_TEMP/recovery.log"
+          grep -q '^V040_SOURCE_EXPERIMENT_ONLY' "$RUNNER_TEMP/recovery.log"
