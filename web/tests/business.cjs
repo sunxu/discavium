@@ -1720,6 +1720,15 @@ async function run() {
   const cf = cueFiles.find(v => v.relative_path.endsWith(".cue"));
   const af = cueFiles.find(v => v.relative_path.endsWith(".flac"));
   await button(panel, "审核 CUE 来源成员 #" + cm.find(v => v.original_file_id === cf.original_file_id).id).click();
+  const sourceRow=panel.getByRole("row").filter({has:cp.getByRole("button",{name:"选择 CUE 固定来源 #" + cf.location_id,exact:true})});
+  await sourceRow.getByRole("cell",{name:cf.relative_path,exact:true}).waitFor();
+  await sourceRow.getByRole("cell",{name:(cf.format || "其他")+" / "+cf.observation_state,exact:true}).waitFor();
+  await sourceRow.getByRole("cell",{name:String(cf.size),exact:true}).waitFor();
+  const sourceIDs=sourceRow.locator("details");
+  assert.equal(await sourceIDs.evaluate(el=>el.open),false);
+  await sourceRow.getByText("位置及版本",{exact:true}).click();
+  await sourceIDs.getByText(cf.location_id+" / "+cf.version_id,{exact:true}).waitFor();
+  await sourceRow.getByText("位置及版本",{exact:true}).click();
   await button(panel, "选择 CUE 固定来源 #" + cf.location_id).click();
   await button(panel, "读取 CUE 原始资料").click();
   await panel.getByRole("alert").filter({hasText:/编码存在歧义/}).waitFor();
@@ -1937,7 +1946,14 @@ async function run() {
   assert.deepEqual((await cueQueryResponse.json()).map(v => v.id),[cr.id]);
   await button(panel, "选择 CUE 目标发行版 #" + cr.id).click();
   await button(panel, "选择 CUE 目标碟 #" + cd.id).click();
-  console.log("V040_CUE_RELEASE_QUERY_BROWSER_PASS raw_prefill=true combined_query_reused=true explicit_target=true");
+  await panel.getByText("目标："+cr.title+"；碟号 "+cd.number+"。",{exact:true}).waitFor();
+  const targetIDs=panel.getByText("目标技术标识",{exact:true}).locator("..");
+  assert.equal(await targetIDs.evaluate(el=>el.open),false);
+  await panel.getByText("目标技术标识",{exact:true}).click();
+  await targetIDs.getByText("发行版 ID："+cr.id+"；碟片 ID："+cd.id+"。",{exact:true}).waitFor();
+  await panel.getByText("目标技术标识",{exact:true}).click();
+  assert.deepEqual(await api("/releases/" + cr.id + "/archive-links"),[]);
+  console.log("V040_CUE_RELEASE_QUERY_BROWSER_PASS raw_prefill=true combined_query_reused=true explicit_target=true readable_target=true technical_ids=true");
   // 档案面板允许保留本次明确编码；独立验证旧自动歧义路径时明确切回自动。
   await panel.getByLabel("CUE 编码", {exact:true}).selectOption("");
   await button(panel, "预览 CUE 采样区间").click();
