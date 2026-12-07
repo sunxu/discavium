@@ -25,7 +25,7 @@ export function readCUEPending(id: number): Reviewed | null {
 const validID = (id: number) => Number.isSafeInteger(id) && id > 0;
 const bindingEqual = (a: Binding, b: Binding) => a.member_id === b.member_id && a.location_id === b.location_id && a.version_id === b.version_id;
 const bindingsEqual = (a: Binding[] = [], b: Binding[] = []) => a.length === b.length && a.every((v,i) => bindingEqual(v,b[i]));
-const requestEqual = (a: Request, b: Request) => a.archive_id === b.archive_id && a.target_disc_id === b.target_disc_id && bindingEqual(a.cue, b.cue) && bindingEqual(a.audio, b.audio) && bindingsEqual(a.additional_audio, b.additional_audio) && a.mode === b.mode && (a.encoding ?? "") === (b.encoding ?? "") && a.show_short_htoa === b.show_short_htoa;
+const requestEqual = (a: Request, b: Request) => a.archive_id === b.archive_id && (a.target_disc_id ?? 0) === (b.target_disc_id ?? 0) && bindingEqual(a.cue, b.cue) && bindingEqual(a.audio, b.audio) && bindingsEqual(a.additional_audio, b.additional_audio) && a.mode === b.mode && (a.encoding ?? "") === (b.encoding ?? "") && a.show_short_htoa === b.show_short_htoa;
 const dir = (name: string) => name.slice(0, name.lastIndexOf("/") + 1);
 const eligible = (v: FileEntry) => v.observation_state === "observed_unverified" && validID(v.location_id) && validID(v.version_id);
 const sourceState = (s: string) => ({ exact: "精确候选", candidate: "可选择候选", ambiguous: "多个候选，需审核", name_mismatch: "名称不完全相同，不能绑定", missing: "未找到授权来源", unsupported: "格式或声明不支持", unavailable: "登记版本不可用或冲突", unsafe_or_outside_directory: "不安全或超出同目录范围" } as Record<string,string>)[s] ?? s;
@@ -55,8 +55,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   function choose(v: FileEntry, kind: "cue" | "audio") {
     if (inFlight.current || !member || member.ended_at || member.original_file_id !== v.original_file_id || !eligible(v)) return;
     const s = { path: v.relative_path, storageID: v.storage_id, binding: { member_id: member.id, location_id: v.location_id, version_id: v.version_id } };
-    if (kind === "cue") { setCUE(s); setInspection(undefined); } else addAudio(s);
-    invalidate();
+    if (kind === "cue") { setCUE(s); setInspection(undefined); invalidate(); } else addAudio(s);
   }
   function addAudio(s: Selected) {
     setAudio(old => {
