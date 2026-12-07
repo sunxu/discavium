@@ -18,7 +18,8 @@ import (
 func TestVerificationForegroundEvidence(t *testing.T) {
 	ctx := t.Context()
 	s, req, root, _, audio, cueData := cueAuthorizedFixture(t, cue.EncodingUTF8)
-	pressure := bytes.Repeat([]byte("Discavium S3a synthetic verification evidence\n"), (32<<20)/45)
+	unit := []byte("Discavium S3a synthetic verification evidence\n")
+	pressure := bytes.Repeat(unit, (32<<20)/len(unit))
 	pressurePath := filepath.Join(root, "verification-pressure.log")
 	check(t, os.WriteFile(pressurePath, pressure, 0600))
 	_, err := s.Scan(ctx, root, false)
@@ -63,7 +64,9 @@ func TestVerificationForegroundEvidence(t *testing.T) {
 		start := time.Now()
 		n, err := v.ReadAt(got, int64(offset))
 		elapsed := time.Since(start)
-		check(t, err)
+		if err != nil && err != io.EOF {
+			check(t, err)
+		}
 		if n != size || !bytes.Equal(got, want[offset:offset+size]) {
 			t.Fatal("前台虚拟字节变化", i, n)
 		}
@@ -80,11 +83,14 @@ func TestVerificationForegroundEvidence(t *testing.T) {
 	}
 	started := make(chan time.Time, 1)
 	done := make(chan finished, 1)
+	joined := make(chan struct{})
 	go func() {
+		defer close(joined)
 		started <- time.Now()
 		batch, err := s.VerifyBatch(ctx, targets)
 		done <- finished{batch, err, time.Now()}
 	}()
+	defer func() { <-joined }()
 	start := <-started
 	type observation struct {
 		start, end time.Time
