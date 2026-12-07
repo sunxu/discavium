@@ -43,6 +43,7 @@ type ReleaseQuery struct {
 	ArtistID      int64  `json:"artist_id"`
 	GroupID       int64  `json:"group_id"`
 	Ungrouped     bool   `json:"ungrouped"`
+	Holding       string `json:"holding,omitempty"`
 }
 
 func (s *Store) QueryReleases(ctx context.Context, query ReleaseQuery, after int64, limit int) ([]Release, error) {
@@ -51,6 +52,11 @@ func (s *Store) QueryReleases(ctx context.Context, query ReleaseQuery, after int
 
 func readQueryReleases(ctx context.Context, db metadataQuerier, q ReleaseQuery, after int64, limit int) ([]Release, error) {
 	if !validReleasePage(after, limit) || q.ID < 0 || q.ArtistID < 0 || q.GroupID < 0 || q.Ungrouped && q.GroupID != 0 {
+		return nil, ErrInvalidReleaseData
+	}
+	switch q.Holding {
+	case "", "held", "unassociated", "unknown", "former", "lost":
+	default:
 		return nil, ErrInvalidReleaseData
 	}
 	for _, v := range []string{q.Text, q.Title, q.Artist, q.Label, q.CatalogNumber} {
@@ -70,6 +76,13 @@ func readQueryReleases(ctx context.Context, db metadataQuerier, q ReleaseQuery, 
 		args = append(args, q.GroupID)
 	} else if q.Ungrouped {
 		query += " AND r.group_id IS NULL"
+	}
+	// 与 ReleaseCollection 使用相同的活动归属及人工持有事实；不依据在线或播放状态推断。
+	if q.Holding == "unassociated" {
+		query += " AND NOT EXISTS(SELECT 1 FROM archive_release_link ar WHERE ar.release_id=r.id AND ar.ended_at IS NULL)"
+	} else if q.Holding != "" {
+		query += " AND EXISTS(SELECT 1 FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state=?)"
+		args = append(args, q.Holding)
 	}
 	if q.CatalogNumber != "" {
 		query += " AND r.catalog_number=?"

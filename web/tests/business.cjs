@@ -379,6 +379,20 @@ async function run() {
     assert.deepEqual(await api("/releases/" + firstID), originalRelease);
     assert.deepEqual(snapshot(), before);
     console.log("V040_RELEASE_QUERY_BROWSER_PASS combined=true width_fold=true empty=true clear=true source_unchanged=true");
+    await list.getByLabel("发行收藏条件").selectOption("unassociated");
+    const collectionPositive=page.waitForResponse(v=>v.url().includes("/api/releases/query?")&&v.request().method()==="GET");
+    await button(list,"搜索").click();
+    assert.deepEqual((await (await collectionPositive).json()).map(v=>v.id),[firstID]);
+    await list.getByLabel("发行收藏条件").selectOption("held");
+    const collectionNegative=page.waitForResponse(v=>v.url().includes("/api/releases/query?")&&v.request().method()==="GET");
+    await button(list,"搜索").click();
+    assert.deepEqual(await (await collectionNegative).json(),[]);
+    await list.getByText("暂无记录",{exact:true}).waitFor();
+    await button(list,"清除搜索").click();
+    await button(list,"Fixture Reviewed").waitFor();
+    assert.deepEqual(await api("/releases/"+firstID),originalRelease);
+    assert.deepEqual(snapshot(),before);
+    console.log("V040_COLLECTION_QUERY_BROWSER_PASS registered_not_held=true unassociated=true clear=true read_only=true source_unchanged=true");
   }
   await button(page, "原始档案").click();
   await button(page, "Browser Fixture").click();
