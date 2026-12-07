@@ -32,14 +32,14 @@ type DocumentFile struct {
 }
 
 type DocumentTrack struct {
-	Number    int              `json:"number"`
-	RawNumber string           `json:"raw_number"`
-	Kind      string           `json:"kind"`
-	File      int              `json:"file"`
-	Line      int              `json:"line"`
-	Fields    []DocumentField  `json:"fields"`
-	Indexes   []DocumentIndex  `json:"indexes"`
-	Gaps      []DocumentGap    `json:"gaps"`
+	Number    int             `json:"number"`
+	RawNumber string          `json:"raw_number"`
+	Kind      string          `json:"kind"`
+	File      int             `json:"file"`
+	Line      int             `json:"line"`
+	Fields    []DocumentField `json:"fields"`
+	Indexes   []DocumentIndex `json:"indexes"`
+	Gaps      []DocumentGap   `json:"gaps"`
 }
 
 // Frames 是 CUE 的 75 Hz 声明位置，不是源文件的实际采样位置。
