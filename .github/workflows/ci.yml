@@ -58,6 +58,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          TESTED_SHA: ${{ github.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           PUSH_AFTER: ${{ github.sha }}
         shell: bash
@@ -73,8 +74,8 @@ jobs:
             workflow_dispatch) full manual-candidate ;;
             pull_request)
               [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]] || full missing-pr-sha
-              base="$(git merge-base "$PR_BASE" "$PR_HEAD")" || full missing-merge-base
-              head="$PR_HEAD"
+              base="$PR_BASE"
+              head="$TESTED_SHA"
               ;;
             push)
               base="$PUSH_BEFORE"
@@ -122,7 +123,9 @@ jobs:
           fi
       - name: 实际分类器有限回归
         if: steps.classify.outputs.full == 'true'
-        run: bash scripts/ci-scope-test.sh
+        run: |
+          bash scripts/ci-scope-test.sh
+          python3 scripts/ci-dev.py selftest
       - name: 前置 JavaScript 语法检查
         if: steps.classify.outputs.full == 'true'
         run: |
