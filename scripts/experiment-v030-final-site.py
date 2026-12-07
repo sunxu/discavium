@@ -18,6 +18,9 @@ import urllib.request
 old, new = [Path(v).resolve(strict=True) for v in sys.argv[1:3]]
 assert len(sys.argv)==4, 'usage: python3 script.py OLD_BINARY NEW_BINARY EXPECTED_REVISION'
 expected_revision=sys.argv[3]
+
+# 本机隔离服务必须直连，避免环境代理或 macOS 系统代理介入。
+local_http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 assert platform.system() in ('Darwin','Linux')
 assert shutil.which('flac'), 'flac test tool required'
 
@@ -44,7 +47,7 @@ def service(binary, data):
                 headers={"Content-Type":"application/json", "X-Discavium-Write":"1", "Origin":base},
                 method=method or ("GET" if body is None else "POST"))
             try:
-                with urllib.request.urlopen(req, timeout=60) as resp:
+                with local_http.open(req, timeout=60) as resp:
                     content = resp.read()
                     return json.loads(content) if content else None
             except urllib.error.HTTPError as exc:
