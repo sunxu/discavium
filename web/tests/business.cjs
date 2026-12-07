@@ -355,6 +355,31 @@ async function run() {
   assert.equal((await api("/releases?q=Fixture%20Reviewed"))[0].id, firstID);
   assert.equal((await api("/releases?q=NoSuchRelease")).length, 0);
   console.log("V08_BROWSER_IDENTITY_PASS artist_selection=true explicit_identity=true");
+  // F402/F403：实际 Chromium 组合查询，仅复用已创建发行与署名，不新增夹具。
+  {
+    const list = card(page, "发行版");
+    const originalRelease = await api("/releases/" + firstID);
+    await list.getByLabel("标题条件").fill("Ｆｉｘｔｕｒｅ");
+    await list.getByLabel("艺术家条件").fill("fixture artist");
+    const positive = page.waitForResponse(v => v.url().includes("/api/releases/query?") && v.request().method() === "GET");
+    await button(list, "搜索").click();
+    const response = await positive;
+    assert.equal(response.status(), 200);
+    assert.deepEqual((await response.json()).map(v => v.id), [firstID]);
+    await button(list, "Fixture Reviewed").waitFor();
+    await list.getByLabel("艺术家条件").fill("不存在的艺术家");
+    const negative = page.waitForResponse(v => v.url().includes("/api/releases/query?") && v.request().method() === "GET");
+    await button(list, "搜索").click();
+    const empty = await negative;
+    assert.equal(empty.status(), 200);
+    assert.deepEqual(await empty.json(), []);
+    await list.getByText("暂无记录", {exact:true}).waitFor();
+    await button(list, "清除搜索").click();
+    await button(list, "Fixture Reviewed").waitFor();
+    assert.deepEqual(await api("/releases/" + firstID), originalRelease);
+    assert.deepEqual(snapshot(), before);
+    console.log("V040_RELEASE_QUERY_BROWSER_PASS combined=true width_fold=true empty=true clear=true source_unchanged=true");
+  }
   await button(page, "原始档案").click();
   await button(page, "Browser Fixture").click();
   const localMemberCard = card(page, "档案成员 #" + group.id);
