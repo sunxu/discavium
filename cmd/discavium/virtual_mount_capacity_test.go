@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -36,10 +37,12 @@ func TestRealMountCapacity(t *testing.T) {
 	case "":
 		t.Skip("显式启用真实挂载容量验收")
 	case "smoke":
+	case "10000":
+		count = 10000
 	case "100000":
 		count = 100000
 	default:
-		t.Fatal("容量验收只允许 smoke 或 100000")
+		t.Fatal("容量验收只允许 smoke、10000 或 100000")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Minute)
 	defer cancel()
@@ -51,8 +54,27 @@ func TestRealMountCapacity(t *testing.T) {
 	}
 
 	// 不使用 t.TempDir 自动递归清理仍可能挂载的路径。只有确认正常卸载后才删除。
-	temp, err := os.MkdirTemp("", "discavium-c3-")
-	must(err)
+	workspace := os.Getenv("DISCAVIUM_HTTP_CAPACITY_WORKSPACE")
+	fixtureMode := os.Getenv("DISCAVIUM_FIXTURE_MODE")
+	retain := workspace != ""
+	if retain && fixtureMode != "seed" && fixtureMode != "warm" && fixtureMode != "cold" {
+		t.Fatal("必须明确指定隔离镜像模式")
+	}
+	var temp string
+	var err error
+	if retain {
+		temp = workspace
+		if fixtureMode == "seed" {
+			entries, err := os.ReadDir(temp)
+			must(err)
+			if len(entries) != 0 {
+				t.Fatal("新建镜像目录必须为空")
+			}
+		}
+	} else {
+		temp, err = os.MkdirTemp("", "discavium-c3-")
+		must(err)
+	}
 	temp, err = filepath.EvalSymlinks(temp)
 	must(err)
 	t.Logf("C3_ISOLATED_ROOT %s", temp)
@@ -82,14 +104,19 @@ func TestRealMountCapacity(t *testing.T) {
 				return
 			}
 		}
+		if retain {
+			return
+		}
 		if err := os.RemoveAll(temp); err != nil {
 			t.Error(err)
 		}
 	}()
-	must(os.Mkdir(root, 0700))
-	must(os.Mkdir(data, 0700))
+	if !retain || fixtureMode == "seed" {
+		must(os.Mkdir(root, 0700))
+		must(os.Mkdir(data, 0700))
+	}
 	if runtime.GOOS != "windows" {
-		must(os.Mkdir(point, 0700))
+		must(os.MkdirAll(point, 0700))
 	}
 
 	// 与 D03 同一独立 FLAC 工具和 PCM 验证方式；普通独立文件，不使用硬链接。
@@ -101,10 +128,18 @@ func TestRealMountCapacity(t *testing.T) {
 		binary.LittleEndian.PutUint16(pcm[i*4+2:], uint16(i*31))
 	}
 	rawPath, encoded := filepath.Join(temp, "fixture.raw"), filepath.Join(temp, "fixture.flac")
-	must(os.WriteFile(rawPath, pcm, 0600))
-	cmd := exec.CommandContext(ctx, decoder, "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=2", "--bps=16", "--sample-rate=44100", "--no-padding", "--no-seektable", "-T", "TITLE=original", "-o", encoded, rawPath)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("独立编码失败: %v %s", err, out)
+	if !retain || fixtureMode == "seed" {
+		must(os.WriteFile(rawPath, pcm, 0600))
+		cmd := exec.CommandContext(ctx, decoder, "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=2", "--bps=16", "--sample-rate=44100", "--no-padding", "--no-seektable", "-T", "TITLE=original", "-o", encoded, rawPath)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("独立编码失败: %v %s", err, out)
+		}
+	} else {
+		raw, err := os.ReadFile(rawPath)
+		must(err)
+		if !bytes.Equal(raw, pcm) {
+			t.Fatal("复用夹具PCM不符")
+		}
 	}
 	original, err := os.ReadFile(encoded)
 	must(err)
@@ -114,7 +149,38 @@ func TestRealMountCapacity(t *testing.T) {
 	setup := time.Now()
 	store, err = archive.Open(ctx, data)
 	must(err)
-	ids, sources := capacityMountFixture(t, ctx, store, root, original, count)
+	var ids []int64
+	var sources map[int64]bool
+	if retain && fixtureMode != "seed" {
+		raw, err := os.ReadFile(filepath.Join(temp, "release_ids.json"))
+		must(err)
+		must(json.Unmarshal(raw, &ids))
+		sources = make(map[int64]bool, count)
+		for after := int64(0); ; {
+			page, err := store.List(ctx, after, 500)
+			must(err)
+			for _, f := range page {
+				sources[f.ID] = true
+			}
+			if len(page) < 500 {
+				break
+			}
+			after = page[len(page)-1].ID
+		}
+		if len(ids) != count || len(sources) != count {
+			t.Fatal("复用范围不符")
+		}
+		t.Logf("CAPACITY_FIXTURE_ORDINARY_RESTORED tracks=%d no_registration=true", count)
+	} else {
+		ids, sources = capacityMountFixture(t, ctx, store, root, original, count)
+		if retain {
+			raw, err := json.Marshal(ids)
+			must(err)
+			must(os.WriteFile(filepath.Join(temp, "release_ids.json"), raw, 0600))
+			t.Logf("CAPACITY_FIXTURE_ORDINARY_SEED_PASS tracks=%d releases=%d", count, len(ids))
+			return
+		}
+	}
 	manager = virtualmount.NewManager(store)
 	t.Logf("C3_FIXTURE tracks=%d releases=%d independent_files=%d source_bytes=%d setup_ms=%d", count, len(ids), len(sources), int64(count)*int64(len(original)), time.Since(setup).Milliseconds())
 
@@ -172,6 +238,59 @@ func TestRealMountCapacity(t *testing.T) {
 	// 同一进程的资源采样含测试夹具与 HTTP 客户端，不冒充服务独立峰值 RSS。
 	sampler := startCapacityMemorySampler()
 	defer sampler.stop()
+	// 真实选择范围从零开始显式准备，逐步报告全部冷准备成本。
+	prepareStarted := time.Now()
+	type progress struct {
+		Releases         int `json:"releases"`
+		Tracks           int `json:"tracks"`
+		CurrentReleases  int `json:"current_releases"`
+		CurrentTracks    int `json:"current_tracks"`
+		PreparedThisStep int `json:"prepared_this_step"`
+	}
+	var p progress
+	selection := map[string]any{"release_ids": selected}
+	request("POST", mountAPI+"/preparation", selection, 200, &p)
+	expectedCurrent := 0
+	if retain && fixtureMode == "warm" {
+		expectedCurrent = count
+	}
+	if p.CurrentReleases != expectedCurrent || p.Tracks != count || p.Releases != count {
+		t.Fatal("冷准备初始状态错误", p)
+	}
+	steps := 0
+	for p.CurrentReleases < p.Releases {
+		previous := p.CurrentReleases
+		step := time.Now()
+		request("POST", mountAPI+"/prepare", selection, 200, &p)
+		elapsed := time.Since(step)
+		if elapsed >= mountWorkTimeout || p.CurrentReleases <= previous || p.CurrentReleases-previous != p.PreparedThisStep {
+			t.Fatal("准备步骤进度或预算错误", p, elapsed)
+		}
+		steps++
+		if v := getStatus(); v.State != "idle" || v.FileCount != 0 || v.Published != "" {
+			t.Fatal("准备阶段错误发布", v)
+		}
+		t.Logf("PROJECTION_HTTP_PREPARE_STEP tracks=%d step=%d current=%d step_ms=%d", count, steps, p.CurrentReleases, elapsed.Milliseconds())
+	}
+	if p.CurrentTracks != count {
+		t.Fatal("准备曲目进度错误", p)
+	}
+	t.Logf("PROJECTION_HTTP_PREPARATION_TOTAL_PASS tracks=%d steps=%d prepare_ms=%d no_publication=true", count, steps, time.Since(prepareStarted).Milliseconds())
+	var guardDB *sql.DB
+	if retain && fixtureMode == "warm" {
+		if steps != 0 {
+			t.Fatal("暖夹具重复准备", steps)
+		}
+		guardDB, err = sql.Open("sqlite", filepath.Join(data, "discavium.db"))
+		must(err)
+		defer guardDB.Close()
+		for _, table := range []string{"virtual_projection_manifest", "virtual_projection_record"} {
+			for _, op := range []string{"INSERT", "UPDATE", "DELETE"} {
+				_, err := guardDB.ExecContext(ctx, fmt.Sprintf("CREATE TRIGGER fixture_guard_%s_%s BEFORE %s ON %s BEGIN SELECT RAISE(ABORT,'warm fixture must not rebuild'); END", table, op, op, table))
+				must(err)
+			}
+		}
+	}
 	t.Log("C3_PHASE mount")
 	start := time.Now()
 	var published virtualmount.Status
@@ -181,6 +300,35 @@ func TestRealMountCapacity(t *testing.T) {
 		t.Fatal("挂载摘要不完整", published)
 	}
 	t.Logf("C3_MOUNT tracks=%d mount_ms=%d", count, mountMS)
+
+	// 分开记录首次准备和持久投影暖挂载。正常卸载后不删除数据库，
+	// 新一次 HTTP 挂载须产生完全相同的快照 ID。
+	var databaseBytes, walBytes int64
+	for _, item := range []struct {
+		name string
+		size *int64
+	}{{"discavium.db", &databaseBytes}, {"discavium.db-wal", &walBytes}} {
+		info, err := os.Stat(filepath.Join(data, item.name))
+		if err == nil {
+			*item.size = info.Size()
+		} else if !os.IsNotExist(err) || item.name == "discavium.db" {
+			must(err)
+		}
+	}
+	t.Logf("PROJECTION_HTTP_PREPARED_MOUNT_PASS tracks=%d mount_ms=%d database_bytes=%d wal_bytes=%d", count, mountMS, databaseBytes, walBytes)
+	request("POST", mountAPI+"/unmount", struct{}{}, 200, nil)
+	if v := getStatus(); v.State != "idle" || v.Active != 0 || v.Published != "" {
+		t.Fatal("暖挂载前未正常卸载", v)
+	}
+	start = time.Now()
+	var warm virtualmount.Status
+	request("POST", mountAPI+"/mount", map[string]any{"release_ids": selected, "path": point}, 200, &warm)
+	warmMS := time.Since(start).Milliseconds()
+	if warm.State != "mounted" || warm.Published != published.Published || warm.FileCount != count || warm.IssueCount != 0 || warm.Pending {
+		t.Fatal("暖挂载与首次不一致", warm)
+	}
+	t.Logf("PROJECTION_HTTP_WARM_PASS tracks=%d mount_ms=%d same_id=true normal_unmount=true", count, warmMS)
+	published = warm
 	start = time.Now()
 	var unchanged virtualmount.Status
 	request("POST", mountAPI+"/refresh", struct{}{}, 200, &unchanged)
@@ -323,6 +471,15 @@ func TestRealMountCapacity(t *testing.T) {
 	}
 	sampleMS := time.Since(start).Milliseconds()
 
+	if guardDB != nil {
+		for _, table := range []string{"virtual_projection_manifest", "virtual_projection_record"} {
+			for _, op := range []string{"INSERT", "UPDATE", "DELETE"} {
+				_, err := guardDB.ExecContext(ctx, fmt.Sprintf("DROP TRIGGER fixture_guard_%s_%s", table, op))
+				must(err)
+			}
+		}
+		t.Logf("CAPACITY_FIXTURE_WARM_REUSE_PASS tracks=%d steps=0 no_projection_writes=true exact_id=true actual_fuse=true", count)
+	}
 	first := list[0]
 	oldPath := filepath.Join(point, filepath.FromSlash(first.Path))
 	oldBytes := read(first, false)
