@@ -36,6 +36,8 @@ jobs:
           cache-dependency-path: |
             go.mod
             go.sum
+      - name: 实际 Go 漏测与失败反例
+        run: python3 scripts/ci-dev.py fixture
       - name: 环境及源码检查
         run: |
           set -euxo pipefail
@@ -78,7 +80,7 @@ jobs:
             test ! -f cmd/discavium/web/dist/index.html
           fi
           go test -mod=readonly -count=1 -json "${packages[@]}" | tee "$RUNNER_TEMP/dev-go.json"
-          python3 scripts/ci-dev.py verify "$RUNNER_TEMP/dev-go.json" "${packages[@]}"
+          python3 scripts/ci-dev.py verify "$RUNNER_TEMP/dev-go.json" "$RUNNER_TEMP/ci-dev-expected.json" "${packages[@]}"
           go vet -mod=readonly "${packages[@]}"
           test -z "$(git status --porcelain --untracked-files=all)"
           go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium-dev" ./cmd/discavium
