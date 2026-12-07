@@ -4,6 +4,7 @@ import type { Disc, FileEntry, Member, Release, Track } from "./api";
 import { Field, Paged, Status, Table } from "./common";
 import { Button, Card, Input } from "./ui";
 import { MusicBrainzQuery } from "./musicbrainz-query";
+import { NamedPicker } from "./named-picker";
 
 type Binding = { member_id: number; location_id: number; version_id: number };
 type Selected = { binding: Binding; path: string; storageID: number };
@@ -21,10 +22,13 @@ type CUEInitialSelection = { track_number: number; field: string; lines: number[
 type CUEInitialField = CUEInitialSelection & { value: string };
 const initialKey = (v: CUEInitialSelection) => v.track_number + ":" + v.field;
 const initialLabel = (v: CUEInitialSelection) => v.track_number ? "曲目 " + v.track_number + " 标题" : v.field === "release_date" ? "发行日期" : "发行标题";
-type RegistrationProposal = { preview: Preview; document: Inspection["document"]; draft_release?: Release; draft_disc?: Disc; tracks: RegistrationTrack[]; initial_fields: CUEInitialField[] };
-type RegistrationInput = { new_release?: Release; new_disc?: Disc; additions: Track[]; adopted_fields?: CUEInitialSelection[] };
+type CUEPerformerCandidate = { track_number: number; value: string; lines: number[] };
+type CUEPerformerSelection = CUEPerformerCandidate & { artist_id: number };
+const performerLabel = (v: CUEPerformerCandidate) => v.track_number ? "曲目 " + v.track_number + " 署名" : "发行署名";
+type RegistrationProposal = { preview: Preview; document: Inspection["document"]; draft_release?: Release; draft_disc?: Disc; tracks: RegistrationTrack[]; initial_fields: CUEInitialField[]; initial_credits: CUEPerformerCandidate[] };
+type RegistrationInput = { new_release?: Release; new_disc?: Disc; additions: Track[]; adopted_fields?: CUEInitialSelection[]; adopted_credits?: CUEPerformerSelection[] };
 type Reviewed = { request_key: string; preview: Request; token: string; coverage: string; mappings: Mapping[]; registration?: RegistrationInput };
-type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; registration?: { created_release: boolean; target: Target; added_track_ids: number[]; document: Inspection["document"]; initial_adoptions?: (CUEInitialField & {target_id: number})[] }; mappings: (Mapping & { track_asset_link_id: number; additional_track_asset_link_ids?: number[] })[]; coverage: string; confirmed_at: string };
+type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; registration?: { created_release: boolean; target: Target; added_track_ids: number[]; document: Inspection["document"]; initial_adoptions?: (CUEInitialField & {target_id: number})[]; initial_credits?: (CUEPerformerSelection & {target_id: number})[] }; mappings: (Mapping & { track_asset_link_id: number; additional_track_asset_link_ids?: number[] })[]; coverage: string; confirmed_at: string };
 const encodings = ["UTF-8", "UTF-16LE", "UTF-16BE", "UTF-32LE", "UTF-32BE", "GB18030", "GBK", "Big5", "Shift_JIS", "EUC-JP", "EUC-KR", "Windows-1251", "Windows-1252"];
 const key = (id: number) => "discavium:cue-confirm:" + id;
 export function readCUEPending(id: number): Reviewed | null {
@@ -61,6 +65,12 @@ function receiptMatches(value: Receipt, payload: Reviewed) {
       const id = q.track_number ? target.tracks.find(t => t.track.number === q.track_number)?.track.id : target.release.id;
       const sourceValue = q.track_number ? draft?.title : q.field === "release_date" ? reg.new_release?.release_date : reg.new_release?.title;
       return initialKey(v) !== initialKey(q) || v.lines.length !== q.lines.length || v.lines.some((line,j) => line !== q.lines[j]) || v.target_id !== id || v.value !== sourceValue;
+    })) return false;
+    const actualCredits = result.initial_credits ?? [], chosenCredits = reg.adopted_credits ?? [];
+    if (actualCredits.length !== chosenCredits.length || actualCredits.some((v,i) => {
+      const q = chosenCredits[i];
+      const id = q.track_number ? target.tracks.find(t => t.track.number === q.track_number)?.track.id : target.release.id;
+      return v.track_number !== q.track_number || v.artist_id !== q.artist_id || v.value !== q.value || v.target_id !== id || v.lines.length !== q.lines.length || v.lines.some((line,j) => line !== q.lines[j]);
     })) return false;
   }
   return value.mappings.length === expected.length && value.mappings.every((v,i) => v.number === expected[i].number && v.track_id === expected[i].track_id && validID(v.track_asset_link_id) && (v.additional_track_asset_link_ids ?? []).every(validID));
@@ -104,6 +114,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   const [draftTitle, setDraftTitle] = useState("");
   const [draftDate, setDraftDate] = useState("");
   const [initialSelected, setInitialSelected] = useState<Record<string, boolean>>({});
+  const [performerArtists, setPerformerArtists] = useState<Record<number, string>>({});
   const [draftDiscNumber, setDraftDiscNumber] = useState("");
   const [additions, setAdditions] = useState<Record<number, boolean>>({});
   const [draftTrackTitles, setDraftTrackTitles] = useState<Record<number, string>>({});
@@ -115,7 +126,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
-  function invalidate() { setPreview(undefined); setProposal(undefined); setAdditions({}); setDraftTitle(""); setDraftDate(""); setInitialSelected({}); setDraftDiscNumber(""); setDraftTrackTitles({}); setMappings({}); setCoverage(""); setAck(false); setError(""); }
+  function invalidate() { setPreview(undefined); setProposal(undefined); setAdditions({}); setDraftTitle(""); setDraftDate(""); setInitialSelected({}); setPerformerArtists({}); setDraftDiscNumber(""); setDraftTrackTitles({}); setMappings({}); setCoverage(""); setAck(false); setError(""); }
   function choose(v: FileEntry, kind: "cue" | "audio") {
     if (inFlight.current || !member || member.ended_at || member.original_file_id !== v.original_file_id || !eligible(v)) return;
     const s = { path: v.relative_path, storageID: v.storage_id, binding: { member_id: member.id, location_id: v.location_id, version_id: v.version_id } };
@@ -208,6 +219,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   const newDraft = !!proposal && !preview?.target;
   const numberOK = !draftDiscNumber || (/^[1-9][0-9]*$/.test(draftDiscNumber) && Number.isSafeInteger(Number(draftDiscNumber)));
   const selectedInitial = (proposal?.initial_fields ?? []).filter(v => initialSelected[initialKey(v)] && (!v.track_number ? newDraft : !!additions[v.track_number]));
+  const selectedPerformers = (proposal?.initial_credits ?? []).filter(v => validID(Number(performerArtists[v.track_number])) && (!v.track_number ? newDraft : !!additions[v.track_number])).map(v => ({...v,artist_id:Number(performerArtists[v.track_number])}));
   function chooseInitial(v: CUEInitialField, checked: boolean) {
     setInitialSelected(old => ({...old,[initialKey(v)]:checked}));
     if (checked) {
@@ -221,7 +233,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   const canRegister = !!proposal && !!preview && chosenDrafts.length > 0 && (!newDraft || (!release && !!draftTitle.trim() && dateOK && numberOK));
   function confirmRegistration() {
     if (!canRegister || !preview || !proposal || !ack || !coverage || inFlight.current || pending || new Set(selected.map(v => v.track_id)).size !== selected.length) return;
-    const registration: RegistrationInput = {additions:chosenDrafts, ...(selectedInitial.length ? {adopted_fields:selectedInitial.map(({track_number,field,lines}) => ({track_number,field,lines}))} : {})};
+    const registration: RegistrationInput = {additions:chosenDrafts, ...(selectedInitial.length ? {adopted_fields:selectedInitial.map(({track_number,field,lines}) => ({track_number,field,lines}))} : {}), ...(selectedPerformers.length ? {adopted_credits:selectedPerformers} : {})};
     if (newDraft) {
       if (!proposal.draft_release || !proposal.draft_disc) return;
       registration.new_release = {...proposal.draft_release,title:initialSelected["0:title"] ? draftTitle : draftTitle.trim(),release_date:draftDate.trim() || null,catalog_number:null};
@@ -295,8 +307,9 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
             <Field label="CUE 新碟编号（可空）"><Input value={draftDiscNumber} disabled={busy} onChange={e => {setDraftDiscNumber(e.target.value);setAck(false);}}/></Field>
           </div>}
           <details><summary>建档原始资料</summary><Table headers={["原始字段","值"]} rows={proposal.document.fields.map(v => [v.key,v.value])}/></details>
-          <Table headers={["轨号","候选状态","新增选择","审核后标题"]} rows={proposal.tracks.map(v => [v.number,registrationState(v.state),v.draft && (v.state === "new" || v.state === "missing") ? <label><input type="checkbox" aria-label={"CUE 新增轨 " + v.number} checked={!!additions[v.number]} disabled={busy} onChange={e => {setAdditions(old => ({...old,[v.number]:e.target.checked}));if (!e.target.checked) setInitialSelected(old => ({...old,[v.number + ":title"]:false}));setAck(false);}}/> 新增并关联</label> : "—",v.draft ? <Input aria-label={"CUE 新增轨 " + v.number + " 标题"} value={draftTrackTitles[v.number] ?? ""} disabled={busy} onChange={e => {setDraftTrackTitles(old => ({...old,[v.number]:e.target.value}));setInitialSelected(old => ({...old,[v.number + ":title"]:false}));setAck(false);}}/> : v.existing.map(x => x.track.title ?? "未知").join(" / ")])}/>
+          <Table headers={["轨号","候选状态","新增选择","审核后标题"]} rows={proposal.tracks.map(v => [v.number,registrationState(v.state),v.draft && (v.state === "new" || v.state === "missing") ? <label><input type="checkbox" aria-label={"CUE 新增轨 " + v.number} checked={!!additions[v.number]} disabled={busy} onChange={e => {setAdditions(old => ({...old,[v.number]:e.target.checked}));if (!e.target.checked) {setInitialSelected(old => ({...old,[v.number + ":title"]:false}));setPerformerArtists(old => ({...old,[v.number]:""}));}setAck(false);}}/> 新增并关联</label> : "—",v.draft ? <Input aria-label={"CUE 新增轨 " + v.number + " 标题"} value={draftTrackTitles[v.number] ?? ""} disabled={busy} onChange={e => {setDraftTrackTitles(old => ({...old,[v.number]:e.target.value}));setInitialSelected(old => ({...old,[v.number + ":title"]:false}));setAck(false);}}/> : v.existing.map(x => x.track.title ?? "未知").join(" / ")])}/>
           {(proposal.initial_fields ?? []).length > 0 && <div className="space-y-2"><p className="text-sm">明确采用原始字段（默认不选；人工修改会解除采用标记）。</p><Table headers={["字段","原始值","原始行","采用"]} rows={proposal.initial_fields.map(v => [initialLabel(v),v.value,v.lines.join("、"),<label><input type="checkbox" aria-label={"采用 CUE " + initialLabel(v)} checked={!!initialSelected[initialKey(v)]} disabled={busy || (v.track_number > 0 && !additions[v.track_number])} onChange={e => chooseInitial(v,e.target.checked)}/> 采用</label>])}/></div>}
+          {(proposal.initial_credits ?? []).length > 0 && <div className="space-y-2"><p className="text-sm">CUE 原始 PERFORMER 仅证明署名文字。请选择实际艺术家身份；未选不采用，不按同名自动关联。此处复用已有艺术家。</p>{proposal.initial_credits.filter(v => !v.track_number ? newDraft : !!additions[v.track_number]).map(v => <div key={v.track_number} className="rounded-md border p-2 space-y-1"><p>{performerLabel(v)}：{v.value}（原始行 {v.lines.join("、")}）</p><NamedPicker path="/artists" kind="艺术家" label={"CUE " + performerLabel(v) + " Artist ID"} value={performerArtists[v.track_number] ?? ""} disabled={busy} clearable onChange={id => {setPerformerArtists(old => ({...old,[v.track_number]:id}));setAck(false);}}/></div>)}</div>}
           <p role="status">拟新增并关联 {chosenDrafts.length} 首；已有曲目映射仍需在下表明确选择。</p>
         </div>}
         <details><summary className="cursor-pointer text-sm">采样技术证据</summary><p className="text-sm break-all">CUE SHA-256：{preview.cue_sha256}</p><Table headers={["音频来源","帧证据 SHA-256"]} rows={[[preview.audio_path,preview.frame_evidence_sha256],...(preview.additional_evidence ?? []).map(v => [v.path,v.frame_evidence_sha256])]}/></details>
