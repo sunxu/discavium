@@ -1671,6 +1671,13 @@ async function run() {
   await panel.getByLabel("CUE 编码", {exact:true}).selectOption("Windows-1252");
   await button(panel, "读取 CUE 原始资料").click();
   await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
+  await panel.getByRole("status").filter({hasText:/已选 0 个 FLAC 来源。 CUE 声明 1 个 FILE；已绑定候选 0；待绑定 1；无可用精确候选 0；歧义引用 0/}).waitFor();
+  await panel.getByText(/CUE 的 WAVE 声明可指向 FLAC，并不表示支持 WAV/).waitFor();
+  const identifiers=panel.locator("summary").filter({hasText:/^固定来源技术标识$/}).locator("..");
+  assert.equal(await identifiers.evaluate(el=>el.open),false);
+  await panel.getByText("固定来源技术标识",{exact:true}).click();
+  await identifiers.getByRole("cell",{name:[cm.find(v=>v.original_file_id===cf.original_file_id).id,cf.location_id,cf.version_id].join(" / "),exact:true}).waitFor();
+  await panel.getByText("固定来源技术标识",{exact:true}).click();
   await panel.getByRole("cell", {name:"é",exact:true}).waitFor();
   await button(panel,"使用 CUE 原始资料作为查询条件").click();
   assert.equal(await panel.getByLabel("CUE 发行标题条件").inputValue(),"é");
@@ -1710,6 +1717,8 @@ async function run() {
   console.log("V040_CUE_MB_CONTEXT_BROWSER_PASS explicit_opt_in=true explicit_send=true bounded_fields=true read_only=true no_import=true no_binding=true local_unchanged=true");
   assert.equal(await button(panel, "预览 CUE 采样区间").isEnabled(), false);
   await button(panel, "选择候选来源 #" + af.location_id).click();
+  await panel.getByRole("status").filter({hasText:/已选 1 个 FLAC 来源。 CUE 声明 1 个 FILE；已绑定候选 1；待绑定 0；无可用精确候选 0/}).waitFor();
+  console.log("V040_CUE_EVIDENCE_PRESENTATION_BROWSER_PASS actual_counts=true unknown_distinct=true technical_collapsed=true wave_flac=true explicit_selection=true");
   await button(panel, "预览 CUE 采样区间").click();
   await panel.getByText("尚未选择发行碟；仅展示实际采样证据，不允许确认业务关系。",{exact:true}).waitFor();
   assert.equal(await button(panel,"确认所选 CUE 分轨").isEnabled(),false);
@@ -1892,10 +1901,12 @@ async function run() {
       await button(mp,"审核 CUE 来源成员 #" + member.id).click();
       await button(mp,"选择 CUE 固定来源 #" + file.location_id).click();
     }
-    await mp.getByText("已选 2 个 FLAC 来源（技术上限 99）。",{exact:true}).waitFor();
+    await mp.getByRole("status").filter({hasText:/已选 2 个 FLAC 来源。 FILE 引用及匹配数量：未知/}).waitFor();
     const bFile = mf.find(v => v.relative_path === "B.flac");
     await button(mp,"移除 FLAC 来源 #" + bFile.location_id).click();
-    await mp.getByText("已选 1 个 FLAC 来源（技术上限 99）。",{exact:true}).waitFor();
+    await mp.getByRole("status").filter({hasText:/已选 1 个 FLAC 来源。 FILE 引用及匹配数量：未知/}).waitFor();
+    await button(mp,"读取 CUE 原始资料").click();
+    await mp.getByRole("status").filter({hasText:/CUE 声明 2 个 FILE；已绑定候选 1；待绑定 1；无可用精确候选 0/}).waitFor();
     await button(mp,"审核 CUE 来源成员 #" + mm.find(v => v.original_file_id === bFile.original_file_id).id).click();
     await button(mp,"选择 CUE 固定来源 #" + bFile.location_id).click();
     await button(mp,"选择 CUE 目标发行版 #" + mr.id).click();
