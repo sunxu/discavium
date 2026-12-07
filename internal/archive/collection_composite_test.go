@@ -1,0 +1,164 @@
+package archive
+
+import (
+	"bytes"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/sunxu/discavium/internal/cue"
+)
+
+func TestCompositeCollectionCoverage(t *testing.T) {
+	t.Run("member_revoked", func(t *testing.T) { testCompositeCollectionCoverage(t, true) })
+	t.Run("verified_content_conflict", func(t *testing.T) { testCompositeCollectionCoverage(t, false) })
+}
+
+func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
+	t.Helper()
+	ctx := t.Context()
+	root := t.TempDir()
+	a, err := hex.DecodeString("664c614380000022024c024c0000000000000ac442f0000006e400000000000000000000000000000000000000fff8701000024b1100000100ffffd197fff8701001024b7a00000200fffe6036fff8701002024bc700000300fffde2d3")
+	check(t, err)
+	b := append(bytes.Clone(a[:42]), []byte{0x81, 0, 0, 1, 0}...)
+	b[4] = 0
+	b = append(b, a[42:]...)
+	raw := []byte("FILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nFILE \"B.flac\" WAVE\nTRACK 02 AUDIO\nINDEX 00 00:00:00\nINDEX 01 00:00:01\n")
+	original := map[string][]byte{"A.flac": a, "B.flac": b, "album.cue": raw}
+	for name, content := range original {
+		check(t, os.WriteFile(filepath.Join(root, name), content, 0600))
+	}
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	_, err = s.Scan(ctx, root, false)
+	check(t, err)
+	files, err := s.List(ctx, 0, 100)
+	check(t, err)
+	g, err := s.CreateGroup(ctx, "复合档案")
+	check(t, err)
+	for _, f := range files {
+		check(t, s.AddMember(ctx, g.ID, f.OriginalFileID))
+	}
+	members, err := s.Members(ctx, g.ID, 0, 100)
+	check(t, err)
+	bind := map[string]CUEBinding{}
+	for _, f := range files {
+		for _, m := range members {
+			if m.OriginalFileID == f.OriginalFileID {
+				bind[f.Path] = CUEBinding{m.ID, f.ID, f.VersionID}
+			}
+		}
+	}
+	r, err := s.CreateRelease(ctx, Release{Title: "复合收藏"})
+	check(t, err)
+	d, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID})
+	check(t, err)
+	n := int64(1)
+	track, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &n})
+	check(t, err)
+	req := CUEPreviewRequest{ArchiveID: g.ID, TargetDiscID: d.ID, CUE: bind["album.cue"], Audio: bind["A.flac"], AdditionalAudio: []CUEBinding{bind["B.flac"]}, Mode: cue.AppendGap}
+	p, err := s.PreviewCUE(ctx, req)
+	check(t, err)
+	receipt, err := s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: "collection-composite-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, track.ID}}})
+	check(t, err)
+	if len(receipt.Mappings) != 1 || len(receipt.Mappings[0].AdditionalLinkIDs) != 1 {
+		t.Fatal(receipt)
+	}
+	zero := int64(0)
+	_, err = s.SetArchiveCollection(ctx, g.ID, CollectionUpdate{SourceKind: "rip", CollectionState: "held", ExpectedRevision: &zero})
+	check(t, err)
+	assertCoverage := func(covered, held int64) {
+		t.Helper()
+		epoch := readProjectionTestEpoch(t, s.db, r.ID)
+		got, e := s.ReleaseCollection(ctx, r.ID)
+		check(t, e)
+		if got.CoveredKnownTracks != covered || got.HeldArchives != held || got.KnownTracks != 1 || got.VerifiedCompleteRips != nil {
+			t.Fatal("覆盖或收藏口径错误", got)
+		}
+		if epoch != readProjectionTestEpoch(t, s.db, r.ID) {
+			t.Fatal("只读统计改变代际")
+		}
+	}
+	assertCoverage(1, 1)
+	epoch := readProjectionTestEpoch(t, s.db, r.ID)
+	singleErr := s.EndTrackAsset(ctx, receipt.Mappings[0].AdditionalLinkIDs[0])
+	if !errors.Is(singleErr, ErrReleaseConflict) || epoch != readProjectionTestEpoch(t, s.db, r.ID) {
+		t.Fatal("单个复合成员解除保护", singleErr)
+	}
+	if revoke {
+		check(t, s.EndMember(ctx, g.ID, bind["B.flac"].MemberID))
+	} else {
+		binding := bind["B.flac"]
+		baseline, e := s.VerifyFile(ctx, binding.LocationID)
+		check(t, e)
+		if baseline.Outcome != "baseline" {
+			t.Fatal(baseline)
+		}
+		epoch = readProjectionTestEpoch(t, s.db, r.ID)
+		path := filepath.Join(root, "B.flac")
+		st, e := os.Stat(path)
+		check(t, e)
+		changed := bytes.Clone(b)
+		changed[len(changed)-1] ^= 1
+		// 仅在合成测试夹具模拟外部同 stat 改写。
+		check(t, os.WriteFile(path, changed, 0600))
+		check(t, os.Chtimes(path, st.ModTime(), st.ModTime()))
+		conflict, e := s.VerifyFile(ctx, binding.LocationID)
+		if !errors.Is(e, ErrContentConflict) || conflict.Outcome != "conflict" {
+			t.Fatal("未得到真实冲突", conflict, e)
+		}
+		check(t, os.WriteFile(path, b, 0600))
+		check(t, os.Chtimes(path, st.ModTime(), st.ModTime()))
+	}
+	assertCoverage(0, 1)
+	if epoch == readProjectionTestEpoch(t, s.db, r.ID) {
+		t.Fatal("来源失效未改变代际")
+	}
+
+	// 另一独立档案的完整有效关系仍可覆盖同一曲目。
+	otherRoot := t.TempDir()
+	otherRaw := tagFixture(t, []string{"TITLE=独立来源"})
+	otherPath := filepath.Join(otherRoot, "alternate.flac")
+	check(t, os.WriteFile(otherPath, otherRaw, 0600))
+	_, err = s.Scan(ctx, otherRoot, false)
+	check(t, err)
+	files, err = s.List(ctx, 0, 100)
+	check(t, err)
+	var originalID, versionID int64
+	for _, f := range files {
+		if f.Path == "alternate.flac" {
+			originalID, versionID = f.OriginalFileID, f.VersionID
+		}
+	}
+	if originalID == 0 || versionID == 0 {
+		t.Fatal("独立来源未扫描")
+	}
+	other, err := s.CreateGroup(ctx, "独立档案")
+	check(t, err)
+	check(t, s.AddMember(ctx, other.ID, originalID))
+	otherMembers, err := s.Members(ctx, other.ID, 0, 10)
+	check(t, err)
+	link, err := s.ConfirmArchiveRelease(ctx, other.ID, r.ID, "partial")
+	check(t, err)
+	_, err = s.ConfirmTrackAsset(ctx, track.ID, link, otherMembers[0].ID, versionID)
+	check(t, err)
+	_, err = s.SetArchiveCollection(ctx, other.ID, CollectionUpdate{SourceKind: "digital", CollectionState: "held", ExpectedRevision: &zero})
+	check(t, err)
+	assertCoverage(1, 2)
+	for name, want := range original {
+		got, e := os.ReadFile(filepath.Join(root, name))
+		check(t, e)
+		if !bytes.Equal(want, got) {
+			t.Fatal("原件改变", name)
+		}
+	}
+	got, err := os.ReadFile(otherPath)
+	check(t, err)
+	if !bytes.Equal(otherRaw, got) {
+		t.Fatal("独立原件改变")
+	}
+	t.Log("V040_COMPOSITE_COLLECTION_PASS complete=true partial_invalid=true alternate=true held_preserved=true query_neutral=true source_unchanged=true")
+}
