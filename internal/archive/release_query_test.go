@@ -82,4 +82,7 @@ func TestCIDevFixtureQuery(t *testing.T) {
 	if len(rows) != 0 {
 		t.Fatal("空库查询出现记录", rows)
 	}
+	if _, err := s.QueryReleases(ctx, ReleaseQuery{GroupID: 1, Ungrouped: true}, 0, 10); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("矛盾条件未拒绝", err)
+	}
 }
