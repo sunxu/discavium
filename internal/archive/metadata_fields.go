@@ -16,16 +16,16 @@ type MetadataFields struct {
 }
 
 type MetadataChange struct {
-	ID                    int64                     `json:"id"`
-	Field                 string                    `json:"field"`
-	Previous              json.RawMessage           `json:"previous"`
-	Value                 json.RawMessage           `json:"value"`
-	ChangedAt             string                    `json:"changed_at"`
-	Source                *MetadataAdoptionSource   `json:"source"`
-	RestoredFromID        *int64                    `json:"restored_from_id"`
-	RestoreSide           *string                   `json:"restore_side"`
+	ID                 int64                     `json:"id"`
+	Field              string                    `json:"field"`
+	Previous           json.RawMessage           `json:"previous"`
+	Value              json.RawMessage           `json:"value"`
+	ChangedAt          string                    `json:"changed_at"`
+	Source             *MetadataAdoptionSource   `json:"source"`
+	RestoredFromID     *int64                    `json:"restored_from_id"`
+	RestoreSide        *string                   `json:"restore_side"`
 	ExternalRequestKey *string                   `json:"external_request_key,omitempty"`
-	MusicBrainzInitial    *MusicBrainzInitialSource `json:"musicbrainz_initial,omitempty"`
+	MusicBrainzInitial *MusicBrainzInitialSource `json:"musicbrainz_initial,omitempty"`
 }
 
 type metadataScope struct {

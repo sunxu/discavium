@@ -8,22 +8,22 @@ import (
 
 // 固定业务字段的生效预览，不是 FLAC 标签合成。Owner 表示当前值的实际业务归属。
 type EffectiveField struct {
-	Field                 string                    `json:"field"`
-	OwnerKind             string                    `json:"owner_kind"`
-	OwnerID               int64                     `json:"owner_id"`
-	OwnerField            string                    `json:"owner_field"`
-	State                 string                    `json:"state"`
-	Mode                  string                    `json:"mode"`
-	OwnerMode             string                    `json:"owner_mode"`
-	Managed               json.RawMessage           `json:"managed"`
-	Value                 json.RawMessage           `json:"value"`
-	Inherited             bool                      `json:"inherited"`
-	Origin                string                    `json:"origin"`
-	ChangeID              int64                     `json:"change_id,omitempty"`
-	Source                *MetadataAdoptionSource   `json:"source,omitempty"`
-	CreditEvidence        []CreditHistory           `json:"credit_evidence,omitempty"`
+	Field              string                    `json:"field"`
+	OwnerKind          string                    `json:"owner_kind"`
+	OwnerID            int64                     `json:"owner_id"`
+	OwnerField         string                    `json:"owner_field"`
+	State              string                    `json:"state"`
+	Mode               string                    `json:"mode"`
+	OwnerMode          string                    `json:"owner_mode"`
+	Managed            json.RawMessage           `json:"managed"`
+	Value              json.RawMessage           `json:"value"`
+	Inherited          bool                      `json:"inherited"`
+	Origin             string                    `json:"origin"`
+	ChangeID           int64                     `json:"change_id,omitempty"`
+	Source             *MetadataAdoptionSource   `json:"source,omitempty"`
+	CreditEvidence     []CreditHistory           `json:"credit_evidence,omitempty"`
 	ExternalRequestKey *string                   `json:"external_request_key,omitempty"`
-	MusicBrainzInitial    *MusicBrainzInitialSource `json:"musicbrainz_initial,omitempty"`
+	MusicBrainzInitial *MusicBrainzInitialSource `json:"musicbrainz_initial,omitempty"`
 }
 
 type EffectiveMetadata struct {
