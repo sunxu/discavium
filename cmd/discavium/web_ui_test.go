@@ -46,6 +46,9 @@ func TestEmbeddedWeb(t *testing.T) {
 			t.Fatal("内嵌资源不可读", asset[2], response.Code)
 		}
 	}
+	if repeat := request("/"); repeat.Code != 200 || repeat.Body.String() != w.Body.String() {
+		t.Fatal("真实内嵌首页重复读取不一致")
+	}
 	if w = request("/api/unknown"); w.Code != 404 {
 		t.Fatal("未知 API 不应返回前端", w.Code)
 	}
