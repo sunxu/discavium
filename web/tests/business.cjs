@@ -2120,6 +2120,54 @@ async function run() {
     assert.deepEqual(snap(),before);
     console.log("CUE_HTOA_BROWSER_PASS short_explicit=true no_default=true no_collection_write=true exact_physical_range=true distinct_cursor=true no_publication=true source_unchanged=true");
   }
+  {
+    // 真实登记 WAV 与缺失 FILE，复用前面独立编码产生的 WAV，不增加格式能力。
+    const boundaryRoot=path.join(tmp,"cue-format-boundary");
+    fs.mkdirSync(boundaryRoot);
+    fs.copyFileSync(path.join(tmp,"A.wav"),path.join(boundaryRoot,"unsupported.wav"));
+    fs.writeFileSync(path.join(boundaryRoot,"boundary.cue"),'FILE "unsupported.wav" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nFILE "absent.flac" WAVE\nTRACK 02 AUDIO\nINDEX 01 00:00:00\n');
+    const boundarySnapshot=()=>fs.readdirSync(boundaryRoot).sort().map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(boundaryRoot,name))).digest("hex")]);
+    const boundaryBefore=boundarySnapshot();
+    await button(cp,"存储管理").click();
+    await cueStoragePanel.getByLabel("授权根绝对路径").fill(boundaryRoot);
+    cp.once("dialog",d=>d.accept());
+    await button(cueStoragePanel,"授权登记并扫描").click();
+    await cueStoragePanel.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const storage=(await api("/storages?limit=500")).find(v=>v.root_path===boundaryRoot);
+    const files=await api("/files?storage_id="+storage.id+"&dir=.");
+    assert.equal(files.length,2);
+    const a=await cuePost("/archives",{name:"CUE Format Boundary Archive"});
+    await cuePost("/archives/"+a.id+"/members",{original_file_ids:files.map(v=>v.original_file_id)},204);
+    const members=await api("/archives/"+a.id+"/members");
+    const cueFile=files.find(v=>v.relative_path==="boundary.cue"),wav=files.find(v=>v.relative_path==="unsupported.wav");
+    const previousReleases=await api("/releases?limit=500");
+    await button(cp,"原始档案").click();await button(cp,a.name).click();await openSection(cp,"CUE 整轨分轨");
+    const bp=card(cp,"CUE 整轨分轨审核");
+    await button(bp,"审核 CUE 来源成员 #"+members.find(v=>v.original_file_id===cueFile.original_file_id).id).click();
+    await button(bp,"选择 CUE 固定来源 #"+cueFile.location_id).click();
+    await button(bp,"读取 CUE 原始资料").click();
+    await bp.getByRole("status").filter({hasText:/CUE 声明 2 个 FILE；已绑定候选 0；待绑定 2；无可用精确候选 2；歧义引用 0/}).waitFor();
+    await bp.getByText("unsupported.wav · 格式或声明不支持",{exact:true}).waitFor();
+    await bp.getByText("absent.flac · 未找到授权来源",{exact:true}).waitFor();
+    assert.equal(await button(bp,"选择候选来源 #"+wav.location_id).isEnabled(),false);
+    assert.equal(await button(bp,"预览 CUE 采样区间").isEnabled(),false);
+    assert.equal(await button(bp,"审核 CUE 建档草案").isEnabled(),false);
+    assert.deepEqual(await api("/releases?limit=500"),previousReleases);
+    assert.deepEqual(boundarySnapshot(),boundaryBefore);
+    console.log("V040_CUE_FORMAT_BOUNDARY_BROWSER_PASS real_wav=true missing=true no_eligible=true blocked=true read_only=true source_unchanged=true");
+    const empty=await cuePost("/releases",{title:"Collection Unknown Denominator"});
+    await button(cp,"发行版").click();
+    const list=card(cp,"发行版");
+    await list.getByLabel("标题条件").fill(empty.title);
+    await button(list,"搜索").click();
+    await button(list,empty.title).click();
+    const cv=card(cp,"发行版收藏证据");
+    await cv.getByText("未登记目标曲目（无覆盖分母）",{exact:true}).waitFor();
+    const facts=await api("/releases/"+empty.id+"/collection");
+    assert.equal(facts.known_tracks,0);assert.equal(facts.verified_complete_rips,null);
+    assert.equal(facts.held_archives,0);
+    console.log("V040_COLLECTION_UNKNOWN_DENOMINATOR_BROWSER_PASS registered_only=true denominator_absent=true completeness_unknown=true");
+  }
   await cp.close();
   console.log("CUE_BROWSER_ACCEPTANCE_PASS ambiguous=true explicit_encoding=true no_default=true cancel_no_write=true lost_ack_replay=true exact_ranges=true metadata_unchanged=true source_unchanged=true");
 
