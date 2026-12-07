@@ -337,7 +337,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
                 setPerformerArtists(old=>({...old,[v.track_number]:""}));
                 if(next===own) setPerformerDraftNames(old=>({...old,[own]:old[own] ?? v.value}));
                 setAck(false);
-              }}><option value={0}>选择已有艺术家（可留空）</option><option value={own}>新建独立身份草案 {own}</option>{activeDraftKeys.filter(k=>k!==own).map(k=><option key={k} value={k}>共用新建草案 {k}：{performerDraftNames[k]}</option>)}</select></label>
+              }}><option value={0}>选择已有艺术家（可留空）</option><option value={own}>{activeDraftKeys.includes(own) ? "共用新建草案 " : "新建独立身份草案 "}{own}</option>{activeDraftKeys.filter(k=>k!==own).map(k=><option key={k} value={k}>共用新建草案 {k}：{performerDraftNames[k]}</option>)}</select></label>
               {key ? <Field label={"CUE " + performerLabel(v) + " 新 Artist 名称"}><Input value={performerDraftNames[key] ?? ""} disabled={busy} onChange={e=>{setPerformerDraftNames(old=>({...old,[key]:e.target.value}));setAck(false);}}/></Field> : <NamedPicker path="/artists" kind="艺术家" label={"CUE " + performerLabel(v) + " Artist ID"} value={performerArtists[v.track_number] ?? ""} disabled={busy} clearable onChange={id=>{setPerformerArtists(old=>({...old,[v.track_number]:id}));setAck(false);}}/>}
             </div>;
           })}</div>}
