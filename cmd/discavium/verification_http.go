@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/sunxu/discavium/internal/archive"
@@ -11,6 +13,26 @@ import (
 
 // 显式选定的位置及版本；不接受路径、不自动遍历整个存储。
 func registerVerificationRoutes(mux *http.ServeMux, s *archive.Store, serviceCtx context.Context) {
+	mux.HandleFunc("GET /api/files/copy-comparison", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		left, le := strconv.ParseInt(q.Get("left"), 10, 64)
+		right, re := strconv.ParseInt(q.Get("right"), 10, 64)
+		if le != nil || re != nil || len(q) != 2 || len(q["left"]) != 1 || len(q["right"]) != 1 || left <= 0 || right <= 0 {
+			http.Error(w, "校验证据选择无效", http.StatusBadRequest)
+			return
+		}
+		out, err := s.CompareVerifiedCopies(r.Context(), left, right)
+		switch {
+		case errors.Is(err, archive.ErrInvalidReleaseData):
+			http.Error(w, "请选择不同位置的校验证据", http.StatusBadRequest)
+		case errors.Is(err, sql.ErrNoRows):
+			http.Error(w, "校验证据不存在", http.StatusNotFound)
+		case err != nil:
+			http.Error(w, "校验证据对照未完成", http.StatusConflict)
+		default:
+			writeJSON(w, out)
+		}
+	})
 	mux.HandleFunc("POST /api/files/verify-batch", func(w http.ResponseWriter, r *http.Request) {
 		var req *struct {
 			Targets []archive.VerificationTarget `json:"targets"`
