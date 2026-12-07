@@ -196,6 +196,25 @@ func TestReviewedMusicBrainzTrackTitle(t *testing.T) {
 	if !found {
 		t.Fatal("曲目标题恢复丢失来源", history)
 	}
+	// 即使同一发行中有同名同序的人工曲目，也不能使用无精确映射的采用凭据。
+	other, err := s.CreateRelease(ctx, Release{Title: "Another release"})
+	check(t, err)
+	disc, err := s.CreateDisc(ctx, Disc{ReleaseID: other.ID, Number: mbTestPtr(int64(1))})
+	check(t, err)
+	unmapped, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: mbTestPtr(int64(1)), Title: mbTestPtr("Reviewed title")})
+	check(t, err)
+	if _, err = s.db.ExecContext(ctx, "INSERT INTO metadata_change(track_id,field,previous_json,value_json,changed_at,external_request_key) VALUES(?,'title','null','\"Reviewed title\"','now',?)", unmapped.ID, input.RequestKey); err == nil {
+		t.Fatal("跨发行曲目接受外部来源")
+	}
+	preview, err = s.PreviewMusicBrainzFields(ctx, id, snapshot)
+	check(t, err)
+	bad := input
+	bad.RequestKey = "mb-track-title-unmapped"
+	bad.Token = preview.Token
+	bad.Fields = []string{"track_title:" + strconv.FormatInt(unmapped.ID, 10)}
+	if _, err := s.ConfirmMusicBrainzFields(ctx, id, bad, &snapshot); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("未映射曲目被接受", err)
+	}
 	snapshot.Value.Media[0].Tracks[0].Position = mbTestPtr(2)
 	preview, err = s.PreviewMusicBrainzFields(ctx, id, snapshot)
 	check(t, err)
