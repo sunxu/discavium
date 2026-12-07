@@ -3,10 +3,10 @@ package archive
 import (
 	"bytes"
 	"errors"
-	"strings"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sunxu/discavium/internal/cue"
