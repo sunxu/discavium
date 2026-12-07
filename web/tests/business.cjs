@@ -1915,6 +1915,18 @@ async function run() {
   await button(card(cp,"已冻结 CUE 确认请求"),"重试同一 CUE 请求").click();
   assert.deepEqual((await newReplay).postDataJSON(),newPayload);
   await card(cp,"CUE 分轨确认成功").getByRole("status").filter({hasText:/已确认 2 首/}).waitFor();
+  const receiptCard=card(cp,"CUE 分轨确认成功");
+  await receiptCard.getByRole("status").filter({hasText:"CUE Reviewed New Release"}).waitFor();
+  for(const v of newReceipt.registration.target.tracks.filter(v=>newReceipt.mappings.some(m=>m.track_id===v.track.id))){
+    await receiptCard.getByRole("cell",{name:v.track.title,exact:true}).waitFor();
+  }
+  const receiptTechnical=receiptCard.locator("details").filter({hasText:"确认关系技术证据"});
+  assert.equal(await receiptTechnical.getAttribute("open"),null);
+  await receiptCard.getByText("确认关系技术证据",{exact:true}).click();
+  assert.ok((await receiptTechnical.innerText()).includes(newReceipt.request_key));
+  assert.ok((await receiptTechnical.innerText()).includes(String(newReceipt.mappings[0].track_asset_link_id)));
+  await receiptCard.getByText("确认关系技术证据",{exact:true}).click();
+  console.log("V050_CUE_RECEIPT_PRESENTATION_PASS titles=true exact_receipt=true technical_collapsed=true");
   assert.equal((await api("/releases?limit=500")).length,releaseBefore.length+1);
   assert.equal((await api("/discs/"+newReceipt.registration.target.disc.id+"/tracks")).length,2);
   assert.deepEqual(cueSnapshot(),cueBefore);
