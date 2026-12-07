@@ -1,0 +1,79 @@
+name: V030 independently verify fixed candidate artifacts
+on:
+  push:
+    branches: [experiment/v030-frozen-candidate-verification]
+    paths: ['.github/workflows/experiment-v030-frozen-candidate.yml']
+permissions:
+  contents: read
+  actions: read
+env:
+  CANDIDATE_REVISION: 'e352988758d0e3ebbe6057c069396b479f445f88'
+  # 仅由实际已成功的正式手动候选运行ID替换；空值不运行下载验收。
+  CANDIDATE_RUN: ''
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify candidate run identity and completion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          [[ "$CANDIDATE_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" > "$RUNNER_TEMP/run.json"
+          jq -e --arg rev "$CANDIDATE_REVISION" '.head_sha==$rev and .event=="workflow_dispatch" and .status=="completed" and .conclusion=="success" and .path==".github/workflows/ci.yml"' "$RUNNER_TEMP/run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN/jobs?per_page=100" | jq -e '.jobs|length==5 and all(.[]; .conclusion=="success")'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: Download exact candidate artifact ZIPs and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          git fetch --depth=1 origin "$CANDIDATE_REVISION"
+          mkdir "$RUNNER_TEMP/frozen"
+          git show "$CANDIDATE_REVISION:LICENSE" > "$RUNNER_TEMP/frozen/LICENSE"
+          git show "$CANDIDATE_REVISION:web/package-lock.json" > "$RUNNER_TEMP/frozen/package-lock.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json"
+          cd "$RUNNER_TEMP/frozen"
+          for platform in darwin-arm64 linux-amd64 windows-amd64; do
+            name="discavium-candidate-$platform-$CANDIDATE_REVISION"
+            artifact="$(jq -er --arg name "$name" '[.artifacts[]|select(.name==$name and .expired==false)]|if length==1 then .[0].id else error("candidate missing or duplicate") end' "$RUNNER_TEMP/artifacts.json")"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$name.zip"
+          done
+          sha256sum discavium-candidate-*.zip > SHA256SUMS.txt
+          python3 "$GITHUB_WORKSPACE/scripts/experiment-verify-delivery.py" --revision "$CANDIDATE_REVISION" --go-version go1.26.11 --license LICENSE --lock package-lock.json --sums SHA256SUMS.txt discavium-candidate-*.zip | tee "$RUNNER_TEMP/verify.log"
+          test "$(grep -c '^DELIVERY_DOWNLOADED_ZIP_PASS ' "$RUNNER_TEMP/verify.log")" = 3
+          grep -q '^DELIVERY_THREE_PLATFORM_BYTES_PASS ' "$RUNNER_TEMP/verify.log"
+      - name: Real Linux frozen candidate site verification
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flac fuse3
+          curl --fail --location --retry 2 -o "$RUNNER_TEMP/old.zip" 'https://github.com/sunxu/discavium/releases/download/v0.2.0-beta.2/discavium-linux-amd64-v0.2.0-beta.2.zip'
+          echo "b80dff49c19267f6432d5109521562d8242eb2793a4676b49fb64998efd799c8  $RUNNER_TEMP/old.zip" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/old-release" "$RUNNER_TEMP/frozen-linux"
+          unzip -q "$RUNNER_TEMP/old.zip" -d "$RUNNER_TEMP/old-release"
+          unzip -q "$RUNNER_TEMP/frozen/discavium-candidate-linux-amd64-$CANDIDATE_REVISION.zip" -d "$RUNNER_TEMP/frozen-linux"
+          old="$(find "$RUNNER_TEMP/old-release" -type f -name discavium)"
+          new="$(find "$RUNNER_TEMP/frozen-linux" -type f -name discavium)"
+          test -n "$old" && test -n "$new"
+          chmod +x "$old" "$new"
+          python3 scripts/experiment-v030-final-site.py "$old" "$new" "$CANDIDATE_REVISION" | tee "$RUNNER_TEMP/site.log"
+          for marker in V030_CANDIDATE_BINARY_IDENTITY_PASS V030_MIGRATION_FAILURE_ATOMIC_PASS V030_RELEASED_SCHEMA_UPGRADE_PASS V030_SITE_VISIBLE_PREPARATION_PASS V030_SITE_RESTORED_PREPARATION_PASS V030_SITE_REAL_MOUNT_PASS V030_SCHEMA35_RECOVERY_PASS; do
+            grep -q "^$marker " "$RUNNER_TEMP/site.log"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-candidate-evidence-${{ env.CANDIDATE_REVISION }}
+          path: |
+            ${{ runner.temp }}/frozen/SHA256SUMS.txt
+            ${{ runner.temp }}/verify.log
+            ${{ runner.temp }}/site.log
+            scripts/experiment-v030-final-site.py
+          retention-days: 7
+          if-no-files-found: error
