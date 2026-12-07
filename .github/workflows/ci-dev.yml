@@ -50,13 +50,13 @@ jobs:
           if ! command -v flac; then HOMEBREW_NO_AUTO_UPDATE=1 brew install flac; fi
           flac --version
       - uses: actions/setup-node@v4
-        if: steps.plan.outputs.web == 'true'
+        if: steps.plan.outputs.build_web == 'true'
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: 真实前端产物
-        if: steps.plan.outputs.web == 'true'
+        if: steps.plan.outputs.build_web == 'true'
         working-directory: web
         run: |
           set -euxo pipefail
@@ -67,7 +67,7 @@ jobs:
       - name: 相关包完整测试及实际测试事件
         env:
           PACKAGES: ${{ steps.plan.outputs.packages }}
-          WEB: ${{ steps.plan.outputs.web }}
+          WEB: ${{ steps.plan.outputs.build_web }}
         run: |
           set -euxo pipefail
           read -r -a packages <<< "$PACKAGES"
@@ -86,7 +86,7 @@ jobs:
           go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium-dev" ./cmd/discavium
           go version -m "$RUNNER_TEMP/discavium-dev"
       - name: 固定 Chromium Headless Shell 准备
-        if: steps.plan.outputs.web == 'true'
+        if: steps.plan.outputs.browser == 'FULL'
         run: |
           set -euxo pipefail
           start=$SECONDS
@@ -95,20 +95,25 @@ jobs:
           echo "CI_CHROMIUM_INSTALL mode=only-shell cold_candidate=false"
           echo "CI_PHASE phase=dev_chromium elapsed_seconds=$((SECONDS-start)) exit=0"
       - name: 实际 Chromium 业务及外部资料回归
-        if: steps.plan.outputs.web == 'true'
+        if: steps.plan.outputs.browser == 'FULL'
         env:
           DISCAVIUM_REQUIRE_WEB: '1'
         run: |
           set -euxo pipefail
           export NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules"
           node web/tests/business.cjs "$RUNNER_TEMP/discavium-dev" | tee "$RUNNER_TEMP/dev-business.log"
-          for marker in V040_RELEASE_QUERY_BROWSER_PASS N02_LOCAL_CANDIDATE_BROWSER_PASS CUE_BROWSER_ACCEPTANCE_PASS CUE_MULTI_FILE_BROWSER_PASS CUE_SILENCE_BROWSER_PASS CUE_HTOA_BROWSER_PASS; do
-            grep -q "^$marker " "$RUNNER_TEMP/dev-business.log"
-          done
           DISCAVIUM_TEST_MB_BROWSER=1 go test -mod=readonly -count=1 -v -timeout 3m ./cmd/discavium -run '^TestMusicBrainzPositiveBrowser$' | tee "$RUNNER_TEMP/dev-mb.log"
-          grep -qE '^--- PASS: TestMusicBrainzPositiveBrowser \(' "$RUNNER_TEMP/dev-mb.log"
+          python3 scripts/ci-dev.py verify-browser "$RUNNER_TEMP/dev-business.log" "$RUNNER_TEMP/dev-mb.log" "$RUNNER_TEMP/ci-dev-browser.json"
           echo 'CI_DEV_BROWSER_PASS business=true musicbrainz=true cue=true'
       - name: 记录有限验收结果
         env:
-          WEB: ${{ steps.plan.outputs.web }}
-        run: echo "CI_DEV_PASS web=$WEB platform=$RUNNER_OS checkout=$GITHUB_SHA not_main_acceptance=true"
+          WEB: ${{ steps.plan.outputs.build_web }}
+          BROWSER: ${{ steps.plan.outputs.browser }}
+        run: |
+          set -euo pipefail
+          case "$WEB:$BROWSER" in
+            false:NONE|true:NONE) echo "CI_DEV_BROWSER_NOT_RUN reason=out-of-scope" ;;
+            true:FULL) test -s "$RUNNER_TEMP/dev-business.log"; test -s "$RUNNER_TEMP/dev-mb.log" ;;
+            *) exit 1 ;;
+          esac
+          echo "CI_DEV_PASS web=$WEB platform=$RUNNER_OS checkout=$GITHUB_SHA not_main_acceptance=true browser=$BROWSER"

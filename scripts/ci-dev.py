@@ -61,22 +61,90 @@ def git(*args):
     return subprocess.check_output(["git", *args]).decode().strip()
 
 
+# 已审阅的测试文件不改变 UI 消费契约；真实内嵌 Web 测试需要构建但无需 Chromium。
+HTTP_TEST_ONLY = {"cmd/discavium/release_query_http_test.go", "cmd/discavium/release_http_test.go",
+                  "cmd/discavium/cue_http_test.go"}
+EMBED_TEST_ONLY = {"cmd/discavium/web_ui_test.go"}
+BUSINESS_MARKERS = [
+    "V08_BROWSER_ROOT_PASS",
+    "N01_CANDIDATE_EVIDENCE_BROWSER_PASS",
+    "N01_UNGROUPED_BROWSER_PASS",
+    "V08_BROWSER_ARCHIVE_PASS",
+    "V08_BROWSER_CONFIG_PASS",
+    "E03_BROWSER_SCAN_PASS",
+    "BETA2_SOURCE_REVIEW_BROWSER_PASS",
+    "BETA2_ARCHIVE_NAV_BROWSER_PASS",
+    "V08_BROWSER_IDENTITY_PASS",
+    "V040_RELEASE_QUERY_BROWSER_PASS",
+    "N02_LOCAL_CANDIDATE_BROWSER_PASS",
+    "BETA2_RELEASE_LAYOUT_BROWSER_PASS",
+    "V08_BROWSER_COVER_PREVIEW_PASS",
+    "V08_BROWSER_METADATA_SOURCE_PASS",
+    "V08_BROWSER_FIXED_SOURCE_PASS",
+    "PROJECTION_PREPARATION_BROWSER_PASS",
+    "D03_BROWSER_PREVIEW_PASS",
+    "V08_BROWSER_BACKUP_PASS",
+    "N01_ATOMIC_ARCHIVE_BROWSER_PASS",
+    "N01_MULTI_ARCHIVE_BROWSER_PASS",
+    "N01_MULTI_ROOT_SCAN_BROWSER_PASS",
+    "N01_MULTI_ROOT_RECOVERY_BROWSER_PASS",
+    "N01_DIRECTORY_REVIEW_BROWSER_PASS",
+    "N01_INCREMENTAL_SCAN_BROWSER_PASS",
+    "N02_REVIEWED_LOCAL_MATCH_BROWSER_PASS",
+    "N03_IMPORT_BROWSER_BOUNDARY_PASS",
+    "N03_QUERY_BROWSER_PASS",
+    "C04_BROWSER_ACCEPTANCE_PASS",
+    "C03_BROWSER_ACCEPTANCE_PASS",
+    "C02_BROWSER_ACCEPTANCE_PASS",
+    "C01_BROWSER_ACCEPTANCE_PASS",
+    "B04_BROWSER_ACCEPTANCE_PASS",
+    "N04_CONFLICT_NAV_BROWSER_PASS",
+    "BETA2_SOURCE_BOUNDARY_BROWSER_PASS",
+    "BETA2_TEN_TRACK_BROWSER_PASS",
+    "BETA2_COMPLETE_EXISTING_BROWSER_PASS",
+    "CUE_MULTI_FILE_BROWSER_PASS",
+    "CUE_SILENCE_BROWSER_PASS",
+    "CUE_HTOA_BROWSER_PASS",
+    "CUE_BROWSER_ACCEPTANCE_PASS",
+    "N04_RELEASE_BATCH_BROWSER_PASS",
+]
+# 在途 S2 的已审阅场景；当受测树或基线含该场景时必须实际 PASS，不允许删除绕过。
+STAGE_MARKERS = [
+    "V040_LOCAL_CANDIDATE_QUERY_BROWSER_PASS",
+    "V040_CUE_INSPECT_BROWSER_PASS",
+    "V040_CUE_NEW_REGISTRATION_BROWSER_PASS",
+    "V040_CUE_RELEASE_QUERY_BROWSER_PASS",
+    "V040_CUE_PARTIAL_REGISTRATION_BROWSER_PASS",
+    "V040_CUE_MB_CONTEXT_BROWSER_PASS",
+]
+MB_MARKERS = [
+    "N03_INITIAL_BROWSER_PASS",
+    "N03_FIELD_BROWSER_PASS",
+    "N03_BINDING_BROWSER_PASS",
+    "N03_POSITIVE_IMPORT_BROWSER_PASS",
+    "N03_POSITIVE_BROWSER_STORE_PASS",
+    "N03_BINDING_BROWSER_STORE_PASS",
+]
+
 def classify(changes):
     packages = set()
-    web = False
+    build_web = False
+    browser = "NONE"
     require(bool(changes), "空差异须 L3")
     for status, path in changes:
         require(status in ("A", "M"), "删除、重命名或特殊变更须 L3: " + path)
-        if path in QUERY:
+        if path in EMBED_TEST_ONLY:
+            packages.add("cmd/discavium")
+            build_web = True
+        elif path in QUERY or path in HTTP or path in WEB:
             packages.update(("internal/archive", "cmd/discavium"))
-        elif path in HTTP:
-            packages.update(("internal/archive", "cmd/discavium"))
-            web = True
-        elif path in WEB:
-            packages.update(("internal/archive", "cmd/discavium"))
-            web = True
+            # 生产查询、收藏和 HTTP 均有界面消费者；共享脚本/组件保守 FULL。
+            if path in WEB or (path not in HTTP_TEST_ONLY and not path.endswith("_test.go")):
+                build_web, browser = True, "FULL"
         elif path in CUE:
             packages.update(("internal/cue", "internal/archive", "cmd/discavium"))
+            if not path.endswith("_test.go"):
+                build_web, browser = True, "FULL"
         elif path in MB:
             packages.update(("internal/musicbrainz", "internal/archive", "cmd/discavium"))
         elif path in ("README.md", "AGENTS.md") or path.startswith("docs/") and path.endswith(".md"):
@@ -84,7 +152,7 @@ def classify(changes):
         else:
             raise ValueError("未知或高风险路径须 L3: " + path)
     require(bool(packages), "纯文档使用正式 L0；不以空定向测试计 PASS")
-    return sorted(packages), web
+    return sorted(packages), build_web, browser
 
 
 def plan():
@@ -112,7 +180,16 @@ def plan():
     values = raw.decode().split("\0")
     require(values[-1] == "" and len(values) % 2 == 1, "差异格式无效")
     changes = list(zip(values[0:-1:2], values[1:-1:2]))
-    packages, web = classify(changes)
+    packages, build_web, browser = classify(changes)
+    markers = []
+    if browser == "FULL":
+        # 基线及受测树都检查，防止移除已有阶段 marker 后误判。
+        previous = git("show", base + ":web/tests/business.cjs")
+        current = Path("web/tests/business.cjs").read_text(encoding="utf-8")
+        markers = BUSINESS_MARKERS + [m for m in STAGE_MARKERS if m in previous or m in current]
+    Path(os.environ["RUNNER_TEMP"], "ci-dev-browser.json").write_text(json.dumps(markers), encoding="utf-8")
+    print("CI_DEV_SCOPE paths=" + json.dumps(changes, ensure_ascii=False) + " build_web=" +
+          str(build_web).lower() + " browser=" + browser + " markers=" + ",".join(markers + (MB_MARKERS if browser == "FULL" else [])))
     expected = []
     for _, path in changes:
         if path.endswith("_test.go"):
@@ -123,9 +200,10 @@ def plan():
     Path(os.environ["RUNNER_TEMP"], "ci-dev-expected.json").write_text(json.dumps(expected), encoding="utf-8")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         print("packages=" + " ".join("./" + p for p in packages), file=out)
-        print("web=" + str(web).lower(), file=out)
-    print("CI_DEV_PLAN level=%s base=%s head=%s checkout=%s tree=%s web=%s packages=%s" %
-          (level, base, head, checkout, git("rev-parse", "HEAD^{tree}"), str(web).lower(), ",".join(packages)))
+        print("build_web=" + str(build_web).lower(), file=out)
+        print("browser=" + browser, file=out)
+    print("CI_DEV_PLAN level=%s base=%s head=%s checkout=%s tree=%s web=%s packages=%s browser=%s" %
+          (level, base, head, checkout, git("rev-parse", "HEAD^{tree}"), str(build_web).lower(), ",".join(packages), browser))
 
 
 def verify(log, packages, extra=()):
@@ -148,9 +226,42 @@ def verify(log, packages, extra=()):
               (name, len(ran), len(passed), len(required)))
 
 
+def verify_markers(log, markers, prefix=""):
+    require(bool(markers) and len(set(markers)) == len(markers), "浏览器计划为空或重复")
+    for marker in markers:
+        pattern = re.compile(prefix + re.escape(marker) + r" ")
+        require(sum(bool(pattern.match(line)) for line in log) == 1, "浏览器实际 marker 缺失或重复: " + marker)
+
+def verify_browser(business, musicbrainz, markers):
+    require(set(BUSINESS_MARKERS).issubset(markers) and set(markers).issubset(BUSINESS_MARKERS + STAGE_MARKERS), "浏览器计划不完整")
+    verify_markers(business, markers)
+    verify_markers(musicbrainz, MB_MARKERS, r"^(?:\s+musicbrainz_browser_test\.go:\d+: )?")
+    require(sum(line.startswith("--- PASS: TestMusicBrainzPositiveBrowser (") for line in musicbrainz) == 1, "MusicBrainz 实际浏览器测试未通过")
+    print("CI_DEV_BROWSER_MARKERS_PASS business=%d musicbrainz=%d" % (len(markers), len(MB_MARKERS)))
+
 def selftest():
-    require(classify([("M", "internal/archive/release_query.go")]) == (["cmd/discavium", "internal/archive"], False), "Go 计划")
-    require(classify([("M", "web/src/main.tsx")])[1], "Web 计划")
+    for path, build, browser in (
+        ("internal/archive/release_query_test.go", False, "NONE"),
+        ("cmd/discavium/release_query_http_test.go", False, "NONE"),
+        ("cmd/discavium/web_ui_test.go", True, "NONE"),
+        ("internal/archive/release_query.go", True, "FULL"),
+        ("internal/archive/local_candidates.go", True, "FULL"),
+        ("internal/cue/document.go", True, "FULL"),
+        ("cmd/discavium/cue_http.go", True, "FULL"),
+        ("web/src/main.tsx", True, "FULL"),
+        ("web/tests/business.cjs", True, "FULL"),
+        ("web/tests/musicbrainz-import.cjs", True, "FULL"),
+    ):
+        require(classify([("M", path)])[1:] == (build, browser), "依赖计划: " + path)
+    require(classify([("M", "cmd/discavium/release_query_http_test.go"), ("M", "web/src/common.tsx")])[1:] == (True, "FULL"), "混合计划")
+    verify_markers(["A_PASS x"], ["A_PASS"])
+    for bad in ([], ["A_PASS x", "A_PASS x"], ["echo A_PASS x"]):
+        try:
+            verify_markers(bad, ["A_PASS"])
+        except ValueError:
+            continue
+        raise ValueError("浏览器 marker 反例误通过")
+    print("CI_DEV_DEPENDENCY_GUARD_PASS none=true build_only=true contract_full=true shared_full=true mixed_full=true marker_missing=true marker_duplicate=true")
     for changes in ([], [("D", "docs/STATUS.md")], [("M", "go.mod")],
                     [("M", "internal/archive/035.sql")], [("M", "internal/archive/unknown.go")],
                     [("M", ".github/workflows/ci.yml")], [("M", "README.md")]):
@@ -210,6 +321,10 @@ if __name__ == "__main__":
             selftest()
         elif sys.argv[1:] == ["fixture"]:
             fixture()
+        elif len(sys.argv) == 5 and sys.argv[1] == "verify-browser":
+            verify_browser(Path(sys.argv[2]).read_text(encoding="utf-8").splitlines(),
+                           Path(sys.argv[3]).read_text(encoding="utf-8").splitlines(),
+                           json.loads(Path(sys.argv[4]).read_text(encoding="utf-8")))
         elif len(sys.argv) >= 5 and sys.argv[1] == "verify":
             with open(sys.argv[2], encoding="utf-8") as log:
                 verify(log, sys.argv[4:], json.loads(Path(sys.argv[3]).read_text(encoding="utf-8")))
