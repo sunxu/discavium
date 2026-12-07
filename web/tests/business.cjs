@@ -1756,7 +1756,7 @@ async function run() {
   await panel.getByText("尚未选择发行碟；仅展示实际采样证据，不允许确认业务关系。",{exact:true}).waitFor();
   assert.equal(await button(panel,"确认所选 CUE 分轨").isEnabled(),false);
   for (const [duration, evidence] of [["0:00.040","1764 / 0.040 秒"],["0:00.060","2646 / 0.060 秒"]]) {
-    const row = panel.getByRole("row").filter({has:panel.getByText(duration,{exact:true})});
+    const row = panel.getByRole("row").filter({has:cp.getByText(duration,{exact:true})});
     await row.getByText(evidence,{exact:true}).waitFor();
   }
   console.log("V050_CUE_DURATION_DISPLAY_PASS readable=true samples_preserved=true no_mapping_write=true");
