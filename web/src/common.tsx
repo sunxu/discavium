@@ -65,3 +65,8 @@ export function optionalNumber(raw: string): number | null {
 export function optionalText(raw: string): string | null {
   return raw.trim() ? raw : null;
 }
+
+const coverageLabels: Record<string, string> = { unknown: "未确认", partial: "部分归属", whole: "整版全部归属" };
+const tagFieldLabels: Record<string, string> = { missing: "缺失", blank: "空值", single: "单值", multiple: "多值" };
+export function coverageLabel(value: string): string { return coverageLabels[value] ?? "未知状态（" + value + "）"; }
+export function tagFieldLabel(value: string): string { return tagFieldLabels[value] ?? "未知状态（" + value + "）"; }

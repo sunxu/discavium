@@ -6,7 +6,7 @@ import { confirmArchive, rejectedArchive, readArchiveBatch, useArchiveBatch } fr
 import type { ReviewedArchive } from "./archive-batch";
 import type { Archive, FileEntry, Release, TagField, TagNumber } from "./api";
 import { Button, Card, Disclosure, Input } from "./ui";
-import { Field, Paged, Status, Table, useLoad } from "./common";
+import { Field, Paged, Status, Table, tagFieldLabel, useLoad } from "./common";
 import { ReleaseOperations, IdentityManagement } from "./release-operations";
 import { TagReviewWorkflow } from "./tag-review";
 import { CUEReview, readCUEPending } from "./cue-review";
@@ -35,7 +35,7 @@ function Overview({ openArchive, openRelease, openUngrouped, openVerification, o
 }
 type UngroupedEvidence = { file: FileEntry; fields: Record<string, TagField> | null; disc: TagNumber; track: TagNumber; duplicate_position: boolean; tag_state: string };
 function evidenceField(field?: TagField) {
-  return !field || field.state === "missing" ? "未知" : field.state + " " + JSON.stringify(field.values);
+  return !field || field.state === "missing" ? "未知" : tagFieldLabel(field.state) + " " + JSON.stringify(field.values);
 }
 const archiveRequestKey = "discavium:ungrouped-confirm";
 function readArchiveRequest(): ReviewedArchive | null {
@@ -160,6 +160,24 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
   </Card>;
 }
 
+// 两条工作流共享档案，但各自保留审核草稿和冻结请求；切换不触发提交。
+function ArchiveReviewWorkspaces({ archiveID, openRelease }: { archiveID: number; openRelease: (id: number) => void }) {
+  const [mode, setMode] = useState<"ordinary" | "cue">(() => readCUEPending(archiveID) ? "cue" : "ordinary");
+  const [visited, setVisited] = useState(() => ({ ordinary: mode === "ordinary", cue: mode === "cue" }));
+  function open(next: "ordinary" | "cue") {
+    setVisited(old => ({ ...old, [next]: true }));
+    setMode(next);
+  }
+  return <section aria-label="档案审核工作区" className="space-y-3">
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant={mode === "ordinary" ? "default" : "outline"} aria-pressed={mode === "ordinary"} onClick={() => open("ordinary")}>普通分轨审核</Button>
+      <Button type="button" variant={mode === "cue" ? "default" : "outline"} aria-pressed={mode === "cue"} onClick={() => open("cue")}>CUE 整轨分轨</Button>
+    </div>
+    <p className="text-sm text-muted-foreground">两条审核流程独立；切换不提交、清除或覆盖已冻结的请求。</p>
+    {visited.ordinary && <div hidden={mode !== "ordinary"}><TagReviewWorkflow archiveID={archiveID} openRelease={openRelease} /></div>}
+    {visited.cue && <div hidden={mode !== "cue"}><CUEReview archiveID={archiveID} openRelease={openRelease} /></div>}
+  </section>;
+}
 function ArchivePage({ openRelease, selected, setSelected, initialPreview, initialReview }: { openRelease: (id: number) => void; selected: number | null; setSelected: (id: number | null) => void; initialPreview: boolean; initialReview: FileReviewFilter }) {
   const [previewOpen, setPreviewOpen] = useState(() => initialPreview || readArchiveRequest() !== null || readArchiveBatch() !== null);
   const [revision, setRevision] = useState(0);
@@ -179,10 +197,10 @@ function ArchivePage({ openRelease, selected, setSelected, initialPreview, initi
     finally { creatingRef.current = false; setCreating(false); setRevision(v => v + 1); }
   }
   return <div className="space-y-4">
-    <Card title="原始档案"><form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={createArchive}><Field label="新档案名称"><Input required value={name} disabled={creating} onChange={e => setName(e.target.value)} /></Field><Button type="submit" disabled={creating || !name.trim()}>创建独立档案</Button></form><Status error={error} loading={creating} /><p className="mb-3 text-sm text-muted-foreground">仅创建逻辑档案；来源与持有事实保持未知，不移动文件、不自动关联发行版。</p><Paged<Archive> key={revision + ":" + batchRevision} path="/archives" id={v => v.id} headers={["ID", "名称", "来源", "持有事实"]} cells={v => [v.id, <Button variant="outline" disabled={creating} aria-pressed={selected === v.id} onClick={() => setSelected(v.id)}>{v.name}</Button>, sourceLabel(v.source_kind), holdingLabel(v.collection_state)]} /></Card>
+    <Card title="原始档案"><form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={createArchive}><Field label="新档案名称"><Input required value={name} disabled={creating} onChange={e => setName(e.target.value)} /></Field><Button type="submit" disabled={creating || !name.trim()}>创建独立档案</Button></form><Status error={error} loading={creating} /><p className="mb-3 text-sm text-muted-foreground">仅创建逻辑档案；来源与持有事实保持未知，不移动文件、不自动关联发行版。</p><div className={selected !== null ? "max-h-72 overflow-auto" : ""}><Paged<Archive> key={revision + ":" + batchRevision} path="/archives" id={v => v.id} headers={["ID", "名称", "来源", "持有事实"]} cells={v => [v.id, <Button variant="outline" disabled={creating} aria-pressed={selected === v.id} onClick={() => setSelected(v.id)}>{v.name}</Button>, sourceLabel(v.source_kind), holdingLabel(v.collection_state)]} /></div></Card>
     <div><Button variant="outline" onClick={() => setPreviewOpen(v => !v)}>{previewOpen ? "收起未归组预览" : "查看未归组文件"}</Button></div>
     {previewOpen && <UngroupedPreview key={revision} onBatchChanged={() => setBatchRevision(v => v + 1)} onConfirmed={id => { setSelected(id); setPreviewOpen(false); setRevision(v => v + 1); }} />}
-    {selected !== null ? <><Card title={"当前档案 #" + selected}><p className="mb-2 text-sm">先核查收藏事实，再批量审核音频来源；保存后保留当前档案。</p><Button type="button" variant="outline" onClick={() => setSelected(null)}>返回档案列表</Button></Card><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={() => setRevision(v => v + 1)} /><Disclosure key={"cue-" + selected} title="CUE 整轨分轨" lazy initialOpen={!!readCUEPending(selected)}><CUEReview archiveID={selected} openRelease={openRelease} /></Disclosure><TagReviewWorkflow key={selected} archiveID={selected} openRelease={openRelease} /></> : <VerificationPanel key={initialReview} initialReview={initialReview} />}
+    {selected !== null ? <><Card title={"当前档案 #" + selected}><p className="mb-2 text-sm">先核查收藏事实，再批量审核音频来源；保存后保留当前档案。</p><Button type="button" variant="outline" onClick={() => setSelected(null)}>返回档案列表</Button></Card><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={() => setRevision(v => v + 1)} /><ArchiveReviewWorkspaces key={selected} archiveID={selected} openRelease={openRelease} /></> : <VerificationPanel key={initialReview} initialReview={initialReview} />}
   </div>;
 }
 function ReleaseEditor({ current, done, cancel }: { current?: Release; done: (id: number) => void; cancel?: () => void }) {
@@ -204,7 +222,7 @@ function ReleaseEditor({ current, done, cancel }: { current?: Release; done: (id
       else { const out = await api<Release>("/releases", "POST", body); done(out.id); }
     } catch (e) { setError(String(e)); } finally { submitting.current = false; setBusy(false); }
   }
-  return <form onSubmit={submit} className="space-y-3"><Field label="发行版标题"><Input required value={title} onChange={e => setTitle(e.target.value)} /></Field><div className="grid gap-3 sm:grid-cols-2"><Field label="版本说明"><Input value={edition} onChange={e => setEdition(e.target.value)} /></Field><Field label="发行日期（年、月或日精度）"><Input placeholder="2021-03" value={date} onChange={e => setDate(e.target.value)} /></Field><Field label="厂牌"><Input value={label} onChange={e => setLabel(e.target.value)} /></Field><Field label="目录号"><Input value={catalog} onChange={e => setCatalog(e.target.value)} /></Field></div><Status error={error} loading={false} /><Button disabled={busy || !title.trim()} type="submit">{busy ? "提交中…" : current ? "保存" : "创建独立发行版"}</Button>{cancel && <Button type="button" variant="outline" disabled={busy} onClick={cancel}>取消编辑</Button>}</form>;
+  return <form onSubmit={submit} className="space-y-3"><fieldset disabled={busy} className="space-y-3"><Field label="发行版标题"><Input required value={title} onChange={e => setTitle(e.target.value)} /></Field><div className="grid gap-3 sm:grid-cols-2"><Field label="版本说明"><Input value={edition} onChange={e => setEdition(e.target.value)} /></Field><Field label="发行日期（年、月或日精度）"><Input placeholder="2021-03" value={date} onChange={e => setDate(e.target.value)} /></Field><Field label="厂牌"><Input value={label} onChange={e => setLabel(e.target.value)} /></Field><Field label="目录号"><Input value={catalog} onChange={e => setCatalog(e.target.value)} /></Field></div></fieldset><Status error={error} loading={false} /><Button disabled={busy || !title.trim()} type="submit">{busy ? "提交中…" : current ? "保存" : "创建独立发行版"}</Button>{cancel && <Button type="button" variant="outline" disabled={busy} onClick={cancel}>取消编辑</Button>}</form>;
 }
 function hasFrozen(key: string) {
   try { return sessionStorage.getItem(key) !== null; } catch { return false; }

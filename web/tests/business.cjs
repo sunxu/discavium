@@ -93,6 +93,11 @@ function button(scope, name) {
 }
 
 async function openSection(page, title) {
+  if (title === "CUE 整轨分轨") {
+    await button(page, title).click();
+    await card(page, "CUE 整轨分轨审核").waitFor();
+    return;
+  }
   const summary = page.locator("summary").filter({ hasText: new RegExp("^" + title + "$") });
   await summary.waitFor();
   if (!(await summary.locator("..").evaluate(el => el.open))) await summary.click();
@@ -247,8 +252,8 @@ async function run() {
   await ungroupedPanel.getByRole("heading", { name: "候选证据（仅登记版本）" }).waitFor();
   await ungroupedPanel.getByRole("status").filter({ hasText: /下一步：核查下方候选证据/ }).waitFor();
   assert.ok(await ungroupedPanel.getByRole("button", { name: "确认原子建档" }).evaluate(el => el.getBoundingClientRect().top) < await ungroupedPanel.getByText("登记文件列表（可逐项选择或预览所在目录）", { exact: true }).evaluate(el => el.getBoundingClientRect().top));
-  await ungroupedPanel.getByText('single ["Fixture A"]', { exact: true }).waitFor();
-  await ungroupedPanel.getByText('single ["Fixture B"]', { exact: true }).waitFor();
+  await ungroupedPanel.getByText('单值 ["Fixture A"]', { exact: true }).waitFor();
+  await ungroupedPanel.getByText('单值 ["Fixture B"]', { exact: true }).waitFor();
   await ungroupedPanel.getByText("碟轨位置未知", { exact: true }).waitFor();
   await ungroupedPanel.getByText("无可用 FLAC 标签", { exact: true }).waitFor();
   assert.equal((await api("/archives")).length, 0);
@@ -353,6 +358,14 @@ async function run() {
   await button(page, "原始档案").click();
   await card(page, "当前档案 #" + group.id).getByRole("heading", { name: "当前档案 #" + group.id }).waitFor();
   assert.equal(await button(page, "Browser Fixture").getAttribute("aria-pressed"), "true");
+  const beforeWorkspaceSwitch = await api("/releases");
+  await button(page, "CUE 整轨分轨").click();
+  await card(page, "CUE 整轨分轨审核").waitFor();
+  assert.equal(await card(page, "选择登记文件版本").isVisible(), false);
+  await button(page, "普通分轨审核").click();
+  await card(page, "选择登记文件版本").waitFor();
+  assert.equal(await card(page, "CUE 整轨分轨审核").isVisible(), false);
+  assert.deepEqual(await api("/releases"), beforeWorkspaceSwitch);
   assert.equal(await card(page, "添加档案成员").count(), 0);
   const memberCard = card(page, "档案成员 #" + group.id);
   const sourceCard = card(page, "选择登记文件版本");
@@ -524,6 +537,12 @@ async function run() {
     assert.equal(await releaseDetails.getByLabel("发行版标题").count(),0);
     await button(releaseDetails,"编辑发行资料").click();
     await releaseDetails.getByLabel("发行版标题").fill("未保存的临时修改");
+    const editRoute = "**/api/releases/" + firstID;
+    await page.route(editRoute, async route => { if (route.request().method() === "PUT") await route.fulfill({status:409,body:"测试：保存冲突"}); else await route.continue(); });
+    await button(releaseDetails,"保存").click();
+    await releaseDetails.getByRole("alert").filter({hasText:"测试：保存冲突"}).waitFor();
+    assert.equal(await releaseDetails.getByLabel("发行版标题").inputValue(),"未保存的临时修改");
+    await page.unroute(editRoute);
     await button(releaseDetails,"取消编辑").click();
     await button(releaseDetails,"编辑发行资料").waitFor();
     assert.equal((await api("/releases/"+firstID)).title,originalRelease.title);
@@ -764,7 +783,7 @@ async function run() {
   await archiveLinks.getByLabel("人工声明覆盖范围").selectOption("partial");
   await button(archiveLinks, "确认档案归属").click();
   const link = await eventually(async () => (await api("/releases/" + firstID + "/archive-links")).find(v => !v.ended_at), "档案归属确认");
-  await archiveLinks.getByText("partial", { exact: true }).waitFor();
+  await archiveLinks.getByText("部分归属", { exact: true }).waitFor();
   {
     const list=card(page,"发行版");
     await list.getByLabel("发行收藏条件").selectOption("held");
