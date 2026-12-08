@@ -168,4 +168,13 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal("浏览器曲目对应历史不一致", mappings, err)
 	}
 	t.Log("V050_MB_TRACK_MAPPING_BROWSER_STORE_PASS historical=true ended=true exact_track=true")
+	track, err := s.ReleaseTrack(ctx, mappings[0].TrackID)
+	if err != nil || track.Title == nil || *track.Title != "Fixture Track" {
+		t.Fatal("解除绑定改变曲目采用值", track, err)
+	}
+	credits, err := s.TrackCredits(ctx, mappings[0].TrackID)
+	if err != nil || len(credits) != 1 || credits[0].CreditedName != "Fixture Artist" {
+		t.Fatal("解除绑定改变曲目署名", credits, err)
+	}
+	t.Log("V050_MB_MAPPED_TRACK_FIELDS_BROWSER_STORE_PASS end_preserved=true title=true credits=true")
 }
