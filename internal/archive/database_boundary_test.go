@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,11 @@ func TestFreshDatabaseBoundary(t *testing.T) {
 	check(t, err)
 	check(t, s.Close())
 	check(t, checkCurrentDatabaseHeader(filepath.Join(dir, "discavium.db")))
+	header, err := os.ReadFile(filepath.Join(dir, "discavium.db"))
+	check(t, err)
+	if len(header) < 100 || binary.BigEndian.Uint32(header[68:72]) != 0x44535636 || len(schemaMigrations()) != 37 {
+		t.Fatal("v0.6 空库格式或 Schema 不符")
+	}
 	s, err = Open(ctx, dir)
 	check(t, err)
 	defer s.Close()
@@ -147,5 +153,87 @@ func TestFreshDatabaseRejectsOrphanJournal(t *testing.T) {
 			t.Fatal("创建了数据库", err)
 		}
 		check(t, os.Remove(log))
+	}
+}
+
+
+// 在隔离合成库中复现 v0.5 同 Schema、旧 application_id；不修改任何真实旧库或夹具。
+func TestV060RejectV050SameSchema(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	s, err := Open(ctx, dir)
+	check(t, err)
+	_, err = s.CreateGroup(ctx, "旧世代测试档案")
+	check(t, err)
+	check(t, s.Close())
+	path := filepath.Join(dir, "discavium.db")
+	data, err := os.ReadFile(path)
+	check(t, err)
+	if len(data) < 100 || len(schemaMigrations()) != 37 {
+		t.Fatal("测试库 Schema 或文件头无效")
+	}
+	binary.BigEndian.PutUint32(data[68:72], 0x44535635)
+	check(t, os.WriteFile(path, data, 0600))
+	if old, err := Open(ctx, dir); !errors.Is(err, ErrLegacyDatabase) {
+		if old != nil {
+			old.Close()
+		}
+		t.Fatal("v0.5 同 Schema 旧库未拒绝", err)
+	}
+	if _, _, err := BackupDirectory(ctx, dir); !errors.Is(err, ErrLegacyDatabase) {
+		t.Fatal("v0.5 旧库备份未拒绝", err)
+	}
+	entries, err := os.ReadDir(dir)
+	check(t, err)
+	if len(entries) != 1 || entries[0].Name() != "discavium.db" {
+		t.Fatal("旧库拒绝过程产生额外文件", entries)
+	}
+	got, err := os.ReadFile(path)
+	check(t, err)
+	if !bytes.Equal(got, data) {
+		t.Fatal("旧库字节变化")
+	}
+	sum := sha256.Sum256(data)
+	m := BackupManifest{FormatVersion: 1, SchemaVersion: 37, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), DatabaseBytes: int64(len(data)), DatabaseSHA256: hex.EncodeToString(sum[:])}
+	body, err := json.Marshal(m)
+	check(t, err)
+	manifestPath := filepath.Join(dir, "manifest.json")
+	check(t, os.WriteFile(manifestPath, body, 0600))
+	if _, err := VerifyBackup(ctx, dir); !errors.Is(err, ErrLegacyDatabase) {
+		t.Fatal("v0.5 同 Schema 旧备份未拒绝", err)
+	}
+	parent := t.TempDir()
+	if _, err := RestoreBackup(ctx, dir, parent); !errors.Is(err, ErrLegacyDatabase) {
+		t.Fatal("v0.5 同 Schema 旧备份恢复未拒绝", err)
+	}
+	restored, err := os.ReadDir(parent)
+	check(t, err)
+	got, err = os.ReadFile(path)
+	check(t, err)
+	gotManifest, err := os.ReadFile(manifestPath)
+	check(t, err)
+	entries, err = os.ReadDir(dir)
+	check(t, err)
+	if len(restored) != 0 || len(entries) != 2 || !bytes.Equal(got, data) || !bytes.Equal(gotManifest, body) {
+		t.Fatal("拒绝恢复产生文件或改变旧备份")
+	}
+	t.Log("V060_OLD_GENERATION_REJECT_PASS schema=37 old_application_id=true source_unchanged=true backup_unchanged=true no_sidecars=true no_restore=true")
+}
+
+func TestV060FreshDatabaseRejectsNonEmptyDirectory(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "keep.txt")
+	want := []byte("保留原文件")
+	check(t, os.WriteFile(path, want, 0600))
+	if s, err := Open(t.Context(), dir); err == nil {
+		s.Close()
+		t.Fatal("非空未知管理目录被初始化")
+	}
+	got, err := os.ReadFile(path)
+	check(t, err)
+	entries, err := os.ReadDir(dir)
+	check(t, err)
+	if !bytes.Equal(got, want) || len(entries) != 1 {
+		t.Fatal("拒绝非空目录过程改变文件")
 	}
 }

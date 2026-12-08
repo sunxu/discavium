@@ -33,7 +33,7 @@ func checkBackupSchema(ctx context.Context, db *sql.DB) (int, error) {
 	return checkMigrationRecords(ctx, db)
 }
 
-// v0.5 只恢复当前完整 Schema 的新版备份，不迁移旧库。
+// 只恢复当前世代、完整 Schema 的备份，不迁移旧库。
 func compatibleBackupVersion(version int) bool {
 	return version == len(schemaMigrations())
 }
@@ -131,10 +131,10 @@ func openVerifiedBackup(ctx context.Context, dir string) (BackupManifest, *sql.D
 			return m, nil, errors.New("备份存在日志附属文件或状态不明")
 		}
 	}
-	if err = verifyBackupBytes(ctx, path, m, io.Discard); err != nil {
+	if err = checkCurrentDatabaseHeader(path); err != nil {
 		return m, nil, err
 	}
-	if err = checkCurrentDatabaseHeader(path); err != nil {
+	if err = verifyBackupBytes(ctx, path, m, io.Discard); err != nil {
 		return m, nil, err
 	}
 	// 完成清单对应独立数据库；验证时禁止创建日志或修改备份。
