@@ -38,7 +38,7 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 	check(t, err)
 	p, err := s.PreviewMusicBrainzBoundTracks(ctx, local.ID, binding.ID, source)
 	check(t, err)
-	input := ReviewedMusicBrainzTrackMapping{RequestKey: "track-map-first", ReleaseMBID: source.Value.ID, BindingID: binding.ID, Token: p.Token, Pairs: []MusicBrainzTrackPair{{TrackID: first.ID, MBID: firstMBID}}}
+	input := ReviewedMusicBrainzTrackMapping{RequestKey: "track-mapping-first", ReleaseMBID: source.Value.ID, BindingID: binding.ID, Token: p.Token, Pairs: []MusicBrainzTrackPair{{TrackID: first.ID, MBID: firstMBID}}}
 	count := func(operation string, active bool) int {
 		t.Helper()
 		query := "SELECT count(*) FROM external_identity WHERE operation=?"
@@ -104,7 +104,7 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 		t.Fatal("活动对应历史错误", history)
 	}
 	bad = input
-	bad.RequestKey = "duplicate-map"
+	bad.RequestKey = "duplicate-track-map"
 	if _, err = s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, bad, &source); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("重复活动对应通过", err)
 	}
@@ -130,13 +130,13 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 	next, err := s.ConfirmMusicBrainzBinding(ctx, local.ID, ReviewedMusicBrainzBinding{RequestKey: "track-map-parent-next", ReleaseMBID: source.Value.ID, Token: initial.Token}, &source)
 	check(t, err)
 	bad = input
-	bad.RequestKey = "old-parent-map"
+	bad.RequestKey = "old-parent-track-map"
 	if _, err = s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, bad, &source); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("旧父绑定可继续对应", err)
 	}
 	p, err = s.PreviewMusicBrainzBoundTracks(ctx, local.ID, next.ID, source)
 	check(t, err)
-	bad.BindingID, bad.Token, bad.RequestKey = next.ID, p.Token, "new-parent-map"
+	bad.BindingID, bad.Token, bad.RequestKey = next.ID, p.Token, "new-parent-track-map"
 	newReceipt, err := s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, bad, &source)
 	check(t, err)
 	if newReceipt.ID == receipt.ID || count("map", true) != 1 || count("map", false) != 2 {
