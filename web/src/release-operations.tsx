@@ -4,7 +4,7 @@ import type { FormEvent, ReactNode } from "react";
 import { api } from "./api";
 import type { Archive, ArchiveLink, ArtistCredit, AssetLink, Disc, FileEntry, Member, MemberEvidence, RecordingLink, Release, TagReceipt, Track } from "./api";
 import { memberEvidenceCells, memberEvidenceHeaders } from "./member-evidence";
-import { Field, Paged, Status, Table, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
+import { Field, Paged, Status, Table, coverageLabel, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
 import { Button, Card, Disclosure, Input } from "./ui";
 import { MetadataPanel } from "./metadata-panel";
 import { CoverPanel } from "./cover-panel";
@@ -139,7 +139,7 @@ function LocalMatchHistoryDetail({ requestKey }: { requestKey: string }) {
   const result = useLoad<LocalMatchReceipt>("/local-match-receipts/" + encodeURIComponent(requestKey));
   const value = result.data;
   return <div className="space-y-2"><Status error={result.error} loading={!value && !result.error} />{value && <>
-    <p className="text-sm">确认时发行版 #{value.release_id} · {value.evidence.release.title}；档案 #{value.archive_id}；范围 {value.coverage}。不是当前活动状态。</p>
+    <p className="text-sm">确认时发行版 #{value.release_id} · {value.evidence.release.title}；档案 #{value.archive_id}；范围 {coverageLabel(value.coverage)}。不是当前活动状态。</p>
     <Table headers={["字段", "原始标签", "确认时目标", "状态"]} rows={value.evidence.fields.map(v => [v.field, JSON.stringify(v.source.values), JSON.stringify(v.target), v.state])} />
     <Table headers={["曲目", "成员", "版本", "关联", "确认时操作"]} rows={value.mappings.map(v => [v.track_id, v.archive_member_id, v.content_version_id, v.track_asset_link_id, value.added_tracks?.some(t => t.track.id === v.track_id) ? "新增并关联" : "关联已有曲目"])} />
     {!!value.added_tracks?.length && <><p>确认时新增曲目（历史资料，不代表当前生效值）：</p><Table headers={["曲目 ID", "碟 ID", "轨号", "原始编号", "标题"]} rows={value.added_tracks.map(v => [v.track.id, v.track.disc_id, v.track.number, v.track.raw_number, v.track.title])} /></>}
@@ -155,13 +155,13 @@ function ArchiveLinks({ releaseID, done }: { releaseID: number; done: () => void
   const receipt = useLoad<TagReceipt>("/releases/" + releaseID + "/tag-import");
   return <Card title="档案归属（人工确认）">
     <p className="mb-2 text-sm">第 1 步：明确本版与原始档案的关系。先核对档案和声明范围，再确认；完成后在下方选择固定音频来源。</p>
-    <Paged<ArchiveLink> key={revision} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["关联 ID", "档案 ID", "声明范围", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.archive_id, v.coverage, v.confirmed_at, v.ended_at ?? "—", <div>{v.ended_at ? <span>历史</span> : <EndLink path={"/archive-release-links/" + v.id} done={refresh} />}<Button variant="outline" onClick={() => setHistoryLink(v.id)}>审核凭据 #{v.id}</Button></div>]} />
+    <Paged<ArchiveLink> key={revision} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["关联 ID", "档案 ID", "声明范围", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.archive_id, coverageLabel(v.coverage), v.confirmed_at, v.ended_at ?? "—", <div>{v.ended_at ? <span>历史</span> : <EndLink path={"/archive-release-links/" + v.id} done={refresh} />}<Button variant="outline" onClick={() => setHistoryLink(v.id)}>审核凭据 #{v.id}</Button></div>]} />
     {historyLink !== null && <LocalMatchHistory key={historyLink + ":" + revision} linkID={historyLink} />}
     {receipt.data && <Button type="button" variant="outline" disabled={mutation.busy} onClick={() => setArchive(String(receipt.data!.archive_id))}>选择已审核录入档案 #{receipt.data.archive_id}</Button>}
     <details className="my-2"><summary>从登记档案选择</summary><Paged<Archive> path="/archives" id={v => v.id} headers={["档案", "名称", "操作"]} cells={v => [v.id, v.name, <Button variant="outline" disabled={mutation.busy} onClick={() => setArchive(String(v.id))}>选择档案</Button>]} /></details>
     <form className="mt-3 space-y-2" onSubmit={e => { e.preventDefault(); void mutation.run(() => api("/releases/" + releaseID + "/archive-links", "POST", { archive_id: positiveID(archive), coverage })); }}>
       <Field label="目标档案 ID（原始档案页可查）"><Input readOnly value={archive} placeholder="请从档案列表选择" /></Field>
-      <Field label="人工声明覆盖范围"><select className="w-full rounded-md border border-border p-2" value={coverage} onChange={e => setCoverage(e.target.value)}><option value="unknown">未知</option><option value="partial">部分</option><option value="whole">全部</option></select></Field>
+      <Field label="人工声明覆盖范围"><select className="w-full rounded-md border border-border p-2" value={coverage} onChange={e => setCoverage(e.target.value)}><option value="unknown">未确认</option><option value="partial">部分归属</option><option value="whole">整版全部归属</option></select></Field>
       <p className="text-sm text-muted-foreground">归属不代表完整收藏或音频验证。修正时解除旧关系并重新确认。</p>
       <Submit busy={mutation.busy} error={mutation.error}>确认档案归属</Submit>
     </form>
@@ -197,7 +197,7 @@ function ReviewedSourceSelection({ receipt, done }: { receipt: TagReceipt; done:
   return <Card title="从已审核录入凭据确认音频">
     <p className="mb-2 text-sm">第 2 步：本次标签录入凭据含 {receipt.sources.length} 首曲目；已选择 {selected.length} 首。若凭据仅覆盖部分发行资料，不代表整版音频完整。</p>
     <p className="text-sm text-muted-foreground">先确认档案归属，再选择对应的有效档案关系，勾选确实属于本发行版的完整分轨音频。凭据本身不自动建立关系。每条独立提交，失败项保留待重试；已有相同关系重复确认幂等。其他不同来源不会被自动解除。</p>
-    <Paged<ArchiveLink> path={"/releases/" + receipt.release_id + "/archive-links"} id={v => v.id} headers={["档案关系", "档案", "范围", "选择"]} cells={v => [v.id, v.archive_id, v.coverage, v.ended_at || v.archive_id !== receipt.archive_id ? "不适用" : <Button variant="outline" disabled={busy} onClick={() => { setLink(v); setSelected([]); setResults({}); }}>选择凭据对应归属 #{v.id}</Button>]} />
+    <Paged<ArchiveLink> path={"/releases/" + receipt.release_id + "/archive-links"} id={v => v.id} headers={["档案关系", "档案", "范围", "选择"]} cells={v => [v.id, v.archive_id, coverageLabel(v.coverage), v.ended_at || v.archive_id !== receipt.archive_id ? "不适用" : <Button variant="outline" disabled={busy} onClick={() => { setLink(v); setSelected([]); setResults({}); }}>选择凭据对应归属 #{v.id}</Button>]} />
     <p>当前选择档案关系：{link?.id ?? "未选择"}</p>
     <Table headers={["确认", "曲目", "已审核成员", "固定版本", "结果"]} rows={receipt.sources.map(v => [<input type="checkbox" aria-label={"确认凭据曲目 #" + v.track_id} disabled={!link || busy} checked={selected.includes(v.track_id)} onChange={e => setSelected(old => e.target.checked ? [...old, v.track_id] : old.filter(id => id !== v.track_id))} />, v.track_id, v.archive_member_id, v.content_version_id, results[v.track_id] ?? "未提交"])} />
     <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!link || busy} onClick={() => setSelected(receipt.sources.map(v => v.track_id).filter(id => results[id] !== "已确认"))}>选择所有未成功曲目</Button><Button disabled={!link || busy || !selected.length} onClick={() => void confirm()}>明确确认所选音频来源（{selected.length}）</Button></div>
@@ -230,7 +230,7 @@ function TrackLinks({ trackID, releaseID, onChange }: { trackID: number; release
     <Card title="音频资产关联（固定内容版本）">
       <Paged<AssetLink> key={"assets:" + assetRev} path={"/release-tracks/" + trackID + "/asset-links"} id={v => v.id} headers={["关系", "档案关系", "成员", "版本", "采样范围", "登记观察", "解除时间", "操作"]} cells={v => [v.id, v.archive_release_link_id, v.archive_member_id, v.content_version_id, v.start_frame + "–" + v.end_frame, v.observation_state, v.ended_at ?? "—", v.ended_at ? "历史" : v.cue_group_anchor_id ? (v.id === v.cue_group_anchor_id ? <EndLink path={"/cue-track-groups/" + v.cue_group_anchor_id} done={refreshAsset} group /> : "随整组解除") : <EndLink path={"/track-asset-links/" + v.id} done={refreshAsset} />]} />
       <p className="mt-3 text-sm text-muted-foreground">依次选择本发行版有效档案关系、已确认成员及当前登记的固定 FLAC 版本。登记观察不证明 PCM 或现场可播放；最终由服务端核查版本和关系。</p>
-      <Paged<ArchiveLink> key={"archives:" + assetRev} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["档案关联 ID", "档案 ID", "状态"]} cells={v => [v.ended_at ? v.id : <Button variant="outline" disabled={assetMutation.busy || !Number.isSafeInteger(v.id) || !Number.isSafeInteger(v.archive_id)} onClick={() => selectLink(v)}>选择档案关联 #{v.id}</Button>, v.archive_id, v.ended_at ? "历史" : v.coverage]} />
+      <Paged<ArchiveLink> key={"archives:" + assetRev} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["档案关联 ID", "档案 ID", "状态"]} cells={v => [v.ended_at ? v.id : <Button variant="outline" disabled={assetMutation.busy || !Number.isSafeInteger(v.id) || !Number.isSafeInteger(v.archive_id)} onClick={() => selectLink(v)}>选择档案关联 #{v.id}</Button>, v.archive_id, v.ended_at ? "历史" : coverageLabel(v.coverage)]} />
       {archiveLink && <div className="space-y-2">
         <h4 className="font-medium">档案 #{archiveLink.archive_id} 的成员</h4>
         <Paged<MemberEvidence> key={archiveLink.id} path={"/archives/" + archiveLink.archive_id + "/member-evidence"} id={v => v.id} headers={[...memberEvidenceHeaders, "操作"]} cells={v => [...memberEvidenceCells(v), <Button variant="outline" disabled={assetMutation.busy || !!v.ended_at || !Number.isSafeInteger(v.id) || !Number.isSafeInteger(v.original_file_id)} onClick={() => selectMember(v)}>选择音频成员 #{v.id}</Button>]} />
