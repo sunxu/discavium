@@ -204,8 +204,12 @@ async function run() {
   assert.deepEqual((await (await pendingResponse).json()).map(v=>v.location_id), files.map(v=>v.location_id));
   await verificationPanel.getByLabel("校验位置 #" + files[0].location_id, { exact: true }).waitFor();
   assert.equal(await verificationPanel.getByLabel("校验位置 #" + coverFile.location_id, { exact: true }).count(), 0);
-  await button(verificationPanel, "登记观察需复查").click();
+  await button(page, "概览").click();
+  const observationNavigation = page.waitForResponse(res => res.url().includes("/api/files/review?") && new URL(res.url()).searchParams.get("state") === "observation_attention");
+  await button(fileReviewOverview, "核查登记观察异常或未完成的文件").click();
+  assert.deepEqual(await (await observationNavigation).json(), []);
   await verificationPanel.getByText("暂无记录", { exact: true }).waitFor();
+  assert.equal(await button(verificationPanel, "登记观察需复查").getAttribute("aria-pressed"), "true");
   await button(verificationPanel, "全部登记文件").click();
   await verificationPanel.getByLabel("校验位置 #" + coverFile.location_id, { exact: true }).waitFor();
   assert.deepEqual(await api("/files/" + coverFile.location_id + "/verifications"), beforeFileReview);
@@ -353,6 +357,15 @@ async function run() {
   await button(collection, "确认收藏事实").click();
   await eventually(async () => (await api("/archives/" + group.id + "/collection")).collection_state === "held", "人工确认收藏");
   assert.equal((await api("/archives/" + group.id + "/collection-changes")).length, 1);
+  await collection.getByText("已确认来源：实体抓轨；持有事实：当前持有。",{exact:true}).waitFor();
+  assert.equal(await button(collection,"查看人工确认历史").getAttribute("aria-expanded"),"false");
+  assert.equal(await collection.getByRole("heading",{name:"人工确认历史",exact:true}).count(),0);
+  const collectionHistory = page.waitForResponse(r=>r.url().includes("/api/archives/"+group.id+"/collection-changes") && r.request().method()==="GET");
+  await button(collection,"查看人工确认历史").click();
+  assert.equal((await (await collectionHistory).json()).length,1);
+  await collection.getByRole("cell",{name:"未知 → 当前持有",exact:true}).waitFor();
+  await button(collection,"收起人工确认历史").click();
+  assert.equal(await collection.getByRole("heading",{name:"人工确认历史",exact:true}).count(),0);
   await card(page, "当前档案 #" + group.id).getByRole("heading", { name: "当前档案 #" + group.id }).waitFor();
   await button(page, "概览").click();
   await button(page, "原始档案").click();
@@ -523,6 +536,11 @@ async function run() {
     await button(pending,"核查发行版 #"+firstID).waitFor();
     assert.equal(await pending.locator("tbody tr").count(),1);
     assert.deepEqual((await api("/releases/query?unassociated_track=true")).map(v=>v.id),[firstID]);
+    const missingAudioNavigation=page.waitForResponse(v=>v.url().includes("/api/releases/query?")&&new URL(v.url()).searchParams.get("unassociated_track")==="true");
+    await button(pending,"核查发行版 #"+firstID).click();
+    assert.deepEqual((await (await missingAudioNavigation).json()).map(v=>v.id),[firstID]);
+    assert.equal(await card(page,"发行版").getByLabel("含无活动音频关联曲目").isChecked(),true);
+    await button(page,"概览").click();
     await button(pending,"无活动档案归属的发行版").click();
     await button(pending,"核查发行版 #"+firstID).waitFor();
     assert.equal(await pending.locator("tbody tr").count(),1);
@@ -531,7 +549,10 @@ async function run() {
     await button(pending,"含已知音频内容冲突的发行版").click();
     await pending.getByText("暂无记录",{exact:true}).waitFor();
     await button(pending,"无活动档案归属的发行版").click();
+    const pendingNavigation = page.waitForResponse(v=>v.url().includes("/api/releases/query?")&&new URL(v.url()).searchParams.get("holding")==="unassociated");
     await button(pending,"核查发行版 #"+firstID).click();
+    assert.deepEqual((await (await pendingNavigation).json()).map(v=>v.id),[firstID]);
+    assert.equal(await card(page,"发行版").getByLabel("发行收藏条件").inputValue(),"unassociated");
     const releaseDetails = card(page,"发行版 #"+firstID);
     await button(releaseDetails,"编辑发行资料").waitFor();
     assert.equal(await releaseDetails.getByLabel("发行版标题").count(),0);
@@ -1140,11 +1161,28 @@ async function run() {
   await button(selection, "读取准备进度").click();
   await selection.getByText(/当前投影 1\/1 个发行版；2\/2 首正式曲目/).waitFor();
   console.log("PROJECTION_PREPARATION_BROWSER_PASS explicit=true progress=true idle=true unavailable_not_playable=true");
+  const virtualIssuePreview = page.waitForResponse(r=>r.url().endsWith("/api/virtual-mount/preview") && r.request().method()==="POST" && r.ok());
   await button(selection, "预览虚拟文件").click();
+  const virtualIssueSnapshot = await (await virtualIssuePreview).json();
   const preview = card(page, "候选虚拟文件（未发布）");
   await preview.getByText(/可用 0；不可用 2/).waitFor();
   await preview.getByText(/缺少有效音频关联/).first().waitFor();
   assert.equal(await preview.getByText(/缺少有效音频关联/).count(), 2);
+  await preview.getByText(/为当前登记资料，可能与冻结时不同/).waitFor();
+  const currentRelease = await api("/releases/"+firstID);
+  const issueRows = await api("/virtual-mount/previews/"+virtualIssueSnapshot.snapshot_id+"/issues?limit=500");
+  assert.equal(issueRows.length,2);
+  const displayRows=preview.getByRole("row").filter({has:page.getByRole("cell",{name:currentRelease.title,exact:true})});
+  assert.equal(await displayRows.count(),2);
+  for (const issue of issueRows) {
+    assert.equal(issue.reason,"missing_asset_link");
+    assert.equal(issue.current.release_title,currentRelease.title);
+    const currentTrack=await api("/release-tracks/"+issue.track_id);
+    assert.equal(issue.current.track_title,currentTrack.title);
+  }
+  await displayRows.first().getByText("技术证据",{exact:true}).click();
+  await displayRows.first().getByText(/曲目 ID：.*原因：missing_asset_link/).waitFor();
+  console.log("V060_VIRTUAL_ISSUE_BROWSER_PASS current_identity=true frozen_reason_distinct=true technical_visible=true");
   assert.equal(await button(selection, "确认只读挂载").isDisabled(), true);
   assert.equal((await api("/virtual-mount")).state, "idle");
   console.log("D03_BROWSER_PREVIEW_PASS explicit_release=true unavailable_reason=true no_publication=true");
@@ -2578,7 +2616,10 @@ async function run() {
     await button(cp,"概览").click();
     const pendingConflict=card(cp,"待核查业务证据");
     await button(pendingConflict,"含已知音频内容冲突的发行版").click();
+    const pendingConflictNavigation=cp.waitForResponse(v=>v.url().includes("/api/releases/query?")&&new URL(v.url()).searchParams.get("source_conflict")==="true");
     await button(pendingConflict,"核查发行版 #"+mr.id).click();
+    assert.ok((await (await pendingConflictNavigation).json()).some(v=>v.id===mr.id));
+    assert.equal(await card(cp,"发行版").getByLabel("含活动音频版本的已知内容冲突").isChecked(),true);
     await button(card(cp,"发行版 #"+mr.id),"编辑发行资料").waitFor();
     const partialEnd=await cp.request.delete(origin + "/api/track-asset-links/" + firstLinks[1].id,{headers:crossHeaders});
     assert.equal(partialEnd.status(),409);
@@ -2789,6 +2830,22 @@ async function run() {
     assert.equal(facts.known_tracks,0);assert.equal(facts.verified_complete_rips,null);
     assert.equal(facts.held_archives,0);
     console.log("V040_COLLECTION_UNKNOWN_DENOMINATOR_BROWSER_PASS registered_only=true denominator_absent=true completeness_unknown=true");
+    // 复用此前已确认的 CUE 档案归属；未知持有不等于已丢失或未归属。
+    const unknownReleases = await api("/releases/query?holding=unknown&limit=500");
+    assert.ok(unknownReleases.length > 0);
+    const unknownID = unknownReleases[0].id;
+    await button(cp,"概览").click();
+    const unknownPending=card(cp,"待核查业务证据");
+    await button(unknownPending,"含未知持有事实的发行版").click();
+    await button(unknownPending,"核查发行版 #"+unknownID).waitFor();
+    const unknownNavigation=cp.waitForResponse(r=>r.url().includes("/api/releases/query?")&&new URL(r.url()).searchParams.get("holding")==="unknown");
+    await button(unknownPending,"核查发行版 #"+unknownID).click();
+    const unknownPage=await (await unknownNavigation).json();
+    assert.ok(unknownPage.length > 0 && unknownPage.some(v=>v.id===unknownID));
+    assert.deepEqual(unknownPage.map(v=>v.id),unknownReleases.slice(0,unknownPage.length).map(v=>v.id));
+    assert.equal(await card(cp,"发行版").getByLabel("发行收藏条件").inputValue(),"unknown");
+    await button(card(cp,"发行版 #"+unknownID),"编辑发行资料").waitFor();
+    console.log("V060_PENDING_UNKNOWN_NAV_BROWSER_PASS actual_query=true filter_preserved=true matching_results=true");
   }
   {
     // 另建两份同盘小文件，不改原有测试根、文件数量或 PCM 真值。
