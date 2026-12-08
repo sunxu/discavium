@@ -36,8 +36,8 @@
 2. L0 真正纯文档由实际 diff 认定；L1 dev/ 推送和 L2 指向 integration/ 的 PR 使用 Go Dev CI（macos-15）。L2 必须通过相关包完整测试、实际预期测试 RUN/PASS、必要 HTTP、vet/build 及按依赖执行真实前端/Chromium。仅已逐文件审核且无界面消费契约变化的测试或独立纯解析可使用 NONE，内嵌 Web 测试独立 build_web=true；生产查询、CUE 文本、HTTP 契约及共享 Web/fixture 采用 FULL，混合变更取并集；FULL 实际 marker 缺失或重复阻断，NONE 明确标为范围外。具名浏览器子集尚未证明隔离，不拆分；未匹配、关键 SKIP、失败、未知或高风险路径明确阻断/升级 L3。不得用标签、任意命令或手工输入绕过。开发 workflow 仅取消同一开发 ref 或 PR 的过时 Run，不取消正式 CI。L1/L2 不代表跨平台或实挂验收。
 3. 阶段集成 PR 汇入前核实实际 head/base/checkout/tree、相关必要测试及安全断言；独立无依赖切片可并行，不跨越阶段门槛。优先按真实依赖聚合 2–4 个可独立验收的低风险切片，不凑数、不延迟安全修复；切片已具备 PR 条件时直接 L2，不重复等价 L1。阶段结束先同步最新 main、冻结集成树，再开正式 main PR。高风险（迁移、固定来源、事务/代际、采样、文件身份、平台、依赖、CI）必要时直接使用独立 main PR 执行 L3；定向阻断不得通过改名或删除测试绕过。
    - v0.5 定向准入：施工前预审 2–4 个自然切片的实际文件、职责、反向消费方、必要测试及界面依赖。仅在独立策略 PR 已按旧 L3 和 main 回归通过后启用新增精确路径；未知路径不预填空包，生产客户端、持久身份、关系、事务、固定来源、采样/投影及安全策略保持 L3。路径入选不等于任何实际 diff 都低风险；消费者、契约或风险变化必须重新审核并按需升 L3。已具备 L2 的切片直接聚合，主线完整验收仍各一次，不重复等价 L1。
-4. L3 按实际 Git diff 独立选择：纯文档 L0；仅前端源码、样式、资源或浏览器测试（可伴随普通文档）L3-Web；Go、SQL、原生、依赖锁、构建配置、CI、AGENTS、未知路径或混合非 Web 变更 L3-Full。Common 固定 Ubuntu 24.04（L3-Web、L3-Full、L4），独立 PCM 与原生 macOS Job 保持；L3-Web 使用 Scope + Linux Common，固定实际 checkout/tree、TypeScript/Vite、内嵌 Web、HTTP 必需测试、完整 Chromium Business/MusicBrainz、FLAC 工具；不要求独立 reviewer、精确文件白名单或额外审批。原生三平台、独立 PCM、实挂、交付及漏洞扫描延期至 Full，不视作已通过。PR/push 各自按实际差异执行，不复用。阶段从 integration/ 进入 main 强制 Full，阶段收口使用 merge commit，main push 也强制 Full；其他阶段以完整手动候选验收补齐。任何失败、缺失、关键 SKIP 或异常不合并。L3-Full 保留现有11个执行 Job、原15项三平台、无前端、Common、PCM、D03/CUE/C3、原生隔离候选及漏洞扫描。macOS runner 不冒充 FSKit 实挂。
-5. L4 原 Go CI 无参数 workflow_dispatch 保持手动完整候选、原冷构建缓存策略及三平台附件；适用数据库初始化、备份恢复（跨版本兼容按版本专属授权）和现场验收及 Owner 发布裁决不变。不自动发布。
+4. L3 按实际 Git diff 独立选择：纯文档 L0；仅前端源码、样式、资源或浏览器测试（可伴随普通文档）L3-Web；Go、SQL、原生、依赖锁、构建配置、CI、AGENTS、未知路径或混合非 Web 变更 L3-Full。按 v1.6（CI38–45）采用固定 digest 的 Ubuntu 24.04 AMD64 镜像，Common Core、Business、MusicBrainz 独立并行，L3-Web 实际执行 Scope + 3 Common（4 Job），保留无前端、15 项 SQLite、25 项 HTTP/内嵌、vet、完整 83+19 浏览器证据及外部 FLAC；各 Job 独立固定受测树、构建和验证，不依赖跨 Job 项目产物。适用测试清单随业务按实际依赖维护，不将上述历史数量当作上限。原生三平台、独立 PCM、实挂、交付及漏洞扫描延期至 Full，不视作已通过。PR/push 各自按实际差异执行，不复用；integration/ 进入 main 及阶段 merge push 强制 Full。L3-Full 执行 Scope、三个 Common、Linux 独立 PCM、Linux/macOS Native、六 Windows（13 Job）；原生无前端、完整测试/vet、D03/CUE/C3、交付候选及漏洞扫描保持，macOS runner 不冒充 FSKit 实挂。任一必需 Job 失败、缺失、关键 SKIP 或异常不合并。
+5. L4 原 Go CI 无参数 workflow_dispatch 保持手动完整候选及三平台各唯一附件；Common 使用同一 digest，显式空项目 Go 模块/编译及 npm 缓存、禁止恢复或保存项目缓存，实际完整 Chromium 与 Headless Shell/FLAC smoke、源码独立构建与全部适用验收；三平台原生冷构建及候选规则保持。适用数据库初始化、备份恢复（跨版本兼容按版本专属授权）、现场及 Owner 发布裁决不变。不自动发布。
 6. 审核 PR 实际 base/head、checkout SHA（PR 合并测试提交）及 tree；任何受测树、base/head 或 workflow 改变须重新验证，不以旧绿标代替。合格后按 PR 合并；合并后核查实际远端 main 和相应 CI，失败暂停依赖工作。服务端保护另行核查，不以本规范冒充强制保护。禁止自行修改保护配置。
 
 存在阻塞、尚未完成或仍需 Owner 决策的工作保留在分支，不提前合并；重大需求、架构及发布须独立批准。未执行的验证明确标记 NOT_RUN，不将部分 PASS 当作阶段或产品 PASS。策略发生漏测、误降级、正式验收被取消或候选不兼容时 HOLD，通过正常 PR 恢复完整路径并按 L3 验证，不改历史、原件或唯一夹具。
@@ -63,6 +63,13 @@
 - 后续 Windows 正式拓扑采用候选优先三 Runner 及更多 Runner，单、双仅作历史对照。旧正式路径在新策略合格前暂时有效，不作为继续优化目标。按实际关键路径和测试依赖划分职责，不机械按包或数量分配；存在可独立并行的真实瓶颈时再增加 Runner。
 - 完整性保持：同一实际 checkout/tree、事件、Run/attempt、Go 环境及模块锁；实际全包和顶层测试全集互斥覆盖，新测试默认纳入；任一必需 Job 失败、取消、缺失、关键 SKIP 或证据不足不得合并。完整 vet、无前端回归、Web、独立 FLAC、WinFsp/D03/CUE/C3、许可证、候选及实际漏洞扫描均保留。策略自身完整 L3、真实冷 L4（每平台唯一合格产物）、合并后 main 回归及适用现场验收不变。CI31–37 v1.5.3 按实际路径简化专项；macOS 按最大5 Job 设计，Linux 也受总并发约束；自然混合负载持续记录，不为凑数重跑。
 - 不限数量不授权修改付费规格、权限、分支保护或省略正式 main push。CI19–24、等价去重独立授权、原件与容量资产保护保持。漏测、误降级或验收不合格时 HOLD，恢复最近可信完整路径，不启用未经验证的拓扑。
+
+### 2.2.3 Linux CI 镜像与运行时维护（Owner 批准 v1.6，2026-12-09）
+
+- 普通 PR 不构建/发布镜像。镜像由明确受信任 ref 的独立 `ci-image.yml` 手动构建，只有发布 Job 授予 packages:write；独立匿名冷拉取、完整工具 smoke、架构与 digest、源码/工具锁摘要、软件包版本和实际大小核对合格后，才以独立 PR 更新固定 digest。不得使用浮动 tag、在镜像中预置产品源码/依赖缓存/构建产物/业务库/原件/凭据或授予特权。保持前一合格 digest 及宿主回退路径。
+- 容器以非 root 1001:1001 运行，精确信任当前 checkout 路径，验证实际 tree、工具及 HOME/临时目录/工作区可写；GitHub runner 自动挂载的 Docker socket 必须不可写，项目不得添加或使用该 socket、设备或特权。镜像或预检异常直接失败，不能静默改用宿主。日常缓存按固定 digest、平台、依赖锁隔离，Business 唯一保存、其他 Common 只读恢复；缓存不是跨 Job 项目产物或验收证据，不命中仍执行测试，Go 模块校验失败阻断。
+- 镜像不可拉取、工具不符或策略漏测时 HOLD；通过独立修复 PR 恢复上一合格 digest（首次采用前候选为 `sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033`，技术验收合格但性能非正式采用）及对应镜像文件/预检/缓存配置，或恢复 CI45 已合格宿主路径（基线 `e82995c0e1f67e1c393ac3321e2f4a2609a594dc` 的 ci.yml 与校验器，保留 Node24）；保持独立 Full、冷 L4、合并后 main 验收，不自动降级、不修改保护。回退不是跳过当前失败。
+- 所有 JavaScript Actions 固定已核验 Node24 runtime 的官方 release 完整 SHA 并注释版本；产品 Node22、Go 1.26.11 与依赖锁仍独立。运行时升级不混入产品升级或隐藏弃用告警。保留 L1/L2、L3 分类、正式 main push 与冷 L4 门槛。
 
 ### 2.3 提交消息
 

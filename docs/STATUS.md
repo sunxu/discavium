@@ -20,6 +20,13 @@
 
 Owner 已接受技术验证边界：本代十万首容量、实际 macOS FSKit、真实公网 MusicBrainz 及特定物理介质/故障域、播放器场景 NOT_RUN，不外推；真人实际使用及效率验收已取消。原件、旧管理库、历史容量资产及既有虚拟输出契约保持不变。未自动部署、未启动 v0.7.0。
 
+**2026-12-09 — 独立 CI 优化 v1.6（CI38–45，非产品版本建设）**
+
+- CI45 [#392](https://github.com/sunxu/discavium/pull/392) 已正式收口：PR [48127869276](https://github.com/sunxu/discavium/actions/runs/48127869276) 137s、冷 L4 [48128687585](https://github.com/sunxu/discavium/actions/runs/48128687585) 204s、main [48129857847](https://github.com/sunxu/discavium/actions/runs/48129857847) 205s，均 11/11 SUCCESS；L1 48129240332、L2 48128577708 成功。官方 node24 Action 完整 SHA 固定见 workflow，产品 Node22、Go 1.26.11 不变，Native 冷 L4 npm 恢复已关闭。
+- [#394](https://github.com/sunxu/discavium/pull/394) 联合候选：镜像构建/发布/匿名冷拉取 [48132161574](https://github.com/sunxu/discavium/actions/runs/48132161574) 2/2 SUCCESS；构建提交 `38ab8e0262f52a2f9f2716ac56a789c6e5b939f7`，`ghcr.io/sunxu/discavium-ci-linux@sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc`，Ubuntu24.04 AMD64，Go1.26.11、Node22.23.5、Playwright1.58.2/Chromium1208/FFmpeg1011、FLAC1.4.3、zstd1.5.5+dfsg2-2ubuntu0.1；Dockerfile SHA256 `32eb6b49f68c824ea4a68608cbc99cc2b2207ef3c79bf819caa6e30e2fe0dbcf`，独立 npm lock SHA256 `b62b1f4f9a0331f385570d39d4a7b42dcf573d55347ddf85787cbc8a9f007e28`。压缩层610339844B、展开1651742267B、冷拉取25.802s，匿名非 root Chromium 与 FLAC 实际 smoke PASS。初代 digest 6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033 保留，宿主基线 e82995c0e1f67e1c393ac3321e2f4a2609a594dc。
+- 采用依据（实际样本，非长期 SLA）：宿主 L3-Web 48114442116 暖114s；初代容器 48131443667 冷172s/48132427976 暖113s；新版 48133332236 冷143s/48133964314 暖101s，三 Common 实际缓存恢复，Core58/Business88/MB49，zstd 首次保存4s（旧 gzip 19–44s）。Full 48131103272 157s/48132963994 153s（13/13，后者冷容器项目缓存），旧 Full 样本137–205s，不能宣称稳定整体提速；采用理由为暖 Web 实际缩短、独立 PCM Linux 降低 macOS Job 数及冷缓存开销修复，继续记录自然混合负载。L0 48131437481 仅 Scope 9s；完整 15 SQLite、25 HTTP、83+19 marker、独立两 PCM、三平台/六 Windows 均保留。
+- 反例 [48133097942](https://github.com/sunxu/discavium/actions/runs/48133097942)：错误 tree、缺 Go、失败命令、损坏模块缓存、marker 缺失/重复/空日志正确阻断；不存在镜像 digest 在初始化失败（故意整体红）。首轮容器所有权失败 48130243725 及后续非 root 修复均保留历史；UID/GID1001:1001、socket 不可写及缓存实际恢复/保存验证通过。CI44 最终固定树 Full、冷 L4、独立候选包与合并后 main 验收为启用门槛，未取得不得视为正式启用。未改变发布、产品源码、Schema、历史容量资产，未启动 v0.7.0。
+
 以下为本版施工过程历史记录（当时的待验收状态不代表当前状态）。
 
 **2026-12-08 — v0.6.0 S1–S3 验收通过，S4 集中验收中；Linux CI 安装优化已收口。**
