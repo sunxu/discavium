@@ -449,7 +449,7 @@ async function run() {
   let unexpectedTagSubmissions=0;
   const rejectNewTag=route=>{unexpectedTagSubmissions++;return route.abort("failed");};
   await page.route(confirmURL,rejectNewTag);
-  await review.locator("xpath=ancestor::form[1]").evaluate(form=>form.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true})));
+  await page.locator("form").filter({has:page.locator("button").filter({hasText:"确认录入独立发行版"})}).evaluate(form=>form.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true})));
   await frozen.getByRole("alert").filter({hasText:"存在未决录入请求"}).waitFor();
   assert.equal(unexpectedTagSubmissions,0);
   assert.deepEqual(await page.evaluate(id=>JSON.parse(sessionStorage.getItem("discavium:tag-confirm:"+id)),group.id),persisted);
