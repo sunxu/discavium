@@ -4,7 +4,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local PLAYWRIGHT_BROWSERS_PATH=/opt/discavium-browsers NODE_PATH=/opt/discavium-browser/node_modules
 ENV PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-RUN apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl git python3 xz-utils tar unzip zip flac=1.4.3+ds-2.1ubuntu2 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl git python3 xz-utils tar unzip zip zstd flac=1.4.3+ds-2.1ubuntu2 && rm -rf /var/lib/apt/lists/*
 RUN set -eux; cd /tmp; curl -fSL --retry 3 -o go.tar.gz https://go.dev/dl/go1.26.11.linux-amd64.tar.gz; \
     echo '9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec  go.tar.gz' | sha256sum -c -; \
     tar -C /usr/local -xzf go.tar.gz; rm go.tar.gz; \
