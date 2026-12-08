@@ -4,6 +4,13 @@
 
 ## 1. 当前阶段
 
+**2026-12-08 — v0.6.0 S0 UI Design Freeze PASS，S1 获实施授权。**
+
+- 固定只读核查基线 `65f9416867d6189db9ea76ee8ba3ba5d415085c0`，发布基线完整 L4 48022492771 成功；最新 main 48033535698 为文档级成功；#351 仍为独立 CI 实验草稿，不触碰。
+- Owner 批准 v1.1 设计，唯一剩余未决请求覆盖门槛已通过本地 Chromium 原有测试与独立 `S0_FROZEN_NEGATIVE_PASS`；详见 [冻结记录](v060/FREEZE.md) 和 [验收](v060/TEST_RESULTS.md)。本地使用 sessionStorage 接口替身，非生产事务或正式业务验收。
+- S1 DATA-01/UI-01 按冻结施工映射启动；生产实现、正式业务 CI、S1 退出及发布均尚未通过。原件、历史数据目录、发布及资产保持不变。
+
+
 **2026-12-08 — v0.5.0-beta.1 已按 Owner 独立批准发布（公开预览版）。**
 
 - 固定候选及 tag 指向 `f92fe7d7567183f88dc51da84b9fe740e588ddae`，[L4 48022492771](https://github.com/sunxu/discavium/actions/runs/48022492771) 11/11 SUCCESS；真实 Chromium 83+19、三平台原生、独立 PCM、Linux/Windows 实挂、交付及实际二进制已知 Go 漏洞扫描通过。三平台原始候选 ZIP 及包内摘要、架构、manifest 与许可独立核验通过。
