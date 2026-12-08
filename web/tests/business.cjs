@@ -2522,6 +2522,28 @@ async function run() {
   await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
   await button(panel,"预览 CUE 采样区间").click();
   await panel.getByText(/强匹配建议 1 首；目标时长未提供/).waitFor();
+  // 受控检查界面准入分类；真实采样预览、目标和关系仍由服务端提供。
+  for (const [code,expected] of [["invalid_rem",String(ct[0].id)],["nonconsecutive_track",""]]) {
+    await cp.route("**/api/archives/*/cue-inspect",async route=>{
+      const response=await route.fetch();
+      assert.equal(response.status(),200);
+      const actual=await response.json();
+      actual.document.issues.push({code,raw:"测试分类",line:20});
+      await route.fulfill({response,json:actual});
+    },{times:1});
+    await button(panel,"读取 CUE 原始资料").click();
+    await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
+    await button(panel,"预览 CUE 采样区间").click();
+    await panel.getByLabel("CUE 轨 1 目标曲目").waitFor();
+    assert.equal(await panel.getByLabel("CUE 轨 1 目标曲目").inputValue(),expected);
+    assert.equal(await panel.getByLabel("CUE 轨 2 目标曲目").inputValue(),"");
+    assert.deepEqual(await api("/releases/"+cr.id+"/archive-links"),[]);
+  }
+  await button(panel,"读取 CUE 原始资料").click();
+  await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
+  await button(panel,"预览 CUE 采样区间").click();
+  await panel.getByText(/强匹配建议 1 首；目标时长未提供/).waitFor();
+  console.log("V060_CUE_MATCH_SCOPE_BROWSER_PASS non_sampling_rem_not_global=true structural_conflict_blocks=true no_write=true controlled_inspection=true");
   const cueViewport = cp.viewportSize();
   await cp.setViewportSize({width:390,height:844});
   const mappingTable=panel.getByRole("table").filter({has:cp.getByRole("columnheader",{name:"明确选择目标曲目",exact:true})});

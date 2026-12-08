@@ -97,11 +97,12 @@ function originalFieldValues(fields: OriginalField[], key: string) {
 // 强匹配仅是当前预览上的单轨建议，不证明音频或 Recording 身份。
 function strongMappings(p: Preview, document: Inspection["document"] | undefined, sourcesUnique: boolean): Record<number, number> {
   const target = p.target;
-  if (!target || !document || !sourcesUnique || document.issues.length || p.rate <= 0) return {};
+  // REM 语法异常不参与采样或标题证据；未知异常及结构性异常保持全局阻断。
+  if (!target || !document || !sourcesUnique || document.issues.some(v => v.code !== "invalid_rem") || p.rate <= 0) return {};
   const out: Record<number, number> = {};
   for (const track of p.tracks) {
     if (!track.confirmable || track.number <= 0 || track.samples <= 0 || p.tracks.filter(v => v.number === track.number).length !== 1) continue;
-    const raw = document.tracks.filter(v => v.number === track.number && v.kind === "AUDIO");
+    const raw = document.tracks.filter(v => v.number === track.number && v.kind.toUpperCase() === "AUDIO");
     const candidates = target.tracks.filter(v => v.track.number === track.number);
     if (raw.length !== 1 || candidates.length !== 1 || candidates[0].active_links !== 0) continue;
     const titles = raw[0].fields.filter(v => v.key === "TITLE");
