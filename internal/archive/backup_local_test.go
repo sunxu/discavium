@@ -71,3 +71,47 @@ func TestLocalBackupSelection(t *testing.T) {
 		t.Fatal("原备份被恢复改变", again)
 	}
 }
+
+// 盘点不将目录存在等同备份可用，也不清理未完成目录。
+func TestLocalBackupInventory(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	dir, manifest, err := s.CreateBackup(ctx)
+	check(t, err)
+	name := filepath.Base(dir)
+	check(t, os.Mkdir(filepath.Join(s.dataDir, "backup-0"), 0700))
+	check(t, os.WriteFile(filepath.Join(s.dataDir, "backup-00"), []byte("not a directory"), 0600))
+	check(t, os.Mkdir(filepath.Join(s.dataDir, "backup-000"), 0700))
+	check(t, os.Mkdir(filepath.Join(s.dataDir, "backup-000", "manifest.json"), 0700))
+	check(t, os.Mkdir(filepath.Join(s.dataDir, "backup-0000"), 0700))
+	check(t, os.WriteFile(filepath.Join(s.dataDir, "backup-0000", "manifest.json"), []byte("{}"), 0600))
+	items, err := s.LocalBackupInventory(ctx, "", 2)
+	check(t, err)
+	if !reflect.DeepEqual(items, []LocalBackupObservation{{Name: "backup-0", State: "incomplete"}, {Name: "backup-00", State: "unsafe_directory"}}) {
+		t.Fatal(items)
+	}
+	items, err = s.LocalBackupInventory(ctx, "backup-00", 100)
+	check(t, err)
+	if !reflect.DeepEqual(items, []LocalBackupObservation{{Name: "backup-000", State: "unsafe_entry"}, {Name: "backup-0000", State: "incomplete"}, {Name: name, State: "unverified"}}) {
+		t.Fatal(items)
+	}
+	if _, err := s.LocalBackupInventory(ctx, "../other", 100); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal(err)
+	}
+	if _, err := s.LocalBackupInventory(ctx, "", 101); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal(err)
+	}
+	// 目录盘点之后，真实备份及所有异常目录保持原状。
+	for _, n := range []string{"backup-0", "backup-00", "backup-000", "backup-0000", name} {
+		_, err := os.Lstat(filepath.Join(s.dataDir, n))
+		check(t, err)
+	}
+	again, err := VerifyBackup(ctx, dir)
+	check(t, err)
+	if again != manifest {
+		t.Fatal(again)
+	}
+	t.Log("V050_BACKUP_INVENTORY_PASS incomplete_visible=true unsafe_visible=true paged=true no_cleanup=true unverified_not_healthy=true")
+}
