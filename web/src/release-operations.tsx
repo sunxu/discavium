@@ -202,7 +202,7 @@ function ReviewedSourceSelection({ receipt, done }: { receipt: TagReceipt; done:
     <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!link || busy} onClick={() => setSelected(receipt.sources.map(v => v.track_id).filter(id => results[id] !== "已确认"))}>选择所有未成功曲目</Button><Button disabled={!link || busy || !selected.length} onClick={() => void confirm()}>明确确认所选音频来源（{selected.length}）</Button></div>
   </Card>;
 }
-function TrackLinks({ trackID, releaseID }: { trackID: number; releaseID: number }) {
+function TrackLinks({ trackID, releaseID, onChange }: { trackID: number; releaseID: number; onChange: () => void }) {
   const [archiveLink, setArchiveLink] = useState<ArchiveLink | null>(null);
   const [member, setMember] = useState("");
   const [originalFile, setOriginalFile] = useState<number | null>(null);
@@ -212,7 +212,7 @@ function TrackLinks({ trackID, releaseID }: { trackID: number; releaseID: number
   const [position, setPosition] = useState("1");
   const [assetRev, setAssetRev] = useState(0);
   const [recRev, setRecRev] = useState(0);
-  const refreshAsset = () => setAssetRev(v => v + 1);
+  const refreshAsset = () => { setAssetRev(v => v + 1); onChange(); };
   const refreshRec = () => setRecRev(v => v + 1);
   const assetMutation = useMutation(refreshAsset);
   const recMutation = useMutation(refreshRec);
@@ -265,10 +265,13 @@ function TrackDetail({ discID, releaseID, trackID, done }: { discID: number; rel
     <Card title={"曲目 #" + trackID}><Status error={result.error} loading={!result.data} />{result.data && <TrackEditor discID={discID} track={result.data} done={() => { result.reload(); done(); }} />}</Card>
     {result.data && <CoverPanel kind="track" id={trackID} releaseID={releaseID} />}
     {result.data && <MetadataPanel kind="track" id={trackID} releaseID={releaseID} onChange={() => { result.reload(); done(); setCreditRev(v => v + 1); }} />}
-    <Credits key={creditRev} path={"/release-tracks/" + trackID + "/credits"} title="曲目署名" onChange={result.reload} />
-    <TrackLinks trackID={trackID} releaseID={releaseID} />
+    <Credits key={creditRev} path={"/release-tracks/" + trackID + "/credits"} title="曲目署名" onChange={() => { result.reload(); done(); }} />
+    <TrackLinks trackID={trackID} releaseID={releaseID} onChange={done} />
   </div>;
 }
+type TrackEvidence = Track & { credits: ArtistCredit[]; source_state: "registered_covered" | "needs_review" | "unassociated" };
+const trackSourceLabels: Record<string, string> = { registered_covered: "有完整逻辑来源登记", needs_review: "来源登记待核查", unassociated: "无活动音频关联" };
+
 function DiscDetail({ discID, releaseID, done }: { discID: number; releaseID: number; done: () => void }) {
   const result = useLoad<Disc>("/discs/" + discID);
   const [track, setTrack] = useState<number | null>(null);
@@ -279,7 +282,8 @@ function DiscDetail({ discID, releaseID, done }: { discID: number; releaseID: nu
     <Card title={"碟片 #" + discID}><Status error={result.error} loading={!result.data} />{result.data && <DiscEditor releaseID={releaseID} disc={result.data} done={() => { result.reload(); done(); }} />}</Card>
     {result.data && <MetadataPanel kind="disc" id={discID} releaseID={releaseID} onChange={() => { result.reload(); done(); }} />}
     <Card title="曲目">
-      <Paged<Track> key={revision} path={"/discs/" + discID + "/tracks"} id={v => v.id} headers={["ID", "轨号", "原始编号", "标题"]} cells={v => [v.id, v.number ?? "未知", v.raw_number ?? "—", <Button variant="outline" onClick={() => { setTrack(v.id); setCreating(false); }}>{v.title ?? "未知"}</Button>]} />
+      <p className="text-sm text-muted-foreground">曲目署名为已登记值；完整逻辑来源登记不是当前健康或可播放性。实际固定范围在曲目详情核查。</p>
+      <Paged<TrackEvidence> key={revision} path={"/discs/" + discID + "/track-evidence"} id={v => v.id} headers={["ID", "轨号", "原始编号", "标题", "已登记署名", "固定来源登记"]} cells={v => [v.id, v.number ?? "未知", v.raw_number ?? "—", <Button variant="outline" onClick={() => { setTrack(v.id); setCreating(false); }}>{v.title ?? "未知"}</Button>, v.credits.length ? v.credits.map(c => c.credited_name + c.join_phrase).join("") : "未知", trackSourceLabels[v.source_state] ?? "未知"]} />
       <Button className="mt-3" variant="outline" onClick={() => { setCreating(v => !v); setTrack(null); }}>{creating ? "取消" : "创建曲目"}</Button>
       {creating && <div className="mt-3"><TrackEditor discID={discID} done={() => { refresh(); setCreating(false); }} /></div>}
     </Card>

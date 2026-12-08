@@ -794,6 +794,14 @@ async function run() {
     await button(page, "Track One").click();
   }
   await openTrack();
+  const evidenceRow=card(page,"曲目").getByRole("row").filter({has:button(page,"Track One")});
+  await evidenceRow.getByRole("cell",{name:"有完整逻辑来源登记",exact:true}).waitFor();
+  const evidenceRows=await api("/discs/"+track.disc_id+"/track-evidence?limit=1");
+  assert.equal(evidenceRows.length,1);
+  assert.equal(evidenceRows[0].id,track.id);
+  assert.equal(evidenceRows[0].source_state,"registered_covered");
+  assert.deepEqual(evidenceRows[0].credits,await api("/release-tracks/"+track.id+"/credits"));
+  console.log("V050_TRACK_EVIDENCE_BROWSER_PASS scoped=true registered_source=true credits=true paged=true");
   const trackCoverPath = "/release-tracks/" + track.id + "/cover";
   const trackCover = card(page, "曲目封面");
   await button(trackCover, "展开曲目封面").click();
