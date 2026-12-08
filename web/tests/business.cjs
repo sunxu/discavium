@@ -2213,7 +2213,7 @@ async function run() {
   assert.equal(await button(panel,"确认 CUE 建档及关联").isEnabled(),false);
   assert.equal(await button(panel,"确认所选 CUE 分轨").count(),0);
   assert.equal(await panel.getByLabel("CUE 发行标题条件").count(),0);
-  const cueScope = panel.getByLabel("CUE 归属范围依据",{exact:true});
+  const cueScope = panel.getByLabel("CUE 范围判断依据",{exact:true});
   await cueScope.getByText(/建议核查「未知」/).waitFor();
   assert.equal(await panel.getByLabel("CUE 归属范围").inputValue(),"");
   await button(panel,"全选可新增曲目").click();
