@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -51,6 +52,73 @@ func TestVerifiedCopyComparison(t *testing.T) {
 	if _, err := s.CompareVerifiedCopies(ctx, ids["a.log"], v.ID); !errors.Is(err, ErrInvalidReleaseData) {
 		t.Fatal("同位置历史不能冒充副本", err)
 	}
+	// 人工确认只保存两份实际固定证据；同设备不同文件可以记录，但不能声明独立故障域。
+	preview, err := s.CompareVerifiedCopies(ctx, ids["a.log"], ids["c.log"])
+	check(t, err)
+	if !preview.Confirmable || preview.DomainDeclarationAllowed || len(preview.Token) != 64 {
+		t.Fatal("同设备不同文件确认资格错误", preview)
+	}
+	in := ReviewedCopyConfirmation{RequestKey: "copy-confirmation-1", LeftID: preview.Left.ID, RightID: preview.Right.ID, Token: preview.Token, Confirmed: true}
+	declared := in
+	declared.DomainNote = "不同故障域"
+	if _, err = s.ConfirmVerifiedCopies(ctx, declared); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("同设备可声明独立故障域", err)
+	}
+	alias, err := s.CompareVerifiedCopies(ctx, ids["a.log"], ids["b.log"])
+	check(t, err)
+	if alias.Confirmable {
+		t.Fatal("硬链接被当不同文件", alias)
+	}
+	invalid := in
+	invalid.RightID, invalid.Token = alias.Right.ID, alias.Token
+	if _, err = s.ConfirmVerifiedCopies(ctx, invalid); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("硬链接确认通过", err)
+	}
+	invalid = in
+	invalid.Confirmed = false
+	if _, err = s.ConfirmVerifiedCopies(ctx, invalid); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("未明确确认可写入", err)
+	}
+	if rows, err := s.CopyConfirmations(ctx, 0, 10); err != nil || len(rows) != 0 {
+		t.Fatal("拒绝操作产生记录", rows, err)
+	}
+	factsBefore := readProjectionTestEpoch(t, s.db, 0)
+	receipt, err := s.ConfirmVerifiedCopies(ctx, in)
+	check(t, err)
+	if receipt.ID <= 0 || receipt.DomainNote != "" || receipt.Preview.CurrentHealth != "not_verified" || receipt.Preview.IndependentFaultDomain != "unknown" {
+		t.Fatal("保存事实混淆", receipt)
+	}
+	replayed, err := s.ConfirmVerifiedCopies(ctx, in)
+	check(t, err)
+	if !reflect.DeepEqual(replayed, receipt) {
+		t.Fatal("同键重放不同", replayed)
+	}
+	rev, err := s.CompareVerifiedCopies(ctx, ids["c.log"], ids["a.log"])
+	check(t, err)
+	reverse := ReviewedCopyConfirmation{RequestKey: "copy-confirmation-2", LeftID: rev.Left.ID, RightID: rev.Right.ID, Token: rev.Token, Confirmed: true}
+	if _, err = s.ConfirmVerifiedCopies(ctx, reverse); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("反向重复记录", err)
+	}
+	current, err := s.CopyConfirmationStatus(ctx, receipt.ID)
+	check(t, err)
+	if current.State != "registration_matches" || !reflect.DeepEqual(current.Confirmation, receipt) {
+		t.Fatal("确认状态错误", current)
+	}
+	if readProjectionTestEpoch(t, s.db, 0) != factsBefore {
+		t.Fatal("副本确认导致虚拟投影失效")
+	}
+	for _, table := range []string{"archive", "archive_release_link", "track_asset_link"} {
+		var count int
+		check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count))
+		if count != 0 {
+			t.Fatal("副本确认推导业务关系", table, count)
+		}
+	}
+	otherPreview, err := s.CompareVerifiedCopies(ctx, v.ID, ids["c.log"])
+	check(t, err)
+	if !otherPreview.Confirmable {
+		t.Fatal("第二组确认前证据无效", otherPreview)
+	}
 	// 相同 stat 的修改不会由只读对照冒充重新验证；冲突后的记录必须失去当前资格。
 	info, err := os.Stat(c)
 	check(t, err)
@@ -70,6 +138,48 @@ func TestVerifiedCopyComparison(t *testing.T) {
 	if p.Bytes != "equal_at_verification" || p.Right.CurrentRegistration || p.IndependentFaultDomain != "unknown" {
 		t.Fatal("旧字节证据丢失或冒充当前", p)
 	}
+	stale, err := s.CopyConfirmationStatus(ctx, receipt.ID)
+	check(t, err)
+	if stale.State != "registration_stale" || !reflect.DeepEqual(stale.Confirmation, receipt) {
+		t.Fatal("冲突后未失效或丢历史", stale)
+	}
+	// 不同证据对：先保留两条匹配的实际校验，冲突后旧审核不得确认。
+	staleRequest := ReviewedCopyConfirmation{RequestKey: "copy-confirmation-3", LeftID: v.ID, RightID: ids["c.log"], Token: otherPreview.Token, Confirmed: true}
+	if _, err = s.ConfirmVerifiedCopies(ctx, staleRequest); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("陈旧审核通过", err)
+	}
+	check(t, s.EndCopyConfirmation(ctx, receipt.ID))
+	ended, err := s.CopyConfirmationStatus(ctx, receipt.ID)
+	check(t, err)
+	if ended.State != "ended" || ended.Confirmation.EndedAt == nil {
+		t.Fatal("撤销状态错误", ended)
+	}
+	replayed, err = s.ConfirmVerifiedCopies(ctx, in)
+	check(t, err)
+	if !reflect.DeepEqual(replayed, receipt) {
+		t.Fatal("撤销后的确认凭据不同", replayed)
+	}
+	again, err := s.CopyConfirmationStatus(ctx, receipt.ID)
+	check(t, err)
+	if !reflect.DeepEqual(ended, again) {
+		t.Fatal("历史重放复活确认", again)
+	}
+	if _, err = s.db.ExecContext(ctx, "UPDATE copy_confirmation SET ended_at=NULL WHERE id=?", receipt.ID); err == nil {
+		t.Fatal("SQL 层允许复活")
+	}
+	backup, _, err := s.CreateBackup(ctx)
+	check(t, err)
+	dir, err := RestoreBackup(ctx, backup, t.TempDir())
+	check(t, err)
+	restored, err := Open(ctx, dir)
+	check(t, err)
+	defer restored.Close()
+	saved, err := restored.CopyConfirmationStatus(ctx, receipt.ID)
+	check(t, err)
+	if !reflect.DeepEqual(saved, ended) {
+		t.Fatal("备份丢失副本确认历史", saved)
+	}
+	t.Log("V050_COPY_CONFIRMATION_PASS explicit=true same_device_not_independent=true alias_rejected=true stale=true replay=true ended=true backup=true no_derived_links=true")
 	check(t, os.Remove(b))
 	_, err = s.ScanRegistered(ctx, scan.StorageID, false)
 	check(t, err)
