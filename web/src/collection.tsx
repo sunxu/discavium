@@ -3,12 +3,12 @@ import type { FormEvent } from "react";
 import { api, APIError } from "./api";
 import type { ArchiveCollection, CollectionChange, CollectionSummary, ReleaseCollection, HeldArchiveCoverage } from "./api";
 import { Button, Card } from "./ui";
-import { Field, Paged, Status, Table, useLoad } from "./common";
+import { Field, Paged, Status, Table, coverageLabel, useLoad } from "./common";
 
 const sources: Record<string, string> = { unknown: "未知", rip: "实体抓轨", digital: "数字发行" };
 const holdings: Record<string, string> = { unknown: "未知", held: "当前持有", former: "曾持有", lost: "已丢失" };
-export const sourceLabel = (value: string) => sources[value] ?? value;
-export const holdingLabel = (value: string) => holdings[value] ?? value;
+export const sourceLabel = (value: string) => sources[value] ?? "未知状态（" + value + "）";
+export const holdingLabel = (value: string) => holdings[value] ?? "未知状态（" + value + "）";
 
 function CollectionEditor({ value, done }: { value: ArchiveCollection; done: () => void }) {
   const [source, setSource] = useState(value.source_kind);
@@ -140,6 +140,6 @@ export function ReleaseCollectionPanel({ releaseID }: { releaseID: number }) {
     <p className="text-sm text-muted-foreground">已登记目标轨覆盖不代表完整原抓、官方曲目清单或现场可播放性；离线不取消收藏。</p>
     <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={state.reload}>刷新发行版收藏证据</Button><Button variant="outline" onClick={() => setShowIndividual(v => !v)}>{showIndividual ? "收起逐档案覆盖证据" : "逐档案查看覆盖证据"}</Button></div>
     <CollectionReferenceReview key={releaseID} releaseID={releaseID} />
-    {showIndividual && <div className="space-y-2"><p>各档案独立统计已登记目标轨的有效归属；人工声明不代表参考清单已确认，不能相加推定完整原抓。</p><Paged<HeldArchiveCoverage> key={releaseID} path={"/releases/"+releaseID+"/collection-archives"} id={v=>v.archive_id} headers={["档案","来源","人工声明覆盖","本档案已覆盖目标轨数"]} cells={v=>[v.archive_name,sourceLabel(v.source_kind),({unknown:"未知",partial:"部分",whole:"全部"} as Record<string,string>)[v.declared_coverage] ?? "未知",v.covered_known_tracks]}/></div>}
+    {showIndividual && <div className="space-y-2"><p>各档案独立统计已登记目标轨的有效归属；人工声明不代表参考清单已确认，不能相加推定完整原抓。</p><Paged<HeldArchiveCoverage> key={releaseID} path={"/releases/"+releaseID+"/collection-archives"} id={v=>v.archive_id} headers={["档案","来源","人工声明覆盖","本档案已覆盖目标轨数"]} cells={v=>[v.archive_name,sourceLabel(v.source_kind),coverageLabel(v.declared_coverage),v.covered_known_tracks]}/></div>}
   </Card>;
 }

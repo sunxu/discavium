@@ -93,6 +93,11 @@ function button(scope, name) {
 }
 
 async function openSection(page, title) {
+  if (title === "CUE 整轨分轨") {
+    await button(page, title).click();
+    await card(page, "CUE 整轨分轨审核").waitFor();
+    return;
+  }
   const summary = page.locator("summary").filter({ hasText: new RegExp("^" + title + "$") });
   await summary.waitFor();
   if (!(await summary.locator("..").evaluate(el => el.open))) await summary.click();
@@ -116,7 +121,11 @@ async function run() {
   const pageErrors = [];
   page.on("pageerror", e => pageErrors.push(String(e)));
   await page.goto(origin);
-  await button(page, "存储管理").click();
+  const onboarding = card(page, "首次建档");
+  await onboarding.waitFor();
+  assert.equal((await api("/storages")).length, 0);
+  assert.equal((await api("/scans")).length, 0);
+  await button(onboarding, "选择目录并主动扫描").click();
   const newStoragePanel = card(page, "存储状态");
   await newStoragePanel.getByLabel("授权根绝对路径").fill(root);
   page.once("dialog", dialog => dialog.dismiss());
@@ -243,8 +252,8 @@ async function run() {
   await ungroupedPanel.getByRole("heading", { name: "候选证据（仅登记版本）" }).waitFor();
   await ungroupedPanel.getByRole("status").filter({ hasText: /下一步：核查下方候选证据/ }).waitFor();
   assert.ok(await ungroupedPanel.getByRole("button", { name: "确认原子建档" }).evaluate(el => el.getBoundingClientRect().top) < await ungroupedPanel.getByText("登记文件列表（可逐项选择或预览所在目录）", { exact: true }).evaluate(el => el.getBoundingClientRect().top));
-  await ungroupedPanel.getByText('single ["Fixture A"]', { exact: true }).waitFor();
-  await ungroupedPanel.getByText('single ["Fixture B"]', { exact: true }).waitFor();
+  await ungroupedPanel.getByText('单值 ["Fixture A"]', { exact: true }).waitFor();
+  await ungroupedPanel.getByText('单值 ["Fixture B"]', { exact: true }).waitFor();
   await ungroupedPanel.getByText("碟轨位置未知", { exact: true }).waitFor();
   await ungroupedPanel.getByText("无可用 FLAC 标签", { exact: true }).waitFor();
   assert.equal((await api("/archives")).length, 0);
@@ -349,6 +358,14 @@ async function run() {
   await button(page, "原始档案").click();
   await card(page, "当前档案 #" + group.id).getByRole("heading", { name: "当前档案 #" + group.id }).waitFor();
   assert.equal(await button(page, "Browser Fixture").getAttribute("aria-pressed"), "true");
+  const beforeWorkspaceSwitch = await api("/releases");
+  await button(page, "CUE 整轨分轨").click();
+  await card(page, "CUE 整轨分轨审核").waitFor();
+  assert.equal(await card(page, "选择登记文件版本").isVisible(), false);
+  await button(page, "普通分轨审核").click();
+  await card(page, "选择登记文件版本").waitFor();
+  assert.equal(await card(page, "CUE 整轨分轨审核").isVisible(), false);
+  assert.deepEqual(await api("/releases"), beforeWorkspaceSwitch);
   assert.equal(await card(page, "添加档案成员").count(), 0);
   const memberCard = card(page, "档案成员 #" + group.id);
   const sourceCard = card(page, "选择登记文件版本");
@@ -515,7 +532,20 @@ async function run() {
     await pending.getByText("暂无记录",{exact:true}).waitFor();
     await button(pending,"无活动档案归属的发行版").click();
     await button(pending,"核查发行版 #"+firstID).click();
-    await card(page,"发行版 #"+firstID).getByLabel("发行版标题").waitFor();
+    const releaseDetails = card(page,"发行版 #"+firstID);
+    await button(releaseDetails,"编辑发行资料").waitFor();
+    assert.equal(await releaseDetails.getByLabel("发行版标题").count(),0);
+    await button(releaseDetails,"编辑发行资料").click();
+    await releaseDetails.getByLabel("发行版标题").fill("未保存的临时修改");
+    const editRoute = "**/api/releases/" + firstID;
+    await page.route(editRoute, async route => { if (route.request().method() === "PUT") await route.fulfill({status:409,body:"测试：保存冲突"}); else await route.continue(); });
+    await button(releaseDetails,"保存").click();
+    await releaseDetails.getByRole("alert").filter({hasText:"测试：保存冲突"}).waitFor();
+    assert.equal(await releaseDetails.getByLabel("发行版标题").inputValue(),"未保存的临时修改");
+    await page.unroute(editRoute);
+    await button(releaseDetails,"取消编辑").click();
+    await button(releaseDetails,"编辑发行资料").waitFor();
+    assert.equal((await api("/releases/"+firstID)).title,originalRelease.title);
     const summary = card(page,"发行资料摘要");
     await summary.getByRole("heading",{name:originalRelease.title,exact:true}).waitFor();
     await summary.getByText("已登记署名：Fixture Artist",{exact:true}).waitFor();
@@ -753,7 +783,7 @@ async function run() {
   await archiveLinks.getByLabel("人工声明覆盖范围").selectOption("partial");
   await button(archiveLinks, "确认档案归属").click();
   const link = await eventually(async () => (await api("/releases/" + firstID + "/archive-links")).find(v => !v.ended_at), "档案归属确认");
-  await archiveLinks.getByText("partial", { exact: true }).waitFor();
+  await archiveLinks.getByRole("cell", { name: "部分归属", exact: true }).waitFor();
   {
     const list=card(page,"发行版");
     await list.getByLabel("发行收藏条件").selectOption("held");
@@ -2335,7 +2365,7 @@ async function run() {
   const cr = await cuePost("/releases",{title:"CUE Browser Release"});
   const cd = await cuePost("/discs",{release_id:cr.id,number:1});
   const ct = [];
-  for (const n of [1,2]) ct.push(await cuePost("/release-tracks",{disc_id:cd.id,number:n,title:"Managed " + n}));
+  for (const n of [1,2]) ct.push(await cuePost("/release-tracks",{disc_id:cd.id,number:n,title:n===1?"Raw track one":"Managed 2"}));
   // 重新进入档案使发行列表读取最新正式实体；复用旧确认流程及所有回归。
   await button(cp,"原始档案").click();
   await button(cp,ca.name).click();
@@ -2369,11 +2399,22 @@ async function run() {
   await button(panel, "预览 CUE 采样区间").click();
   await panel.getByRole("status").filter({hasText:/实际编码：Windows-1252/}).waitFor();
   assert.equal(await panel.getByLabel("CUE 轨 1 目标曲目").inputValue(),"");
+  await button(panel,"读取 CUE 原始资料").click();
+  await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
+  await button(panel,"预览 CUE 采样区间").click();
+  await panel.getByText(/强匹配建议 1 首；目标时长未提供/).waitFor();
+  assert.equal(await panel.getByLabel("CUE 轨 1 目标曲目").inputValue(),String(ct[0].id));
+  assert.equal(await panel.getByLabel("CUE 轨 2 目标曲目").inputValue(),"");
+  await panel.getByLabel("CUE 轨 1 目标曲目").selectOption("");
+  await panel.getByLabel("CUE 对应筛选").selectOption("strong");
+  assert.equal(await panel.getByLabel("CUE 轨 1 目标曲目").inputValue(),"");
+  await panel.getByLabel("CUE 对应筛选").selectOption("all");
+  assert.equal(await panel.getByLabel("CUE 轨 1 目标曲目").inputValue(),"");
   assert.equal(await button(panel,"确认所选 CUE 分轨").isEnabled(),false);
   assert.deepEqual(await api("/releases/" + cr.id + "/archive-links"),[]);
   await panel.getByLabel("CUE 轨 1 目标曲目").selectOption(String(ct[0].id));
   await panel.getByLabel("CUE 轨 2 目标曲目").selectOption(String(ct[1].id));
-  await panel.getByLabel("CUE 归属范围").selectOption("partial");
+  await panel.getByLabel("CUE 归属范围").selectOption("whole");
   await panel.getByLabel("我已审核采样区间、编码和目标曲目，仅确认所选固定关系。").check();
   cp.once("dialog", dialog => dialog.dismiss());
   await button(panel,"确认所选 CUE 分轨").click();
@@ -2390,6 +2431,17 @@ async function run() {
   await button(panel,"确认所选 CUE 分轨").click();
   await card(cp,"已冻结 CUE 确认请求").getByRole("alert").waitFor();
   assert.equal(cueReceipt.mappings.length,2);
+  assert.equal(cueReceipt.coverage,"whole");
+  const frozenBefore = await cp.evaluate(id=>sessionStorage.getItem("discavium:cue-confirm:"+id),ca.id);
+  const frozenPanel = card(cp,"已冻结 CUE 确认请求");
+  await frozenPanel.getByText("查看原冻结请求",{exact:true}).click();
+  assert.deepEqual(JSON.parse(await frozenPanel.locator("pre").innerText()),cuePayload);
+  assert.equal(await panel.getByLabel("CUE 归属范围").count(),0);
+  assert.equal(await panel.getByLabel("CUE 轨 1 目标曲目").count(),0);
+  assert.equal(await button(panel,"确认所选 CUE 分轨").count(),0);
+  await button(cp,"普通分轨审核").click();
+  await button(cp,"CUE 整轨分轨").click();
+  assert.equal(await cp.evaluate(id=>sessionStorage.getItem("discavium:cue-confirm:"+id),ca.id),frozenBefore);
   await cp.reload();
   await button(cp,"原始档案").click();
   await button(cp,ca.name).click();
@@ -2549,7 +2601,7 @@ async function run() {
     const pendingConflict=card(cp,"待核查业务证据");
     await button(pendingConflict,"含已知音频内容冲突的发行版").click();
     await button(pendingConflict,"核查发行版 #"+mr.id).click();
-    await card(cp,"发行版 #"+mr.id).getByLabel("发行版标题").waitFor();
+    await button(card(cp,"发行版 #"+mr.id),"编辑发行资料").waitFor();
     const partialEnd=await cp.request.delete(origin + "/api/track-asset-links/" + firstLinks[1].id,{headers:crossHeaders});
     assert.equal(partialEnd.status(),409);
     const groupEnd=await cp.request.delete(origin + "/api/cue-track-groups/" + firstLinks[0].id,{headers:crossHeaders});

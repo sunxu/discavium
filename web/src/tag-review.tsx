@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { api, APIError } from "./api";
 import type { FileEntry, Member, MemberEvidence, ReviewedTagRelease, TagField, TagPreview, TagReceipt, TagSource, TagTrack } from "./api";
 import { memberEvidenceCells, memberEvidenceHeaders } from "./member-evidence";
-import { Field, Paged, Status, Table, optionalNumber, optionalText, useLoad } from "./common";
+import { Field, Paged, Status, Table, tagFieldLabel, optionalNumber, optionalText, useLoad } from "./common";
 import { Button, Card, Disclosure, Input } from "./ui";
 import { LocalCandidates, localMatchStorageKey, readLocalMatch } from "./local-candidates";
 import type { LocalMatchReceipt, ReviewedLocalMatch } from "./local-candidates";
@@ -20,7 +20,7 @@ type TrackDraft = { tag: TagTrack; discKey: number; number: string; raw: string;
 const single = (field?: TagField) => field?.state === "single" ? field.values[0] : "";
 const num = (value: number | null) => value !== null && Number.isSafeInteger(value) && value > 0 ? String(value) : "";
 function Tags({ fields }: { fields: Record<string, TagField> }) {
-  return <Table headers={["原始字段", "值", "状态"]} rows={Object.entries(fields).map(([key, field]) => [key, field.values.length ? field.values.map((v, i) => <div key={i}>{JSON.stringify(v)}</div>) : "未知", field.state])} />;
+  return <Table headers={["原始字段", "值", "状态"]} rows={Object.entries(fields).map(([key, field]) => [key, field.values.length ? field.values.map((v, i) => <div key={i}>{JSON.stringify(v)}</div>) : "未知", tagFieldLabel(field.state)])} />;
 }
 function initialStructure(preview: TagPreview) {
   const discs: DiscDraft[] = [];

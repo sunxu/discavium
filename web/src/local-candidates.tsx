@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { api } from "./api";
 import type { Disc, Release, TagField, TagPreview, TagSource, Track } from "./api";
 import { Button, Card, Input } from "./ui";
-import { Field, Status, Table } from "./common";
+import { Field, Status, Table, coverageLabel } from "./common";
 
 type FieldEvidence = { field: string; source: TagField; target: string[]; state: string };
 type TrackEvidence = { source: TagSource; disc: number | null; track: number | null; track_id: number | null; title_state: string; source_title: TagField; target_title: string | null; state: string; observation_state: string };
@@ -43,7 +43,7 @@ function CandidateConfirmation({ candidate, disabled, submit }: { candidate: Can
     const additions = proposals.filter(v => adding.includes(v.archive_member_id)).map(({ archive_member_id, content_version_id }) => ({ archive_member_id, content_version_id }));
     if (additions.some(v => selected[v.archive_member_id])) { setError("同一来源不能同时新增和关联已有曲目"); return; }
     if (additions.length && !candidate.addition_key) { setError("补齐证据缺失，请重新比较"); return; }
-    if (!window.confirm("确认档案归属到发行版 #" + candidate.release.id + "，声明范围 " + coverage + "；新增缺失曲目 " + additions.length + " 首，固定所选 " + (mappings.length + additions.length) + " 条音频关系？保留已有资料及原件，未选曲目不写入。")) return;
+    if (!window.confirm("确认档案归属到发行版 #" + candidate.release.id + "，声明范围 " + coverageLabel(coverage) + "；新增缺失曲目 " + additions.length + " 首，固定所选 " + (mappings.length + additions.length) + " 条音频关系？保留已有资料及原件，未选曲目不写入。")) return;
     submit({ request_key: crypto.randomUUID(), release_id: candidate.release.id, evidence_key: candidate.evidence_key, coverage, sources: candidate.tracks.map(v => v.source), mappings, ...(additions.length ? { additions, addition_key: candidate.addition_key } : {}) });
   }
   return <div className="mt-3 space-y-2 border-t border-border pt-3">
@@ -54,7 +54,7 @@ function CandidateConfirmation({ candidate, disabled, submit }: { candidate: Can
         <p>{mapped.length + adding.length > 0 && (mapped.length + adding.length < candidate.tracks.length || new Set(mapped.map(v => selected[v.source.archive_member_id])).size < candidate.known_tracks) ? "建议核查「部分」：本次选择未覆盖全部已审核来源或已登记目标；不代表其他来源缺失。" : "建议核查「未知」：所选来源与已登记曲目相符也不能证明完整发行。"}</p>
         <p className="text-muted-foreground">已登记数量不是完整发行参考；「整版」须有独立的人工归属证据，不由匹配、计数或补齐自动推定。</p>
       </div>
-      <Field label="声明归属范围"><select className="rounded-md border border-border p-2" value={coverage} disabled={disabled} onChange={e => setCoverage(e.target.value)}><option value="">请选择</option><option value="unknown">未知</option><option value="partial">部分</option><option value="whole">整版（人工声明）</option></select></Field>
+      <Field label="声明归属范围"><select className="rounded-md border border-border p-2" value={coverage} disabled={disabled} onChange={e => setCoverage(e.target.value)}><option value="">请选择</option><option value="unknown">未确认</option><option value="partial">部分归属</option><option value="whole">整版全部归属（人工声明）</option></select></Field>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" disabled={disabled || !!mapped.length || !!adding.length || (!uniqueMatches.length && !proposals.length)} onClick={chooseClear}>批量选择明确匹配及缺失曲目</Button>
         <Button type="button" variant="outline" disabled={disabled || (!mapped.length && !adding.length)} onClick={() => { setSelected({}); setAdding([]); }}>清空本次映射选择</Button>

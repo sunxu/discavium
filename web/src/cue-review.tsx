@@ -94,6 +94,23 @@ function originalFieldValues(fields: OriginalField[], key: string) {
   const values = fields.filter(v => v.key === key);
   return values.length ? <div>{values.map((v,i) => <div key={v.line + ":" + i}>{v.value || "（空声明）"}</div>)}</div> : "—";
 }
+// 强匹配仅是当前预览上的单轨建议，不证明音频或 Recording 身份。
+function strongMappings(p: Preview, document: Inspection["document"] | undefined, sourcesUnique: boolean): Record<number, number> {
+  const target = p.target;
+  if (!target || !document || !sourcesUnique || document.issues.length || p.rate <= 0) return {};
+  const out: Record<number, number> = {};
+  for (const track of p.tracks) {
+    if (!track.confirmable || track.number <= 0 || track.samples <= 0 || p.tracks.filter(v => v.number === track.number).length !== 1) continue;
+    const raw = document.tracks.filter(v => v.number === track.number && v.kind === "AUDIO");
+    const candidates = target.tracks.filter(v => v.track.number === track.number);
+    if (raw.length !== 1 || candidates.length !== 1 || candidates[0].active_links !== 0) continue;
+    const titles = raw[0].fields.filter(v => v.key === "TITLE");
+    const title = titles.length === 1 ? titles[0].value.trim().normalize("NFC") : "";
+    if (!title || title !== (candidates[0].track.title ?? "").trim().normalize("NFC")) continue;
+    out[track.number] = candidates[0].track.id;
+  }
+  return out;
+}
 const range = (span: Span, paths: string[]) => (span.Source === -1 ? "声明静音" : paths[span.Source] ?? "未知来源") + " [" + span.Start + ", " + span.End + ")";
 
 // 仅展示按实际采样计算的时长；精确采样数与范围仍保留，不参与匹配或确认。
@@ -134,6 +151,8 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   const [additions, setAdditions] = useState<Record<number, boolean>>({});
   const [draftTrackTitles, setDraftTrackTitles] = useState<Record<number, string>>({});
   const [mappings, setMappings] = useState<Record<number, number>>({});
+  const [strong, setStrong] = useState<Record<number, number>>({});
+  const [mappingFilter, setMappingFilter] = useState("all");
   const [coverage, setCoverage] = useState("");
   const [ack, setAck] = useState(false);
   const [pending, setPending] = useState(() => readCUEPending(archiveID));
@@ -141,7 +160,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
-  function invalidate() { setPreview(undefined); setProposal(undefined); setAdditions({}); setDraftTitle(""); setDraftDate(""); setInitialSelected({}); setPerformerArtists({}); setPerformerDraftKeys({}); setPerformerDraftNames({}); setDraftDiscNumber(""); setDraftTrackTitles({}); setMappings({}); setCoverage(""); setAck(false); setError(""); }
+  function invalidate() { setPreview(undefined); setProposal(undefined); setAdditions({}); setDraftTitle(""); setDraftDate(""); setInitialSelected({}); setPerformerArtists({}); setPerformerDraftKeys({}); setPerformerDraftNames({}); setDraftDiscNumber(""); setDraftTrackTitles({}); setMappings({}); setStrong({}); setMappingFilter("all"); setCoverage(""); setAck(false); setError(""); }
   function choose(v: FileEntry, kind: "cue" | "audio") {
     if (inFlight.current || !member || member.ended_at || member.original_file_id !== v.original_file_id || !eligible(v)) return;
     const s = { path: v.relative_path, storageID: v.storage_id, binding: { member_id: member.id, location_id: v.location_id, version_id: v.version_id } };
@@ -203,6 +222,9 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
       const p = plan?.preview ?? await api<Preview>("/archives/" + archiveID + "/cue-preview", "POST", request);
       if (!requestEqual(p.request, request) || (disc ? p.target?.disc.id !== disc.id || p.target?.release.id !== release?.id : !!p.target) || (inspection && (p.cue_sha256 !== inspection.cue_sha256 || p.decoded_encoding !== inspection.decoded_encoding)) || p.audio_path !== audio[0].path || (p.additional_evidence ?? []).length !== audio.length - 1 || (p.additional_evidence ?? []).some((v,i) => v.path !== audio[i+1].path || !/^[0-9a-f]{64}$/.test(v.frame_evidence_sha256)) || !/^[0-9a-f]{64}$/.test(p.token)) throw new Error("预览身份不匹配，请重新审核");
       setPreview(p);
+      const sourceUnique = !!inspection && inspection.files.length === audio.length && inspection.files.every(f => f.state === "exact" && f.candidates.length === 1 && audio.some(a => bindingEqual(a.binding, f.candidates[0].binding)));
+      const suggestions = strongMappings(p, inspection?.document, sourceUnique);
+      setStrong(suggestions); setMappings(suggestions);
       if (plan) {
         setProposal(plan); setDraftTitle(plan.draft_release?.title ?? "");
         setDraftTrackTitles(Object.fromEntries(plan.tracks.filter(v => !!v.draft).map(v => [v.number,v.draft?.title ?? ""])));
@@ -212,11 +234,16 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   }
   async function send(payload: Reviewed) {
     if (inFlight.current || receipt) return;
+    // 持久化未决请求为准；不能用新的草稿或异步回调覆盖。
+    const existing = readCUEPending(archiveID) ?? pending;
+    if (existing && JSON.stringify(existing) !== JSON.stringify(payload)) {
+      setPending(existing); setError("存在未决 CUE 请求，请查看并重试原请求"); return;
+    }
     inFlight.current = true; setBusy(true); setError("");
-    const retry = pending !== null;
+    const retry = existing !== null;
     let received = false;
     try {
-      sessionStorage.setItem(key(archiveID), JSON.stringify(payload));
+      if (!retry) sessionStorage.setItem(key(archiveID), JSON.stringify(payload));
       setPending(payload);
       const value = await api<Receipt>("/archives/" + archiveID + "/cue-confirm", "POST", payload);
       received = true;
@@ -285,7 +312,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
     void send({ request_key: crypto.randomUUID(), preview: preview.request, token: preview.token, coverage, mappings: selected });
   }
   if (receipt) return <Card title="CUE 分轨确认成功"><p role="status">已确认 {receipt.mappings.length} 首 CUE 分轨；档案归属 #{receipt.archive_release_link_id}。</p><p className="text-sm break-all">历史凭据：{receipt.request_key}；实际编码：{receipt.preview.decoded_encoding}。历史凭据不代表关系仍活动。</p><Table headers={["CUE 轨号", "目标曲目", "音频关系"]} rows={receipt.mappings.map(v => [v.number, v.track_id, [v.track_asset_link_id, ...(v.additional_track_asset_link_ids ?? [])].join("；")])}/><div className="mt-2 flex gap-2"><Button onClick={() => openRelease(receiptTarget(receipt)!.release.id)}>查看 CUE 目标发行版</Button><Button variant="outline" onClick={() => { setReceipt(undefined); invalidate(); }}>继续审核其他 CUE</Button></div></Card>;
-  if (pending) return <Card title="已冻结 CUE 确认请求"><p className="break-all">请求键：{pending.request_key}；碟 #{pending.preview.target_disc_id}；已有 {pending.mappings.length} 首，新增 {pending.registration?.additions.length ?? 0} 首。</p><p className="text-sm">结果未知时只重试同一请求。当前标签页刷新后仍可恢复；不重新生成请求键。</p><Button disabled={busy} onClick={() => void send(pending)}>重试同一 CUE 请求</Button><Status error={error} loading={busy}/></Card>;
+  if (pending) return <Card title="已冻结 CUE 确认请求"><p className="break-all">请求键：{pending.request_key}；碟 #{pending.preview.target_disc_id}；已有 {pending.mappings.length} 首，新增 {pending.registration?.additions.length ?? 0} 首。</p><p className="text-sm">结果未知时只重试同一请求。当前标签页刷新后仍可恢复；不重新生成请求键。归属：{({unknown:"未确认",partial:"部分归属",whole:"整版全部归属"} as Record<string,string>)[pending.coverage] ?? pending.coverage}。</p><details><summary>查看原冻结请求</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(pending,null,2)}</pre></details><Button disabled={busy} onClick={() => void send(pending)}>重试同一 CUE 请求</Button><Status error={error} loading={busy}/></Card>;
   return <Card title="CUE 整轨分轨审核">
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">先选择 CUE 读取原始资料，再审核同一授权目录内的音频候选。无需预建发行版即可预览实际采样区间；正式关联仍需明确选择目标。FILE 按精确文件名匹配；每首可确认一个或多个有限物理区间及声明静音；复合关系须整组解除。确认第 01 轨后，归前轨策略下的实际 HTOA 按阈值独立输出 00 轨，不增加正式曲目；纯静音只展示证据。不会自动采用标签、创建曲目或认定整版完整；建档须显式审核。</p>
@@ -366,11 +393,14 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
           <p role="status">拟新增并关联 {chosenDrafts.length} 首；已有曲目映射仍需在下表明确选择。</p>
         </div>}
         <details><summary className="cursor-pointer text-sm">采样技术证据</summary><p className="text-sm break-all">CUE SHA-256：{preview.cue_sha256}</p><Table headers={["音频来源","帧证据 SHA-256"]} rows={[[preview.audio_path,preview.frame_evidence_sha256],...(preview.additional_evidence ?? []).map(v => [v.path,v.frame_evidence_sha256])]}/></details>
-        <Table headers={["轨号","时长","采样区间","曲目状态 / 新增选择","审核后标题","明确选择目标曲目"]} rows={preview.tracks.map(t => {
+        <div className="grid gap-2 sm:grid-cols-2"><div className="rounded-md border p-2 text-sm">来源：{preview.cue_path}；{paths.length} 个音频来源；{preview.decoded_encoding}</div><div className="rounded-md border p-2 text-sm">目标：{preview.target?.release.title ?? "未选发行版"}；碟号 {preview.target?.disc.number ?? preview.target?.disc.raw_number ?? "未知"}</div></div>
+        <p className="text-sm">强匹配建议 {Object.keys(strong).length} 首；目标时长未提供，未比对。建议不是确认，仍须人工审核。</p>
+        <Field label="CUE 对应筛选"><select value={mappingFilter} onChange={e=>setMappingFilter(e.target.value)}><option value="all">全部</option><option value="strong">强匹配建议</option><option value="review">待逐项审核</option><option value="conflict">未匹配或冲突</option></select></Field>
+        <div className="max-h-[60vh] overflow-auto [&_thead]:sticky [&_thead]:top-0 [&_thead]:bg-card"><Table headers={["轨号","时长","采样区间","曲目状态 / 新增选择","审核后标题","明确选择目标曲目"]} rows={preview.tracks.filter(t => mappingFilter === "all" || (mappingFilter === "strong" && !!strong[t.number]) || (mappingFilter === "review" && !strong[t.number] && choices(t).length > 0) || (mappingFilter === "conflict" && (!t.confirmable || choices(t).length === 0))).map(t => {
           const v = proposal?.tracks.find(v => v.number === t.number);
           const draft = v?.draft && (v.state === "new" || v.state === "missing") ? v : undefined;
-          return [t.number,sampleDuration(t.samples,preview.rate),<details><summary>采样技术明细</summary><p>{t.spans.map(s => range(s,paths)).join("；")}</p><p>{t.samples} / {(t.samples/preview.rate).toFixed(3)} 秒</p></details>,<div>{v ? registrationState(v.state) : t.confirmable ? "可确认" : t.reason ?? "不可确认"}{draft && <label className="block"><input type="checkbox" aria-label={"CUE 新增轨 " + t.number} checked={!!additions[t.number]} disabled={busy} onChange={e => chooseAdditions([t.number],e.target.checked)}/> 新增并关联</label>}</div>,draft ? <Input aria-label={"CUE 新增轨 " + t.number + " 标题"} value={draftTrackTitles[t.number] ?? ""} disabled={busy} onChange={e => {setDraftTrackTitles(old => ({...old,[t.number]:e.target.value}));setInitialSelected(old => ({...old,[t.number + ":title"]:false}));setAck(false);}}/> : v?.existing.map(x => x.track.title ?? "未知").join(" / ") || "—",t.confirmable && preview.target && !draft ? <select className="max-w-full rounded-md border border-border p-2" aria-label={"CUE 轨 " + t.number + " 目标曲目"} disabled={busy || !choices(t).length} value={mappings[t.number] || ""} onChange={e => {setMappings(old => ({...old,[t.number]:Number(e.target.value)}));setAck(false);}}><option value="">不关联</option>{choices(t).map(v => <option key={v.track.id} value={v.track.id}>#{v.track.id} · {v.track.title ?? "未知"}</option>)}</select> : draft ? "新增草案（不绑定已有曲目）" : !preview.target ? "待选择发行碟" : t.reason ?? "暂不支持确认"];
-        })}/>
+          return [t.number,sampleDuration(t.samples,preview.rate),<details><summary>采样技术明细</summary><p>{t.spans.map(s => range(s,paths)).join("；")}</p><p>{t.samples} / {(t.samples/preview.rate).toFixed(3)} 秒</p></details>,<div>{v ? registrationState(v.state) : t.confirmable ? (strong[t.number] ? "强匹配建议：唯一轨号、标题一致" : "待逐项审核") : t.reason ?? "不可确认"}{draft && <label className="block"><input type="checkbox" aria-label={"CUE 新增轨 " + t.number} checked={!!additions[t.number]} disabled={busy} onChange={e => chooseAdditions([t.number],e.target.checked)}/> 新增并关联</label>}</div>,draft ? <Input aria-label={"CUE 新增轨 " + t.number + " 标题"} value={draftTrackTitles[t.number] ?? ""} disabled={busy} onChange={e => {setDraftTrackTitles(old => ({...old,[t.number]:e.target.value}));setInitialSelected(old => ({...old,[t.number + ":title"]:false}));setAck(false);}}/> : v?.existing.map(x => x.track.title ?? "未知").join(" / ") || "—",t.confirmable && preview.target && !draft ? <select className="max-w-full rounded-md border border-border p-2" aria-label={"CUE 轨 " + t.number + " 目标曲目"} disabled={busy || !choices(t).length} value={mappings[t.number] || ""} onChange={e => {setMappings(old => ({...old,[t.number]:Number(e.target.value)}));setAck(false);}}><option value="">不关联</option>{choices(t).map(v => <option key={v.track.id} value={v.track.id}>#{v.track.id} · {v.track.title ?? "未知"}</option>)}</select> : draft ? "新增草案（不绑定已有曲目）" : !preview.target ? "待选择发行碟" : t.reason ?? "暂不支持确认"];
+        })}/></div>
         <p className="text-sm">隐藏区间：{preview.hidden?.map(s => range(s,paths)).join("；") || "无"}。目标已有关联或轨号不符时不可选择。</p>
         <div className="rounded-md border border-border p-2 text-sm" aria-label="CUE 范围判断依据">
           <p>本次已选固定采样曲目 {selected.length + chosenDrafts.length} / {preview.tracks.length} 首（采样预览范围）；其中新增 {chosenDrafts.length} 首。{preview.target ? "目标碟已登记 " + preview.target.tracks.length + " 首，本次选择已有目标 " + selected.length + " 首。" : "尚无已登记目标碟，完整发行曲目数未知。"}</p>
