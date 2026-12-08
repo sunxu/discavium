@@ -1110,11 +1110,28 @@ async function run() {
   await button(selection, "读取准备进度").click();
   await selection.getByText(/当前投影 1\/1 个发行版；2\/2 首正式曲目/).waitFor();
   console.log("PROJECTION_PREPARATION_BROWSER_PASS explicit=true progress=true idle=true unavailable_not_playable=true");
+  const virtualIssuePreview = page.waitForResponse(r=>r.url().endsWith("/api/virtual-mount/preview") && r.request().method()==="POST" && r.ok());
   await button(selection, "预览虚拟文件").click();
+  const virtualIssueSnapshot = await (await virtualIssuePreview).json();
   const preview = card(page, "候选虚拟文件（未发布）");
   await preview.getByText(/可用 0；不可用 2/).waitFor();
   await preview.getByText(/缺少有效音频关联/).first().waitFor();
   assert.equal(await preview.getByText(/缺少有效音频关联/).count(), 2);
+  await preview.getByText(/为当前登记资料，可能与冻结时不同/).waitFor();
+  const currentRelease = await api("/releases/"+firstID);
+  const issueRows = await api("/virtual-mount/previews/"+virtualIssueSnapshot.snapshot_id+"/issues?limit=500");
+  assert.equal(issueRows.length,2);
+  const displayRows=preview.getByRole("row").filter({has:page.getByRole("cell",{name:currentRelease.title,exact:true})});
+  assert.equal(await displayRows.count(),2);
+  for (const issue of issueRows) {
+    assert.equal(issue.reason,"missing_asset_link");
+    assert.equal(issue.current.release_title,currentRelease.title);
+    const currentTrack=await api("/release-tracks/"+issue.track_id);
+    assert.equal(issue.current.track_title,currentTrack.title);
+  }
+  await displayRows.first().getByText("技术证据",{exact:true}).click();
+  await displayRows.first().getByText(/曲目 ID：.*原因：missing_asset_link/).waitFor();
+  console.log("V060_VIRTUAL_ISSUE_BROWSER_PASS current_identity=true frozen_reason_distinct=true technical_visible=true");
   assert.equal(await button(selection, "确认只读挂载").isDisabled(), true);
   assert.equal((await api("/virtual-mount")).state, "idle");
   console.log("D03_BROWSER_PREVIEW_PASS explicit_release=true unavailable_reason=true no_publication=true");

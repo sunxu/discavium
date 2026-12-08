@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -226,7 +227,8 @@ func TestVirtualIssueDisplayHTTP(t *testing.T) {
 	defer previews.clear()
 	mux := http.NewServeMux()
 	registerVirtualMountRoutes(mux, s, manager, previews)
-	req := httptest.NewRequest("POST", mountAPI+"/preview", strings.NewReader(`{"release_ids":[1]}`))
+	body := `{"release_ids":[` + strconv.FormatInt(r.ID, 10) + `]}`
+	req := httptest.NewRequest("POST", mountAPI+"/preview", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, req)
@@ -254,8 +256,8 @@ func TestVirtualIssueDisplayHTTP(t *testing.T) {
 	if v.ReleaseTitle != r.Title || v.DiscNumber == nil || *v.DiscNumber != n || v.TrackNumber == nil || *v.TrackNumber != n || v.TrackTitle == nil || *v.TrackTitle != title {
 		t.Fatal("当前登记资料不符", v)
 	}
-	second := read("1")
-	if len(second) != 1 || second[0].TrackID != b.ID || second[0].Current == nil || second[0].Current.TrackNumber != nil || second[0].Current.TrackTitle != nil || len(read("2")) != 0 {
+	second := read(strconv.FormatInt(a.ID, 10))
+	if len(second) != 1 || second[0].TrackID != b.ID || second[0].Current == nil || second[0].Current.TrackNumber != nil || second[0].Current.TrackTitle != nil || len(read(strconv.FormatInt(b.ID, 10))) != 0 {
 		t.Fatal("分页或未知资料不符", second)
 	}
 	missing, err := s.DescribeVirtualIssues(ctx, []archive.VirtualIssue{{TrackID: 99999, Reason: "missing_asset_link"}})
