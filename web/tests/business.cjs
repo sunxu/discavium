@@ -798,8 +798,7 @@ async function run() {
     await button(page, "Track One").click();
   }
   await openTrack();
-  assert.deepEqual(await api("/releases/query?id="+firstID+"&unassociated_track=true"),[]);
-  console.log("V050_PENDING_UNASSOCIATED_TRACK_BROWSER_PASS before_link=true complete_link_excluded=true");
+  assert.deepEqual((await api("/releases/query?id="+firstID+"&unassociated_track=true")).map(v=>v.id),[firstID]);
   const evidenceRow=card(page,"曲目").getByRole("row").filter({has:button(page,"Track One")});
   await evidenceRow.getByRole("cell",{name:"有完整逻辑来源登记",exact:true}).waitFor();
   const evidenceRows=await api("/discs/"+track.disc_id+"/track-evidence?limit=1");
@@ -2363,6 +2362,7 @@ async function run() {
     assert.deepEqual(secondLinks.map(v=>[v.content_version_id,v.start_frame,v.end_frame]),[[bFile.version_id,588,4410]]);
     assert.equal(firstLinks[0].cue_group_anchor_id,firstLinks[0].id);
     assert.equal(firstLinks[1].cue_group_anchor_id,firstLinks[0].id);
+    assert.deepEqual(await api("/releases/query?id="+mr.id+"&unassociated_track=true"),[]);
     assert.deepEqual(await api("/releases/query?id="+mr.id+"&source_conflict=true"),[]);
     const fixturePath=path.join(multiRoot,"A.flac");
     const originalBytes=fs.readFileSync(fixturePath);
@@ -2398,6 +2398,8 @@ async function run() {
     const ended=await api("/release-tracks/" + mt[0].id + "/asset-links");
     assert.ok(ended.every(v=>v.ended_at && v.ended_at===ended[0].ended_at));
     assert.deepEqual(await api("/release-tracks/" + mt[1].id + "/asset-links"),secondLinks);
+    assert.deepEqual((await api("/releases/query?id="+mr.id+"&unassociated_track=true")).map(v=>v.id),[mr.id]);
+    console.log("V050_PENDING_UNASSOCIATED_TRACK_BROWSER_PASS before_link=true partial_retained=true complete_link_excluded=true ended_reappears=true");
     assert.deepEqual(await api("/releases/query?id="+mr.id+"&source_conflict=true"),[]);
     await button(cp,"概览").click();
     await button(pendingConflict,"含已知音频内容冲突的发行版").click();
