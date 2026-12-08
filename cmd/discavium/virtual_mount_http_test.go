@@ -114,6 +114,7 @@ func TestVirtualMountHTTP(t *testing.T) {
 	request("GET", page+"/issues?limit=501", "", "", 400)
 	request("GET", page+"/issues?after=-1", "", "", 400)
 	request("GET", mountAPI+"/published/unknown/files", "", "", 409)
+	request("GET", mountAPI+"/published/unknown/issues", "", "", 409)
 	old := previews.get(body.SnapshotID)
 	// 两个只读封面预览路由不得使已准备的虚拟快照失效。
 	request("POST", "/api/releases/1/cover/preview", "null", "1", 400)
@@ -209,7 +210,8 @@ func TestVirtualIssueDisplayHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := int64(1)
-	d, err := s.CreateDisc(ctx, archive.Disc{ReleaseID: r.ID, Number: &n})
+	discRaw := "CD 01"
+	d, err := s.CreateDisc(ctx, archive.Disc{ReleaseID: r.ID, Number: &n, RawNumber: &discRaw})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +220,8 @@ func TestVirtualIssueDisplayHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := s.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: d.ID})
+	raw := "A2"
+	b, err := s.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: d.ID, RawNumber: &raw})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,16 +256,20 @@ func TestVirtualIssueDisplayHTTP(t *testing.T) {
 		t.Fatal("首条问题项身份或原因不符", first)
 	}
 	v := first[0].Current
-	if v.ReleaseTitle != r.Title || v.DiscNumber == nil || *v.DiscNumber != n || v.TrackNumber == nil || *v.TrackNumber != n || v.TrackTitle == nil || *v.TrackTitle != title {
+	if v.ReleaseTitle != r.Title || v.DiscNumber == nil || *v.DiscNumber != n || v.DiscRaw == nil || *v.DiscRaw != discRaw || v.TrackNumber == nil || *v.TrackNumber != n || v.TrackTitle == nil || *v.TrackTitle != title {
 		t.Fatal("当前登记资料不符", v)
 	}
 	second := read(strconv.FormatInt(a.ID, 10))
-	if len(second) != 1 || second[0].TrackID != b.ID || second[0].Current == nil || second[0].Current.TrackNumber != nil || second[0].Current.TrackTitle != nil || len(read(strconv.FormatInt(b.ID, 10))) != 0 {
+	if len(second) != 1 || second[0].TrackID != b.ID || second[0].Current == nil || second[0].Current.TrackNumber != nil || second[0].Current.TrackRaw == nil || *second[0].Current.TrackRaw != raw || second[0].Current.TrackTitle != nil || len(read(strconv.FormatInt(b.ID, 10))) != 0 {
 		t.Fatal("分页或未知资料不符", second)
 	}
 	missing, err := s.DescribeVirtualIssues(ctx, []archive.VirtualIssue{{TrackID: 99999, Reason: "missing_asset_link"}})
 	if err != nil || len(missing) != 1 || missing[0].Current != nil || missing[0].Reason != "missing_asset_link" {
 		t.Fatal("缺失登记不得伪造身份", missing, err)
+	}
+	tooMany := make([]archive.VirtualIssue, 501)
+	if _, err := s.DescribeVirtualIssues(ctx, tooMany); err == nil {
+		t.Fatal("问题项身份查询未限制分页规模")
 	}
 	changed := "当前已修改的标题"
 	a.Title = &changed
@@ -273,5 +280,5 @@ func TestVirtualIssueDisplayHTTP(t *testing.T) {
 	if len(current) != 1 || current[0].Current == nil || current[0].Current.TrackTitle == nil || *current[0].Current.TrackTitle != changed || current[0].Reason != first[0].Reason || manager.Status().State != "idle" {
 		t.Fatal("当前登记与冻结问题事实混淆", current)
 	}
-	t.Log("V060_VIRTUAL_ISSUE_DISPLAY_PASS paged=true current_identity=true unknown=true snapshot_reason_unchanged=true idle=true")
+	t.Log("V060_VIRTUAL_ISSUE_DISPLAY_PASS paged=true current_identity=true unknown=true raw_position=true bounded=true snapshot_reason_unchanged=true idle=true")
 }
