@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
 import type { Release as LocalRelease, Disc as LocalDisc, Track as LocalTrack } from "./api";
 import { Button, Card, Input } from "./ui";
-import { Field, Status, Table, useLoad } from "./common";
+import { Field, Status, Table, TechnicalEvidence, useLoad } from "./common";
 import { MusicBrainzFieldReview } from "./musicbrainz-fields";
 import { MusicBrainzRecordingReview } from "./musicbrainz-recordings";
 
@@ -168,16 +168,16 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     {status.data?.enabled && search && <>
       <p className="text-sm">来源 MusicBrainz · {search.cached ? "临时缓存" : "查询结果"} · {search.fetched_at} · 返回 {search.value.releases.length} 项；来源报告总数 {search.value.count}，不保证全球全集。</p>
       {!search.value.releases.length && <p>来源返回空结果，不表示发行版不存在。</p>}
-      <Table headers={["发行版", "艺术家", "日期/地区", "目录号", "来源 ID", "操作"]} rows={search.value.releases.map(r => [r.title, credits(r), (r.date ?? "未知") + " / " + (r.country ?? "未知"), r["label-info"]?.map(v => v["catalog-number"] ?? "未知").join(" / ") || "未知", r.id, <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setDetail(undefined); setPreview(undefined); void perform<SourceResult<Release>>("lookup", { id: r.id }, setDetail); }}>查看外部详情 {r.id}</Button>])} />
+      <Table headers={["发行版", "艺术家", "日期/地区", "目录号", "来源 ID", "操作"]} rows={search.value.releases.map(r => [r.title, credits(r), (r.date ?? "未知") + " / " + (r.country ?? "未知"), r["label-info"]?.map(v => v["catalog-number"] ?? "未知").join(" / ") || "未知", <TechnicalEvidence>{r.id}</TechnicalEvidence>, <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setDetail(undefined); setPreview(undefined); void perform<SourceResult<Release>>("lookup", { id: r.id }, setDetail); }}>查看外部详情：{r.title}</Button>])} />
       <div className="flex gap-2"><Button type="button" variant="outline" disabled={busy || !lastQuery || lastQuery.offset < 20} onClick={() => lastQuery && find({ ...lastQuery, offset: Math.max(0, lastQuery.offset - 20) })}>外部上一页</Button><Button type="button" variant="outline" disabled={busy || !lastQuery || search.value.releases.length < 20 || search.value.offset + search.value.releases.length >= search.value.count || search.value.offset >= 1000} onClick={() => lastQuery && find({ ...lastQuery, offset: lastQuery.offset + search.value.releases.length })}>外部下一页</Button></div>
     </>}
     {status.data?.enabled && cueContext?.preview && currentRetained.length > 0 && <RetainedCUEComparisons values={currentRetained} remove={key=>setRetained(old=>old.filter(v=>comparisonKey(v.result)!==key))} clear={()=>setRetained([])}/>}
     {status.data?.enabled && detail && <div className="mt-4 space-y-2 border-t border-border pt-3">
       <h3 className="font-medium">外部发行详情：{detail.value.title}</h3>
       <p className="text-sm">来源 MusicBrainz · {detail.cached ? "临时缓存" : "查询结果"} · {detail.fetched_at} · 仅证据，未采用</p>
-      <Table headers={["字段", "来源值"]} rows={[["发行 MBID", detail.value.id], ["发行组", detail.value["release-group"] ? detail.value["release-group"].title + " / " + detail.value["release-group"].id : "未知"], ["艺术家", credits(detail.value)], ["日期/地区", (detail.value.date ?? "未知") + " / " + (detail.value.country ?? "未知")], ["条码", detail.value.barcode ?? "未知"], ["厂牌/目录号", detail.value["label-info"]?.map(v => (v.label?.name ?? "未知") + " / " + (v["catalog-number"] ?? "未知")).join("；") || "未知"]]} />
+      <Table headers={["字段", "来源值"]} rows={[["发行 MBID", <TechnicalEvidence>{detail.value.id}</TechnicalEvidence>], ["发行组", detail.value["release-group"] ? <div>{detail.value["release-group"].title}<TechnicalEvidence>{detail.value["release-group"].id}</TechnicalEvidence></div> : "未知"], ["艺术家", credits(detail.value)], ["日期/地区", (detail.value.date ?? "未知") + " / " + (detail.value.country ?? "未知")], ["条码", detail.value.barcode ?? "未知"], ["厂牌/目录号", detail.value["label-info"]?.map(v => (v.label?.name ?? "未知") + " / " + (v["catalog-number"] ?? "未知")).join("；") || "未知"]]} />
       <p className="text-sm">仅展示返回的结构，缺失或部分数据不证明缺轨、完整性或本地持有。</p>
-      {(detail.value.media ?? []).map((m, i) => <div key={i}><h4 className="font-medium">碟 {m.position ?? "未知"} · {m.format ?? "未知"} · 返回 {(m.tracks ?? []).length} / {m["track-count"] ?? "未知"}</h4><Table headers={["位置/原始轨号", "标题", "时长(ms)", "Track MBID", "Recording MBID"]} rows={(m.tracks ?? []).map(t => [(t.position ?? "未知") + " / " + (t.number ?? "未知"), t.title ?? "未知", t.length ?? "未知", t.id, t.recording?.id ?? "未知"])} /></div>)}
+      {(detail.value.media ?? []).map((m, i) => <div key={i}><h4 className="font-medium">碟 {m.position ?? "未知"} · {m.format ?? "未知"} · 返回 {(m.tracks ?? []).length} / {m["track-count"] ?? "未知"}</h4><Table headers={["位置/原始轨号", "标题", "外部声明时长", "身份标识"]} rows={(m.tracks ?? []).map(t => [(t.position ?? "未知") + " / " + (t.number ?? "未知"), t.title ?? "未知", t.length == null ? "未知" : readableComparisonMS(t.length), <TechnicalEvidence><div>Track MBID：{t.id}</div><div>Recording MBID：{t.recording?.id ?? "未知"}</div>{t.length != null && <div>原始时长：{t.length} ms</div>}</TechnicalEvidence>])} /></div>)}
       {cueContext?.preview && <CUETrackComparison key={cueContext.preview.token + ":" + detail.value.id + ":" + detail.fetched_at} plan={cueContext.preview} detail={detail} disabled={busy || !!pending} retained={currentRetained} retain={retainComparison}/>}
       {selectedReleaseID !== null && <Button type="button" variant="outline" disabled={busy || !!pending || cueContext?.disabled} onClick={() => selectBinding(detail.value.id)}>将此 MBID 送入本地发行 #{selectedReleaseID} 身份审核</Button>}
       {canImport && <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setPreview(undefined); void perform<ImportPreview>("import-preview", { id: detail.value.id }, v => { if (v.source.id !== detail.value.id) { setError("来源预览不匹配"); return; } setPreview(v); }); }}>{cueContext ? "进入新发行资料采用审核" : "预览新发行资料导入"}</Button>}
@@ -188,7 +188,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
         {preview.warnings.map((v, i) => <p key={i} className="text-sm">{v}</p>)}
         <p className="break-all text-sm">证据 {preview.evidence_key}；获取 {preview.fetched_at}</p>
         <p>以下为确认时服务端来源证据，含署名、发行组、碟轨与录音；并非全部字段都会被采用。</p>
-        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(preview.source, null, 2)}</pre>
+        <details><summary>完整白名单外部证据</summary><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(preview.source, null, 2)}</pre></details>
         <Button disabled={busy || !!pending} onClick={() => confirmImport(preview)}>确认导入新发行版</Button>
       </div>}
     </div>}

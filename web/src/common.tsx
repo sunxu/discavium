@@ -19,6 +19,10 @@ export function useLoad<T>(path: string) {
 export function Status({ error, loading }: { error: string; loading: boolean }) {
   return error ? <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">{error}</p> : loading ? <p className="text-muted-foreground">正在读取…</p> : null;
 }
+export function TechnicalEvidence({children}: {children:ReactNode}) {
+  return <details className="text-sm"><summary className="cursor-pointer">技术标识</summary><div className="break-all select-text">{children}</div></details>;
+}
+
 export function Table({ headers, rows }: { headers: string[]; rows: ReactNode[][] }) {
   return <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b border-border text-muted-foreground">{headers.map((h, i) => <th key={i} className="px-2 py-2 font-medium">{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr className="border-b border-border last:border-0" key={i}>{row.map((cell, j) => <td key={j} className="px-2 py-2 break-all">{cell}</td>)}</tr>)}</tbody></table>{rows.length === 0 && <p className="py-3 text-muted-foreground">暂无记录</p>}</div>;
 }

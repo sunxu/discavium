@@ -1539,9 +1539,21 @@ async function run() {
   assert.equal(externalRequests, 0);
   await mb.getByLabel("外部专辑标题").fill("Synthetic Album");
   await button(mb, "搜索 MusicBrainz").click();
-  await button(mb, "查看外部详情 " + syntheticID).click();
+  const sourceRowMB=mb.getByRole("row").filter({has:page.getByRole("cell",{name:"Synthetic Album",exact:true})});
+  const sourceTechMB=sourceRowMB.locator("details");
+  await sourceTechMB.waitFor();assert.equal(await sourceTechMB.evaluate(el=>el.open),false);
+  await sourceTechMB.getByText("技术标识",{exact:true}).click();
+  await sourceTechMB.getByText(syntheticID,{exact:true}).waitFor();
+  await sourceTechMB.getByText("技术标识",{exact:true}).click();
+  await button(mb, "查看外部详情：Synthetic Album").click();
   await mb.getByText("外部发行详情：Synthetic Album", { exact: true }).waitFor();
   await mb.getByText(/仅证据，未采用/).waitFor();
+  const trackTech=mb.getByRole("row").filter({has:page.getByRole("cell",{name:"Synthetic Track",exact:true})}).locator("details");
+  assert.equal(await trackTech.evaluate(el=>el.open),false);
+  await trackTech.getByText("技术标识",{exact:true}).click();
+  await trackTech.getByText("Track MBID：77777777-7777-4777-8777-777777777777",{exact:true}).waitFor();
+  await trackTech.getByText("Recording MBID：22222222-2222-4222-8222-222222222222",{exact:true}).waitFor();
+  console.log("V050_EXTERNAL_TECHNICAL_DISCLOSURE_BROWSER_PASS title_primary=true ids_collapsed=true exact_expand=true");
   // 浏览器拦截的外部响应不在服务端缓存中，不能被冒充为可信导入证据。
   const rejectedImport = page.waitForResponse(res => res.url().endsWith("/musicbrainz/import-preview") && res.request().method() === "POST");
   await button(mb, "预览新发行资料导入").click();
@@ -1973,7 +1985,7 @@ async function run() {
   assert.equal(await cueMB.getByLabel("外部目录号").inputValue(),"");
   assert.equal(cueMBRequests,0);
   await button(cueMB,"搜索 MusicBrainz").click();
-  await button(cueMB,"查看外部详情 "+cueMBID).click();
+  await button(cueMB,"查看外部详情：External candidate").click();
   await cueMB.getByText("外部发行详情：External candidate",{exact:true}).waitFor();
   assert.equal(await button(cueMB,"预览新发行资料导入").count(),0);
   assert.equal(await cueMB.getByText(/送入本地发行/).count(),0);
@@ -2022,7 +2034,7 @@ async function run() {
     return route.fulfill({json:{release:{namespace:"musicbrainz",object_type:"release",external_id:v.release_mbid},medium_position:1,preview_token:v.token,fetched_at:"2026-01-01T00:00:00Z",structure_state:v.release_mbid===cueMBID?"partial_or_unknown":"positions_equal",rows:[{cue_number:1,samples:1764,rate:44100,external_title:v.release_mbid===cueMBID?undefined:"Different title",raw_position:v.release_mbid===cueMBID?undefined:"1",external_duration_ms:v.release_mbid===cueMBID?undefined:55,position_state:v.release_mbid===cueMBID?"unknown":"position_equal",title_state:v.release_mbid===cueMBID?"unknown":"different",duration_state:v.release_mbid===cueMBID?"unknown":"different"}]}});
   });
   await button(cueMB,"填入 CUE 外部查询条件（不发送）").click();
-  await button(cueMB,"搜索 MusicBrainz").click();await button(cueMB,"查看外部详情 "+cueMBID).click();
+  await button(cueMB,"搜索 MusicBrainz").click();await button(cueMB,"查看外部详情：External candidate").click();
   await cueMB.getByLabel("比较外部碟").waitFor();
   assert.equal(await button(cueMB,"比较 CUE 与所选外部碟").isEnabled(),false);assert.equal(compareRequests,0);
   await cueMB.getByLabel("比较外部碟").selectOption("1");
@@ -2034,7 +2046,7 @@ async function run() {
   await retained.getByText(/已保留 1\/3 项/).waitFor();
   await button(cueMB,"加入或更新候选对照").click();
   await retained.getByText(/已保留 1\/3 项/).waitFor();
-  await button(cueMB,"查看外部详情 "+secondCueMBID).click();
+  await button(cueMB,"查看外部详情：Second edition").click();
   await cueMB.getByLabel("比较外部碟").selectOption("1");
   await button(cueMB,"比较 CUE 与所选外部碟").click();
   await cueMB.getByText(/返回位置一致；不证明发行身份/).waitFor();
@@ -2049,7 +2061,7 @@ async function run() {
   await retained.getByText("0:00.055 (55 ms)",{exact:true}).first().waitFor();
   assert.equal(compareRequests,2);
   for (const id of [thirdCueMBID,fourthCueMBID]) {
-    await button(cueMB,"查看外部详情 "+id).click();
+    await button(cueMB,"查看外部详情："+mockCUEEditions.find(v=>v.id===id).title).click();
     await cueMB.getByLabel("比较外部碟").selectOption("1");
     await button(cueMB,"比较 CUE 与所选外部碟").click();
     await cueMB.getByText(/返回位置一致；不证明发行身份/).waitFor();
@@ -2096,7 +2108,7 @@ async function run() {
   cp.once("dialog",d=>d.accept());await button(cueMB,"明确启用本次会话").click();
   await cueMB.getByText(/当前：已启用/).waitFor();
   await button(cueMB,"填入 CUE 外部查询条件（不发送）").click();
-  await button(cueMB,"搜索 MusicBrainz").click();await button(cueMB,"查看外部详情 "+cueMBID).click();
+  await button(cueMB,"搜索 MusicBrainz").click();await button(cueMB,"查看外部详情：External candidate").click();
   await cueMB.getByText("外部发行详情：External candidate",{exact:true}).waitFor();
   let adoptionRequests=0;
   const observeAdoption=req=>{if(req.method()==="POST"&&/\/api\/musicbrainz\/(lookup|binding-preview|binding-confirm|field-preview|field-confirm)$/.test(req.url()))adoptionRequests++;};
