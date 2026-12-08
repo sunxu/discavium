@@ -1,8 +1,26 @@
 # 项目当前状态
 
-更新日期：2026-12-08
+更新日期：2026-12-09
 
 ## 1. 当前阶段
+
+**2026-12-09 — v0.6.0-beta.1 已按 Owner 独立批准正式发布（公开预览版），本版收口。**
+
+- [Release v0.6.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.6.0-beta.1) ID 474105746，发布时间 2026-12-08T17:41:50Z（北京时间 2026-12-09 01:41:50），draft=false，prerelease=true。tag 实际指向固定构建提交 `2ec111ccb2c6ff2f866f4a8a98f50fca8c34574e`，受测 tree `335ab1f660e4bd8a337985b833f423745a1e7616`。
+- [#390 PR L3-Full](https://github.com/sunxu/discavium/actions/runs/48116183806)、[main L3-Full](https://github.com/sunxu/discavium/actions/runs/48119446518)、[最终冷 L4](https://github.com/sunxu/discavium/actions/runs/48119700457) 均 11/11 SUCCESS；冷 L4 191 秒，真实 Chromium 83+19，14 项必交 OBS PASS、OBS-14/16–18 DEFER，Linux/Windows 实际 D03/CUE/复合 CUE/32 首 C3、V060_PUBLISHED_ISSUE_HTTP_PASS；三平台原生隔离运行、重启、备份、实际二进制漏洞扫描均通过。
+- [一次性发布工作流 48121322303](https://github.com/sunxu/discavium/actions/runs/48121322303) SUCCESS；沿用冻结 L4 ZIP 原始字节，草稿附件及发布后 tag、Release、4/4 附件摘要独立核对通过，统一标题及六章节，临时发布分支已移除，未改变构建源码。
+- Go 1.26.11、CGO=0、embedded_web=true、modified=false；Schema 37、application_id=0x44535636，新版独立空目录、主动扫描，不读取或迁移旧库及备份。120 份第三方许可文件摘要独立通过；未签名/公证。
+
+| 正式附件 | Asset ID | 字节 | SHA-256 |
+| --- | ---: | ---: | --- |
+| discavium-darwin-arm64-v0.6.0-beta.1.zip | 851559650 | 11649995 | `8c5e8ca38305a4ae235213382bd7bf80977a4f9c540ef5e03f772233fbc27034` |
+| discavium-linux-amd64-v0.6.0-beta.1.zip | 851559652 | 11914416 | `ab9df1fae4fb1b6f4af7aac602c4224de06a7986a13a72de5d40013d92e4f8ea` |
+| discavium-windows-amd64-v0.6.0-beta.1.zip | 851559649 | 12230279 | `7f9a17c5718f19c196157344fb59ffbb6770a3ea358d4bd9dae7dcd5cd87ea9b` |
+| SHA256SUMS.txt | 851559658 | 321 | `931144405883b7b7406b7bd22211d0416672e22eb6ac4197cd78c2961184755b` |
+
+Owner 已接受技术验证边界：本代十万首容量、实际 macOS FSKit、真实公网 MusicBrainz 及特定物理介质/故障域、播放器场景 NOT_RUN，不外推；真人实际使用及效率验收已取消。原件、旧管理库、历史容量资产及既有虚拟输出契约保持不变。未自动部署、未启动 v0.7.0。
+
+以下为本版施工过程历史记录（当时的待验收状态不代表当前状态）。
 
 **2026-12-08 — v0.6.0 S1–S3 验收通过，S4 集中验收中；Linux CI 安装优化已收口。**
 
