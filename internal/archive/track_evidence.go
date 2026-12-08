@@ -5,13 +5,14 @@ import (
 	"database/sql"
 )
 
-// DiscTrackEvidence 仅表示登记曲目、当前人工署名和固定逻辑关系证据。
-// 不读取原件、不推断现场可用性、PCM 一致性或收藏事实。
+// ExternalTrackDuration 仅保留精确对应快照的外部声明及读取时间。
 type ExternalTrackDuration struct {
 	Milliseconds *int64 `json:"milliseconds"`
 	FetchedAt    string `json:"fetched_at"`
 }
 
+// DiscTrackEvidence 仅表示登记曲目、当前人工署名和固定逻辑关系证据。
+// 不读取原件、不推断现场可用性、PCM 一致性或收藏事实。
 type DiscTrackEvidence struct {
 	ReleaseTrack
 	Credits             []ArtistCredit         `json:"credits"`

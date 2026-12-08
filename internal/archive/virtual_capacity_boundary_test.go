@@ -35,6 +35,29 @@ func TestPublicVirtualCapacityBoundary(t *testing.T) {
 	}
 	check(t, tx.Commit())
 	seedMS := time.Since(start).Milliseconds()
+	// 复用本测试已有十万发行/碟轨关系，不产生新音频或第二份管理夹具。
+	start = time.Now()
+	var maxPageMS int64
+	for _, after := range []int64{0, 49950, 99950, 99999, 100000} {
+		pageStart := time.Now()
+		page, err := s.QueryReleases(ctx, ReleaseQuery{UnassociatedTrack: true}, after, 50)
+		check(t, err)
+		if len(page) != int(min(int64(50), 100000-after)) {
+			t.Fatal("十万待核查分页数量错误", after, len(page))
+		}
+		for i, row := range page {
+			if row.ID != after+int64(i)+1 {
+				t.Fatal("十万待核查分页顺序错误", row.ID)
+			}
+		}
+		maxPageMS = max(maxPageMS, time.Since(pageStart).Milliseconds())
+	}
+	ev, err := s.DiscTrackEvidencePage(ctx, 100000, 0, 50)
+	check(t, err)
+	if len(ev) != 1 || ev[0].ID != 100000 || ev[0].SourceState != "unassociated" || ev[0].DurationState != "unknown" || ev[0].MusicBrainzDuration != nil {
+		t.Fatal("大库当前碟片证据错误", ev)
+	}
+	t.Logf("V050_TRACK_QUERY_CAPACITY_PASS releases=100000 tracks=100000 pages=5 max_page_ms=%d total_ms=%d no_originals_generated=true store_only=true", maxPageMS, time.Since(start).Milliseconds())
 	start = time.Now()
 	ids, err := s.MountReleaseSelection(ctx, "capacity boundary")
 	check(t, err)

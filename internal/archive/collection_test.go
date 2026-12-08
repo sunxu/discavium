@@ -49,6 +49,16 @@ func TestCollectionFacts(t *testing.T) {
 		_, err = s.ConfirmTrackAsset(ctx, track.ID, a, members[0].ID, f.VersionID)
 		check(t, err)
 	}
+	assertUnassociatedTrack := func(want bool) {
+		t.Helper()
+		epoch := readProjectionTestEpoch(t, s.db, r.ID)
+		got, err := s.QueryReleases(ctx, ReleaseQuery{ID: r.ID, UnassociatedTrack: true}, 0, 1)
+		check(t, err)
+		if want && (len(got) != 1 || got[0].ID != r.ID) || !want && len(got) != 0 || epoch != readProjectionTestEpoch(t, s.db, r.ID) {
+			t.Fatal("缺活动音频关联查询错误", got, want)
+		}
+	}
+	assertUnassociatedTrack(false)
 	v, err := s.ReleaseCollection(ctx, r.ID)
 	check(t, err)
 	if v.HeldArchives != 0 || v.KnownTracks != 2 || v.CoveredKnownTracks != 0 {
@@ -136,6 +146,7 @@ func TestCollectionFacts(t *testing.T) {
 	if _, err = s.ScanRegistered(ctx, scan.StorageID, false); err == nil {
 		t.Fatal("离线扫描成功")
 	}
+	assertUnassociatedTrack(false)
 	off, err := s.ReleaseCollection(ctx, r.ID)
 	check(t, err)
 	if off != v {
@@ -210,6 +221,8 @@ func TestCollectionFacts(t *testing.T) {
 	rawPosition := "A1"
 	_, err = s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, RawNumber: &rawPosition})
 	check(t, err)
+	assertUnassociatedTrack(true)
+	t.Log("V050_UNASSOCIATED_TRACK_QUERY_PASS offline_not_missing=true unassociated=true read_only=true")
 	refStatus, err = s.CollectionReferenceStatus(ctx, r.ID)
 	check(t, err)
 	if refStatus.State != "stale" || refStatus.CoveredTracks != nil || refStatus.CompleteArchives != nil || refStatus.Reference.ID != receipt.ID {
