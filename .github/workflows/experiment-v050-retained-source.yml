@@ -1,0 +1,58 @@
+name: V050 retained source read-only preflight
+on:
+  push:
+    branches: [experiment/v050-retained-source-preflight]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: ordinary
+            artifact: 16030467430
+          - kind: mixed
+            artifact: 16029159898
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      KIND: ${{ matrix.kind }}
+      FIXTURE_ROOT: /mnt/discavium-capacity-fixture
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ matrix.artifact }}
+          run-id: 47750199241
+          repository: sunxu/discavium
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/retained
+      - name: 核查历史镜像摘要与固定身份，只读挂载
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/retained"
+          test "$(find . -name fixture.img.zst -type f | wc -l)" = 1
+          cd "$(dirname "$(find . -name fixture.img.zst -type f)")"
+          sha256sum -c SHA256SUMS
+          grep -Fx "kind=$KIND" fixture.txt
+          grep -Fx 'tracks=100000' fixture.txt
+          grep -Fx 'state=cold' fixture.txt
+          grep -Fx 'schema=35' fixture.txt
+          grep -Fx 'fixture_commit=bed3cad2a0324cff8dda69dcbe76ca65ba461c73' fixture.txt
+          zstd -q -d fixture.img.zst -o "$RUNNER_TEMP/retained.img"
+          sudo modprobe loop
+          test ! -e /dev/loop63 || ! sudo losetup /dev/loop63
+          test -b /dev/loop63 || sudo mknod -m 0600 /dev/loop63 b 7 63
+          sudo mkdir -p "$FIXTURE_ROOT"
+          sudo losetup --read-only /dev/loop63 "$RUNNER_TEMP/retained.img"
+          trap 'if mountpoint -q "$FIXTURE_ROOT"; then sudo umount "$FIXTURE_ROOT"; fi; sudo losetup -d /dev/loop63' EXIT
+          sudo mount -o ro,noload /dev/loop63 "$FIXTURE_ROOT"
+          test "$(stat -c %d "$FIXTURE_ROOT")" = "$((7*256+63))"
+          test "$(sudo blockdev --getro /dev/loop63)" = 1
+          sudo python3 "$GITHUB_WORKSPACE/scripts/experiment-v050-retained-source.py" "$FIXTURE_ROOT" "$KIND"
+          sudo umount "$FIXTURE_ROOT"
+          sudo losetup -d /dev/loop63
+          trap - EXIT
+          echo "V050_RETAINED_SOURCE_CLEANUP_PASS kind=$KIND"
