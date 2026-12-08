@@ -6,7 +6,7 @@ test "$(flac --version)" = 'flac 1.4.3'
 git --version
 python3 --version
 test "$(node -p "require('playwright/package.json').version")" = 1.58.2
-node -e 'const b=require("playwright-core/browsers.json"); for (const name of ["chromium","chromium-headless-shell"]) {if(b.browsers.find(x=>x.name===name)?.revision!=="1208") process.exit(1)}'
+node -e 'const b=require('/opt/discavium-browser/node_modules/playwright-core/browsers.json'); for (const name of ["chromium","chromium-headless-shell"]) {if(b.browsers.find(x=>x.name===name)?.revision!=="1208") process.exit(1)}'
 # 使用非 root 用户的实际 Job smoke 将在 clean pull 中执行。
 node <<'JS'
 const {chromium}=require('playwright');
