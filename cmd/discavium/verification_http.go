@@ -33,10 +33,10 @@ func registerVerificationRoutes(mux *http.ServeMux, s *archive.Store, serviceCtx
 			writeJSON(w, out)
 		}
 	})
-	mux.HandleFunc("GET /api/files/copy-confirmations", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/copy-confirmations", func(w http.ResponseWriter, r *http.Request) {
 		servePageWithError(w, r, s.CopyConfirmations, func(err error) { managementError(w, err) })
 	})
-	mux.HandleFunc("POST /api/files/copy-confirmations", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/copy-confirmations", func(w http.ResponseWriter, r *http.Request) {
 		var in *archive.ReviewedCopyConfirmation
 		if !decodeManagementJSON(w, r, &in) {
 			return
@@ -52,7 +52,7 @@ func registerVerificationRoutes(mux *http.ServeMux, s *archive.Store, serviceCtx
 		}
 		writeJSON(w, out)
 	})
-	mux.HandleFunc("GET /api/files/copy-confirmations/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/copy-confirmations/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {
 			return
@@ -64,7 +64,7 @@ func registerVerificationRoutes(mux *http.ServeMux, s *archive.Store, serviceCtx
 		}
 		writeJSON(w, out)
 	})
-	mux.HandleFunc("DELETE /api/files/copy-confirmations/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE /api/copy-confirmations/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {
 			return

@@ -34,6 +34,7 @@ func TestVerificationBatchHTTP(t *testing.T) {
 		t.Fatal(files)
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/files/{id}/availability", func(w http.ResponseWriter, r *http.Request) {})
 	registerVerificationRoutes(mux, s, ctx)
 	h := localAPIHandler(mux, "127.0.0.1:18590", "localhost:18590")
 	body, err := json.Marshal(map[string]any{"targets": []archive.VerificationTarget{{LocationID: files[0].ID, VersionID: files[0].VersionID}}})
@@ -142,7 +143,7 @@ func TestVerifiedCopyComparisonHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const endpoint = "/api/files/copy-confirmations"
+	const endpoint = "/api/copy-confirmations"
 	request("POST", endpoint, string(body), "", "", 403)
 	request("POST", endpoint, string(body), "1", "http://evil.test", 403)
 	request("POST", endpoint, "null", "1", "", 400)

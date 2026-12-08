@@ -9,7 +9,7 @@ type Request = { request_key: string; left_id: number; right_id: number; token: 
 type Receipt = { id: number; request_key: string; preview: CopyComparison; domain_note: string; confirmed_at: string; ended_at: string | null };
 type Detail = { confirmation: Receipt; state: string };
 export const copyRequestKey = "discavium:copy-confirmation";
-const endpoint = "/files/copy-confirmations";
+const endpoint = "/copy-confirmations";
 function readPending(): Request | null {
   try {
     const v = JSON.parse(sessionStorage.getItem(copyRequestKey) ?? "null") as Request | null;

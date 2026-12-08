@@ -2584,9 +2584,9 @@ async function run() {
     await comparisons.getByLabel("我已审核这两份固定校验记录并明确确认字节副本证据").check();
     cp.once("dialog",d=>d.dismiss());
     await button(comparisons,"确认副本证据").click();
-    assert.deepEqual(await api("/files/copy-confirmations"),[]);
+    assert.deepEqual(await api("/copy-confirmations"),[]);
     let payload, receipt;
-    await cp.route("**/api/files/copy-confirmations",async route=>{
+    await cp.route("**/api/copy-confirmations",async route=>{
       payload=route.request().postDataJSON();
       const response=await route.fetch();
       assert.equal(response.status(),200);
@@ -2597,21 +2597,21 @@ async function run() {
     await button(comparisons,"确认副本证据").click();
     await comparisons.getByRole("alert").waitFor();
     assert.ok(payload&&receipt);
-    assert.equal((await api("/files/copy-confirmations")).length,1);
+    assert.equal((await api("/copy-confirmations")).length,1);
     await cp.reload();
     await button(card(cp,"本会话待恢复的确认"),"打开副本确认恢复入口").click();
     await button(comparisons,"重试同一副本确认请求").click();
     await comparisons.getByText("已收到副本确认历史凭据 #"+receipt.id,{exact:true}).waitFor();
-    assert.equal((await api("/files/copy-confirmations")).length,1);
+    assert.equal((await api("/copy-confirmations")).length,1);
     await button(comparisons,"核查副本确认 #"+receipt.id).click();
     await comparisons.getByText("登记核查：登记仍匹配（不代表当前健康）",{exact:true}).waitFor();
     cp.once("dialog",d=>d.accept());
     await button(comparisons,"撤销副本确认 #"+receipt.id).click();
     await comparisons.getByText("登记核查：已撤销",{exact:true}).waitFor();
-    const replay=await cp.request.post(origin+"/api/files/copy-confirmations",{headers:crossHeaders,data:payload});
+    const replay=await cp.request.post(origin+"/api/copy-confirmations",{headers:crossHeaders,data:payload});
     assert.equal(replay.status(),200);
     assert.deepEqual(await replay.json(),receipt);
-    assert.equal((await api("/files/copy-confirmations/"+receipt.id)).state,"ended");
+    assert.equal((await api("/copy-confirmations/"+receipt.id)).state,"ended");
     assert.deepEqual(fs.readdirSync(copyRoot).sort().map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(copyRoot,name))).digest("hex")]),before);
     console.log("V050_COPY_CONFIRMATION_BROWSER_PASS explicit=true cancel=true same_device_rejected=true lost_ack=true ended_replay=true source_unchanged=true");
   }
