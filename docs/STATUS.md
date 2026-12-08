@@ -1,8 +1,16 @@
 # 项目当前状态
 
-更新日期：2026-12-07
+更新日期：2026-12-08
 
 ## 1. 当前阶段
+
+**2026-12-08 — S1/S2 明确曲目对应、字段采用与独立录音身份切片通过。**
+
+- [#354](https://github.com/sunxu/discavium/pull/354) main `4bd605a44fdc86c31b1d396884b89fa6aaf6fd04`，[PR L3 47973386473](https://github.com/sunxu/discavium/actions/runs/47973386473) 143s、[main L3 47973843267](https://github.com/sunxu/discavium/actions/runs/47973843267) 135s，11/11；历史零 Job 启动故障未以手动 L4 替代正式 L3。
+- [#355](https://github.com/sunxu/discavium/pull/355) 明确曲目对应，main `f73ebeae80c913eb5dc7171fcd830175b5b7fba3`，[main L3 47975391926](https://github.com/sunxu/discavium/actions/runs/47975391926) 11/11、160s。精确身份、人工选择、历史与备份保护。
+- [#356](https://github.com/sunxu/discavium/pull/356) 明确对应曲目的标题/有序署名采用，[PR L3 47976742785](https://github.com/sunxu/discavium/actions/runs/47976742785) 144s、[main L3 47977147219](https://github.com/sunxu/discavium/actions/runs/47977147219) 134s，均 11/11；main `ba4ca1f121f69b0eb8d71bcdada81bcbd5236ce0`，tree `063cc163581037de820335dc3fa8b84f4c995714`。首轮共享切片夹具失败已修复；三平台与 Chromium、解除后恢复、重放及备份通过。
+- [#357](https://github.com/sunxu/discavium/pull/357) 独立 Recording 身份审核、确认与来源，[PR L3 47978430092](https://github.com/sunxu/discavium/actions/runs/47978430092) 157s、[main L3 47978841096](https://github.com/sunxu/discavium/actions/runs/47978841096) 126s，均 11/11；main `5fecc1b9a82b2d5b869b5f9ecee3e255f2f12db7`，tree `7b927d3f982ea11ec583ce189e9104e129749fea`。前两轮 10/11 为格式检查失败。三平台 REVIEW/CONFIRM、Chromium BROWSER/BROWSER_STORE 实际通过。不同曲目可复用精确录音身份，不推导 PCM、音源或收藏，不覆盖已有人工关系。未新增业务表、未迁移历史库。
+- S4/S5 下一自然切片：本会话冻结请求集中发现和原对象恢复导航，不新建通用任务系统、不自动写入；候选须独立实际 L3。以上为切片验收而非 S1/S2 全阶段退出。不发布、不部署、未扩大外部联网/采用授权；独立 CI 草案 #351 不动。
 
 **2026-12-08 — Owner 更新 CI 并行优化目标（已授权，正式拓扑未切换）。**
 
