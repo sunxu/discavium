@@ -189,9 +189,9 @@ async function run() {
   console.log("V050_VERIFY_BATCH_BROWSER_PASS explicit_selection=true cancel_no_write=true baseline_match=true history=true source_unchanged=true");
   const beforeFileReview = await api("/files/" + coverFile.location_id + "/verifications");
   await button(page, "概览").click();
-  const pendingFiles = card(page, "待核查业务证据");
+  const fileReviewOverview = card(page, "待核查业务证据");
   const pendingResponse = page.waitForResponse(res => res.url().includes("/api/files/review?") && new URL(res.url()).searchParams.get("state") === "no_baseline");
-  await button(pendingFiles, "核查待建立字节基准的文件").click();
+  await button(fileReviewOverview, "核查待建立字节基准的文件").click();
   assert.deepEqual((await (await pendingResponse).json()).map(v=>v.location_id), files.map(v=>v.location_id));
   await verificationPanel.getByLabel("校验位置 #" + files[0].location_id, { exact: true }).waitFor();
   assert.equal(await verificationPanel.getByLabel("校验位置 #" + coverFile.location_id, { exact: true }).count(), 0);
