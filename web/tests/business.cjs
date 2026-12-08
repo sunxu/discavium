@@ -209,7 +209,13 @@ async function run() {
   await button(verificationHistoryPanel,"关闭校验历史").click();
   await button(verificationPanel,"清除校验选择").click();
   console.log("V050_COPY_COMPARISON_BROWSER_PASS explicit=true evidence_only=true domain_unknown=true source_unchanged=true");
-  await button(page, "查看未归组文件").click();
+  await button(page, "概览").click();
+  const pendingFiles = card(page, "待核查业务证据");
+  await button(pendingFiles, "未归组登记文件").click();
+  await pendingFiles.getByText("cover.png", { exact: true }).waitFor();
+  assert.equal(await pendingFiles.locator("tbody tr").count(),3);
+  assert.equal((await api("/archives")).length,0);
+  await button(pendingFiles,"进入未归组审核").click();
   const ungroupedPanel = card(page, "未归组文件预览");
   await ungroupedPanel.getByText("cover.png", { exact: true }).waitFor();
   assert.equal((await api("/archives/ungrouped-files")).length, 3);
@@ -477,6 +483,22 @@ async function run() {
     await list.getByText("暂无记录",{exact:true}).waitFor();
     await button(list,"清除搜索").click();
     await button(list,"Fixture Reviewed").waitFor();
+    await button(page,"概览").click();
+    const pending = card(page,"待核查业务证据");
+    await button(pending,"无活动档案归属的发行版").click();
+    await button(pending,"核查发行版 #"+firstID).waitFor();
+    assert.equal(await pending.locator("tbody tr").count(),1);
+    await button(pending,"含未知持有事实的发行版").click();
+    await pending.getByText("暂无记录",{exact:true}).waitFor();
+    await button(pending,"含已知音频内容冲突的发行版").click();
+    await pending.getByText("暂无记录",{exact:true}).waitFor();
+    await button(pending,"无活动档案归属的发行版").click();
+    await button(pending,"核查发行版 #"+firstID).click();
+    await card(page,"发行版 #"+firstID).getByLabel("发行版标题").waitFor();
+    assert.deepEqual(await api("/releases/"+firstID),originalRelease);
+    assert.deepEqual(await api("/releases/"+firstID+"/archive-links"),[]);
+    assert.deepEqual(snapshot(),before);
+    console.log("V050_PENDING_EVIDENCE_BROWSER_PASS ungrouped=true unassociated=true unknown_not_conflict=true read_only=true navigation=true");
     console.log("V040_COLLECTION_QUERY_BROWSER_PASS registered_not_held=true unassociated=true clear=true read_only=true source_unchanged=true");
   }
   await button(page, "原始档案").click();
@@ -2297,6 +2319,11 @@ async function run() {
     await button(conflictList,"搜索").click();
     assert.deepEqual((await (await conflictResponse).json()).map(v=>v.id),[mr.id]);
     await button(conflictList,mr.title).waitFor();
+    await button(cp,"概览").click();
+    const pendingConflict=card(cp,"待核查业务证据");
+    await button(pendingConflict,"含已知音频内容冲突的发行版").click();
+    await button(pendingConflict,"核查发行版 #"+mr.id).click();
+    await card(cp,"发行版 #"+mr.id).getByLabel("发行版标题").waitFor();
     const partialEnd=await cp.request.delete(origin + "/api/track-asset-links/" + firstLinks[1].id,{headers:crossHeaders});
     assert.equal(partialEnd.status(),409);
     const groupEnd=await cp.request.delete(origin + "/api/cue-track-groups/" + firstLinks[0].id,{headers:crossHeaders});
@@ -2305,6 +2332,10 @@ async function run() {
     assert.ok(ended.every(v=>v.ended_at && v.ended_at===ended[0].ended_at));
     assert.deepEqual(await api("/release-tracks/" + mt[1].id + "/asset-links"),secondLinks);
     assert.deepEqual(await api("/releases/query?id="+mr.id+"&source_conflict=true"),[]);
+    await button(cp,"概览").click();
+    await button(pendingConflict,"含已知音频内容冲突的发行版").click();
+    await pendingConflict.getByText("暂无记录",{exact:true}).waitFor();
+    console.log("V050_PENDING_CONFLICT_BROWSER_PASS real_verification=true direct_navigation=true ended_excluded=true");
     console.log("V040_COLLECTION_CONFLICT_BROWSER_PASS real_verification=true positive=true negative=true ended_excluded=true source_unchanged=true");
     assert.deepEqual(multiSnapshot(),multiBefore);
     console.log("CUE_MULTI_FILE_BROWSER_PASS files=2 remove_reselect=true composite_confirmed=true atomic_end=true exact_source_ranges=true source_unchanged=true");
@@ -2494,6 +2525,73 @@ async function run() {
     assert.equal(facts.known_tracks,0);assert.equal(facts.verified_complete_rips,null);
     assert.equal(facts.held_archives,0);
     console.log("V040_COLLECTION_UNKNOWN_DENOMINATOR_BROWSER_PASS registered_only=true denominator_absent=true completeness_unknown=true");
+  }
+  {
+    // 另建两份同盘小文件，不改原有测试根、文件数量或 PCM 真值。
+    const copyRoot=path.join(tmp,"copy-confirmation");
+    fs.mkdirSync(copyRoot);
+    for(const name of ["copy-a.log","copy-b.log"])fs.writeFileSync(path.join(copyRoot,name),"same bytes");
+    const before=fs.readdirSync(copyRoot).sort().map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(copyRoot,name))).digest("hex")]);
+    await button(cp,"存储管理").click();
+    await cueStoragePanel.getByLabel("授权根绝对路径").fill(copyRoot);
+    cp.once("dialog",d=>d.accept());
+    await button(cueStoragePanel,"授权登记并扫描").click();
+    await cueStoragePanel.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const storage=(await api("/storages?limit=500")).find(v=>v.root_path===copyRoot);
+    const files=await api("/files?storage_id="+storage.id+"&dir=.");
+    assert.equal(files.length,2);
+    await cp.reload();
+    await button(cp,"原始档案").click();
+    const verify=card(cp,"登记文件");
+    const comparisons=card(cp,"副本证据对照");
+    const history=card(cp,"文件校验历史");
+    for(const f of files) await verify.getByLabel("校验位置 #"+f.location_id,{exact:true}).check();
+    cp.once("dialog",d=>d.accept());
+    await button(verify,"确认校验所选文件").click();
+    await verify.getByText(/本次校验取得 2\/2 项字节证据/).waitFor();
+    for(const f of files){
+      const v=(await api("/files/"+f.location_id+"/verifications"))[0];
+      await button(verify,"查看校验历史 #"+f.location_id).click();
+      await button(history,"选择证据 #"+v.id).click();
+      await button(history,"关闭校验历史").click();
+    }
+    await button(comparisons,"对照所选校验证据").click();
+    await comparisons.getByText("校验时字节一致",{exact:true}).waitFor();
+    await comparisons.getByText("同设备观察：不能声明独立故障域。",{exact:true}).waitFor();
+    assert.equal(await button(comparisons,"确认副本证据").isEnabled(),false);
+    await comparisons.getByLabel("我已审核这两份固定校验记录并明确确认字节副本证据").check();
+    cp.once("dialog",d=>d.dismiss());
+    await button(comparisons,"确认副本证据").click();
+    assert.deepEqual(await api("/files/copy-confirmations"),[]);
+    let payload, receipt;
+    await cp.route("**/api/files/copy-confirmations",async route=>{
+      payload=route.request().postDataJSON();
+      const response=await route.fetch();
+      assert.equal(response.status(),200);
+      receipt=await response.json();
+      await route.abort("failed");
+    },{times:1});
+    cp.once("dialog",d=>d.accept());
+    await button(comparisons,"确认副本证据").click();
+    await comparisons.getByRole("alert").waitFor();
+    assert.ok(payload&&receipt);
+    assert.equal((await api("/files/copy-confirmations")).length,1);
+    await cp.reload();
+    await button(card(cp,"本会话待恢复的确认"),"打开副本确认恢复入口").click();
+    await button(comparisons,"重试同一副本确认请求").click();
+    await comparisons.getByText("已收到副本确认历史凭据 #"+receipt.id,{exact:true}).waitFor();
+    assert.equal((await api("/files/copy-confirmations")).length,1);
+    await button(comparisons,"核查副本确认 #"+receipt.id).click();
+    await comparisons.getByText("登记核查：登记仍匹配（不代表当前健康）",{exact:true}).waitFor();
+    cp.once("dialog",d=>d.accept());
+    await button(comparisons,"撤销副本确认 #"+receipt.id).click();
+    await comparisons.getByText("登记核查：已撤销",{exact:true}).waitFor();
+    const replay=await cp.request.post(origin+"/api/files/copy-confirmations",{headers:crossHeaders,data:payload});
+    assert.equal(replay.status(),200);
+    assert.deepEqual(await replay.json(),receipt);
+    assert.equal((await api("/files/copy-confirmations/"+receipt.id)).state,"ended");
+    assert.deepEqual(fs.readdirSync(copyRoot).sort().map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(copyRoot,name))).digest("hex")]),before);
+    console.log("V050_COPY_CONFIRMATION_BROWSER_PASS explicit=true cancel=true same_device_rejected=true lost_ack=true ended_replay=true source_unchanged=true");
   }
   await cp.close();
   console.log("CUE_BROWSER_ACCEPTANCE_PASS ambiguous=true explicit_encoding=true no_default=true cancel_no_write=true lost_ack_replay=true exact_ranges=true metadata_unchanged=true source_unchanged=true");
