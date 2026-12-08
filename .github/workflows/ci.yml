@@ -155,7 +155,7 @@ jobs:
   common-test:
     needs: scope
     if: needs.scope.outputs.full == 'true'
-    runs-on: ${{ needs.scope.outputs.full_native == 'true' && 'macos-15' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       CGO_ENABLED: '0'
@@ -178,14 +178,10 @@ jobs:
           set -euxo pipefail
           git rev-parse HEAD
           go env GOOS GOARCH CGO_ENABLED
-          if [ "$RUNNER_OS" = Linux ]; then
-            test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)" = linux/amd64/0/go1.26.11
-            test "$(git rev-parse HEAD)" = "${{ needs.scope.outputs.tested_sha }}"
-            test "$(git rev-parse HEAD^{tree})" = "${{ needs.scope.outputs.tested_tree }}"
-            go mod verify
-          else
-            test "$(go env GOOS)/$(go env GOARCH)" = darwin/arm64
-          fi
+          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)" = linux/amd64/0/go1.26.11
+          test "$(git rev-parse HEAD)" = "${{ needs.scope.outputs.tested_sha }}"
+          test "$(git rev-parse HEAD^{tree})" = "${{ needs.scope.outputs.tested_tree }}"
+          go mod verify
           unformatted="$(gofmt -l cmd internal)"
           if [ -n "$unformatted" ]; then printf '%s\n' "$unformatted"; exit 1; fi
       - uses: actions/setup-node@v4
@@ -241,10 +237,7 @@ jobs:
         run: |
           set -euxo pipefail
           start=$SECONDS
-          if ! command -v flac; then
-            if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y flac
-            else HOMEBREW_NO_AUTO_UPDATE=1 brew install flac; fi
-          fi
+          if ! command -v flac; then sudo apt-get update && sudo apt-get install -y flac; fi
           command -v flac
           flac --version
           echo "CI_PHASE phase=common_flac elapsed_seconds=$((SECONDS-start)) exit=0"
@@ -264,10 +257,8 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=all)"
           go build -mod=readonly -buildvcs=true -o discavium.exe ./cmd/discavium
           go version -m discavium.exe
-          if [ "$RUNNER_OS" = Linux ]; then
-            go version -m discavium.exe | grep -F "vcs.revision=$GITHUB_SHA"
-            go version -m discavium.exe | grep -F "vcs.modified=false"
-          fi
+          go version -m discavium.exe | grep -F "vcs.revision=$GITHUB_SHA"
+          go version -m discavium.exe | grep -F "vcs.modified=false"
           echo "CI_PHASE phase=common_build elapsed_seconds=$((SECONDS-start)) exit=0"
       - name: Common 固定 Chromium 准备
         run: |
@@ -275,13 +266,10 @@ jobs:
           start=$SECONDS
           npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium
+            node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install --with-deps chromium
             echo "CI_CHROMIUM_INSTALL mode=full cold_candidate=true"
-          elif [ "$RUNNER_OS" = Linux ]; then
-            node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install --with-deps chromium --only-shell
-            echo "CI_CHROMIUM_INSTALL mode=only-shell cold_candidate=false"
           else
-            node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium --only-shell
+            node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install --with-deps chromium --only-shell
             echo "CI_CHROMIUM_INSTALL mode=only-shell cold_candidate=false"
           fi
           echo "CI_PHASE phase=common_chromium elapsed_seconds=$((SECONDS-start)) exit=0"
@@ -296,8 +284,8 @@ jobs:
           grep -q "^CUE_HTOA_BROWSER_PASS " "$RUNNER_TEMP/discavium-common-business.log"
           NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" DISCAVIUM_TEST_MB_BROWSER=1 go test -mod=readonly -count=1 -v -timeout 3m ./cmd/discavium -run '^TestMusicBrainzPositiveBrowser$' | tee "$RUNNER_TEMP/discavium-common-mb.log"
           grep -qE '^--- PASS: TestMusicBrainzPositiveBrowser \(' "$RUNNER_TEMP/discavium-common-mb.log"
-          if [ "$RUNNER_OS" = Linux ]; then
-            python3 scripts/ci-web-test.py browser "$RUNNER_TEMP/discavium-common-business.log" "$RUNNER_TEMP/discavium-common-mb.log"
+          python3 scripts/ci-web-test.py browser "$RUNNER_TEMP/discavium-common-business.log" "$RUNNER_TEMP/discavium-common-mb.log"
+          if [ "${{ needs.scope.outputs.full_native }}" = false ]; then
             echo "CI_L3_WEB_PASS checkout=$GITHUB_SHA macos_jobs=0 deferred=native,pcm,mount,delivery"
           fi
           echo "CI_COMMON_BROWSER_PASS business=true musicbrainz=true cue=true"

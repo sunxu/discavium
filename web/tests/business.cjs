@@ -1547,9 +1547,21 @@ async function run() {
   });
   assert.equal(externalRequests, 0);
   await mb.getByLabel("外部专辑标题").fill("Synthetic Album");
+  // 每次外部请求结束都会刷新本地状态；useLoad 刷新时暂时卸载结果表。
+  // 等待对应请求完成后的状态刷新，再等待实际 DOM，不用固定 sleep。
+  const refreshedMBStatus = () => page.waitForResponse(res => res.url().endsWith("/api/musicbrainz/status") && res.request().method() === "GET" && res.status() === 200);
+  const searchResponse = page.waitForResponse(res => res.url().endsWith("/api/musicbrainz/search") && res.request().method() === "POST");
+  const searchRefresh = refreshedMBStatus();
   await button(mb, "搜索 MusicBrainz").click();
+  assert.equal((await searchResponse).status(), 200);
+  await searchRefresh;
+  // 先等待明确的第二条发行记录，再等待刷新结束后的交互按钮。
   const sourceRowsMB=mb.getByRole("row").filter({has:page.getByRole("cell",{name:"Synthetic Album",exact:true})});
-  await sourceRowsMB.last().waitFor();
+  await sourceRowsMB.nth(1).waitFor();
+  await page.waitForFunction(() => {
+    const rows = [...document.querySelectorAll("tr")].filter(row => [...row.querySelectorAll("td")].some(cell => cell.textContent === "Synthetic Album"));
+    return rows.length === 2 && rows.every(row => row.querySelector("button") && !row.querySelector("button").disabled);
+  });
   assert.equal(await sourceRowsMB.count(),2);
   const otherRowMB=sourceRowsMB.filter({has:page.getByRole("cell",{name:"2021 / DE",exact:true})});
   const otherTechMB=otherRowMB.locator("details");
@@ -1558,8 +1570,10 @@ async function run() {
   await otherTechMB.getByText(sameTitleID,{exact:true}).waitFor();
   await otherTechMB.getByText("技术标识",{exact:true}).click();
   const otherLookup=page.waitForResponse(res=>res.url().endsWith("/musicbrainz/lookup")&&res.request().method()==="POST");
+  const otherRefresh = refreshedMBStatus();
   await button(otherRowMB,"查看外部详情：Synthetic Album").click();
   assert.deepEqual((await otherLookup).request().postDataJSON(),{id:sameTitleID});
+  await otherRefresh;
   const detailIDRow=mb.getByRole("row").filter({has:page.getByRole("cell",{name:"发行 MBID",exact:true})});
   await detailIDRow.locator("details").getByText("技术标识",{exact:true}).click();
   await detailIDRow.getByText(sameTitleID,{exact:true}).waitFor();
@@ -1570,8 +1584,10 @@ async function run() {
   await sourceTechMB.getByText(syntheticID,{exact:true}).waitFor();
   await sourceTechMB.getByText("技术标识",{exact:true}).click();
   const originalLookup=page.waitForResponse(res=>res.url().endsWith("/musicbrainz/lookup")&&res.request().method()==="POST");
+  const originalRefresh = refreshedMBStatus();
   await button(sourceRowMB, "查看外部详情：Synthetic Album").click();
   assert.deepEqual((await originalLookup).request().postDataJSON(),{id:syntheticID});
+  await originalRefresh;
   await mb.getByText("外部发行详情：Synthetic Album", { exact: true }).waitFor();
   await mb.getByText(/仅证据，未采用/).waitFor();
   const trackTech=mb.getByRole("row").filter({has:page.getByRole("cell",{name:"Synthetic Track",exact:true})}).locator("details");
