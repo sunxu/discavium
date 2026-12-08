@@ -4,6 +4,15 @@
 
 ## 1. 当前阶段
 
+**2026-12-08 — v0.5.0 验收证据更新（非发布冻结）。**
+
+- [#376](https://github.com/sunxu/discavium/pull/376) 正式 L3 [48009350607](https://github.com/sunxu/discavium/actions/runs/48009350607) 11/11、146s；合并 `ddd290aab0d534ab9e3fc6613c36e28fd8677f07`，tree `3392bfe648ce34729fdbf030e4e6096a2d3af8fe`，[main 48009911768](https://github.com/sunxu/discavium/actions/runs/48009911768) 同 tree 11/11、127s（Linux Common104s）。永久真实 Chromium/Store 同名异 MBID 确认及取消反例 WCI02_SAME_TITLE_IMPORT_BROWSER_PASS / WCI02_SAME_TITLE_IMPORT_STORE_PASS 均实际 PASS；精确请求、收据、持久身份、取消无写入与响应丢失重放，82+19 marker，未新增生产业务逻辑。#372 反例正式收口。
+- 历史四份十万首镜像仍在 [47750199241](https://github.com/sunxu/discavium/actions/runs/47750199241)（普通冷/暖 16030467430/16030747114，混合冷/暖 16029159898/16030985406，至2027-01-06）。隔离 [48009771111](https://github.com/sunxu/discavium/actions/runs/48009771111) 2/2、34s，真实下载两冷镜像、核查摘要并只读挂载，旧库 Schema35/application_id=0，登记路径、设备/inode、大小/mtime、原件内容逐一相符，普通100000文件380600000B，混合150000文件15930000B；aggregate SHA-256 分别 25887aa29000486b4401b3db2c279c0c031db02093a0c632071fe98ca21f5374、deb3252da24a65e2466103306023cf14de0344c7a20a4bae86e66d85e4d60ccc，正常卸载。只证明原件复用，不等于新版管理库或实挂通过；历史千首辅助附件未出现在最新该 Run 列表，不推断删除。
+- S6/T13：main 三平台实际 V050_TRACK_QUERY_CAPACITY_PASS 为轻量十万发行/碟轨分页真值，不含十万原件关系；旧 Schema35 十万查询 [47785505096](https://github.com/sunxu/discavium/actions/runs/47785505096) 仅历史。新版隔离 [48010880453](https://github.com/sunxu/discavium/actions/runs/48010880453)，head `09d7339a0915adfad436c55f605b0dc4aa139656`，只读复用普通原件，独立新建 Schema37 库，复用正式登记确认路径，17组 HTTP 连接冷/暖各20次（计划680次真值；冷P95≤3s、暖P95≤1s），完成登记后单独保存新版库供复用；本记录时正在登记，结果 NOT_RUN/PENDING，不认定最终通过。无原件再生成、旧库迁移、正式工作流改动或重复性能采样。
+- 本次核查实际 main 日志的剩余退出条件：T01/T02/T03/T04/T05/T06/T08/T11 有合成原件保护、精确身份/历史、明确曲目对应、CUE/MB 采用事务、收藏与新库拒绝旧库/恢复证据；不替代真实收藏流程。F501 有三平台有限前台正确性证据（32MiB级校验和观察读取重叠，physical_io_sla=NOT_RUN），F502 有同设备拒绝、人工确认、取消、历史、备份及非派生关联证据，F503 有授权根/身份/路径原因证据，F504 有参考/个体收藏/未知分母，F506 有备份清单与新库恢复证据。真实独立介质/故障域、物理离线/克隆/别名、外置备份、真实 BT 并行 IO、macOS FSKit 与播放器及人类操作现场均待实际验证（T09/T10/T12/T13），F510 不标全 PASS。T07 Discogs 合成/拒绝永久写入已有证据，实际联网及永久采用继续 HOLD；UX23 外部封面 HOLD，本地封面 KEEP；F505/F507–509 按原条件暂缓。
+- S5 待核查已具备五类按需分页（未归组、无活动归属、未知持有、无活动音频关联曲目、已知内容冲突）；文件历史/手动校验、现场检查和存储扫描错误已有独立入口。未把离线/未知或未校验误标为冲突，也不声称五类结果覆盖全部待处理问题。UX01–28 保留逐项退出和人类现场验收，不以 marker 数代替 UX 评价。最终固定版本 L4 与发布批准仍未执行；#375 的冷 L4 是 CI 策略验收而非本版本发布候选。
+
+
 **2026-12-08 — CI31–36 v1.5.3 及固定 Linux Common 正式通过；CI37 随自然业务采样。**
 
 Owner 最新裁决取消独立可信审核及绑定，按实际 Git 路径分类，接受部分问题在阶段 Full 才发现；保留 PR/push 独立实测、阶段完整 L3、冷 L4、现场和发布门槛。复用隔离 #371 / 47995402571（106s，25 HTTP、82+17 marker，零 macOS）及 #372 / 47997499117（136s，同名异 MBID 实际确认，82+19 marker，零 macOS，隔离未合并）。正式候选使用现有 Common 动态 Linux/macOS，不重复 #351，不改 Windows/PCM/原生 Full 拓扑。候选策略自身含 CI 文件，必须按旧规则完整 L3；通过后核查实际合并树及 main 完整回归、适用冷 L4。实际 #373 L3 48003785985 11/11 166s、冷 L4 48005920709 11/11 236s（三平台附件存在）、隔离 #374 48004182551 Web 2/2 141s，合并 63d5ea603d1b937c4581d5465db922389a745bfb；main 48006676762 10/11，Common 同名发行表在状态刷新期间计数为0（预期2），其余均通过。HOLD，修复测试等待实际响应，不削弱身份/不写入断言。Owner 追加固定 Common 为 Ubuntu 24.04，取消平台分支，Full/L4 的 Linux Common 复用同一真实浏览器校验，冷 Chromium 完整安装、原生 macOS 与独立 PCM 保留，Full macOS 需求3→2；策略候选须完整 L3、冷 L4、main 回归。自然混合负载收益未证明。
