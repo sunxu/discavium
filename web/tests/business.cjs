@@ -273,7 +273,7 @@ async function run() {
   await button(page, "收起未归组预览").click();
   const oldCover = firstMembers.find(v => v.original_file_id === coverFile.original_file_id);
   const memberPanel = card(page, "档案成员 #" + group.id);
-  const coverRow = memberPanel.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(String(oldCover.id), { exact: true }) });
+  const coverRow = memberPanel.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(coverFile.relative_path, { exact: true }) });
   page.once("dialog", dialog => dialog.accept());
   await button(coverRow, "解除成员").click();
   await eventually(async () => (await api(memberPath)).find(v => v.id === oldCover.id)?.ended_at, "解除保留历史");
