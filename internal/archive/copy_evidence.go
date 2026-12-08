@@ -2,8 +2,10 @@ package archive
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 )
 
 // VerifiedCopyObservation 是一次实际读出的字节证据和固定登记身份。
@@ -19,13 +21,16 @@ type VerifiedCopyObservation struct {
 }
 
 type VerifiedCopyComparison struct {
-	Left                   VerifiedCopyObservation `json:"left"`
-	Right                  VerifiedCopyObservation `json:"right"`
-	Bytes                  string                  `json:"bytes"`
-	IdentityObservation    string                  `json:"identity_observation"`
-	DeviceObservation      string                  `json:"device_observation"`
-	IndependentFaultDomain string                  `json:"independent_fault_domain"`
-	CurrentHealth          string                  `json:"current_health"`
+	Left                     VerifiedCopyObservation `json:"left"`
+	Right                    VerifiedCopyObservation `json:"right"`
+	Bytes                    string                  `json:"bytes"`
+	IdentityObservation      string                  `json:"identity_observation"`
+	DeviceObservation        string                  `json:"device_observation"`
+	IndependentFaultDomain   string                  `json:"independent_fault_domain"`
+	CurrentHealth            string                  `json:"current_health"`
+	Confirmable              bool                    `json:"confirmable"`
+	DomainDeclarationAllowed bool                    `json:"domain_declaration_allowed"`
+	Token                    string                  `json:"token"`
 }
 
 func readVerifiedCopyObservation(ctx context.Context, tx *sql.Tx, verificationID int64) (VerifiedCopyObservation, error) {
@@ -61,6 +66,17 @@ func (s *Store) CompareVerifiedCopies(ctx context.Context, leftID, rightID int64
 		return VerifiedCopyComparison{}, err
 	}
 	defer tx.Rollback()
+	out, err := readVerifiedCopyComparison(ctx, tx, leftID, rightID)
+	if err != nil {
+		return VerifiedCopyComparison{}, err
+	}
+	return out, tx.Commit()
+}
+
+func readVerifiedCopyComparison(ctx context.Context, tx *sql.Tx, leftID, rightID int64) (VerifiedCopyComparison, error) {
+	if leftID <= 0 || rightID <= 0 || leftID == rightID {
+		return VerifiedCopyComparison{}, ErrInvalidReleaseData
+	}
 	left, err := readVerifiedCopyObservation(ctx, tx, leftID)
 	if err != nil {
 		return VerifiedCopyComparison{}, err
@@ -90,8 +106,15 @@ func (s *Store) CompareVerifiedCopies(ctx context.Context, leftID, rightID int64
 			out.DeviceObservation = "same_observed_device"
 		}
 	}
-	if err := tx.Commit(); err != nil {
+	out.Confirmable = out.Bytes == "equal_at_verification" && out.IdentityObservation == "distinct_observed_keys" &&
+		left.OriginalFileID != right.OriginalFileID && left.CurrentRegistration && right.CurrentRegistration
+	// 不同设备观察仅允许人工声明独立故障域，不证明实际物理拓扑。
+	out.DomainDeclarationAllowed = out.Confirmable && out.DeviceObservation == "distinct_observed_devices"
+	raw, err := json.Marshal(out)
+	if err != nil {
 		return VerifiedCopyComparison{}, err
 	}
+	sum := sha256.Sum256(raw)
+	out.Token = hex.EncodeToString(sum[:])
 	return out, nil
 }
