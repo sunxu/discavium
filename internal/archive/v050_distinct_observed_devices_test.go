@@ -60,7 +60,7 @@ func TestV050DistinctObservedDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		if _, err := os.Stat(b+"-hidden"); err == nil {
+		if _, err := os.Stat(b + "-hidden"); err == nil {
 			check(t, os.Rename(b+"-hidden", b))
 		}
 	}()
