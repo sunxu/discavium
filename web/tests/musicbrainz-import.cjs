@@ -298,7 +298,6 @@ async function run() {
     await button(page,"Browser External Fixture").click();
     await openSection(page,"MusicBrainz 外部资料与来源历史");
     await button(history,"查看导入时证据").click();
-    page.once("dialog",dialog=>dialog.accept());
     await mb.getByText(/当前：可用/).waitFor();
     await button(history,"查询并比较外部字段").click();
     const trackCreditChoice = history.getByRole("checkbox",{name:"采用外部碟 1 · 曲 1 完整有序署名",exact:true});
