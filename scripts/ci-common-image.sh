@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # 公共镜像预检：实际受测树、版本、可写路径及隔离缓存。
 set -euxo pipefail
+# checkout 在临时 HOME 写入安全目录；后续容器步骤使用实际 HOME。
+workspace="$(realpath "$GITHUB_WORKSPACE")"
+test "$(pwd -P)" = "$workspace"
+git config --global --add safe.directory "$workspace"
 test "$(git rev-parse HEAD)" = "$CI_TESTED_SHA"
 test "$GITHUB_SHA" = "$CI_TESTED_SHA"
 test "$(git rev-parse HEAD^{tree})" = "$CI_TESTED_TREE"
