@@ -61,6 +61,11 @@ func TestConfirmedMovePreservesIdentity(t *testing.T) {
 	if len(moves) != 1 || moves[0] != move {
 		t.Fatal(moves)
 	}
+	rows, err := s.ListFileReview(ctx, "no_baseline", 0, 100)
+	check(t, err)
+	if len(rows) != 0 {
+		t.Fatal("移动引用实际基准且旧位置退役", rows)
+	}
 	v, err := s.VerifyFile(ctx, target.ID)
 	check(t, err)
 	if v.Outcome != "match" || v.Digest != baseline.Digest {

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FileEntry, Release } from "./api";
 import { Button, Card } from "./ui";
 import { Paged } from "./common";
+import type { FileReviewFilter } from "./verification-panel";
 
 const categories = [
   { key: "ungrouped", title: "未归组登记文件", description: "当前没有活动档案成员关系的登记位置；包括附属文件及异常观察。目录仅供候选审核，不自动归组。" },
@@ -13,12 +14,16 @@ const categories = [
 type Category = typeof categories[number]["key"];
 
 // 按需复用既有有界查询，不构造第二份业务状态，不逐对象读取全库。
-export function PendingEvidence({ openRelease, openUngrouped }: { openRelease: (id: number) => void; openUngrouped: () => void }) {
+export function PendingEvidence({ openRelease, openUngrouped, openVerification }: { openRelease: (id: number) => void; openUngrouped: () => void; openVerification: (filter: FileReviewFilter) => void }) {
   const [category, setCategory] = useState<Category>();
   const current = categories.find(v => v.key === category);
   return <Card title="待核查业务证据">
     <p className="text-sm text-muted-foreground">按已登记业务事实查询可继续审核的对象，与本会话冻结请求独立。各类可能重叠，结果不是完整问题总数；没有结果也不代表全库通过验证。点击类别才读取对应分页，不执行现场检查或自动确认。</p>
     <div className="my-3 flex flex-wrap gap-2">{categories.map(v => <Button key={v.key} type="button" variant={v.key === category ? "default" : "outline"} aria-pressed={v.key === category} onClick={() => setCategory(old => old === v.key ? undefined : v.key)}>{v.title}</Button>)}</div>
+    <div className="flex flex-wrap gap-2">
+      <Button variant="outline" onClick={() => openVerification("no_baseline")}>核查待建立字节基准的文件</Button>
+      <Button variant="outline" onClick={() => openVerification("observation_attention")}>核查登记观察异常或未完成的文件</Button>
+    </div>
     {current && <div className="space-y-2">
       <p>{current.description}</p>
       {current.key === "ungrouped" ? <>

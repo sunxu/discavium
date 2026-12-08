@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -13,6 +14,22 @@ import (
 
 // 显式选定的位置及版本；不接受路径、不自动遍历整个存储。
 func registerVerificationRoutes(mux *http.ServeMux, s *archive.Store, serviceCtx context.Context) {
+	mux.HandleFunc("GET /api/files/review", func(w http.ResponseWriter, r *http.Request) {
+		q, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil || len(q["state"]) != 1 || (q.Get("state") != "no_baseline" && q.Get("state") != "observation_attention") {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		for key, values := range q {
+			if (key != "state" && key != "after" && key != "limit") || len(values) != 1 || values[0] == "" {
+				managementError(w, archive.ErrInvalidReleaseData)
+				return
+			}
+		}
+		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.Entry, error) {
+			return s.ListFileReview(ctx, q.Get("state"), after, limit)
+		}, func(err error) { managementError(w, err) })
+	})
 	mux.HandleFunc("GET /api/files/copy-comparison", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		left, le := strconv.ParseInt(q.Get("left"), 10, 64)
