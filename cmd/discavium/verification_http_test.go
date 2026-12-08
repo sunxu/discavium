@@ -53,6 +53,33 @@ func TestVerificationBatchHTTP(t *testing.T) {
 		}
 		return w.Body.Bytes()
 	}
+	getReview := func(path string, status int) []archive.Entry {
+		t.Helper()
+		r := httptest.NewRequest("GET", "/api/files/review"+path, nil)
+		r.Host = "127.0.0.1:18590"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("HTTP %d want %d: %s", w.Code, status, w.Body.String())
+		}
+		var rows []archive.Entry
+		if status == 200 {
+			must(json.Unmarshal(w.Body.Bytes(), &rows))
+		}
+		return rows
+	}
+	if rows := getReview("?state=no_baseline&limit=1", 200); len(rows) != 1 || rows[0] != files[0] {
+		t.Fatal(rows)
+	}
+	if rows := getReview("?state=no_baseline&after="+fmt.Sprint(files[0].ID), 200); len(rows) != 0 {
+		t.Fatal(rows)
+	}
+	if rows := getReview("?state=observation_attention", 200); len(rows) != 0 {
+		t.Fatal(rows)
+	}
+	for _, path := range []string{"", "?state=offline", "?state=no_baseline&state=observation_attention", "?state=no_baseline&path=/tmp", "?state=no_baseline&limit=501", "?state=no_baseline&after=-1", "?state=no_baseline&limit=1&limit=2"} {
+		getReview(path, 400)
+	}
 	post(body, "", "", 403)
 	post(body, "1", "http://evil.test", 403)
 	post([]byte("null"), "1", "", 400)
@@ -63,6 +90,10 @@ func TestVerificationBatchHTTP(t *testing.T) {
 	if len(result.Items) != 1 || result.Items[0].State != "baseline" || result.Items[0].Verification == nil || result.Items[0].Verification.VersionID != files[0].VersionID {
 		t.Fatal(result)
 	}
+	if rows := getReview("?state=no_baseline", 200); len(rows) != 0 {
+		t.Fatal("已有基准不再待首次校验", rows)
+	}
+	t.Log("V050_FILE_REVIEW_HTTP_PASS bounded=true current_binding=true invalid_rejected=true read_only=true")
 	t.Log("V050_VERIFY_BATCH_HTTP_PASS same_origin=true explicit_versions=true no_path=true")
 }
 

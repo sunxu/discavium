@@ -16,7 +16,9 @@ type Item = { location_id: number; version_id: number; state: string; verificati
 type Result = { items: Item[]; budget_bytes: number; charged_bytes: number };
 const stateLabel = (state: string) => ({ baseline: "建立字节基准", match: "与基准一致", conflict: "内容冲突", stale_version: "登记版本已变化", budget_exceeded: "超出本批预算", cancelled: "已取消", not_attempted: "未执行", not_verified: "未取得校验证据" } as Record<string, string>)[state] ?? state;
 
-export function VerificationPanel() {
+export type FileReviewFilter = "" | "no_baseline" | "observation_attention";
+export function VerificationPanel({ initialReview = "" }: { initialReview?: FileReviewFilter }) {
+  const [filter, setFilter] = useState<FileReviewFilter>(initialReview);
   const [selected, setSelected] = useState<FileEntry[]>([]);
   const [result, setResult] = useState<Result | null>(null);
   const [history, setHistory] = useState<FileEntry | null>(null);
@@ -89,7 +91,11 @@ export function VerificationPanel() {
     <Status error={error} loading={busy} />
     {selected.length > 0 && <details><summary>已选固定版本</summary><Table headers={["路径", "版本", "操作"]} rows={selected.map(v => [v.relative_path, v.version_id, <Button variant="outline" disabled={busy} onClick={() => choose(v)}>移除</Button>])} /></details>}
     {result && <><p role="status">本次校验取得 {result.items.filter(v => v.verification).length}/{result.items.length} 项字节证据；保守预算占用 {result.charged_bytes} / {result.budget_bytes} 字节（不代表实际磁盘读量）。</p><Table headers={["路径", "固定版本", "结果", "证据"]} rows={result.items.map(v => [selected.find(f => f.location_id === v.location_id)?.relative_path ?? "位置 #" + v.location_id, v.version_id, stateLabel(v.state), v.verification?.id ?? "—"])} /></>}
-    <Paged<FileEntry> key={revision} path="/files" id={v => v.location_id} headers={["路径", "类型", "字节", "观察", "选择", "历史", "现场检查"]} cells={v => [v.relative_path, v.format || "其他", v.size, v.observation_state, <input type="checkbox" aria-label={"校验位置 #" + v.location_id} checked={selected.some(f => f.location_id === v.location_id)} disabled={busy || (selected.length >= 32 && !selected.some(f => f.location_id === v.location_id))} onChange={() => choose(v)} />, <Button variant="outline" onClick={() => setHistory(v)}>查看校验历史 #{v.location_id}</Button>, <Button variant="outline" disabled={busy || checking} onClick={() => void checkFile(v)}>现场检查 #{v.location_id}</Button>]} />
+    <div className="my-2 flex flex-wrap gap-2">
+      {([["", "全部登记文件"], ["no_baseline", "待建立字节基准"], ["observation_attention", "登记观察需复查"]] as const).map(([value, title]) => <Button key={value} type="button" variant={filter === value ? "default" : "outline"} aria-pressed={filter === value} onClick={() => setFilter(value)}>{title}</Button>)}
+    </div>
+    {filter && <p className="text-sm text-muted-foreground">{filter === "no_baseline" ? "当前活动登记尚无字节基准（已确认移动引用的实际基准也计入）；不表示文件损坏。已有基准不保证当前健康。" : "当前登记观察或扫描状态需复查；不代表设备已离线、文件丢失或内容损坏。须按需现场检查。" } 查询不读取原件、不执行校验；切换筛选保留已明确选择的固定版本。</p>}
+    <Paged<FileEntry> key={revision + ":" + filter} path={filter ? "/files/review?state=" + filter : "/files"} id={v => v.location_id} headers={["路径", "类型", "字节", "观察", "选择", "历史", "现场检查"]} cells={v => [v.relative_path, v.format || "其他", v.size, v.observation_state, <input type="checkbox" aria-label={"校验位置 #" + v.location_id} checked={selected.some(f => f.location_id === v.location_id)} disabled={busy || (selected.length >= 32 && !selected.some(f => f.location_id === v.location_id))} onChange={() => choose(v)} />, <Button variant="outline" onClick={() => setHistory(v)}>查看校验历史 #{v.location_id}</Button>, <Button variant="outline" disabled={busy || checking} onClick={() => void checkFile(v)}>现场检查 #{v.location_id}</Button>]} />
   </Card>{checkedFile && <Card title="文件现场检查">
     <p>{checkedFile.relative_path} · 固定登记版本 {checkedFile.version_id}</p>
     <Status error={availabilityError} loading={checking} />

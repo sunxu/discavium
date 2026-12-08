@@ -48,6 +48,22 @@ func baselineEvidence(ctx context.Context, tx *sql.Tx, bindingID int64) (int64, 
 	return id, digest, err
 }
 
+// ListFileReview 只使用当前活动登记及持久证据，不读取原件或推断现场离线、损坏。
+// 移动确认引用的基准与 baselineEvidence 保持一致，旧绑定的证据不自动继承。
+func (s *Store) ListFileReview(ctx context.Context, state string, after int64, limit int) ([]Entry, error) {
+	switch state {
+	case "no_baseline":
+		return s.listEntries(ctx, after, limit, ` AND NOT EXISTS (SELECT 1 FROM file_verification f WHERE f.binding_id=b.id AND f.outcome='baseline')
+ AND NOT EXISTS (SELECT 1 FROM file_move m JOIN file_verification f ON f.id=m.target_verification_id WHERE m.new_binding_id=b.id)`)
+	case "observation_attention":
+		return s.listEntries(ctx, after, limit, ` AND (b.observation_state<>'observed_unverified'
+ OR EXISTS (SELECT 1 FROM storage_location s WHERE s.id=l.storage_id AND s.scan_state<>'complete')
+ OR EXISTS (SELECT 1 FROM scan_run r WHERE r.storage_id=l.storage_id AND r.state='running'))`)
+	default:
+		return nil, ErrInvalidReleaseData
+	}
+}
+
 func readVerifySource(row *sql.Row) (verifySource, error) {
 	var x verifySource
 	err := row.Scan(&x.storage, &x.binding, &x.version, &x.scan, &x.size, &x.mtime, &x.path, &x.key, &x.root, &x.rootKey)

@@ -23,13 +23,14 @@ import { CollectionOverview, CollectionPanel, ReleaseCollectionPanel, sourceLabe
 import { SystemDiagnostics } from "./system-diagnostics";
 import { StoragePage } from "./storage-page";
 import { VerificationPanel } from "./verification-panel";
+import type { FileReviewFilter } from "./verification-panel";
 import { ReviewRecovery } from "./review-recovery";
 import { PendingEvidence } from "./pending-evidence";
 import "./index.css";
 
-function Overview({ openArchive, openRelease, openUngrouped, openVerification }: { openArchive: (id: number) => void; openRelease: (id: number) => void; openUngrouped: () => void; openVerification: () => void }) {
+function Overview({ openArchive, openRelease, openUngrouped, openVerification }: { openArchive: (id: number) => void; openRelease: (id: number) => void; openUngrouped: () => void; openVerification: (filter?: FileReviewFilter) => void }) {
   const health = useLoad<{ status: string }>("/health");
-  return <div className="space-y-4"><Card title="管理服务"><Status error={health.error} loading={!health.data} />{health.data && <p>服务状态：{health.data.status}</p>}<p className="mt-3 text-sm text-muted-foreground">原始档案与发行资料独立管理。关联和标签录入必须由用户确认；登记观察不保证现场可播放。</p></Card><ReviewRecovery openArchive={openArchive} openRelease={openRelease} openVerification={openVerification} /><PendingEvidence openRelease={openRelease} openUngrouped={openUngrouped} /><CollectionOverview /></div>;
+  return <div className="space-y-4"><Card title="管理服务"><Status error={health.error} loading={!health.data} />{health.data && <p>服务状态：{health.data.status}</p>}<p className="mt-3 text-sm text-muted-foreground">原始档案与发行资料独立管理。关联和标签录入必须由用户确认；登记观察不保证现场可播放。</p></Card><ReviewRecovery openArchive={openArchive} openRelease={openRelease} openVerification={openVerification} /><PendingEvidence openRelease={openRelease} openUngrouped={openUngrouped} openVerification={openVerification} /><CollectionOverview /></div>;
 }
 type UngroupedEvidence = { file: FileEntry; fields: Record<string, TagField> | null; disc: TagNumber; track: TagNumber; duplicate_position: boolean; tag_state: string };
 function evidenceField(field?: TagField) {
@@ -158,7 +159,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
   </Card>;
 }
 
-function ArchivePage({ openRelease, selected, setSelected, initialPreview }: { openRelease: (id: number) => void; selected: number | null; setSelected: (id: number | null) => void; initialPreview: boolean }) {
+function ArchivePage({ openRelease, selected, setSelected, initialPreview, initialReview }: { openRelease: (id: number) => void; selected: number | null; setSelected: (id: number | null) => void; initialPreview: boolean; initialReview: FileReviewFilter }) {
   const [previewOpen, setPreviewOpen] = useState(() => initialPreview || readArchiveRequest() !== null || readArchiveBatch() !== null);
   const [revision, setRevision] = useState(0);
   const [batchRevision, setBatchRevision] = useState(0);
@@ -180,7 +181,7 @@ function ArchivePage({ openRelease, selected, setSelected, initialPreview }: { o
     <Card title="原始档案"><form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={createArchive}><Field label="新档案名称"><Input required value={name} disabled={creating} onChange={e => setName(e.target.value)} /></Field><Button type="submit" disabled={creating || !name.trim()}>创建独立档案</Button></form><Status error={error} loading={creating} /><p className="mb-3 text-sm text-muted-foreground">仅创建逻辑档案；来源与持有事实保持未知，不移动文件、不自动关联发行版。</p><Paged<Archive> key={revision + ":" + batchRevision} path="/archives" id={v => v.id} headers={["ID", "名称", "来源", "持有事实"]} cells={v => [v.id, <Button variant="outline" disabled={creating} aria-pressed={selected === v.id} onClick={() => setSelected(v.id)}>{v.name}</Button>, sourceLabel(v.source_kind), holdingLabel(v.collection_state)]} /></Card>
     <div><Button variant="outline" onClick={() => setPreviewOpen(v => !v)}>{previewOpen ? "收起未归组预览" : "查看未归组文件"}</Button></div>
     {previewOpen && <UngroupedPreview key={revision} onBatchChanged={() => setBatchRevision(v => v + 1)} onConfirmed={id => { setSelected(id); setPreviewOpen(false); setRevision(v => v + 1); }} />}
-    {selected !== null ? <><Card title={"当前档案 #" + selected}><p className="mb-2 text-sm">先核查收藏事实，再批量审核音频来源；保存后保留当前档案。</p><Button type="button" variant="outline" onClick={() => setSelected(null)}>返回档案列表</Button></Card><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={() => setRevision(v => v + 1)} /><Disclosure key={"cue-" + selected} title="CUE 整轨分轨" lazy initialOpen={!!readCUEPending(selected)}><CUEReview archiveID={selected} openRelease={openRelease} /></Disclosure><TagReviewWorkflow key={selected} archiveID={selected} openRelease={openRelease} /></> : <VerificationPanel />}
+    {selected !== null ? <><Card title={"当前档案 #" + selected}><p className="mb-2 text-sm">先核查收藏事实，再批量审核音频来源；保存后保留当前档案。</p><Button type="button" variant="outline" onClick={() => setSelected(null)}>返回档案列表</Button></Card><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={() => setRevision(v => v + 1)} /><Disclosure key={"cue-" + selected} title="CUE 整轨分轨" lazy initialOpen={!!readCUEPending(selected)}><CUEReview archiveID={selected} openRelease={openRelease} /></Disclosure><TagReviewWorkflow key={selected} archiveID={selected} openRelease={openRelease} /></> : <VerificationPanel key={initialReview} initialReview={initialReview} />}
   </div>;
 }
 function ReleaseEditor({ current, done }: { current?: Release; done: (id: number) => void }) {
@@ -269,9 +270,10 @@ function App() {
   const [archiveID, setArchiveID] = useState<number | null>(null);
   function openRelease(id: number) { setReleaseID(id); setTab("发行版"); }
   const [ungroupedPreview, setUngroupedPreview] = useState(false);
-  function openArchive(id: number) { setUngroupedPreview(false); setArchiveID(id); setTab("原始档案"); }
-  function openUngrouped() { setUngroupedPreview(true); setArchiveID(null); setTab("原始档案"); }
-  function openVerification() { setUngroupedPreview(false); setArchiveID(null); setTab("原始档案"); }
-  return <div className="mx-auto min-h-screen max-w-7xl px-4 py-6"><header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Discavium</h1><p className="text-sm text-muted-foreground">本地无损音乐档案管理</p></div><nav aria-label="管理入口" className="flex flex-wrap gap-2">{tabs.map(t => <Button key={t} variant={tab === t ? "default" : "outline"} onClick={() => { setUngroupedPreview(false); setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</Button>)}</nav></header><main>{tab === "概览" ? <Overview openArchive={openArchive} openRelease={openRelease} openUngrouped={openUngrouped} openVerification={openVerification} /> : tab === "原始档案" ? <ArchivePage openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} initialPreview={ungroupedPreview} /> : tab === "发行版" ? <ReleasesPage initialID={releaseID} /> : tab === "虚拟曲库" ? <VirtualMountPage /> : tab === "系统设置" ? <SystemDiagnostics /> : <StoragePage />}</main></div>;
+  const [fileReview, setFileReview] = useState<FileReviewFilter>("");
+  function openArchive(id: number) { setFileReview(""); setUngroupedPreview(false); setArchiveID(id); setTab("原始档案"); }
+  function openUngrouped() { setFileReview(""); setUngroupedPreview(true); setArchiveID(null); setTab("原始档案"); }
+  function openVerification(filter: FileReviewFilter = "") { setFileReview(filter); setUngroupedPreview(false); setArchiveID(null); setTab("原始档案"); }
+  return <div className="mx-auto min-h-screen max-w-7xl px-4 py-6"><header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Discavium</h1><p className="text-sm text-muted-foreground">本地无损音乐档案管理</p></div><nav aria-label="管理入口" className="flex flex-wrap gap-2">{tabs.map(t => <Button key={t} variant={tab === t ? "default" : "outline"} onClick={() => { setFileReview(""); setUngroupedPreview(false); setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</Button>)}</nav></header><main>{tab === "概览" ? <Overview openArchive={openArchive} openRelease={openRelease} openUngrouped={openUngrouped} openVerification={openVerification} /> : tab === "原始档案" ? <ArchivePage openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} initialPreview={ungroupedPreview} initialReview={fileReview} /> : tab === "发行版" ? <ReleasesPage initialID={releaseID} /> : tab === "虚拟曲库" ? <VirtualMountPage /> : tab === "系统设置" ? <SystemDiagnostics /> : <StoragePage />}</main></div>;
 }
 createRoot(document.getElementById("root")!).render(<App />);
