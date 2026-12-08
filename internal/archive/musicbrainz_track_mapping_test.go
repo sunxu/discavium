@@ -27,7 +27,7 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 	artistSource := musicbrainz.SourceResult[musicbrainz.Release]{FetchedAt: "2026-01-01T00:00:00Z", Value: musicbrainz.Release{
 		ID: "88888888-8888-4888-8888-888888888888", Title: "Artist fixture", ArtistCredit: []musicbrainz.Credit{artist},
 		Media: []musicbrainz.Medium{{Position: mbTestPtr(1), TrackCount: mbTestPtr(1), Tracks: []musicbrainz.Track{
-			{ID: "99999999-9999-4999-8999-999999999999", Position: mbTestPtr(1), Title: mbTestPtr("Fixture"), Recording: &musicbrainz.Recording{ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Title: "Fixture"}},
+			{ID: "99999999-9999-4999-8999-999999999999", Position: mbTestPtr(1), Title: mbTestPtr("Fixture"), ArtistCredit: []musicbrainz.Credit{artist}, Recording: &musicbrainz.Recording{ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Title: "Fixture"}},
 		}}},
 	}}
 	const firstMBID = "22222222-2222-4222-8222-222222222222"
@@ -137,6 +137,17 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 			t.Fatal("未对应曲目进入审核", row)
 		}
 	}
+	partial := source
+	partial.Value.Media = append([]musicbrainz.Medium(nil), source.Value.Media...)
+	partial.Value.Media[0].TrackCount = mbTestPtr(3)
+	partialPreview, err := s.PreviewMusicBrainzFields(ctx, local.ID, partial)
+	check(t, err)
+	if row := find(partialPreview, titleField); row.Selectable || row.State != "source_structure_incomplete" {
+		t.Fatal("不完整来源可采用", row)
+	}
+	if row := find(partialPreview, creditField); row.Selectable || row.State != "source_structure_incomplete" {
+		t.Fatal("不完整来源署名可采用", row)
+	}
 	adopt := ReviewedMusicBrainzFields{RequestKey: "mapped-track-adoption", ReleaseMBID: source.Value.ID, Token: fp.Token, Fields: []string{titleField, creditField}}
 	first.Title = mbTestPtr("Manual before adopt")
 	check(t, s.UpdateReleaseTrack(ctx, first))
@@ -166,6 +177,13 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 	check(t, err)
 	if got.Title == nil || *got.Title != "External first" || len(credits) != 1 || credits[0].CreditedName != "Credited artist" {
 		t.Fatal("明确采用未生效", got, credits)
+	}
+	// SQL 层也拒绝将本次明确选择的凭据附到另一未对应曲目。
+	if _, err = s.db.ExecContext(ctx, "INSERT INTO track_artist_credit(track_id,artist_id,position,credited_name,join_phrase,confirmed_at,external_request_key) VALUES(?,?,1,'Artist','','now',?)", second.ID, credits[0].ArtistID, adopt.RequestKey); err == nil {
+		t.Fatal("未对应曲目可引用采用凭据")
+	}
+	if _, err = s.db.ExecContext(ctx, "INSERT INTO metadata_change(track_id,field,previous_json,value_json,changed_at,external_request_key) VALUES(?,'title','null','null','now',?)", second.ID, adopt.RequestKey); err == nil {
+		t.Fatal("未对应曲目可引用标题采用凭据")
 	}
 	// 对应解除后不再允许新采用，但旧来源及管理值不丢失。
 	history, err := s.MusicBrainzTrackMappingHistory(ctx, local.ID, 0, 10)
