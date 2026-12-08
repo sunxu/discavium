@@ -7,6 +7,7 @@ const categories = [
   { key: "ungrouped", title: "未归组登记文件", description: "当前没有活动档案成员关系的登记位置；包括附属文件及异常观察。目录仅供候选审核，不自动归组。" },
   { key: "unassociated", title: "无活动档案归属的发行版", description: "目前未确认档案归属的发行资料；仅登记发行不代表持有、缺失或丢失。", path: "/releases/query?holding=unassociated" },
   { key: "unknown", title: "含未知持有事实的发行版", description: "至少有一个活动归属的档案，其人工持有事实仍为未知。不是存储离线、文件缺失或内容损坏的判定。", path: "/releases/query?holding=unknown" },
+  { key: "unassociated_track", title: "含无活动音频关联曲目的发行版", description: "至少有一首已登记曲目没有活动音频关联。不包括仅离线的已关联音源，也不判断官方曲目缺失或完整原抓。打开发行版的碟片与曲目，核查固定来源登记。", path: "/releases/query?unassociated_track=true" },
   { key: "conflict", title: "含已知音频内容冲突的发行版", description: "活动音频关系上已有内容版本冲突证据；未知、未校验、离线及已解除关系不计入。请核查固定来源与校验历史。", path: "/releases/query?source_conflict=true" },
 ] as const;
 type Category = typeof categories[number]["key"];

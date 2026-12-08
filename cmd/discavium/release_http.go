@@ -231,12 +231,16 @@ func registerReleaseQuery(mux *http.ServeMux, s *archive.Store) {
 				case "group_id":
 					q.GroupID = id
 				}
-			case "source_conflict":
+			case "source_conflict", "unassociated_track":
 				if v[0] != "true" && v[0] != "false" {
 					managementError(w, archive.ErrInvalidReleaseData)
 					return
 				}
-				q.SourceConflict = v[0] == "true"
+				if key == "source_conflict" {
+					q.SourceConflict = v[0] == "true"
+				} else {
+					q.UnassociatedTrack = v[0] == "true"
+				}
 			case "ungrouped":
 				if v[0] != "true" && v[0] != "false" {
 					managementError(w, archive.ErrInvalidReleaseData)
