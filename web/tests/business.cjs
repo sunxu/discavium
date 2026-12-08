@@ -125,7 +125,20 @@ async function run() {
   await onboarding.waitFor();
   assert.equal((await api("/storages")).length, 0);
   assert.equal((await api("/scans")).length, 0);
-  await button(onboarding, "选择目录并主动扫描").click();
+  // 复用真实空库入口验证窄屏键盘操作；不自动扫描，不增加独立测试流程。
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({width:390,height:844});
+  const firstAction = button(onboarding,"选择目录并主动扫描");
+  await firstAction.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  assert.equal(await firstAction.evaluate(el=>el===document.activeElement && el.matches(":focus-visible")),true);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true);
+  await page.keyboard.press("Enter");
+  await card(page,"存储状态").waitFor();
+  assert.deepEqual(await api("/storages"),[]);
+  assert.deepEqual(await api("/scans"),[]);
+  await page.setViewportSize(originalViewport);
   const newStoragePanel = card(page, "存储状态");
   await newStoragePanel.getByLabel("授权根绝对路径").fill(root);
   page.once("dialog", dialog => dialog.dismiss());
@@ -2287,6 +2300,55 @@ async function run() {
   assert.equal(await adoptionPanel.count(),0);
   await button(cueMB,"清除当前查询结果").click();await cueMB.getByText(/当前：可用/).waitFor();
   console.log("V050_CUE_EXISTING_ADOPTION_ENTRY_BROWSER_PASS explicit_target=true exact_candidate=true no_automatic_query=true no_write=true target_context=true");
+  // 仅替换外部导入回执以验证真实界面草稿行为；真实 Store 导入事务由独立 MusicBrainz 浏览器验收覆盖。
+  const importedRelease=releaseBefore.find(v=>v.id===partialID);
+  const importedDiscs=await api("/releases/"+partialID+"/discs");
+  assert.ok(importedRelease && importedDiscs.length===1);
+  const importedDisc=importedDiscs[0];
+  const originalImportedLinks=await api("/releases/"+partialID+"/archive-links");
+  const receiptFor=payload=>({request_key:payload.request_key,namespace:"musicbrainz",license:"fixture",confirmed_at:"2026-01-01T00:00:00Z",preview:{source:{id:payload.release_mbid},evidence_key:payload.evidence_key},release:importedRelease,discs:[{disc:importedDisc,tracks:[]}],identities:[]});
+  await cp.route("**/api/musicbrainz/import-preview",route=>route.fulfill({json:{source:{id:cueMBID,title:"External candidate"},release:importedRelease,warnings:[],evidence_key:"fixture-receipt",fetched_at:"2026-01-01T00:00:00Z"}}));
+  async function prepareImportReceipt() {
+    await button(panel,"预览 CUE 采样区间").click();
+    await panel.getByText("尚未选择发行碟；仅展示实际采样证据，不允许确认业务关系。",{exact:true}).waitFor();
+    await button(cueMB,"填入 CUE 外部查询条件（不发送）").click();
+    await button(cueMB,"搜索 MusicBrainz").click();
+    await button(cueMB,"查看外部详情：External candidate").click();
+    await button(cueMB,"进入新发行资料采用审核").click();
+    await cueMB.getByRole("heading",{name:"待审核的新发行资料",exact:true}).waitFor();
+  }
+  await prepareImportReceipt();
+  await cp.route("**/api/musicbrainz/import-confirm",route=>route.fulfill({json:receiptFor(route.request().postDataJSON())}),{times:1});
+  cp.once("dialog",d=>d.accept());await button(cueMB,"确认导入新发行版").click();
+  await panel.getByText("目标："+importedRelease.title+"；碟号 "+(importedDisc.number??importedDisc.raw_number??"未知")+"。",{exact:true}).waitFor();
+  assert.equal(await button(panel,"确认所选 CUE 分轨").count(),0);
+  await button(panel,"取消 CUE 目标选择").click();
+  await prepareImportReceipt();
+  let releaseResponse, receiveRequest;
+  const responseGate=new Promise(resolve=>{releaseResponse=resolve;});
+  const requestSeen=new Promise(resolve=>{receiveRequest=resolve;});
+  await cp.route("**/api/musicbrainz/import-confirm",async route=>{
+    const payload=route.request().postDataJSON();
+    receiveRequest(payload);
+    await responseGate;
+    await route.fulfill({json:receiptFor(payload)});
+  },{times:1});
+  cp.once("dialog",d=>d.accept());await button(cueMB,"确认导入新发行版").click();
+  const delayedPayload=await requestSeen;
+  try {
+    await button(panel,"选择 CUE 目标发行版 #"+adoptionTarget.id).click();
+    await button(panel,"取消 CUE 目标选择").click();
+    await button(panel,"预览 CUE 采样区间").click();
+    await panel.getByText("尚未选择发行碟；仅展示实际采样证据，不允许确认业务关系。",{exact:true}).waitFor();
+  } finally { releaseResponse(); }
+  await cueMB.getByRole("status").filter({hasText:delayedPayload.request_key}).waitFor();
+  await panel.getByText("目标：未选发行版；未选碟。",{exact:true}).waitFor();
+  assert.deepEqual(await api("/releases/"+partialID+"/archive-links"),originalImportedLinks);
+  assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
+  assert.equal(await cp.evaluate(()=>sessionStorage.getItem("discavium:musicbrainz-import")),null);
+  await cp.unroute("**/api/musicbrainz/import-preview");
+  await button(cueMB,"清除当前查询结果").click();
+  console.log("V060_CUE_IMPORT_CONTEXT_BROWSER_PASS unique_disc_prefill=true same_token_new_revision_protected=true no_relation_write=true controlled_receipt=true");
   await cp.unroute("**/api/musicbrainz/search");await cp.unroute("**/api/musicbrainz/lookup");await cp.unroute("**/api/musicbrainz/cue-track-comparison");
   await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
   console.log("V050_CUE_EXTERNAL_COMPARISON_BROWSER_PASS explicit_medium=true preview_bound=true no_write=true mocked_source=true");
@@ -2460,6 +2522,44 @@ async function run() {
   await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
   await button(panel,"预览 CUE 采样区间").click();
   await panel.getByText(/强匹配建议 1 首；目标时长未提供/).waitFor();
+  // 受控检查界面准入分类；真实采样预览、目标和关系仍由服务端提供。
+  for (const [code,expected] of [["invalid_rem",String(ct[0].id)],["nonconsecutive_track",""]]) {
+    await cp.route("**/api/archives/*/cue-inspect",async route=>{
+      const response=await route.fetch();
+      assert.equal(response.status(),200);
+      const actual=await response.json();
+      actual.document.issues.push({code,raw:"测试分类",line:20});
+      await route.fulfill({response,json:actual});
+    },{times:1});
+    await button(panel,"读取 CUE 原始资料").click();
+    await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
+    await button(panel,"预览 CUE 采样区间").click();
+    await panel.getByLabel("CUE 轨 1 目标曲目").waitFor();
+    assert.equal(await panel.getByLabel("CUE 轨 1 目标曲目").inputValue(),expected);
+    assert.equal(await panel.getByLabel("CUE 轨 2 目标曲目").inputValue(),"");
+    assert.deepEqual(await api("/releases/"+cr.id+"/archive-links"),[]);
+  }
+  await button(panel,"读取 CUE 原始资料").click();
+  await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
+  await button(panel,"预览 CUE 采样区间").click();
+  await panel.getByText(/强匹配建议 1 首；目标时长未提供/).waitFor();
+  console.log("V060_CUE_MATCH_SCOPE_BROWSER_PASS non_sampling_rem_not_global=true structural_conflict_blocks=true no_write=true controlled_inspection=true");
+  const cueViewport = cp.viewportSize();
+  await cp.setViewportSize({width:390,height:844});
+  const mappingTable=panel.getByRole("table").filter({has:cp.getByRole("columnheader",{name:"明确选择目标曲目",exact:true})});
+  const scrollInfo=await mappingTable.evaluate(table=>{
+    const box=table.parentElement;
+    const head=table.querySelector("thead");
+    return {overflow:getComputedStyle(box).overflowY,sticky:getComputedStyle(head).position,maxHeight:parseFloat(getComputedStyle(box).maxHeight),width:box.getBoundingClientRect().width,viewport:window.innerWidth};
+  });
+  assert.equal(scrollInfo.overflow,"auto");
+  assert.equal(scrollInfo.sticky,"sticky");
+  assert.ok(scrollInfo.maxHeight<=844*0.6+1 && scrollInfo.width<=scrollInfo.viewport);
+  const confirmAction=button(panel,"确认所选 CUE 分轨");
+  await confirmAction.scrollIntoViewIfNeeded();
+  assert.equal(await confirmAction.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0 && r.right<=window.innerWidth+1 && r.bottom>0 && r.top<window.innerHeight;}),true);
+  await cp.setViewportSize(cueViewport);
+  console.log("V060_NARROW_BROWSER_PASS empty_keyboard=true passive_no_scan=true cue_local_scroll=true sticky_style=true confirm_reachable=true");
   assert.equal(await panel.getByLabel("CUE 轨 1 目标曲目").inputValue(),String(ct[0].id));
   assert.equal(await panel.getByLabel("CUE 轨 2 目标曲目").inputValue(),"");
   await panel.getByLabel("CUE 轨 1 目标曲目").selectOption("");

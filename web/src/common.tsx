@@ -23,8 +23,8 @@ export function TechnicalEvidence({children}: {children:ReactNode}) {
   return <details className="text-sm"><summary className="cursor-pointer">技术标识</summary><div className="break-all select-text">{children}</div></details>;
 }
 
-export function Table({ headers, rows }: { headers: string[]; rows: ReactNode[][] }) {
-  return <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b border-border text-muted-foreground">{headers.map((h, i) => <th key={i} className="px-2 py-2 font-medium">{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr className="border-b border-border last:border-0" key={i}>{row.map((cell, j) => <td key={j} className="px-2 py-2 break-all">{cell}</td>)}</tr>)}</tbody></table>{rows.length === 0 && <p className="py-3 text-muted-foreground">暂无记录</p>}</div>;
+export function Table({ headers, rows, scrollClassName = "overflow-x-auto" }: { headers: string[]; rows: ReactNode[][]; scrollClassName?: string }) {
+  return <div className={scrollClassName}><table className="w-full text-left text-sm"><thead><tr className="border-b border-border text-muted-foreground">{headers.map((h, i) => <th key={i} className="px-2 py-2 font-medium">{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr className="border-b border-border last:border-0" key={i}>{row.map((cell, j) => <td key={j} className="px-2 py-2 break-all">{cell}</td>)}</tr>)}</tbody></table>{rows.length === 0 && <p className="py-3 text-muted-foreground">暂无记录</p>}</div>;
 }
 export function Paged<T>({ path, id, headers, cells }: { path: string; id: (v: T) => number; headers: string[]; cells: (v: T) => ReactNode[] }) {
   const [history, setHistory] = useState([0]);
