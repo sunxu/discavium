@@ -70,7 +70,7 @@ func (s *Store) ConfirmMusicBrainzRecordings(ctx context.Context, releaseID int6
 		return out, err
 	}
 	sum := sha256.Sum256(raw)
-	hash := hex.EncodeToString(sum[: ])
+	hash := hex.EncodeToString(sum[:])
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return out, err
