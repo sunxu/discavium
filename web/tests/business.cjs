@@ -3098,3 +3098,5 @@ run().catch(error => { console.error(error); process.exitCode = 1; }).finally(as
   await stop();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+// CI38–44 隔离探针：只触发现有 L3-Web 路径，不改变测试断言或进入 main。
