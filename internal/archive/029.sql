@@ -130,6 +130,7 @@ WHEN NEW.external_request_key IS NOT NULL AND (
             AND (scope.active=1 OR EXISTS (
                 SELECT 1 FROM track_artist_credit history WHERE history.id=NEW.restored_from_id
                 AND history.track_id=NEW.track_id AND history.artist_id=NEW.artist_id
+                AND history.credited_name=NEW.credited_name AND history.join_phrase=NEW.join_phrase AND history.role IS NEW.role
                 AND history.external_request_key=NEW.external_request_key
             ))
         ))
@@ -158,6 +159,7 @@ WHEN NEW.external_request_key IS NOT NULL AND (
             AND (scope.active=1 OR EXISTS (
                 SELECT 1 FROM track_artist_credit history WHERE history.id=NEW.restored_from_id
                 AND history.track_id=NEW.track_id AND history.artist_id=NEW.artist_id
+                AND history.credited_name=NEW.credited_name AND history.join_phrase=NEW.join_phrase AND history.role IS NEW.role
                 AND history.external_request_key=NEW.external_request_key
             ) OR (
                 OLD.external_request_key=NEW.external_request_key AND OLD.track_id=NEW.track_id

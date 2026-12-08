@@ -123,7 +123,7 @@ func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int6
 		// 只读同一导入或当前活动发行绑定下已明确确认的曲目身份。
 		rows, err := tx.QueryContext(ctx, `SELECT i.external_id,t.id,t.title,d.number,t.number,
  CASE WHEN i.operation='map' THEN i.id ELSE 0 END,
- (SELECT count(*) FROM release_track t2 JOIN disc d2 ON d2.id=t2.disc_id WHERE d2.release_id=d.release_id AND d2.number=d.number AND t2.number=t.number)
+ CASE WHEN i.operation='map' THEN (SELECT count(*) FROM release_track t2 JOIN disc d2 ON d2.id=t2.disc_id WHERE d2.release_id=d.release_id AND d2.number=d.number AND t2.number=t.number) ELSE 1 END
  FROM external_identity i
  JOIN external_confirmation c ON c.request_key=i.request_key
  JOIN release_track t ON t.id=i.track_id JOIN disc d ON d.id=t.disc_id
@@ -164,6 +164,13 @@ func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int6
 		if closeErr != nil {
 			return MusicBrainzFieldPreview{}, closeErr
 		}
+		complete := source.StructureState() == "returned_positions_complete"
+		remoteIDs := map[string]int{}
+		for _, medium := range source.Media {
+			for _, track := range medium.Tracks {
+				remoteIDs[track.ID]++
+			}
+		}
 		for _, medium := range source.Media {
 			for _, track := range medium.Tracks {
 				local, ok := mappedTracks[track.ID]
@@ -171,7 +178,7 @@ func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int6
 					continue
 				}
 				unavailable := ""
-				if local.mappingID != 0 && (source.StructureState() != "returned_positions_complete" || local.positionCount != 1) {
+				if local.mappingID != 0 && (!complete || local.positionCount != 1 || remoteIDs[track.ID] != 1) {
 					unavailable = "position_conflict"
 				}
 				if medium.Position == nil || track.Position == nil || local.disc == nil || local.number == nil || int64(*medium.Position) != *local.disc || int64(*track.Position) != *local.number {
