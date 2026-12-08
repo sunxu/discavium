@@ -523,6 +523,11 @@ async function run() {
     await button(pending,"核查发行版 #"+firstID).waitFor();
     assert.equal(await pending.locator("tbody tr").count(),1);
     assert.deepEqual((await api("/releases/query?unassociated_track=true")).map(v=>v.id),[firstID]);
+    const missingAudioNavigation=page.waitForResponse(v=>v.url().includes("/api/releases/query?")&&new URL(v.url()).searchParams.get("unassociated_track")==="true");
+    await button(pending,"核查发行版 #"+firstID).click();
+    assert.deepEqual((await (await missingAudioNavigation).json()).map(v=>v.id),[firstID]);
+    assert.equal(await card(page,"发行版").getByLabel("含无活动音频关联曲目").isChecked(),true);
+    await button(page,"概览").click();
     await button(pending,"无活动档案归属的发行版").click();
     await button(pending,"核查发行版 #"+firstID).waitFor();
     assert.equal(await pending.locator("tbody tr").count(),1);
@@ -531,7 +536,10 @@ async function run() {
     await button(pending,"含已知音频内容冲突的发行版").click();
     await pending.getByText("暂无记录",{exact:true}).waitFor();
     await button(pending,"无活动档案归属的发行版").click();
+    const pendingNavigation = page.waitForResponse(v=>v.url().includes("/api/releases/query?")&&new URL(v.url()).searchParams.get("holding")==="unassociated");
     await button(pending,"核查发行版 #"+firstID).click();
+    assert.deepEqual((await (await pendingNavigation).json()).map(v=>v.id),[firstID]);
+    assert.equal(await card(page,"发行版").getByLabel("发行收藏条件").inputValue(),"unassociated");
     const releaseDetails = card(page,"发行版 #"+firstID);
     await button(releaseDetails,"编辑发行资料").waitFor();
     assert.equal(await releaseDetails.getByLabel("发行版标题").count(),0);
@@ -2578,7 +2586,10 @@ async function run() {
     await button(cp,"概览").click();
     const pendingConflict=card(cp,"待核查业务证据");
     await button(pendingConflict,"含已知音频内容冲突的发行版").click();
+    const pendingConflictNavigation=cp.waitForResponse(v=>v.url().includes("/api/releases/query?")&&new URL(v.url()).searchParams.get("source_conflict")==="true");
     await button(pendingConflict,"核查发行版 #"+mr.id).click();
+    assert.ok((await (await pendingConflictNavigation).json()).some(v=>v.id===mr.id));
+    assert.equal(await card(cp,"发行版").getByLabel("含活动音频版本的已知内容冲突").isChecked(),true);
     await button(card(cp,"发行版 #"+mr.id),"编辑发行资料").waitFor();
     const partialEnd=await cp.request.delete(origin + "/api/track-asset-links/" + firstLinks[1].id,{headers:crossHeaders});
     assert.equal(partialEnd.status(),409);
