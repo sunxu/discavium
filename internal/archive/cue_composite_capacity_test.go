@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -38,6 +39,18 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 	t.Helper()
 	ctx := t.Context()
 	root, data := t.TempDir(), t.TempDir()
+	retained := os.Getenv("DISCAVIUM_V050_MIXED_SEED") == "1"
+	if retained {
+		if count != 100000 || !independent {
+			t.Fatal("只允许明确的历史混合十万首新库登记")
+		}
+		root, data = "/mnt/discavium-capacity-fixture/source", "/mnt/discavium-v050-mount-data"
+		entries, err := os.ReadDir(data)
+		check(t, err)
+		if len(entries) != 0 {
+			t.Fatal("不得覆盖现有库")
+		}
+	}
 	config := DefaultVirtualConfig()
 	if count == 32 {
 		config.MaxHandles = 8
@@ -61,7 +74,15 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 			cName: []byte(fmt.Sprintf("FILE %q WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nFILE %q WAVE\nTRACK 02 AUDIO\nINDEX 00 00:00:00\nINDEX 01 00:00:01\n", aName, bName)),
 		} {
 			original[name] = contents
-			check(t, os.WriteFile(filepath.Join(root, name), contents, 0600))
+			if retained {
+				got, err := os.ReadFile(filepath.Join(root, name))
+				check(t, err)
+				if !bytes.Equal(got, contents) {
+					t.Fatal("历史原件不符", name)
+				}
+			} else {
+				check(t, os.WriteFile(filepath.Join(root, name), contents, 0600))
+			}
 		}
 	}
 	fixtureFilesMS := time.Since(setup).Milliseconds()
@@ -159,6 +180,21 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 	}
 	registrationMS := time.Since(phase).Milliseconds()
 	setupMS := time.Since(setup).Milliseconds()
+	if retained {
+		if len(releaseIDs) != 50000 || len(compositeTracks) != 50000 {
+			t.Fatal("混合登记不完整")
+		}
+		for i, id := range releaseIDs {
+			if id != int64(i+1) {
+				t.Fatal("发行版真值不符", i, id)
+			}
+		}
+		body, err := json.Marshal(releaseIDs)
+		check(t, err)
+		check(t, os.WriteFile(filepath.Join(data, "release_ids.json"), body, 0600))
+		t.Logf("V050_MIXED_RETAINED_SEED_PASS releases=50000 tracks=100000 sources=100000 files=150000 setup_ms=%d no_originals_generated=true", setupMS)
+		return
+	}
 	runtime.GC()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
@@ -284,4 +320,11 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 	t.Logf("CI_TEST_COST test=TestCUECompositeCapacity phase=fixture_batch tracks=%d independent=%t scan_list_ms=%d archive_members_ms=%d registration_seed_ms=%d cue_preview_confirm_ms=%d member_commits=%d registration_seed_commits=%d", count, independent, scanMS, scanMembersMS-scanMS, seedTime.Milliseconds(), confirmTime.Milliseconds(), albums, count/2)
 	t.Logf("CI_TEST_COST test=TestCUECompositeCapacity tracks=%d independent=%t fixture_files_ms=%d sqlite_open_ms=%d scan_members_ms=%d registration_ms=%d cold_ms=%d warm_ms=%d projection_evidence_ms=%d open_read_ms=%d original_read_ms=%d projected_check_ms=%d", count, independent, fixtureFilesMS, sqliteOpenMS, scanMembersMS, registrationMS, coldMS, warmMS, projectionEvidenceMS, openMS, originalReadMS, time.Since(phase).Milliseconds())
 	t.Logf("CUE_COMPOSITE_CAPACITY_PASS tracks=%d composite=%d releases=%d physical_sources=%d setup_ms=%d cold_ms=%d warm_ms=%d heap_before=%d heap_two_snapshots=%d peak_virtual_handles=%d peak_physical_sources=%d retained_index_bytes=%d retained_header_bytes=%d open_read_ms=%d bounded=true exhaustion=true cancellation=true released=true originals=true", count, count/2, len(releaseIDs), albums*2, setupMS, coldMS, warmMS, before.HeapAlloc, after.HeapAlloc, stats.ActiveHandles, config.MaxHandles, stats.IndexBytes, stats.HeaderBytes, openMS)
+}
+
+func TestV050RetainedMixedSeed(t *testing.T) {
+	if os.Getenv("DISCAVIUM_V050_MIXED_SEED") != "1" {
+		t.Skip("明确启用隔离混合原件新库登记")
+	}
+	testCUECompositeCapacity(t, 100000, true)
 }

@@ -1,0 +1,156 @@
+name: V050 retained ordinary and mixed source full mount acceptance
+on:
+  push:
+    branches: [experiment/v050-retained-mount-acceptance]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  capacity:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: ordinary
+            artifact: 16030467430
+          - kind: mixed
+            artifact: 16029159898
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_FIXTURE_KIND: ${{ matrix.kind }}
+      DISCAVIUM_EXPECT_HTTP_PASS: '1'
+      FIXTURE_ROOT: /mnt/discavium-capacity-fixture
+      DATA: /mnt/discavium-v050-mount-data
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ matrix.artifact }}
+          run-id: 47750199241
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/retained
+      - uses: actions/download-artifact@v4
+        if: matrix.kind == 'ordinary'
+        with:
+          artifact-ids: '16146670301'
+          run-id: 48010880453
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/db
+      - name: Verify exact retained sources and restore read-only
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/retained"
+          test "$(find . -name fixture.img.zst -type f | wc -l)" = 1
+          cd "$(dirname "$(find . -name fixture.img.zst -type f)")"
+          sha256sum -c SHA256SUMS
+          grep -Fx "kind=$DISCAVIUM_FIXTURE_KIND" fixture.txt
+          grep -Fx 'state=cold' fixture.txt
+          grep -Fx 'schema=35' fixture.txt
+          zstd -q -d fixture.img.zst -o "$RUNNER_TEMP/retained.img"
+          sudo modprobe loop
+          test ! -e /dev/loop63 || ! sudo losetup /dev/loop63
+          test -b /dev/loop63 || sudo mknod -m 0600 /dev/loop63 b 7 63
+          sudo mkdir -p "$FIXTURE_ROOT"
+          sudo losetup --read-only /dev/loop63 "$RUNNER_TEMP/retained.img"
+          sudo mount -o ro,noload /dev/loop63 "$FIXTURE_ROOT"
+          test "$(stat -c %d "$FIXTURE_ROOT")" = "$((7*256+63))"
+          test "$(sudo blockdev --getro /dev/loop63)" = 1
+          sudo python3 "$GITHUB_WORKSPACE/scripts/experiment-v050-retained-source.py" "$FIXTURE_ROOT" "$DISCAVIUM_FIXTURE_KIND" | tee "$RUNNER_TEMP/source-before.log"
+          sudo mkdir "$DATA" /mnt/discavium-v050-mount-point
+          sudo chown "$(id -u):$(id -g)" "$DATA" /mnt/discavium-v050-mount-point
+          sudo apt-get update
+          sudo apt-get install -y flac fuse3
+      - name: Reuse ordinary Schema 37 database without registration
+        if: matrix.kind == 'ordinary'
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/db"
+          test "$(find . -name discavium.db -type f | wc -l)" = 1
+          cd "$(dirname "$(find . -name discavium.db -type f)")"
+          sha256sum -c SHA256SUMS
+          grep -Fx 'schema=37' fixture.txt
+          grep -Fx 'source_artifact=16030467430' fixture.txt
+          grep -Fx 'projection=0' fixture.txt
+          cp discavium.db release_ids.json "$DATA/"
+          echo 'V050_ORDINARY_DB_REUSE_PASS artifact=16146670301 no_registration=true'
+      - name: Create only new mixed CUE management database
+        if: matrix.kind == 'mixed'
+        run: |
+          set -euxo pipefail
+          test -z "$(gofmt -l internal/archive/cue_composite_capacity_test.go)"
+          DISCAVIUM_V050_MIXED_SEED=1 go test -mod=readonly -count=1 -v -timeout 40m ./internal/archive -run '^TestV050RetainedMixedSeed$' | tee "$RUNNER_TEMP/seed.log"
+          grep -q 'V050_MIXED_RETAINED_SEED_PASS releases=50000 tracks=100000 ' "$RUNNER_TEMP/seed.log"
+      - name: Verify and retain cold management database
+        run: |
+          set -euxo pipefail
+          python3 scripts/experiment-v050-mount-db.py "$DISCAVIUM_FIXTURE_KIND" cold | tee "$RUNNER_TEMP/cold.log"
+          if [ "$DISCAVIUM_FIXTURE_KIND" = ordinary ]; then
+            grep -F 'logical_sha256=7331fe62efd8c7802934438e3ebff20d77e126d42e84a74acedb19716aa368a2' "$RUNNER_TEMP/cold.log"
+          fi
+          mkdir "$RUNNER_TEMP/cold-db"
+          cp "$DATA/discavium.db" "$DATA/release_ids.json" "$RUNNER_TEMP/cold-db/"
+          cd "$RUNNER_TEMP/cold-db"
+          printf 'schema=37\nkind=%s\nsource_artifact=%s\ntracks=100000\nstate=cold\nfixture_commit=%s\n' "$DISCAVIUM_FIXTURE_KIND" "${{ matrix.artifact }}" "$GITHUB_SHA" > fixture.txt
+          sha256sum discavium.db release_ids.json fixture.txt > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: matrix.kind == 'mixed'
+        with:
+          name: discavium-v050-retained-mixed-cold-db-schema37-v1
+          path: ${{ runner.temp }}/cold-db
+          retention-days: 30
+          if-no-files-found: error
+      - name: Explicit cold preparation with production HTTP
+        run: |
+          set -euxo pipefail
+          go build -mod=readonly -o "$RUNNER_TEMP/discavium" ./cmd/discavium
+          DISCAVIUM_FIXTURE_MODE=seed python3 scripts/experiment-v050-retained-mount.py "$RUNNER_TEMP/discavium" "$DATA" | tee "$RUNNER_TEMP/prepare.log"
+          grep -q '^CAPACITY_FIXTURE_SEED_PASS tracks=100000 ' "$RUNNER_TEMP/prepare.log"
+          grep -q '^CUE_HTTP_CLEANUP_PASS ' "$RUNNER_TEMP/prepare.log"
+          python3 scripts/experiment-v050-mount-db.py "$DISCAVIUM_FIXTURE_KIND" warm
+          mkdir "$RUNNER_TEMP/warm-db"
+          cp "$DATA/discavium.db" "$DATA/release_ids.json" "$RUNNER_TEMP/warm-db/"
+          cd "$RUNNER_TEMP/warm-db"
+          printf 'schema=37\nkind=%s\nsource_artifact=%s\ntracks=100000\nstate=warm\nfixture_commit=%s\n' "$DISCAVIUM_FIXTURE_KIND" "${{ matrix.artifact }}" "$GITHUB_SHA" > fixture.txt
+          sha256sum discavium.db release_ids.json fixture.txt > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: discavium-v050-retained-${{ matrix.kind }}-warm-db-schema37-v1
+          path: ${{ runner.temp }}/warm-db
+          retention-days: 30
+          if-no-files-found: error
+      - name: Real warm mount, immutable projection, independent PCM, busy handles and local refresh
+        run: |
+          set -euxo pipefail
+          DISCAVIUM_FIXTURE_MODE=warm python3 scripts/experiment-v050-retained-mount.py "$RUNNER_TEMP/discavium" "$DATA" | tee "$RUNNER_TEMP/mount.log"
+          grep -q '^CAPACITY_FIXTURE_WARM_REUSE_PASS tracks=100000 steps=0 no_projection_writes=true ' "$RUNNER_TEMP/mount.log"
+          grep -q '^V050_RETAINED_OLD_SESSION_PASS ' "$RUNNER_TEMP/mount.log"
+          grep -q '^V050_RETAINED_MOUNT_CHANGE_PASS ' "$RUNNER_TEMP/mount.log"
+          test "$(grep -c '^V050_RETAINED_MOUNT_ENUM_PASS ' "$RUNNER_TEMP/mount.log")" = 2
+          grep -q '^CUE_HTTP_SCALE_PASS tracks=100000 ' "$RUNNER_TEMP/mount.log"
+          grep -q '^CUE_HTTP_CLEANUP_PASS ' "$RUNNER_TEMP/mount.log"
+      - name: Verify originals unchanged and safely unmount
+        if: always()
+        run: |
+          set -euxo pipefail
+          if mountpoint -q /mnt/discavium-v050-mount-point; then
+            echo 'HOLD virtual mount still active; do not forcibly remove'
+            exit 1
+          fi
+          if mountpoint -q "$FIXTURE_ROOT"; then
+            sudo python3 scripts/experiment-v050-retained-source.py "$FIXTURE_ROOT" "$DISCAVIUM_FIXTURE_KIND" | tee "$RUNNER_TEMP/source-after.log"
+            sed -E 's/elapsed_ms=[0-9]+ /elapsed_ms=IGNORED /' "$RUNNER_TEMP/source-before.log" > "$RUNNER_TEMP/before-stable"
+            sed -E 's/elapsed_ms=[0-9]+ /elapsed_ms=IGNORED /' "$RUNNER_TEMP/source-after.log" > "$RUNNER_TEMP/after-stable"
+            cmp "$RUNNER_TEMP/before-stable" "$RUNNER_TEMP/after-stable"
+            sudo umount "$FIXTURE_ROOT"
+          fi
+          if sudo losetup /dev/loop63 | grep -F "$RUNNER_TEMP/retained.img"; then sudo losetup -d /dev/loop63; fi
+          echo V050_RETAINED_MOUNT_CLEANUP_PASS
