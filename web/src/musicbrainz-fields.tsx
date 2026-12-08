@@ -9,7 +9,7 @@ type Request = { release_id: number; request_key: string; release_mbid: string; 
 type Receipt = { release_id: number; request_key: string; namespace: string; license: string; confirmed_at: string; preview: Preview; adopted: { field: string; value_history_id: number; credit_history_ids?: number[] }[] };
 const names: Record<string, string> = { title: "标题", release_date: "发行日期", label: "厂牌", catalog_number: "目录号", release_credits: "发行版完整有序署名" };
 function fieldName(v: Difference | undefined, field: string) { return v?.track_id ? "碟 " + (v.disc_number ?? "未知") + " · 曲 " + (v.track_number ?? "未知") + (field.startsWith("track_credits:") ? " 完整有序署名" : " 标题") : names[field] ?? field; }
-const states: Record<string, string> = { position_conflict: "碟轨位置冲突，待审核", artist_unmapped: "Artist 身份尚未明确对应", incomplete_credits: "来源署名不完整", local_role_present: "本地角色需独立审核", equal: "相同", local_unknown: "本地未知", source_unknown: "来源未知", source_more_precise: "来源精度更高", source_less_precise: "来源精度较低", equivalent_expression: "等价表达", ambiguous: "多值歧义", unsupported: "不支持", different: "不同" };
+const states: Record<string, string> = { position_conflict: "碟轨位置冲突，待审核", source_structure_incomplete: "外部碟轨资料不完整，待复核", artist_unmapped: "Artist 身份尚未明确对应", incomplete_credits: "来源署名不完整", local_role_present: "本地角色需独立审核", equal: "相同", local_unknown: "本地未知", source_unknown: "来源未知", source_more_precise: "来源精度更高", source_less_precise: "来源精度较低", equivalent_expression: "等价表达", ambiguous: "多值歧义", unsupported: "不支持", different: "不同" };
 function readPending(key: string, releaseID: number, mbid: string): Request | null {
   try {
     const raw = sessionStorage.getItem(key);
