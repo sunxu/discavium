@@ -3,6 +3,7 @@ package archive
 import (
 	"errors"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/sunxu/discavium/internal/musicbrainz"
@@ -21,13 +22,21 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 	check(t, err)
 	second, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: mbTestPtr(int64(2)), Title: mbTestPtr("Local second")})
 	check(t, err)
+	// 独立导入提供已确认 Artist 身份，不允许人工对应按同名创建 Artist。
+	artist := musicbrainz.Credit{Artist: musicbrainz.Artist{ID: "77777777-7777-4777-8777-777777777777", Name: "Artist"}, Name: mbTestPtr("Credited artist"), JoinPhrase: mbTestPtr("")}
+	artistSource := musicbrainz.SourceResult[musicbrainz.Release]{FetchedAt: "2026-01-01T00:00:00Z", Value: musicbrainz.Release{
+		ID: "88888888-8888-4888-8888-888888888888", Title: "Artist fixture", ArtistCredit: []musicbrainz.Credit{artist},
+		Media: []musicbrainz.Medium{{Position: mbTestPtr(1), TrackCount: mbTestPtr(1), Tracks: []musicbrainz.Track{
+			{ID: "99999999-9999-4999-8999-999999999999", Position: mbTestPtr(1), Title: mbTestPtr("Fixture"), ArtistCredit: []musicbrainz.Credit{artist}, Recording: &musicbrainz.Recording{ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Title: "Fixture"}},
+		}}},
+	}}
 	const firstMBID = "22222222-2222-4222-8222-222222222222"
 	const secondMBID = "33333333-3333-4333-8333-333333333333"
 	source := musicbrainz.SourceResult[musicbrainz.Release]{
 		FetchedAt: "2026-01-01T00:00:00Z",
 		Value: musicbrainz.Release{ID: "11111111-1111-4111-8111-111111111111", Title: "External edition",
 			Media: []musicbrainz.Medium{{Position: mbTestPtr(1), TrackCount: mbTestPtr(2), Tracks: []musicbrainz.Track{
-				{ID: firstMBID, Position: mbTestPtr(1), Title: mbTestPtr("External first"), Recording: &musicbrainz.Recording{ID: "44444444-4444-4444-8444-444444444444", Title: "First"}},
+				{ID: firstMBID, Position: mbTestPtr(1), Title: mbTestPtr("External first"), ArtistCredit: []musicbrainz.Credit{artist}, Recording: &musicbrainz.Recording{ID: "44444444-4444-4444-8444-444444444444", Title: "First"}},
 				{ID: secondMBID, Position: mbTestPtr(2), Title: mbTestPtr("External second"), Recording: &musicbrainz.Recording{ID: "55555555-5555-4555-8555-555555555555", Title: "Second"}},
 			}}},
 		},
@@ -98,6 +107,84 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 			t.Fatal("对应自动建立其他关系", table, n)
 		}
 	}
+	artistPreview, err := BuildMusicBrainzImportPreview(artistSource)
+	check(t, err)
+	_, err = s.ConfirmMusicBrainzImport(ctx, ReviewedMusicBrainzImport{RequestKey: "mapped-artist-fixture", ReleaseMBID: artistSource.Value.ID, EvidenceKey: artistPreview.EvidenceKey}, &artistSource)
+	check(t, err)
+	titleField := "track_title:" + strconv.FormatInt(first.ID, 10)
+	creditField := "track_credits:" + strconv.FormatInt(first.ID, 10)
+	find := func(preview MusicBrainzFieldPreview, field string) MusicBrainzFieldDifference {
+		t.Helper()
+		for _, row := range preview.Fields {
+			if row.Field == field {
+				return row
+			}
+		}
+		t.Fatal("缺少已对应字段", field)
+		return MusicBrainzFieldDifference{}
+	}
+	fp, err := s.PreviewMusicBrainzFields(ctx, local.ID, source)
+	check(t, err)
+	if row := find(fp, titleField); !row.Selectable || row.MappingIdentityID <= 0 || fp.BindingID != binding.ID {
+		t.Fatal("未固定明确曲目对应", row)
+	}
+	if row := find(fp, creditField); !row.Selectable || row.MappingIdentityID != find(fp, titleField).MappingIdentityID {
+		t.Fatal("署名来源不一致", row)
+	}
+	for _, row := range fp.Fields {
+		if row.TrackID == second.ID {
+			t.Fatal("未对应曲目进入审核", row)
+		}
+	}
+	partial := source
+	partial.Value.Media = append([]musicbrainz.Medium(nil), source.Value.Media...)
+	partial.Value.Media[0].TrackCount = mbTestPtr(3)
+	partialPreview, err := s.PreviewMusicBrainzFields(ctx, local.ID, partial)
+	check(t, err)
+	if row := find(partialPreview, titleField); row.Selectable || row.State != "source_structure_incomplete" {
+		t.Fatal("不完整来源可采用", row)
+	}
+	if row := find(partialPreview, creditField); row.Selectable || row.State != "source_structure_incomplete" {
+		t.Fatal("不完整来源署名可采用", row)
+	}
+	adopt := ReviewedMusicBrainzFields{RequestKey: "mapped-track-adoption", ReleaseMBID: source.Value.ID, Token: fp.Token, Fields: []string{titleField, creditField}}
+	first.Title = mbTestPtr("Manual before adopt")
+	check(t, s.UpdateReleaseTrack(ctx, first))
+	if _, err = s.ConfirmMusicBrainzFields(ctx, local.ID, adopt, &source); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("陈旧采用审核通过", err)
+	}
+	fp, err = s.PreviewMusicBrainzFields(ctx, local.ID, source)
+	check(t, err)
+	adopt.Token = fp.Token
+	adopted, err := s.ConfirmMusicBrainzFields(ctx, local.ID, adopt, &source)
+	check(t, err)
+	var titleHistory int64
+	var creditHistory []int64
+	for _, v := range adopted.Adopted {
+		if v.Field == titleField {
+			titleHistory = v.ValueHistoryID
+		} else if v.Field == creditField {
+			creditHistory = v.CreditHistoryIDs
+		}
+	}
+	if titleHistory <= 0 || len(creditHistory) != 1 {
+		t.Fatal("采用历史缺失", adopted)
+	}
+	got, err = s.ReleaseTrack(ctx, first.ID)
+	check(t, err)
+	credits, err := s.TrackCredits(ctx, first.ID)
+	check(t, err)
+	if got.Title == nil || *got.Title != "External first" || len(credits) != 1 || credits[0].CreditedName != "Credited artist" {
+		t.Fatal("明确采用未生效", got, credits)
+	}
+	// SQL 层也拒绝将本次明确选择的凭据附到另一未对应曲目。
+	if _, err = s.db.ExecContext(ctx, "INSERT INTO track_artist_credit(track_id,artist_id,position,credited_name,join_phrase,confirmed_at,external_request_key) VALUES(?,?,1,'Artist','','now',?)", second.ID, credits[0].ArtistID, adopt.RequestKey); err == nil {
+		t.Fatal("未对应曲目可引用采用凭据")
+	}
+	if _, err = s.db.ExecContext(ctx, "INSERT INTO metadata_change(track_id,field,previous_json,value_json,changed_at,external_request_key) VALUES(?,'title','null','null','now',?)", second.ID, adopt.RequestKey); err == nil {
+		t.Fatal("未对应曲目可引用标题采用凭据")
+	}
+	// 对应解除后不再允许新采用，但旧来源及管理值不丢失。
 	history, err := s.MusicBrainzTrackMappingHistory(ctx, local.ID, 0, 10)
 	check(t, err)
 	if len(history) != 1 || history[0].TrackID != first.ID || history[0].EndedAt != nil {
@@ -109,6 +196,28 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 		t.Fatal("重复活动对应通过", err)
 	}
 	check(t, s.EndMusicBrainzBinding(ctx, local.ID, binding.ID))
+	if _, err = s.PreviewMusicBrainzFields(ctx, local.ID, source); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("已解除绑定仍可新审核", err)
+	}
+	first.Title = mbTestPtr("Manual after end")
+	check(t, s.UpdateReleaseTrack(ctx, first))
+	check(t, s.SetTrackCredits(ctx, first.ID, []ArtistCredit{}))
+	replayedAdoption, err := s.ConfirmMusicBrainzFields(ctx, local.ID, adopt, nil)
+	check(t, err)
+	got, err = s.ReleaseTrack(ctx, first.ID)
+	check(t, err)
+	if !reflect.DeepEqual(replayedAdoption, adopted) || got.Title == nil || *got.Title != "Manual after end" {
+		t.Fatal("历史重放改写管理值", got)
+	}
+	check(t, s.RestoreMetadata(ctx, "track", first.ID, MetadataRestoreRequest{HistoryID: titleHistory, Side: "value"}))
+	check(t, s.RestoreCredits(ctx, "track", first.ID, CreditRestoreRequest{HistoryIDs: creditHistory}))
+	got, err = s.ReleaseTrack(ctx, first.ID)
+	check(t, err)
+	restoredCredits, err := s.TrackCredits(ctx, first.ID)
+	check(t, err)
+	if got.Title == nil || *got.Title != "External first" || !reflect.DeepEqual(restoredCredits, credits) {
+		t.Fatal("解除后恢复丢失资料", got, restoredCredits)
+	}
 	if count("map", true) != 0 || count("map", false) != 1 {
 		t.Fatal("解除未保留并终止对应历史")
 	}
@@ -156,5 +265,11 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 	if !reflect.DeepEqual(saved, receipt) || !reflect.DeepEqual(savedNew, newReceipt) {
 		t.Fatal("独立恢复丢失对应凭据")
 	}
+	savedAdoption, err := restored.ConfirmMusicBrainzFields(ctx, local.ID, adopt, nil)
+	check(t, err)
+	if !reflect.DeepEqual(savedAdoption, adopted) {
+		t.Fatal("独立恢复丢失手工对应采用凭据", savedAdoption)
+	}
+	t.Log("V050_MB_MAPPED_FIELDS_PASS explicit=true title=true credits=true stale=true unmapped_excluded=true ended_restore=true replay=true backup=true")
 	t.Log("V050_MB_TRACK_MAPPING_PASS explicit=true atomic=true stale=true no_derived_links=true end_history=true offline_replay=true rebind=true backup=true")
 }
