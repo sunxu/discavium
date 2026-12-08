@@ -16,6 +16,7 @@ type cachedMusicBrainzDetail interface {
 // 确认入口仅接受键、MBID和证据摘要；外部详情由服务端会话提供。
 func registerMusicBrainzImportRoutes(mux *http.ServeMux, source cachedMusicBrainzDetail, s *archive.Store) {
 	registerMusicBrainzBindingRoutes(mux, source, s)
+	registerMusicBrainzRecordingRoutes(mux, source, s)
 	mux.HandleFunc("POST /api/musicbrainz/cue-track-comparison", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var input *archive.CUEMusicBrainzComparisonRequest

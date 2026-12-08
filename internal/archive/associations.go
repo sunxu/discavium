@@ -74,12 +74,13 @@ func (s *Store) ArchiveReleaseLinks(ctx context.Context, releaseID, after int64,
 }
 
 type TrackRecordingLink struct {
-	ID          int64   `json:"id"`
-	TrackID     int64   `json:"track_id"`
-	RecordingID int64   `json:"recording_id"`
-	Position    int64   `json:"position"`
-	ConfirmedAt string  `json:"confirmed_at"`
-	EndedAt     *string `json:"ended_at"`
+	ExternalRequestKey *string `json:"external_request_key,omitempty"`
+	ID                 int64   `json:"id"`
+	TrackID            int64   `json:"track_id"`
+	RecordingID        int64   `json:"recording_id"`
+	Position           int64   `json:"position"`
+	ConfirmedAt        string  `json:"confirmed_at"`
+	EndedAt            *string `json:"ended_at"`
 }
 
 // 录音关联与音频资产关联独立；本切片不推断录音实际范围。
@@ -121,7 +122,7 @@ func (s *Store) TrackRecordingLinks(ctx context.Context, trackID, after int64, l
 	if trackID <= 0 || !validReleasePage(after, limit) {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,track_id,recording_id,position,confirmed_at,ended_at FROM track_recording_link WHERE track_id=? AND id>? ORDER BY id LIMIT ?", trackID, after, limit)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,track_id,recording_id,position,confirmed_at,ended_at,external_request_key FROM track_recording_link WHERE track_id=? AND id>? ORDER BY id LIMIT ?", trackID, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +130,7 @@ func (s *Store) TrackRecordingLinks(ctx context.Context, trackID, after int64, l
 	out := make([]TrackRecordingLink, 0)
 	for rows.Next() {
 		var v TrackRecordingLink
-		if err = rows.Scan(&v.ID, &v.TrackID, &v.RecordingID, &v.Position, &v.ConfirmedAt, &v.EndedAt); err != nil {
+		if err = rows.Scan(&v.ID, &v.TrackID, &v.RecordingID, &v.Position, &v.ConfirmedAt, &v.EndedAt, &v.ExternalRequestKey); err != nil {
 			return nil, err
 		}
 		out = append(out, v)

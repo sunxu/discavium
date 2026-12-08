@@ -212,7 +212,7 @@ function ReleaseDetail({ id, bindingCandidate, onChange }: { id: number; binding
       {detail.data && <CoverPanel kind="release" id={id} releaseID={id} />}
       {detail.data && <MetadataPanel kind="release" id={id} releaseID={id} onChange={() => { detail.reload(); onChange(); }} />}
     </Disclosure>
-    <Disclosure title="MusicBrainz 外部资料与来源历史" reveal={bindingCandidate} initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id)}>
+    <Disclosure title="MusicBrainz 外部资料与来源历史" reveal={bindingCandidate} initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)}>
       <MusicBrainzImportHistory releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
       <MusicBrainzBindingPanel releaseID={id} candidate={bindingCandidate} onChange={() => { detail.reload(); onChange(); }} />
     </Disclosure>

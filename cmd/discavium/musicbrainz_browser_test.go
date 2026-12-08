@@ -168,4 +168,18 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal("浏览器曲目对应历史不一致", mappings, err)
 	}
 	t.Log("V050_MB_TRACK_MAPPING_BROWSER_STORE_PASS historical=true ended=true exact_track=true")
+	firstRecordings, err := s.TrackRecordingLinks(ctx, receipt.Discs[0].Tracks[0].ID, 0, 10)
+	if err != nil || len(firstRecordings) != 1 {
+		t.Fatal(firstRecordings, err)
+	}
+	secondRecordings, err := s.TrackRecordingLinks(ctx, mappings[0].TrackID, 0, 10)
+	if err != nil || len(secondRecordings) != 1 || secondRecordings[0].RecordingID != firstRecordings[0].RecordingID ||
+		secondRecordings[0].EndedAt != nil || secondRecordings[0].ExternalRequestKey == nil {
+		t.Fatal("录音身份与来源关系不一致", secondRecordings, err)
+	}
+	rec, err := s.MusicBrainzRecordingReceipt(ctx, releases[1].ID, *secondRecordings[0].ExternalRequestKey)
+	if err != nil || len(rec.Applied) != 1 || rec.Applied[0].LinkID != secondRecordings[0].ID {
+		t.Fatal(rec, err)
+	}
+	t.Log("V050_MB_RECORDING_BROWSER_STORE_PASS shared_identity=true independent_relation=true provenance=true")
 }
