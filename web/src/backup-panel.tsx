@@ -64,7 +64,7 @@ export function BackupPanel() {
     <Button variant="outline" disabled={busy || !selected} onClick={() => void run("verify")}>验证所选备份</Button>
     {verified && <div className="space-y-2"><p role="status">备份完整性验证通过（尚未恢复）。</p><Field label="已验证备份目录"><Input readOnly value={verified.directory} /></Field><p>迁移版本 {verified.manifest.schema_version} · {verified.manifest.created_at} · {verified.manifest.database_bytes} B</p><Field label="已验证备份 SHA-256"><Input readOnly value={verified.manifest.database_sha256} /></Field><Button disabled={busy} onClick={() => void run("restore")}>确认隔离恢复</Button></div>}
     {restored && <div className="space-y-2"><p role="status">隔离恢复完成；当前运行库未切换。启动副本前须使用独立端口及挂载点。</p><Field label="新恢复管理目录"><Input readOnly value={restored} /></Field></div>}
-    <p className="text-sm text-muted-foreground">保留策略：不自动删除、覆盖或清理任何备份目录；异常目录应先人工核查。</p>
+    <p className="text-sm text-muted-foreground">保留策略：不自动删除或覆盖已有备份；异常目录应先人工核查。创建失败仅按原有规则清理本次临时目录。</p>
     <Button variant="outline" disabled={busy} onClick={() => setShowInventory(v => !v)}>{showInventory ? "收起目录盘点" : "查看目录盘点"}</Button>{showInventory && <BackupInventory />}
     <p className="text-sm text-muted-foreground">同盘备份不是异盘容灾。生成后请复制整个备份目录至独立可信存储并重新验证。大型备份超过 Web 五分钟工作预算时，使用 CLI。原件离线、旧挂载状态不明等仍由原恢复规则核查。</p>
   </Card>;
