@@ -2028,7 +2028,7 @@ async function run() {
   await panel.getByLabel("CUE 编码", {exact:true}).selectOption("Windows-1252");
   await button(panel, "读取 CUE 原始资料").click();
   await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
-  await panel.getByRole("status").filter({hasText:/已选 0 个 FLAC 来源。 CUE 声明 1 个 FILE；已绑定候选 0；待绑定 1；无可用精确候选 0；歧义引用 0/}).waitFor();
+  await panel.getByRole("status").filter({hasText:/已选 1 个 FLAC 来源。 CUE 声明 1 个 FILE；已绑定候选 1；待绑定 0；无可用精确候选 0；歧义引用 0/}).waitFor();
   await panel.getByText(/CUE 的 WAVE 声明可指向 FLAC，并不表示支持 WAV/).waitFor();
   const identifiers=panel.locator("summary").filter({hasText:/^固定来源技术标识$/}).locator("..");
   assert.equal(await identifiers.evaluate(el=>el.open),false);
@@ -2092,10 +2092,12 @@ async function run() {
   await cp.unroute("**/api/musicbrainz/search");await cp.unroute("**/api/musicbrainz/lookup");
   await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
   console.log("V040_CUE_MB_CONTEXT_BROWSER_PASS default_available=true explicit_send=true bounded_fields=true read_only=true no_import=true no_binding=true local_unchanged=true");
+  assert.equal(await button(panel, "预览 CUE 采样区间").isEnabled(), true);
+  await button(panel, "移除 FLAC 来源 #" + af.location_id).click();
   assert.equal(await button(panel, "预览 CUE 采样区间").isEnabled(), false);
   await button(panel, "选择全部唯一精确候选（1）").click();
   await panel.getByRole("status").filter({hasText:/已选 1 个 FLAC 来源。 CUE 声明 1 个 FILE；已绑定候选 1；待绑定 0；无可用精确候选 0/}).waitFor();
-  console.log("V040_CUE_EVIDENCE_PRESENTATION_BROWSER_PASS actual_counts=true unknown_distinct=true technical_collapsed=true wave_flac=true explicit_selection=true");
+  console.log("V040_CUE_EVIDENCE_PRESENTATION_BROWSER_PASS actual_counts=true unknown_distinct=true technical_collapsed=true wave_flac=true unique_prefill=true explicit_removal=true");
   await button(panel, "预览 CUE 采样区间").click();
   await panel.getByText("尚未选择发行碟；仅展示实际采样证据，不允许确认业务关系。",{exact:true}).waitFor();
   assert.equal(await button(panel,"确认所选 CUE 分轨").isEnabled(),false);

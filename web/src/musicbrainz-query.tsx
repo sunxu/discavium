@@ -68,6 +68,8 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
   const [detail, setDetail] = useState<SourceResult<Release>>();
   const [retained, setRetained] = useState<RetainedComparison[]>([]);
   const comparisonToken = cueContext?.preview?.token;
+  const latestCUEContext = useRef({cueContext, selectedReleaseID, comparisonToken});
+  latestCUEContext.current = {cueContext, selectedReleaseID, comparisonToken};
   const canImport = !cueContext || (!!comparisonToken && selectedReleaseID === null && !cueContext.disabled);
   const currentRetained = retained.filter(v => v.result.preview_token === comparisonToken);
   useEffect(() => {setRetained([]);}, [comparisonToken]);
@@ -102,6 +104,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
   async function sendImport(payload: ImportRequest) {
     if (controller.current || cueContext?.disabled) return;
     const original = readPendingImport() ?? pending;
+    const contextAtSubmit = latestCUEContext.current;
     if (original && JSON.stringify(original) !== JSON.stringify(payload)) {
       setPending(original); setError("存在未决导入请求，请重试原请求"); return;
     }
@@ -115,6 +118,11 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       setReceipt(value); setPreview(undefined);
       sessionStorage.removeItem(importKey); setPending(null);
       if (!cueContext) openRelease(value.release.id);
+      else {
+        const current = latestCUEContext.current;
+        // 重放或已改变目标/预览时只显示原回执，不覆盖当前草稿。
+        if (!original && !c.signal.aborted && contextAtSubmit.comparisonToken && current.comparisonToken === contextAtSubmit.comparisonToken && current.selectedReleaseID === null && !current.cueContext?.disabled) current.cueContext?.selectImported(value.release);
+      }
     } catch (e) {
       // 明确拒绝只发生在未提交该键时；已提交的同键请求先返回历史凭据。
       if (e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) {

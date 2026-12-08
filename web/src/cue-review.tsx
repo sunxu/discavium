@@ -43,9 +43,9 @@ const bindingsEqual = (a: Binding[] = [], b: Binding[] = []) => a.length === b.l
 const requestEqual = (a: Request, b: Request) => a.archive_id === b.archive_id && (a.target_disc_id ?? 0) === (b.target_disc_id ?? 0) && bindingEqual(a.cue, b.cue) && bindingEqual(a.audio, b.audio) && bindingsEqual(a.additional_audio, b.additional_audio) && a.mode === b.mode && (a.encoding ?? "") === (b.encoding ?? "") && a.show_short_htoa === b.show_short_htoa;
 const dir = (name: string) => name.slice(0, name.lastIndexOf("/") + 1);
 const eligible = (v: FileEntry) => v.observation_state === "observed_unverified" && validID(v.location_id) && validID(v.version_id);
-const sourceState = (s: string) => ({ exact: "精确候选", candidate: "可选择候选", ambiguous: "多个候选，需审核", name_mismatch: "名称不完全相同，不能绑定", missing: "未找到授权来源", unsupported: "格式或声明不支持", unavailable: "登记版本不可用或冲突", unsafe_or_outside_directory: "不安全或超出同目录范围" } as Record<string,string>)[s] ?? s;
+const sourceState = (s: string) => ({ exact: "精确候选", candidate: "可选择候选", ambiguous: "多个候选，需审核", name_mismatch: "名称不完全相同，不能绑定", missing: "未找到授权来源", unsupported: "格式或声明不支持", unavailable: "登记版本不可用或冲突", unsafe_or_outside_directory: "不安全或超出同目录范围" } as Record<string,string>)[s] ?? "未知状态（" + s + "）";
 const issueText = (s: string) => ({ unsafe_file_reference: "不安全的 FILE 引用", unsupported_file_declaration: "不支持的 FILE 声明", unsupported_track_type: "不支持的 TRACK 类型", unsupported_postgap: "不支持 POSTGAP", invalid_index_time_or_number: "INDEX 时间或编号无效", missing_index_01: "缺少 INDEX 01", duplicate_file_reference: "重复 FILE 引用", incomplete_document: "资料结构不完整" } as Record<string,string>)[s] ?? "其他声明异常（" + s + "）";
-const registrationState = (s: string) => ({new:"可新建",missing:"可补齐",existing:"已有曲目",occupied:"已有音频关系，不覆盖",ambiguous:"轨号重复，需人工核查",unknown_existing_number:"既有曲目编号未知，不能推断缺失",unsupported:"当前采样区间不可确认"} as Record<string,string>)[s] ?? s;
+const registrationState = (s: string) => ({new:"可新建",missing:"可补齐",existing:"已有曲目",occupied:"已有音频关系，不覆盖",ambiguous:"轨号重复，需人工核查",unknown_existing_number:"既有曲目编号未知，不能推断缺失",unsupported:"当前采样区间不可确认"} as Record<string,string>)[s] ?? "未知状态（" + s + "）";
 const receiptTarget = (v: Receipt) => v.registration?.target ?? v.preview.target;
 function receiptMatches(value: Receipt, payload: Reviewed) {
   const target = receiptTarget(value);
@@ -186,6 +186,12 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
       const p = await api<Inspection>("/archives/" + archiveID + "/cue-inspect", "POST", request);
       if (p.request.archive_id !== archiveID || !bindingEqual(p.request.cue, cue.binding) || (p.request.encoding ?? "") !== encoding || p.cue_path !== cue.path || !/^[0-9a-f]{64}$/.test(p.cue_sha256)) throw new Error("资料身份不匹配，请重新读取");
       setInspection(p);
+      // 仅在明确读取资料成功后一次性预填；普通渲染与用户移除不会自动选回。
+      const unique = p.files.filter(f => f.state === "exact" && f.candidates.length === 1).map(f => f.candidates[0]).filter(v => v.match === "exact" && v.state === "candidate" && dir(v.path) === dir(cue.path) && !audio.some(a => a.binding.member_id === v.binding.member_id));
+      const combined = [cue.binding, ...audio.map(a => a.binding), ...unique.map(v => v.binding)];
+      if (unique.length > 0 && audio.length + unique.length <= 99 && ["member_id","location_id","version_id"].every(k => new Set(combined.map(v => v[k as keyof Binding])).size === combined.length)) {
+        setAudio([...audio, ...unique.map(v => ({binding:v.binding,path:v.path,storageID:cue.storageID}))]);
+      }
     } catch (e) { setError(String(e)); }
     finally { inFlight.current = false; setBusy(false); }
   }
@@ -336,6 +342,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
         <details><summary className="cursor-pointer text-sm">原始资料技术证据</summary><p className="break-all text-sm">CUE SHA-256：{inspection.cue_sha256}</p><Table headers={["行号","原始指令"]} rows={[...inspection.document.fields,...inspection.document.tracks.flatMap(t => t.fields)].map(v => [v.line,v.raw])}/></details>
       </div>}
       {cue && audio.length > 0 && !compatible && <p role="alert">请选择同一授权目录的不同成员、位置及版本。</p>}
+      <div className="flex flex-wrap gap-2"><Button disabled={busy || !compatible} onClick={() => void load()}>预览 CUE 采样区间</Button><span className="text-sm text-muted-foreground">无需先登记发行；选择目标后重新预览。</span></div>
       {newDraft ? <Button variant="outline" disabled={busy} onClick={invalidate}>退出新建草案，选择已有目标</Button> : <>
       <div className="space-y-2">
         <p className="text-sm font-medium">查询已有发行版（候选不代表确认）</p>
@@ -362,8 +369,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
         <Field label="CUE 间隙策略"><select aria-label="CUE 间隙策略" className="rounded-md border border-border p-2" value={mode} disabled={busy} onChange={e => {setMode(Number(e.target.value));invalidate();}}><option value={0}>追加到前一轨（默认）</option><option value={1}>附加到后一轨</option><option value={2}>排除间隙</option></select></Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={short} disabled={busy} onChange={e => {setShort(e.target.checked);invalidate();}}/>显示短 HTOA 独立 00 轨</label>
       </div>
-      <div className="flex flex-wrap gap-2"><Button disabled={busy || !compatible} onClick={() => void load()}>预览 CUE 采样区间</Button>
-      <Button variant="outline" disabled={busy || !compatible || (!!release && !disc)} onClick={() => void load(true)}>审核 CUE 建档草案</Button></div>
+      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !compatible || (!!release && !disc)} onClick={() => void load(true)}>审核 CUE 建档草案</Button></div>
       {preview && <div className="space-y-2 border-t border-border pt-3">
         <p role="status">实际编码：{preview.decoded_encoding}；{preview.rate} Hz / {preview.bits} bit；{preview.tracks.length} 条轨道证据。</p>
         <p>可确认的采样轨：{preview.tracks.filter(t => t.confirmable).length}；不可确认：{preview.tracks.filter(t => !t.confirmable).length}。已验证采样不等于已登记或已持有。</p>
