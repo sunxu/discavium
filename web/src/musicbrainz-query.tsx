@@ -4,6 +4,7 @@ import type { Release as LocalRelease, Disc as LocalDisc, Track as LocalTrack } 
 import { Button, Card, Input } from "./ui";
 import { Field, Status, Table, useLoad } from "./common";
 import { MusicBrainzFieldReview } from "./musicbrainz-fields";
+import { MusicBrainzRecordingReview } from "./musicbrainz-recordings";
 
 type SourceStatus = { enabled: boolean; busy: boolean; cache_entries: number; cache_bytes: number };
 type Credit = { name: string | null; joinphrase: string | null; artist: { id: string; name: string } };
@@ -50,6 +51,7 @@ export function MusicBrainzImportHistory({ releaseID, onChange }: { releaseID: n
       <p>原始白名单证据（含未采用字段）</p><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(value.preview.source, null, 2)}</pre>
       <Table headers={["对象类型", "外部 ID", "内部 ID", "确认时操作"]} rows={value.identities.map(v => [v.object_type, v.external_id, v.local_id, v.created ? "创建" : "复用"])} />
       <MusicBrainzFieldReview key={releaseID} releaseID={releaseID} mbid={value.preview.source.id} onChange={onChange} />
+      <MusicBrainzRecordingReview key={"recordings:"+releaseID} releaseID={releaseID} mbid={value.preview.source.id} onChange={onChange} />
     </div>}
   </Card>;
 }

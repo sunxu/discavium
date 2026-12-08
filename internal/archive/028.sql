@@ -202,3 +202,11 @@ WHEN OLD.external_request_key IS NOT NULL AND (
 BEGIN
     SELECT RAISE(ABORT,'recording link provenance immutable');
 END;
+
+-- 一个确认请求对每条曲目只产生一次独立录音关系，历史不可复活。
+CREATE UNIQUE INDEX track_recording_external_receipt ON track_recording_link(external_request_key,track_id) WHERE external_request_key IS NOT NULL;
+CREATE TRIGGER external_recording_link_no_reactivate BEFORE UPDATE OF ended_at ON track_recording_link
+WHEN OLD.external_request_key IS NOT NULL AND OLD.ended_at IS NOT NULL AND NEW.ended_at IS NOT OLD.ended_at
+BEGIN
+    SELECT RAISE(ABORT,'ended recording link immutable');
+END;
