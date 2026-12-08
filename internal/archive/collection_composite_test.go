@@ -67,13 +67,20 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	if len(receipt.Mappings) != 1 || len(receipt.Mappings[0].AdditionalLinkIDs) != 1 {
 		t.Fatal(receipt)
 	}
-	assertTrackEvidence := func(want string) {
+	assertTrackEvidence := func(want string, samples, rate int64) {
 		t.Helper()
 		epoch := readProjectionTestEpoch(t, s.db, r.ID)
 		got, e := s.DiscTrackEvidencePage(ctx, d.ID, 0, 1)
 		check(t, e)
 		if len(got) != 1 || got[0].ID != track.ID || got[0].SourceState != want || len(got[0].Credits) != 0 {
 			t.Fatal("曲目来源登记证据错误", got, want)
+		}
+		if samples == 0 {
+			if got[0].DurationState != "unknown" || got[0].Samples != nil || got[0].Rate != nil {
+				t.Fatal("失效来源不得推断时长", got)
+			}
+		} else if got[0].DurationState != "fixed" || got[0].Samples == nil || *got[0].Samples != samples || got[0].Rate == nil || *got[0].Rate != rate {
+			t.Fatal("固定采样时长错误", got, samples, rate)
 		}
 		next, e := s.DiscTrackEvidencePage(ctx, d.ID, track.ID, 1)
 		check(t, e)
@@ -82,7 +89,7 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 		}
 	}
 	// 音频来源登记与持有事实分离。
-	assertTrackEvidence("registered_covered")
+	assertTrackEvidence("registered_covered", p.Tracks[0].Samples, int64(p.Rate))
 	zero := int64(0)
 	_, err = s.SetArchiveCollection(ctx, g.ID, CollectionUpdate{SourceKind: "rip", CollectionState: "held", ExpectedRevision: &zero})
 	check(t, err)
@@ -152,7 +159,7 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 		check(t, os.Chtimes(path, st.ModTime(), st.ModTime()))
 	}
 	assertCoverage(0, 1)
-	assertTrackEvidence("needs_review")
+	assertTrackEvidence("needs_review", 0, 0)
 	assertConflict(!revoke)
 	if epoch == readProjectionTestEpoch(t, s.db, r.ID) {
 		t.Fatal("来源失效未改变代际")
@@ -193,13 +200,15 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	}
 	assertCoverage(0, 1)
 	check(t, s.EndCUECompositeTrack(ctx, receipt.Mappings[0].LinkID))
-	assertTrackEvidence("unassociated")
+	assertTrackEvidence("unassociated", 0, 0)
 	_, err = s.ConfirmTrackAsset(ctx, track.ID, link, otherMembers[0].ID, versionID)
 	check(t, err)
 	_, err = s.SetArchiveCollection(ctx, other.ID, CollectionUpdate{SourceKind: "digital", CollectionState: "held", ExpectedRevision: &zero})
 	check(t, err)
 	assertCoverage(1, 2)
-	assertTrackEvidence("registered_covered")
+	detail, err := s.VersionDetail(ctx, versionID)
+	check(t, err)
+	assertTrackEvidence("registered_covered", int64(detail.Metadata.TotalSamples), int64(detail.Metadata.SampleRate))
 	assertConflict(false)
 	for name, want := range original {
 		got, e := os.ReadFile(filepath.Join(root, name))
@@ -214,6 +223,7 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 		t.Fatal("独立原件改变")
 	}
 	t.Log("V040_COLLECTION_CONFLICT_QUERY_PASS real_conflict=true revoked_distinct=true ended_excluded=true held_independent=true generation_neutral=true")
+	t.Log("V050_TRACK_DURATION_PASS composite_receipt=true ordinary_range=true partial_unknown=true ended_unknown=true")
 	t.Log("V050_TRACK_EVIDENCE_PASS composite=true partial_rejected=true ended_excluded=true alternate=true holding_independent=true paged=true read_only=true")
 	t.Log("V040_COMPOSITE_COLLECTION_PASS complete=true partial_invalid=true alternate_after_explicit_end=true range_guard=true held_preserved=true query_neutral=true source_unchanged=true")
 }

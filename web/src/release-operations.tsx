@@ -269,7 +269,14 @@ function TrackDetail({ discID, releaseID, trackID, done }: { discID: number; rel
     <TrackLinks trackID={trackID} releaseID={releaseID} onChange={done} />
   </div>;
 }
-type TrackEvidence = Track & { credits: ArtistCredit[]; source_state: "registered_covered" | "needs_review" | "unassociated" };
+type TrackEvidence = Track & { credits: ArtistCredit[]; source_state: "registered_covered" | "needs_review" | "unassociated"; duration_state: "fixed" | "unknown" | "ambiguous"; samples: number | null; rate: number | null };
+function trackDuration(v: TrackEvidence) {
+  if (v.duration_state === "ambiguous") return "多个来源，待核查";
+  if (v.duration_state !== "fixed" || !v.samples || !v.rate) return "未知";
+  const ms = Math.round(v.samples * 1000 / v.rate);
+  const text = Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2,"0") + "." + String(ms % 1000).padStart(3,"0");
+  return <span title={v.samples + " samples / " + v.rate + " Hz"}>{text}</span>;
+}
 const trackSourceLabels: Record<string, string> = { registered_covered: "有完整逻辑来源登记", needs_review: "来源登记待核查", unassociated: "无活动音频关联" };
 
 function DiscDetail({ discID, releaseID, done }: { discID: number; releaseID: number; done: () => void }) {
@@ -282,8 +289,8 @@ function DiscDetail({ discID, releaseID, done }: { discID: number; releaseID: nu
     <Card title={"碟片 #" + discID}><Status error={result.error} loading={!result.data} />{result.data && <DiscEditor releaseID={releaseID} disc={result.data} done={() => { result.reload(); done(); }} />}</Card>
     {result.data && <MetadataPanel kind="disc" id={discID} releaseID={releaseID} onChange={() => { result.reload(); done(); }} />}
     <Card title="曲目">
-      <p className="text-sm text-muted-foreground">曲目署名为已登记值；完整逻辑来源登记不是当前健康或可播放性。实际固定范围在曲目详情核查。</p>
-      <Paged<TrackEvidence> key={revision} path={"/discs/" + discID + "/track-evidence"} id={v => v.id} headers={["ID", "轨号", "原始编号", "标题", "已登记署名", "固定来源登记"]} cells={v => [v.id, v.number ?? "未知", v.raw_number ?? "—", <Button variant="outline" onClick={() => { setTrack(v.id); setCreating(false); }}>{v.title ?? "未知"}</Button>, v.credits.length ? v.credits.map(c => c.credited_name + c.join_phrase).join("") : "未知", trackSourceLabels[v.source_state] ?? "未知"]} />
+      <p className="text-sm text-muted-foreground">曲目署名为已登记值；完整逻辑来源登记不是当前健康或可播放性。时长取唯一完整登记逻辑来源的固定采样证据，含 CUE 声明静音；不代表独立解码或外部声明时长。实际固定范围在曲目详情核查。</p>
+      <Paged<TrackEvidence> key={revision} path={"/discs/" + discID + "/track-evidence"} id={v => v.id} headers={["ID", "轨号", "原始编号", "标题", "已登记署名", "固定采样时长", "固定来源登记"]} cells={v => [v.id, v.number ?? "未知", v.raw_number ?? "—", <Button variant="outline" onClick={() => { setTrack(v.id); setCreating(false); }}>{v.title ?? "未知"}</Button>, v.credits.length ? v.credits.map(c => c.credited_name + c.join_phrase).join("") : "未知", trackDuration(v), trackSourceLabels[v.source_state] ?? "未知"]} />
       <Button className="mt-3" variant="outline" onClick={() => { setCreating(v => !v); setTrack(null); }}>{creating ? "取消" : "创建曲目"}</Button>
       {creating && <div className="mt-3"><TrackEditor discID={discID} done={() => { refresh(); setCreating(false); }} /></div>}
     </Card>
