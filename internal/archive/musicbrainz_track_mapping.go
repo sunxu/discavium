@@ -71,6 +71,7 @@ type MusicBrainzTrackCandidate struct {
 func readMusicBrainzTrackCandidates(ctx context.Context, tx *sql.Tx, p MusicBrainzBindingPreview) ([]MusicBrainzTrackCandidate, error) {
 	type position struct{ disc, track int64 }
 	remote := map[position]musicbrainz.Track{}
+	remoteIDs := map[string]int{}
 	for _, d := range p.Source.Media {
 		if d.Position == nil {
 			continue
@@ -78,6 +79,7 @@ func readMusicBrainzTrackCandidates(ctx context.Context, tx *sql.Tx, p MusicBrai
 		for _, t := range d.Tracks {
 			if t.Position != nil {
 				remote[position{int64(*d.Position), int64(*t.Position)}] = t
+				remoteIDs[t.ID]++
 			}
 		}
 	}
@@ -103,7 +105,7 @@ func readMusicBrainzTrackCandidates(ctx context.Context, tx *sql.Tx, p MusicBrai
 			}
 			pos := position{*d.Disc.Number, *t.Number}
 			r, ok := remote[pos]
-			if !ok || pos.disc <= 0 || pos.track <= 0 || positions[pos] != 1 || !externalid.ValidMusicBrainzID(r.ID) {
+			if !ok || pos.disc <= 0 || pos.track <= 0 || positions[pos] != 1 || remoteIDs[r.ID] != 1 || !externalid.ValidMusicBrainzID(r.ID) {
 				continue
 			}
 			var exists bool

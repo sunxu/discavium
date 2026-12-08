@@ -125,6 +125,10 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	source.second = source.detail
 	source.second.Value.ID = "44444444-4444-4444-8444-444444444444"
 	source.second.Value.Title = "Existing Edition External"
+	// 不同发行的 Track 身份必须独立；Recording 仍可相同。
+	source.second.Value.Media = append([]musicbrainz.Medium(nil), source.detail.Value.Media...)
+	source.second.Value.Media[0].Tracks = append([]musicbrainz.Track(nil), source.detail.Value.Media[0].Tracks...)
+	source.second.Value.Media[0].Tracks[0].ID = "66666666-6666-4666-8666-666666666666"
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
 	registerReleaseRoutes(mux, s)
@@ -159,4 +163,9 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(bindings, releases[1], err)
 	}
 	t.Log("N03_BINDING_BROWSER_STORE_PASS existing_release=true history_ended=true metadata_kept=true")
+	mappings, err := s.MusicBrainzTrackMappingHistory(ctx, releases[1].ID, 0, 10)
+	if err != nil || len(mappings) != 1 || mappings[0].EndedAt == nil || mappings[0].MBID != "66666666-6666-4666-8666-666666666666" {
+		t.Fatal("浏览器曲目对应历史不一致", mappings, err)
+	}
+	t.Log("V050_MB_TRACK_MAPPING_BROWSER_STORE_PASS historical=true ended=true exact_track=true")
 }
