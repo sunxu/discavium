@@ -4,6 +4,13 @@
 
 ## 1. 当前阶段
 
+**2026-12-08 — v0.6.0 S1 验收通过，S2/S3 建设中；Linux CI 安装优化已收口。**
+
+- DATA-01 [#384](https://github.com/sunxu/discavium/pull/384)：[L3-Full 48084086483](https://github.com/sunxu/discavium/actions/runs/48084086483) 与 [main 48088247959](https://github.com/sunxu/discavium/actions/runs/48088247959) 均成功；新 application_id=`0x44535636`，Schema37 不变，旧世代同 Schema 拒绝及非空无当前库目录拒绝。旧备份不兼容，不修改旧库或原件。
+- UI-01 [#385](https://github.com/sunxu/discavium/pull/385)：[L3-Web 48088350215](https://github.com/sunxu/discavium/actions/runs/48088350215) 成功，[main 48093034327 attempt 2](https://github.com/sunxu/discavium/actions/runs/48093034327) 成功，固定主线 `b5db0874b556b88460b53f08ab7fe083bf05288b`。六入口、独立普通分轨/CUE 工作区、空库显式操作、只读发行详情及编辑错误/取消回归；不把未受测的后续候选写为 PASS。
+- 独立 CI 优化 [#386](https://github.com/sunxu/discavium/pull/386)：[L3-Full 48095325486](https://github.com/sunxu/discavium/actions/runs/48095325486) 129s、[冷 L4 48096285410](https://github.com/sunxu/discavium/actions/runs/48096285410) 185s，均 11/11；三平台候选各一份。FLAC 优先直接安装、失败时刷新索引重试，FUSE3 已安装则跳过；保留 Chromium 系统依赖准备，12 项隔离安装契约测试通过。[main 48097037654 attempt 2](https://github.com/sunxu/discavium/actions/runs/48097037654) 11/11，固定主线 `7063638fbc0ff5f236c32d9fe6f211cc635d6a59`。CI 安装优化冷 L4 不是 v0.6.0 最终候选验收。单 Job 重跑请求成功不等于已证实仅占用一个 Runner。
+- FLOW-01 [#387](https://github.com/sunxu/discavium/pull/387) 与 S3 COLLECTION-01/VIRTUAL-UI-01 按真实依赖施工；最终 S2/S3 通过、全部 OBS 证据及 S4 冷 L4 另行记录。历史容量资产未重建，v0.6.0 公开发布、正式部署和下一版本未授权。
+
 **2026-12-08 — v0.6.0 S0 UI Design Freeze PASS，S1 获实施授权。**
 
 - 固定只读核查基线 `65f9416867d6189db9ea76ee8ba3ba5d415085c0`，发布基线完整 L4 48022492771 成功；最新 main 48033535698 为文档级成功；#351 仍为独立 CI 实验草稿，不触碰。

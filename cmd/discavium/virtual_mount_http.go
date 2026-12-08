@@ -105,8 +105,12 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 		}, func(err error) { virtualMountError(w, err) })
 	})
 	mux.HandleFunc("GET "+mountAPI+"/published/{id}/issues", func(w http.ResponseWriter, r *http.Request) {
-		servePageWithError(w, r, func(_ context.Context, after int64, limit int) ([]archive.VirtualIssue, error) {
-			return mount.IssuesPage(r.PathValue("id"), after, limit)
+		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.VirtualIssueDisplay, error) {
+			issues, err := mount.IssuesPage(r.PathValue("id"), after, limit)
+			if err != nil {
+				return nil, err
+			}
+			return s.DescribeVirtualIssues(ctx, issues)
 		}, func(err error) { virtualMountError(w, err) })
 	})
 	mux.HandleFunc("GET "+mountAPI+"/previews/{id}/files", func(w http.ResponseWriter, r *http.Request) {
@@ -125,8 +129,8 @@ func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *vir
 			http.Error(w, "预览已失效，请重新预览", http.StatusNotFound)
 			return
 		}
-		servePage(w, r, func(_ context.Context, after int64, limit int) ([]archive.VirtualIssue, error) {
-			return v.IssuesPage(after, limit), nil
+		servePage(w, r, func(ctx context.Context, after int64, limit int) ([]archive.VirtualIssueDisplay, error) {
+			return s.DescribeVirtualIssues(ctx, v.IssuesPage(after, limit))
 		})
 	})
 	mux.HandleFunc("GET "+mountAPI+"/selection", func(w http.ResponseWriter, r *http.Request) {

@@ -5,16 +5,16 @@ import { Button, Card, Input } from "./ui";
 import { Field, Paged, Status, useLoad } from "./common";
 
 type VirtualFile = { path: string; track_id: number; size: number; cursor_id?: number; htoa_confirmation_id?: number };
-type Issue = { track_id: number; reason: string };
+type Issue = { track_id: number; reason: string; current?: { release_title: string; disc_number: number | null; disc_raw_number: string | null; track_number: number | null; track_raw_number: string | null; track_title: string | null } };
 type MountStatus = { state: string; path: string; release_count: number; release_limit: number; published_snapshot: string; pending: boolean; check_needed: boolean; closing: boolean; active: number; last_error?: string; file_count: number; issue_count: number };
 type Preview = { snapshot_id: string; stats: { ready: number; unavailable: number; reused: number; recomputed: number } };
 type Preparation = { releases: number; tracks: number; current_releases: number; current_tracks: number; prepared_this_step: number };
 const endpoint = "/virtual-mount";
 const states: Record<string, string> = { idle: "未挂载", mounted: "已挂载", unmounted: "待重试（路径已保留）", uncertain: "挂载状态未确认" };
-const reasons: Record<string, string> = { missing_asset_link: "缺少有效音频关联：在发行版确认档案归属和固定音频来源", source_location_unavailable: "固定版本无当前可用登记位置：检查存储状态并重新扫描", unsupported_source_range: "固定来源格式或采样范围暂不支持", source_site_unavailable: "现场文件无法安全打开：检查磁盘、文件身份及权限", source_unavailable: "来源不可用", source_ambiguous: "存在多个来源", source_conflict: "来源冲突", unsupported_flac_layout: "不支持的 FLAC 结构" };
+const reasons: Record<string, string> = { missing_asset_link: "缺少有效音频关联：在发行版确认档案归属和固定音频来源", source_location_unavailable: "固定版本无当前可用登记位置：检查存储状态并重新扫描", unsupported_source_range: "固定来源格式或采样范围暂不支持：核查来源格式及 CUE 区间，不自动更换音源", source_site_unavailable: "现场文件无法安全打开：检查磁盘、文件身份及权限", source_unavailable: "来源不可用：核查固定版本及登记位置，不据此判断文件丢失", source_ambiguous: "存在多个来源：审核固定音频关系，不自动选择", source_conflict: "来源冲突：核查登记版本、关联与校验证据", unsupported_flac_layout: "不支持的 FLAC 结构：查看原始格式及技术证据，保持原件不变" };
 
 function Contents({ base }: { base: string }) {
-  return <><h3 className="mt-3 font-medium">可用虚拟文件</h3><Paged<VirtualFile> path={base + "/files"} id={v => v.cursor_id ?? v.track_id} headers={["曲目 ID / 派生来源", "虚拟路径", "字节数"]} cells={v => [v.htoa_confirmation_id ? `HTOA（确认 ${v.htoa_confirmation_id}）` : v.track_id, v.path, v.size]} /><h3 className="mt-3 font-medium">未输出曲目</h3><Paged<Issue> path={base + "/issues"} id={v => v.track_id} headers={["曲目 ID", "原因"]} cells={v => [v.track_id, reasons[v.reason] ?? v.reason]} /></>;
+  return <><h3 className="mt-3 font-medium">可用虚拟文件</h3><Paged<VirtualFile> path={base + "/files"} id={v => v.cursor_id ?? v.track_id} headers={["曲目 ID / 派生来源", "虚拟路径", "字节数"]} cells={v => [v.htoa_confirmation_id ? `HTOA（确认 ${v.htoa_confirmation_id}）` : v.track_id, v.path, v.size]} /><h3 className="mt-3 font-medium">未输出曲目</h3><p className="text-sm text-muted-foreground">原因来自对应快照；发行、碟片、曲目名称为当前登记资料，可能与冻结时不同。无法查到的资料显示未知。</p><Paged<Issue> path={base + "/issues"} id={v => v.track_id} headers={["发行版", "碟片", "轨号", "曲目", "原因"]} cells={v => [v.current?.release_title ?? "未知", v.current?.disc_raw_number ?? v.current?.disc_number ?? "未知", v.current?.track_raw_number ?? v.current?.track_number ?? "未知", v.current?.track_title ?? "未知", <div>{reasons[v.reason] ?? "未知原因；请核查固定来源证据"}<details className="text-sm text-muted-foreground"><summary>技术证据</summary>曲目 ID：{v.track_id}；原因：{v.reason}</details></div>]} /></>;
 }
 
 export function VirtualMountPage() {

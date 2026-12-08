@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -113,6 +114,7 @@ func TestVirtualMountHTTP(t *testing.T) {
 	request("GET", page+"/issues?limit=501", "", "", 400)
 	request("GET", page+"/issues?after=-1", "", "", 400)
 	request("GET", mountAPI+"/published/unknown/files", "", "", 409)
+	request("GET", mountAPI+"/published/unknown/issues", "", "", 409)
 	old := previews.get(body.SnapshotID)
 	// 两个只读封面预览路由不得使已准备的虚拟快照失效。
 	request("POST", "/api/releases/1/cover/preview", "null", "1", 400)
@@ -194,4 +196,89 @@ func TestMountOperationBudgetAndContention(t *testing.T) {
 	if w.Code != http.StatusNoContent || calls != 1 {
 		t.Fatal("操作槽未归还", w.Code, calls)
 	}
+}
+
+func TestVirtualIssueDisplayHTTP(t *testing.T) {
+	ctx := t.Context()
+	s, err := archive.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	r, err := s.CreateRelease(ctx, archive.Release{Title: "问题项发行版"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := int64(1)
+	discRaw := "CD 01"
+	d, err := s.CreateDisc(ctx, archive.Disc{ReleaseID: r.ID, Number: &n, RawNumber: &discRaw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	title := "未输出曲目 A"
+	a, err := s.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: d.ID, Number: &n, Title: &title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := "A2"
+	b, err := s.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: d.ID, RawNumber: &raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := virtualmount.NewManager(s)
+	previews := new(virtualPreviewCache)
+	defer previews.clear()
+	mux := http.NewServeMux()
+	registerVirtualMountRoutes(mux, s, manager, previews)
+	body := `{"release_ids":[` + strconv.FormatInt(r.ID, 10) + `]}`
+	req := httptest.NewRequest("POST", mountAPI+"/preview", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	var result struct {
+		SnapshotID string `json:"snapshot_id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); w.Code != 200 || err != nil || result.SnapshotID == "" {
+		t.Fatal("预览失败", w.Code, w.Body.String(), err)
+	}
+	read := func(after string) []archive.VirtualIssueDisplay {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", mountAPI+"/previews/"+result.SnapshotID+"/issues?limit=1&after="+after, nil))
+		var rows []archive.VirtualIssueDisplay
+		if err := json.Unmarshal(w.Body.Bytes(), &rows); w.Code != 200 || err != nil {
+			t.Fatal("问题页读取失败", w.Code, w.Body.String(), err)
+		}
+		return rows
+	}
+	first := read("0")
+	if len(first) != 1 || first[0].TrackID != a.ID || first[0].Reason != "missing_asset_link" || first[0].Current == nil {
+		t.Fatal("首条问题项身份或原因不符", first)
+	}
+	v := first[0].Current
+	if v.ReleaseTitle != r.Title || v.DiscNumber == nil || *v.DiscNumber != n || v.DiscRaw == nil || *v.DiscRaw != discRaw || v.TrackNumber == nil || *v.TrackNumber != n || v.TrackTitle == nil || *v.TrackTitle != title {
+		t.Fatal("当前登记资料不符", v)
+	}
+	second := read(strconv.FormatInt(a.ID, 10))
+	if len(second) != 1 || second[0].TrackID != b.ID || second[0].Current == nil || second[0].Current.TrackNumber != nil || second[0].Current.TrackRaw == nil || *second[0].Current.TrackRaw != raw || second[0].Current.TrackTitle != nil || len(read(strconv.FormatInt(b.ID, 10))) != 0 {
+		t.Fatal("分页或未知资料不符", second)
+	}
+	missing, err := s.DescribeVirtualIssues(ctx, []archive.VirtualIssue{{TrackID: 99999, Reason: "missing_asset_link"}})
+	if err != nil || len(missing) != 1 || missing[0].Current != nil || missing[0].Reason != "missing_asset_link" {
+		t.Fatal("缺失登记不得伪造身份", missing, err)
+	}
+	tooMany := make([]archive.VirtualIssue, 501)
+	if _, err := s.DescribeVirtualIssues(ctx, tooMany); err == nil {
+		t.Fatal("问题项身份查询未限制分页规模")
+	}
+	changed := "当前已修改的标题"
+	a.Title = &changed
+	if err := s.UpdateReleaseTrack(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	current := read("0")
+	if len(current) != 1 || current[0].Current == nil || current[0].Current.TrackTitle == nil || *current[0].Current.TrackTitle != changed || current[0].Reason != first[0].Reason || manager.Status().State != "idle" {
+		t.Fatal("当前登记与冻结问题事实混淆", current)
+	}
+	t.Log("V060_VIRTUAL_ISSUE_DISPLAY_PASS paged=true current_identity=true unknown=true raw_position=true bounded=true snapshot_reason_unchanged=true idle=true")
 }
