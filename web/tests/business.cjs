@@ -556,7 +556,11 @@ async function run() {
     await button(pending,"核查发行版 #"+firstID).click();
     assert.deepEqual((await (await missingAudioNavigation).json()).map(v=>v.id),[firstID]);
     assert.equal(await card(page,"发行版").getByLabel("含无活动音频关联曲目").isChecked(),true);
-    await button(page,"概览").click();
+    const returnQuery=page.waitForResponse(r=>r.url().includes("/api/releases/query?")&&new URL(r.url()).searchParams.get("unassociated_track")==="true");
+    await button(page,"返回待核查业务证据").click();
+    assert.deepEqual((await (await returnQuery).json()).map(v=>v.id),[firstID]);
+    assert.equal(await button(pending,"含无活动音频关联曲目的发行版").getAttribute("aria-pressed"),"true");
+    await button(pending,"核查发行版 #"+firstID).waitFor();
     await button(pending,"无活动档案归属的发行版").click();
     await button(pending,"核查发行版 #"+firstID).waitFor();
     assert.equal(await pending.locator("tbody tr").count(),1);

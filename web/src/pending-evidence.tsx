@@ -11,12 +11,13 @@ const categories = [
   { key: "unassociated_track", title: "含无活动音频关联曲目的发行版", description: "至少有一首已登记曲目没有活动音频关联。不包括仅离线的已关联音源，也不判断官方曲目缺失或完整原抓。打开发行版的碟片与曲目，核查固定来源登记。", path: "/releases/query?unassociated_track=true" },
   { key: "conflict", title: "含已知音频内容冲突的发行版", description: "活动音频关系上已有内容版本冲突证据；未知、未校验、离线及已解除关系不计入。请核查固定来源与校验历史。", path: "/releases/query?source_conflict=true" },
 ] as const;
-type Category = typeof categories[number]["key"];
+export type PendingCategory = typeof categories[number]["key"];
+type Category = PendingCategory;
 export type PendingReleaseFilter = Exclude<Category, "ungrouped">;
 
 // 按需复用既有有界查询，不构造第二份业务状态，不逐对象读取全库。
-export function PendingEvidence({ openRelease, openUngrouped, openVerification }: { openRelease: (id: number, filter: PendingReleaseFilter) => void; openUngrouped: () => void; openVerification: (filter: FileReviewFilter) => void }) {
-  const [category, setCategory] = useState<Category>();
+export function PendingEvidence({ initialCategory, openRelease, openUngrouped, openVerification }: { initialCategory?: PendingCategory; openRelease: (id: number, filter: PendingReleaseFilter) => void; openUngrouped: () => void; openVerification: (filter: FileReviewFilter) => void }) {
+  const [category, setCategory] = useState<Category | undefined>(initialCategory);
   const current = categories.find(v => v.key === category);
   return <Card title="待核查业务证据">
     <p className="text-sm text-muted-foreground">按已登记业务事实查询可继续审核的对象，与本会话冻结请求独立。各类可能重叠，结果不是完整问题总数；没有结果也不代表全库通过验证。点击类别才读取对应分页，不执行现场检查或自动确认。</p>
