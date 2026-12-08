@@ -47,6 +47,12 @@ func TestReviewedMusicBrainzImport(t *testing.T) {
 	if r.Release.ID == manualRelease.ID || len(r.Discs) != 1 || len(r.Discs[0].Tracks) != 1 || *r.Discs[0].Tracks[0].RawNumber != "A1" || r.Namespace != "musicbrainz" || r.License != "CC0-1.0" {
 		t.Fatal(r)
 	}
+	evidence, err := s.DiscTrackEvidencePage(ctx, r.Discs[0].Disc.ID, 0, 1)
+	check(t, err)
+	if len(evidence) != 1 || evidence[0].MusicBrainzDuration == nil || evidence[0].MusicBrainzDuration.Milliseconds != nil || evidence[0].Samples != nil {
+		t.Fatal("缺少 Track.Length 不得使用 Recording.Length 或推断本地时长", evidence)
+	}
+	t.Log("V050_EXTERNAL_TRACK_DURATION_IMPORT_PASS recording_not_track=true unknown_preserved=true")
 	credits, err := s.ReleaseCredits(ctx, r.Release.ID)
 	check(t, err)
 	if len(credits) != 1 || credits[0].ArtistID == manual.ID {

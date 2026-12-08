@@ -110,6 +110,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	}
 	defer s.Close()
 	one := 1
+	length, recordingLength := int64(1234), int64(4321)
 	trackTitle := "Fixture Track"
 	artistName, join := "Fixture Artist", ""
 	source := &browserMusicBrainzSource{detail: musicbrainz.SourceResult[musicbrainz.Release]{
@@ -118,7 +119,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 			ID: "11111111-1111-4111-8111-111111111111", Title: "Browser External Fixture",
 			ArtistCredit: []musicbrainz.Credit{{Artist: musicbrainz.Artist{ID: "55555555-5555-4555-8555-555555555555", Name: artistName}, Name: &artistName, JoinPhrase: &join}},
 			Media: []musicbrainz.Medium{{Position: &one, TrackCount: &one, Tracks: []musicbrainz.Track{
-				{ID: "22222222-2222-4222-8222-222222222222", Position: &one, Title: &trackTitle, ArtistCredit: []musicbrainz.Credit{{Artist: musicbrainz.Artist{ID: "55555555-5555-4555-8555-555555555555", Name: artistName}, Name: &artistName, JoinPhrase: &join}}, Recording: &musicbrainz.Recording{ID: "33333333-3333-4333-8333-333333333333", Title: trackTitle}},
+				{ID: "22222222-2222-4222-8222-222222222222", Position: &one, Title: &trackTitle, Length: &length, ArtistCredit: []musicbrainz.Credit{{Artist: musicbrainz.Artist{ID: "55555555-5555-4555-8555-555555555555", Name: artistName}, Name: &artistName, JoinPhrase: &join}}, Recording: &musicbrainz.Recording{ID: "33333333-3333-4333-8333-333333333333", Title: trackTitle, Length: &recordingLength}},
 			}}},
 		},
 	}}

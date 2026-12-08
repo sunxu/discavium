@@ -36,7 +36,7 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 		FetchedAt: "2026-01-01T00:00:00Z",
 		Value: musicbrainz.Release{ID: "11111111-1111-4111-8111-111111111111", Title: "External edition",
 			Media: []musicbrainz.Medium{{Position: mbTestPtr(1), TrackCount: mbTestPtr(2), Tracks: []musicbrainz.Track{
-				{ID: firstMBID, Position: mbTestPtr(1), Title: mbTestPtr("External first"), ArtistCredit: []musicbrainz.Credit{artist}, Recording: &musicbrainz.Recording{ID: "44444444-4444-4444-8444-444444444444", Title: "First"}},
+				{ID: firstMBID, Position: mbTestPtr(1), Title: mbTestPtr("External first"), Length: mbTestPtr(int64(1234)), ArtistCredit: []musicbrainz.Credit{artist}, Recording: &musicbrainz.Recording{ID: "44444444-4444-4444-8444-444444444444", Title: "First"}},
 				{ID: secondMBID, Position: mbTestPtr(2), Title: mbTestPtr("External second"), Recording: &musicbrainz.Recording{ID: "55555555-5555-4555-8555-555555555555", Title: "Second"}},
 			}}},
 		},
@@ -94,6 +94,11 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 	check(t, err)
 	if len(receipt.Pairs) != 1 || count("map", true) != 1 {
 		t.Fatal("明确对应写入错误", receipt)
+	}
+	evidence, err := s.DiscTrackEvidencePage(ctx, disc.ID, 0, 2)
+	check(t, err)
+	if len(evidence) != 2 || evidence[0].ID != first.ID || evidence[0].MusicBrainzDuration == nil || evidence[0].MusicBrainzDuration.Milliseconds == nil || *evidence[0].MusicBrainzDuration.Milliseconds != 1234 || evidence[0].MusicBrainzDuration.FetchedAt != source.FetchedAt || evidence[0].Samples != nil || evidence[1].MusicBrainzDuration != nil {
+		t.Fatal("外部声明与本地采样混淆或未映射曲目误采用", evidence)
 	}
 	got, err := s.ReleaseTrack(ctx, first.ID)
 	check(t, err)
@@ -196,6 +201,12 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 		t.Fatal("重复活动对应通过", err)
 	}
 	check(t, s.EndMusicBrainzBinding(ctx, local.ID, binding.ID))
+	evidence, err = s.DiscTrackEvidencePage(ctx, disc.ID, 0, 2)
+	check(t, err)
+	if len(evidence) != 2 || evidence[0].MusicBrainzDuration != nil || evidence[1].MusicBrainzDuration != nil {
+		t.Fatal("解除对应后仍显示活动外部声明", evidence)
+	}
+	t.Log("V050_EXTERNAL_TRACK_DURATION_MAP_PASS active_exact_track=true unselected_unknown=true ended_excluded=true local_independent=true")
 	if _, err = s.PreviewMusicBrainzFields(ctx, local.ID, source); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("已解除绑定仍可新审核", err)
 	}
