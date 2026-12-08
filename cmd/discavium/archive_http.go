@@ -12,6 +12,15 @@ import (
 )
 
 func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
+	mux.HandleFunc("GET /api/archives/{id}/member-evidence", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		servePage(w, r, func(ctx context.Context, after int64, limit int) ([]archive.MemberEvidence, error) {
+			return s.MemberEvidencePage(ctx, id, after, limit)
+		})
+	})
 	mux.HandleFunc("GET /api/archives/ungrouped-files", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		var storageID int64

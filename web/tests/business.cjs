@@ -357,7 +357,9 @@ async function run() {
   // 同一档案保存收藏后保持选择；未选成员时不展示全库版本。
   assert.equal(await button(sourceCard, "选择版本").count(), 0);
   const firstMember = members.find(v => v.original_file_id === files[0].original_file_id);
-  const memberRow = memberCard.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(String(firstMember.id), { exact: true }) });
+  const memberRow = memberCard.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(files[0].relative_path, { exact: true }) });
+  assert.equal(await memberRow.locator("details").evaluate(el => el.open), false);
+  await memberRow.getByRole("cell", {name: String(files[0].size), exact: true}).waitFor();
   await button(memberRow, "选择成员").click();
   await button(sourceCard, "选择版本").waitFor();
   assert.equal(await button(sourceCard, "选择版本").count(), 1);
@@ -559,7 +561,7 @@ async function run() {
   const localSourceCard = card(page, "选择登记文件版本");
   for (const file of files) {
     const member = members.find(v => v.original_file_id === file.original_file_id);
-    const memberRow = localMemberCard.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(String(member.id), { exact: true }) });
+    const memberRow = localMemberCard.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(file.relative_path, { exact: true }) });
     await button(memberRow, "选择成员").click();
     await button(localSourceCard.getByRole("row").filter({ hasText: file.relative_path }), "选择版本").click();
   }
@@ -1457,7 +1459,7 @@ async function run() {
   const reviewedFile = atomicCandidates.find(v => v.format === "flac");
   const reviewedMember = atomicMembers.find(v => v.original_file_id === reviewedFile.original_file_id);
   assert.ok(reviewedMember);
-  const reviewedMemberRow = reviewedMemberPanel.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(String(reviewedMember.id), { exact: true }) });
+  const reviewedMemberRow = reviewedMemberPanel.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(reviewedFile.relative_path, { exact: true }) });
   await button(reviewedMemberRow, "选择成员").click();
   const reviewedFileRow = reviewedSourcePanel.getByRole("row").filter({ hasText: reviewedFile.relative_path }).filter({ has: page.locator("td:first-child").getByText(String(reviewedFile.location_id), { exact: true }) });
   await button(reviewedFileRow, "选择版本").click();
@@ -2060,7 +2062,7 @@ async function run() {
   await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
   console.log("V040_CUE_MB_CONTEXT_BROWSER_PASS explicit_opt_in=true explicit_send=true bounded_fields=true read_only=true no_import=true no_binding=true local_unchanged=true");
   assert.equal(await button(panel, "预览 CUE 采样区间").isEnabled(), false);
-  await button(panel, "选择候选来源 #" + af.location_id).click();
+  await button(panel, "选择全部唯一精确候选（1）").click();
   await panel.getByRole("status").filter({hasText:/已选 1 个 FLAC 来源。 CUE 声明 1 个 FILE；已绑定候选 1；待绑定 0；无可用精确候选 0/}).waitFor();
   console.log("V040_CUE_EVIDENCE_PRESENTATION_BROWSER_PASS actual_counts=true unknown_distinct=true technical_collapsed=true wave_flac=true explicit_selection=true");
   await button(panel, "预览 CUE 采样区间").click();
@@ -2068,6 +2070,9 @@ async function run() {
   assert.equal(await button(panel,"确认所选 CUE 分轨").isEnabled(),false);
   for (const [duration, evidence] of [["0:00.040","1764 / 0.040 秒"],["0:00.060","2646 / 0.060 秒"]]) {
     const row = panel.getByRole("row").filter({has:cp.getByText(duration,{exact:true})});
+    const details = row.locator("details").filter({has: cp.getByText("采样技术明细",{exact:true})});
+    assert.equal(await details.evaluate(el=>el.open),false);
+    await details.locator("summary").click();
     await row.getByText(evidence,{exact:true}).waitFor();
   }
   console.log("V050_CUE_DURATION_DISPLAY_PASS readable=true samples_preserved=true no_mapping_write=true");
@@ -2200,6 +2205,15 @@ async function run() {
   assert.equal(await panel.getByLabel("CUE 新发行标题").inputValue(),"é");
   assert.equal(await panel.getByLabel("CUE 新增轨 1",{exact:true}).isChecked(),false);
   assert.equal(await button(panel,"确认 CUE 建档及关联").isEnabled(),false);
+  assert.equal(await button(panel,"确认所选 CUE 分轨").count(),0);
+  assert.equal(await panel.getByLabel("CUE 发行标题条件").count(),0);
+  await button(panel,"全选可新增曲目").click();
+  assert.equal(await panel.getByLabel("CUE 新增轨 1",{exact:true}).isChecked(),true);
+  assert.equal(await panel.getByLabel("CUE 新增轨 2",{exact:true}).isChecked(),true);
+  await button(panel,"取消全选新增曲目").click();
+  assert.equal(await panel.getByLabel("CUE 新增轨 1",{exact:true}).isChecked(),false);
+  assert.equal(await panel.getByLabel("CUE 新增轨 2",{exact:true}).isChecked(),false);
+  assert.equal(await panel.getByRole("table").filter({has:cp.getByRole("columnheader",{name:"审核后标题",exact:true})}).locator("tbody tr").count(),2);
   assert.equal(await panel.getByLabel("采用 CUE 发行标题",{exact:true}).isChecked(),false);
   assert.equal(await panel.getByLabel("采用 CUE 发行日期",{exact:true}).isChecked(),false);
   await panel.getByLabel("采用 CUE 发行标题",{exact:true}).check();
@@ -2459,15 +2473,21 @@ async function run() {
     await button(mp,"选择 CUE 目标发行版 #" + mr.id).click();
     await button(mp,"选择 CUE 目标碟 #" + md.id).click();
     await button(mp,"预览 CUE 采样区间").click();
+    await mp.getByText("采样技术明细",{exact:true}).first().waitFor();
+    for (const summary of await mp.getByText("采样技术明细",{exact:true}).all()) await summary.click();
     await mp.getByRole("status").filter({hasText:/实际编码：UTF-8/}).waitFor();
     await mp.getByText("A.flac [0, 4410)；B.flac [0, 588)",{exact:true}).waitFor();
     assert.equal(await mp.getByLabel("CUE 轨 1 目标曲目").inputValue(),"");
     await mp.getByLabel("CUE 间隙策略",{exact:true}).selectOption("1");
     await button(mp,"预览 CUE 采样区间").click();
+    await mp.getByText("采样技术明细",{exact:true}).first().waitFor();
+    for (const summary of await mp.getByText("采样技术明细",{exact:true}).all()) await summary.click();
     await mp.getByText("A.flac [0, 4410)",{exact:true}).waitFor();
     await mp.getByText("B.flac [0, 4410)",{exact:true}).waitFor();
     await mp.getByLabel("CUE 间隙策略",{exact:true}).selectOption("0");
     await button(mp,"预览 CUE 采样区间").click();
+    await mp.getByText("采样技术明细",{exact:true}).first().waitFor();
+    for (const summary of await mp.getByText("采样技术明细",{exact:true}).all()) await summary.click();
     await mp.getByText("A.flac [0, 4410)；B.flac [0, 588)",{exact:true}).waitFor();
     await mp.getByLabel("CUE 轨 1 目标曲目").selectOption(String(mt[0].id));
     await mp.getByLabel("CUE 轨 2 目标曲目").selectOption(String(mt[1].id));
@@ -2568,6 +2588,8 @@ async function run() {
     await button(sp,"选择 CUE 目标碟 #" + disc.id).click();
     await sp.getByLabel("CUE 间隙策略",{exact:true}).selectOption("1");
     await button(sp,"预览 CUE 采样区间").click();
+    await sp.getByText("采样技术明细",{exact:true}).first().waitFor();
+    for (const summary of await sp.getByText("采样技术明细",{exact:true}).all()) await summary.click();
     await sp.getByText("声明静音 [0, 588)；whole.flac [0, 1764)",{exact:true}).waitFor();
     assert.equal(await sp.getByLabel("CUE 轨 1 目标曲目").inputValue(),"");
     assert.equal(await button(sp,"确认所选 CUE 分轨").isEnabled(),false);
@@ -2626,11 +2648,15 @@ async function run() {
     const short = hp.getByLabel("显示短 HTOA 独立 00 轨",{exact:true});
     assert.equal(await short.isChecked(),false);
     await button(hp,"预览 CUE 采样区间").click();
+    await hp.getByText("采样技术明细",{exact:true}).first().waitFor();
+    for (const summary of await hp.getByText("采样技术明细",{exact:true}).all()) await summary.click();
     await hp.getByText("whole.flac [588, 1764)",{exact:true}).waitFor();
-    assert.equal(await hp.getByRole("cell",{name:"whole.flac [0, 588)",exact:true}).count(),0);
+    assert.equal(await hp.getByText("whole.flac [0, 588)",{exact:true}).count(),0);
     await short.check();
     await button(hp,"预览 CUE 采样区间").click();
-    await hp.getByRole("cell",{name:"whole.flac [0, 588)",exact:true}).waitFor();
+    await hp.getByText("采样技术明细",{exact:true}).first().waitFor();
+    for (const summary of await hp.getByText("采样技术明细",{exact:true}).all()) await summary.click();
+    await hp.getByText("whole.flac [0, 588)",{exact:true}).waitFor();
     assert.equal(await hp.getByLabel("CUE 轨 0 目标曲目").count(),0);
     assert.equal(await hp.getByLabel("CUE 轨 1 目标曲目").inputValue(),"");
     await hp.getByLabel("CUE 轨 1 目标曲目").selectOption(String(track.id));

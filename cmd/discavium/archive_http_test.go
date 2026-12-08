@@ -92,6 +92,34 @@ func TestArchiveMemberHTTP(t *testing.T) {
 	if len(history) != 2 || history[0].EndedAt == nil || history[1].EndedAt != nil || history[0].OriginalFileID != history[1].OriginalFileID {
 		t.Fatal("旧解除请求影响新关系或历史丢失", history)
 	}
+	evidencePath := "/api/archives/" + strconv.FormatInt(g.ID, 10) + "/member-evidence"
+	getEvidence := func(query string, want int) []archive.MemberEvidence {
+		t.Helper()
+		r := httptest.NewRequest("GET", evidencePath+query, nil)
+		r.Host = "localhost:18590"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("member evidence: %d != %d: %s", w.Code, want, w.Body.String())
+		}
+		var rows []archive.MemberEvidence
+		if want == 200 {
+			if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return rows
+	}
+	page := getEvidence("?limit=1", 200)
+	if len(page) != 1 || page[0].ID != history[0].ID || page[0].EndedAt == nil || page[0].LocationCount != 1 || page[0].RelativePath != "original.log" || page[0].Size != 8 || page[0].ObservationState != "observed_unverified" {
+		t.Fatal(page)
+	}
+	next := getEvidence("?limit=1&after="+strconv.FormatInt(page[0].ID, 10), 200)
+	if len(next) != 1 || next[0].ID != history[1].ID || next[0].EndedAt != nil || next[0].OriginalFileID != files[0].OriginalFileID {
+		t.Fatal(next)
+	}
+	getEvidence("?limit=501", 400)
+	getEvidence("?after=-1", 400)
 	body, err := os.ReadFile(source)
 	if err != nil || string(body) != "original" {
 		t.Fatal("原件变化", err)
