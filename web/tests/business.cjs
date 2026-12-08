@@ -1561,16 +1561,13 @@ async function run() {
 
 
 
-  // 正常启用/禁用走实际服务；外部查询结果仅由固定合成响应提供，不访问公网。
+  // 默认可用；打开页面与读取本地状态不发送外部请求。
   const mb = card(page, "MusicBrainz 外部文字查询");
-  await mb.getByText(/当前：已禁用/).waitFor();
-  await mb.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
-  page.once("dialog", dialog => dialog.dismiss());
-  await button(mb, "明确启用本次会话").click();
-  assert.equal((await api("/musicbrainz/status")).enabled, false);
-  page.once("dialog", dialog => dialog.accept());
-  await button(mb, "明确启用本次会话").click();
-  await mb.getByText(/当前：已启用/).waitFor();
+  await mb.getByText(/当前：可用/).waitFor();
+  assert.equal((await api("/musicbrainz/status")).enabled, true);
+  assert.equal((await api("/musicbrainz/status")).cache_entries, 0);
+  assert.equal(await mb.getByLabel("应用公开联系 HTTPS 地址").count(),0);
+  assert.equal(await button(mb,"明确启用本次会话").count(),0);
   const syntheticID = "11111111-1111-4111-8111-111111111111";
   const sameTitleID = "33333333-3333-4333-8333-333333333333";
   let externalRequests = 0;
@@ -1658,12 +1655,12 @@ async function run() {
   assert.equal(externalRequests, 3);
   assert.equal((await api("/releases")).length, 1);
   console.log("V050_SAME_TITLE_EXTERNAL_ID_BROWSER_PASS same_title=true exact_row_lookup=true distinct_identity=true stale_detail_replaced=true no_import=true");
-  await button(mb, "禁用并清除临时缓存").click();
-  await mb.getByText(/当前：已禁用/).waitFor();
+  await button(mb, "清除当前查询结果").click();
+  await mb.getByText(/当前：可用/).waitFor();
   assert.equal((await api("/musicbrainz/status")).cache_entries, 0);
   assert.equal(await mb.getByText("外部发行详情：Synthetic Album", { exact: true }).count(), 0);
   assert.deepEqual(snapshot(), before);
-  console.log("N03_QUERY_BROWSER_PASS explicit_opt_in=true synthetic_response=true detail=true no_import=true disabled=true source_unchanged=true");
+  console.log("N03_QUERY_BROWSER_PASS default_available=true synthetic_response=true detail=true no_import=true local_clear=true source_unchanged=true");
 
   assert.deepEqual(pageErrors, []);
   await browser.close();
@@ -2065,7 +2062,7 @@ async function run() {
   assert.equal(await panel.getByLabel("CUE 发行标题条件").inputValue(),"é");
   await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
   const cueMB=card(cp,"MusicBrainz CUE 外部候选比较");
-  await cueMB.getByText(/当前：已禁用/).waitFor();
+  await cueMB.getByText(/当前：可用/).waitFor();
   let cueMBRequests=0;
   const cueMBID="11111111-1111-4111-8111-111111111111";
   await cp.route("**/api/musicbrainz/search",async route=>{
@@ -2077,9 +2074,7 @@ async function run() {
     cueMBRequests++;assert.deepEqual(route.request().postDataJSON(),{id:cueMBID});
     await route.fulfill({json:{value:{id:cueMBID,title:"External candidate",media:[{position:1,"track-count":2,tracks:[]}]},fetched_at:"2026-01-01T00:00:00Z",cached:true}});
   });
-  await cueMB.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
-  cp.once("dialog",d=>d.accept());await button(cueMB,"明确启用本次会话").click();
-  await cueMB.getByText(/当前：已启用/).waitFor();
+  await cueMB.getByText(/当前：可用/).waitFor();
   assert.equal(cueMBRequests,0);
   await button(cueMB,"填入 CUE 外部查询条件（不发送）").click();
   assert.equal(await cueMB.getByLabel("外部专辑标题").inputValue(),"é");
@@ -2092,11 +2087,11 @@ async function run() {
   assert.equal(await cueMB.getByText(/送入本地发行/).count(),0);
   assert.equal(cueMBRequests,2);
   assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
-  await button(cueMB,"禁用并清除临时缓存").click();
-  await cueMB.getByText(/当前：已禁用/).waitFor();
+  await button(cueMB,"清除当前查询结果").click();
+  await cueMB.getByText(/当前：可用/).waitFor();
   await cp.unroute("**/api/musicbrainz/search");await cp.unroute("**/api/musicbrainz/lookup");
   await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
-  console.log("V040_CUE_MB_CONTEXT_BROWSER_PASS explicit_opt_in=true explicit_send=true bounded_fields=true read_only=true no_import=true no_binding=true local_unchanged=true");
+  console.log("V040_CUE_MB_CONTEXT_BROWSER_PASS default_available=true explicit_send=true bounded_fields=true read_only=true no_import=true no_binding=true local_unchanged=true");
   assert.equal(await button(panel, "预览 CUE 采样区间").isEnabled(), false);
   await button(panel, "选择全部唯一精确候选（1）").click();
   await panel.getByRole("status").filter({hasText:/已选 1 个 FLAC 来源。 CUE 声明 1 个 FILE；已绑定候选 1；待绑定 0；无可用精确候选 0/}).waitFor();
@@ -2114,9 +2109,7 @@ async function run() {
   console.log("V050_CUE_DURATION_DISPLAY_PASS readable=true samples_preserved=true no_mapping_write=true");
   // 浏览器使用模拟外部源响应；真实缓存/固定预览令牌由 Go HTTP 测试独立验证。
   await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
-  await cueMB.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
-  cp.once("dialog",d=>d.accept());await button(cueMB,"明确启用本次会话").click();
-  await cueMB.getByText(/当前：已启用/).waitFor();
+  await cueMB.getByText(/当前：可用/).waitFor();
   const secondCueMBID="22222222-2222-4222-8222-222222222222";
   const thirdCueMBID="33333333-3333-4333-8333-333333333333";
   const fourthCueMBID="44444444-4444-4444-8444-444444444444";
@@ -2200,17 +2193,15 @@ async function run() {
   assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
   await cp.unroute("**/api/musicbrainz/import-preview");await cp.unroute("**/api/musicbrainz/import-confirm");
   console.log("V050_CUE_ADOPTION_ENTRY_BROWSER_PASS explicit=true cancel=true no_auto_create=true context_preserved=true mocked_source=true");
-  await button(cueMB,"禁用并清除临时缓存").click();await cueMB.getByText(/当前：已禁用/).waitFor();
+  await button(cueMB,"清除当前查询结果").click();await cueMB.getByText(/当前：可用/).waitFor();
   assert.equal(await retained.count(),0);
-  console.log("V050_CUE_MULTI_CANDIDATE_BROWSER_PASS bounded=true fourth_rejected=true replace_after_remove=true explicit=true dedup=true aligned=true session_clear=true no_write=true mocked_source=true");
+  console.log("V050_CUE_MULTI_CANDIDATE_BROWSER_PASS bounded=true fourth_rejected=true replace_after_remove=true explicit=true dedup=true aligned=true local_clear=true no_write=true mocked_source=true");
   // 已有发行目标直接打开集中身份审核，但不触发查询或确认。
   assert.ok(releaseBefore.length>0);
   const adoptionTarget=releaseBefore[0];
   const linksBefore=await api("/releases/"+adoptionTarget.id+"/archive-links");
   await button(panel,"选择 CUE 目标发行版 #"+adoptionTarget.id).click();
-  await cueMB.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
-  cp.once("dialog",d=>d.accept());await button(cueMB,"明确启用本次会话").click();
-  await cueMB.getByText(/当前：已启用/).waitFor();
+  await cueMB.getByText(/当前：可用/).waitFor();
   await button(cueMB,"填入 CUE 外部查询条件（不发送）").click();
   await button(cueMB,"搜索 MusicBrainz").click();await button(cueMB,"查看外部详情：External candidate").click();
   await cueMB.getByText("外部发行详情：External candidate",{exact:true}).waitFor();
@@ -2228,7 +2219,7 @@ async function run() {
   cp.off("request",observeAdoption);
   await button(panel,"取消 CUE 目标选择").click();
   assert.equal(await adoptionPanel.count(),0);
-  await button(cueMB,"禁用并清除临时缓存").click();await cueMB.getByText(/当前：已禁用/).waitFor();
+  await button(cueMB,"清除当前查询结果").click();await cueMB.getByText(/当前：可用/).waitFor();
   console.log("V050_CUE_EXISTING_ADOPTION_ENTRY_BROWSER_PASS explicit_target=true exact_candidate=true no_automatic_query=true no_write=true target_context=true");
   await cp.unroute("**/api/musicbrainz/search");await cp.unroute("**/api/musicbrainz/lookup");await cp.unroute("**/api/musicbrainz/cue-track-comparison");
   await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();

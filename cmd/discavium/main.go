@@ -312,7 +312,10 @@ func run(ctx context.Context, args []string) error {
 	})
 	registerArchiveRoutes(mux, s)
 	registerReleaseRoutes(mux, s)
-	externalSource := musicbrainz.NewService()
+	externalSource, err := musicbrainz.NewDefaultService(currentBuildVersion().Revision)
+	if err != nil {
+		return err
+	}
 	defer externalSource.Disable()
 	registerMusicBrainzRoutes(mux, externalSource)
 	registerMusicBrainzImportRoutes(mux, externalSource, s)

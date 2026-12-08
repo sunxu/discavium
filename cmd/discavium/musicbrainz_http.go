@@ -13,48 +13,12 @@ import (
 // 外部调用独立响应期限；其他本机 API 保留原 15s 写超时。
 type musicBrainzQuerySource interface {
 	Status() musicbrainz.ServiceStatus
-	Enable(string, string) error
-	Disable()
 	Search(context.Context, musicbrainz.SearchQuery) (musicbrainz.SourceResult[musicbrainz.SearchResult], error)
 	Lookup(context.Context, string) (musicbrainz.SourceResult[musicbrainz.Release], error)
 }
 
 func registerMusicBrainzRoutes(mux *http.ServeMux, source musicBrainzQuerySource) {
 	mux.HandleFunc("GET /api/musicbrainz/status", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, source.Status())
-	})
-	mux.HandleFunc("POST /api/musicbrainz/enable", func(w http.ResponseWriter, r *http.Request) {
-		var input *struct {
-			Authorized bool   `json:"authorized"`
-			Contact    string `json:"contact"`
-		}
-		if !decodeManagementJSONLimit(w, r, &input, 4096) {
-			return
-		}
-		if input == nil || !input.Authorized {
-			http.Error(w, "需明确授权外部文字查询", http.StatusForbidden)
-			return
-		}
-		// 当前构建使用真实修订标识；联系入口由操作者明确提供，
-		// 不将未经核实的项目主页冒充有效联系地址。
-		if err := source.Enable(currentBuildVersion().Revision, input.Contact); err != nil {
-			musicBrainzError(w, err)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, source.Status())
-	})
-	mux.HandleFunc("POST /api/musicbrainz/disable", func(w http.ResponseWriter, r *http.Request) {
-		var input *struct{}
-		if !decodeManagementJSONLimit(w, r, &input, 1024) {
-			return
-		}
-		if input == nil {
-			http.Error(w, "请求无效", http.StatusBadRequest)
-			return
-		}
-		source.Disable()
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, source.Status())
 	})
@@ -135,13 +99,13 @@ func musicBrainzError(w http.ResponseWriter, err error) {
 	http.Error(w, e.Error(), status)
 }
 
-// 仅明确的只读外部查询及临时会话控制不影响虚拟快照。
+// 仅明确的只读外部查询不影响虚拟快照。
 func isMusicBrainzQuery(r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		return false
 	}
 	switch r.URL.Path {
-	case "/api/musicbrainz/enable", "/api/musicbrainz/disable", "/api/musicbrainz/search", "/api/musicbrainz/lookup", "/api/musicbrainz/import-preview", "/api/musicbrainz/field-preview", "/api/musicbrainz/binding-preview", "/api/musicbrainz/cue-track-comparison":
+	case "/api/musicbrainz/search", "/api/musicbrainz/lookup", "/api/musicbrainz/import-preview", "/api/musicbrainz/field-preview", "/api/musicbrainz/binding-preview", "/api/musicbrainz/cue-track-comparison":
 		return true
 	}
 	return false

@@ -31,11 +31,8 @@ async function run() {
     await page.goto(origin);
     await button(page, "发行版").click();
     const mb = card(page, "MusicBrainz 外部文字查询");
-    await mb.getByText(/当前：已禁用/).waitFor();
-    await mb.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
-    page.once("dialog", dialog => dialog.accept());
-    await button(mb, "明确启用本次会话").click();
-    await mb.getByText(/当前：已启用/).waitFor();
+    await mb.getByText(/当前：可用/).waitFor();
+    await mb.getByText(/当前：可用/).waitFor();
     await mb.getByLabel("外部专辑标题").fill("Browser External Fixture");
     const refreshedMBStatus = () => page.waitForResponse(res => res.url().endsWith("/api/musicbrainz/status") && res.request().method() === "GET" && res.status() === 200);
     const searchResponse = page.waitForResponse(res => res.url().endsWith("/musicbrainz/search") && res.request().method() === "POST");
@@ -98,11 +95,11 @@ async function run() {
     assert.ok(!receipt.identities.some(v => v.external_id === siblingID));
     console.log("WCI02_SAME_TITLE_IMPORT_BROWSER_PASS same_title=true cancelled_no_write=true exact_confirmation=true exact_receipt=true");
     assert.equal((await get("/releases")).length, 1);
-    const disable = await page.request.post(origin + "/api/musicbrainz/disable", { headers: { "X-Discavium-Write": "1" }, data: {} });
-    assert.equal(disable.status(), 200);
+    const disable = await page.request.post(origin + "/api/test/musicbrainz-clear-cache", { headers: { "X-Discavium-Write": "1" }, data: {} });
+    assert.equal(disable.status(), 204);
     await page.reload();
     await button(page, "发行版").click();
-    await mb.getByText(/当前：已禁用/).waitFor();
+    await mb.getByText(/当前：可用/).waitFor();
     const retry = page.waitForRequest(req => req.url().endsWith("/musicbrainz/import-confirm") && req.method() === "POST");
     await button(mb, "重试同一导入请求").click();
     assert.deepEqual((await retry).postDataJSON(), payload);
@@ -156,10 +153,7 @@ async function run() {
     await button(history, "查看导入时证据").click();
     console.log("N03_INITIAL_BROWSER_PASS actual_import=true same_manual_value_protected=true restored_baseline=true evidence_visible=true offline=true");
     await editTitle("Manually revised title", "Manual label");
-    await mb.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
-    page.once("dialog", dialog => dialog.accept());
-    await button(mb, "明确启用本次会话").click();
-    await mb.getByText(/当前：已启用/).waitFor();
+    await mb.getByText(/当前：可用/).waitFor();
     await button(history, "查询并比较外部字段").click();
     const titleChoice = history.getByRole("checkbox", { name: "采用外部标题", exact: true });
     await titleChoice.waitFor();
@@ -185,7 +179,7 @@ async function run() {
     assert.deepEqual(fieldPayload.fields, ["title"]);
     assert.equal((await get(localPath)).title, "Browser External Fixture");
     assert.equal((await get(localPath)).label, "Manual label");
-    assert.equal((await page.request.post(origin + "/api/musicbrainz/disable", { headers, data: {} })).status(), 200);
+    assert.equal((await page.request.post(origin + "/api/test/musicbrainz-clear-cache", { headers, data: {} })).status(), 204);
     await editTitle("Later manual title", "Manual label");
     await page.reload();
     await button(page, "发行版").click();
@@ -213,7 +207,7 @@ async function run() {
     await button(currentSource, "查看字段采用凭据").click();
     await currentSource.getByText(/历史来源 MusicBrainz/).waitFor();
     assert.equal(await page.evaluate(key => sessionStorage.getItem(key), "discavium:musicbrainz-fields:" + receipt.release.id), null);
-    console.log("N03_FIELD_BROWSER_PASS explicit_fields=true default_unselected=true cancel_no_write=true unselected_protected=true lost_ack_replay=true disabled_replay=true manual_protected=true provenance_restored=true history_visible=true no_network=true");
+    console.log("N03_FIELD_BROWSER_PASS explicit_fields=true default_unselected=true cancel_no_write=true unselected_protected=true lost_ack_replay=true cache_empty_replay=true manual_protected=true provenance_restored=true history_visible=true no_network=true");
     // 同一导入凭据的精确曲目身份：仅明确选择标题，不自动修改发行或音频关系。
     const trackID = receipt.discs[0].tracks[0].id;
     const trackPath = "/release-tracks/" + trackID;
@@ -224,10 +218,7 @@ async function run() {
     await button(page, "Browser External Fixture").click();
     await openSection(page, "MusicBrainz 外部资料与来源历史");
     await button(history, "查看导入时证据").click();
-    await mb.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
-    page.once("dialog", dialog => dialog.accept());
-    await button(mb, "明确启用本次会话").click();
-    await mb.getByText(/当前：已启用/).waitFor();
+    await mb.getByText(/当前：可用/).waitFor();
     await button(history, "查询并比较外部字段").click();
     const trackChoice = history.getByRole("checkbox", { name: "采用外部碟 1 · 曲 1 标题", exact: true });
     await trackChoice.waitFor();
@@ -249,7 +240,7 @@ async function run() {
     assert.deepEqual(trackReceipt.adopted.map(v => v.field), ["track_title:" + trackID]);
     assert.ok((await get(trackPath + "/metadata/sources")).some(v => v.field === "title" && v.external_request_key === trackReceipt.request_key));
     assert.ok((await get(trackPath + "/metadata/effective")).fields.some(v => v.owner_kind === "track" && v.external_request_key === trackReceipt.request_key));
-    assert.equal((await page.request.post(origin + "/api/musicbrainz/disable", { headers, data: {} })).status(), 200);
+    assert.equal((await page.request.post(origin + "/api/test/musicbrainz-clear-cache", { headers, data: {} })).status(), 204);
     console.log("V050_MB_TRACK_TITLE_BROWSER_PASS exact_identity=true explicit=true cancel=true field_history=true no_audio_link=true");
     // 已有精确 Artist 身份的完整有序署名，明确选择才替换。
     const creditsPath = localPath + "/credits";
@@ -261,10 +252,7 @@ async function run() {
     await button(page, "Browser External Fixture").click();
     await openSection(page, "MusicBrainz 外部资料与来源历史");
     await button(history, "查看导入时证据").click();
-    await mb.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
-    page.once("dialog", dialog => dialog.accept());
-    await button(mb, "明确启用本次会话").click();
-    await mb.getByText(/当前：已启用/).waitFor();
+    await mb.getByText(/当前：可用/).waitFor();
     await button(history, "查询并比较外部字段").click();
     const creditChoice = history.getByRole("checkbox", {name:"采用外部发行版完整有序署名", exact:true});
     await creditChoice.waitFor();
@@ -284,7 +272,7 @@ async function run() {
     assert.deepEqual(creditReceipt.adopted.map(v=>v.field),["release_credits"]);
     const creditHistory = await get(localPath + "/metadata/credit-history");
     assert.ok(creditHistory.some(v=>v.external_request_key===creditReceipt.request_key && !v.ended_at));
-    assert.equal((await page.request.post(origin+"/api/musicbrainz/disable",{headers,data:{}})).status(),200);
+    assert.equal((await page.request.post(origin+"/api/test/musicbrainz-clear-cache",{headers,data:{}})).status(), 204);
     console.log("V050_MB_RELEASE_CREDITS_BROWSER_PASS explicit=true cancel=true history=true exact_artist=true");
     const trackCreditsPath = trackPath + "/credits";
     const originalTrackCredits = await get(trackCreditsPath);
@@ -295,10 +283,8 @@ async function run() {
     await button(page,"Browser External Fixture").click();
     await openSection(page,"MusicBrainz 外部资料与来源历史");
     await button(history,"查看导入时证据").click();
-    await mb.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
     page.once("dialog",dialog=>dialog.accept());
-    await button(mb,"明确启用本次会话").click();
-    await mb.getByText(/当前：已启用/).waitFor();
+    await mb.getByText(/当前：可用/).waitFor();
     await button(history,"查询并比较外部字段").click();
     const trackCreditChoice = history.getByRole("checkbox",{name:"采用外部碟 1 · 曲 1 完整有序署名",exact:true});
     await trackCreditChoice.waitFor();
@@ -318,7 +304,7 @@ async function run() {
     assert.deepEqual(await get(creditsPath),originalCredits);
     assert.deepEqual(trackCreditReceipt.adopted.map(v=>v.field),["track_credits:"+trackID]);
     assert.ok((await get(trackPath+"/metadata/credit-history")).some(v=>v.external_request_key===trackCreditReceipt.request_key&&!v.ended_at));
-    assert.equal((await page.request.post(origin+"/api/musicbrainz/disable",{headers,data:{}})).status(),200);
+    assert.equal((await page.request.post(origin+"/api/test/musicbrainz-clear-cache",{headers,data:{}})).status(), 204);
     console.log("V050_MB_TRACK_CREDITS_BROWSER_PASS exact_identity=true explicit=true cancel=true release_preserved=true history=true");
     // 已登记发行版的绑定：只建立身份，明确字段另行采用。
     const create = await page.request.post(origin + "/api/releases", { headers, data: { title: "Existing Edition Local", release_date: "2020", label: "Manual retained" } });
@@ -330,10 +316,7 @@ async function run() {
     await button(page, "发行版").click();
     await button(page, "Existing Edition Local").click();
     const binding = card(page, "MusicBrainz 发行身份绑定");
-    await mb.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
-    page.once("dialog", dialog => dialog.accept());
-    await button(mb, "明确启用本次会话").click();
-    await mb.getByText(/当前：已启用/).waitFor();
+    await mb.getByText(/当前：可用/).waitFor();
     await mb.getByLabel("外部专辑标题").fill("Existing Edition External");
     await button(mb, "搜索 MusicBrainz").click();
     await button(mb, "查看外部详情：Existing Edition External").click();
@@ -362,7 +345,7 @@ async function run() {
     assert.deepEqual(await get(existingPath), existing);
     assert.deepEqual(await get(existingPath + "/discs"), []);
     assert.deepEqual(await get(existingPath + "/archive-links"), []);
-    assert.equal((await page.request.post(origin + "/api/musicbrainz/disable", { headers, data: {} })).status(), 200);
+    assert.equal((await page.request.post(origin + "/api/test/musicbrainz-clear-cache", { headers, data: {} })).status(), 204);
     await page.reload();
     await button(page, "发行版").click();
     await button(page, "Existing Edition Local").click();
@@ -372,10 +355,7 @@ async function run() {
     await binding.getByText(/当前活动绑定：/).waitFor();
     await button(binding, "查询并比较外部字段").waitFor();
     assert.equal((await get(existingPath + "/musicbrainz-binding")).active.id, bindingReceipt.id);
-    await mb.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
-    page.once("dialog", dialog => dialog.accept());
-    await button(mb, "明确启用本次会话").click();
-    await mb.getByText(/当前：已启用/).waitFor();
+    await mb.getByText(/当前：可用/).waitFor();
     await button(binding, "查询并比较外部字段").click();
     await binding.getByRole("checkbox", { name: "采用外部标题", exact: true }).check();
     page.once("dialog", dialog => dialog.accept());
@@ -529,10 +509,10 @@ async function run() {
     await binding.getByText(/历史凭据 #.*已解除/).waitFor();
     assert.equal(await page.evaluate(key => sessionStorage.getItem(key), "discavium:musicbrainz-binding:" + existing.id), null);
     assert.equal((await get("/releases")).length, 2);
-    console.log("N03_BINDING_BROWSER_PASS explicit=true cancel_no_write=true candidate_reused=true lost_ack_replay=true disabled_replay=true no_derived_links=true field_adoption=true end_history=true metadata_kept=true no_network=true");
+    console.log("N03_BINDING_BROWSER_PASS explicit=true cancel_no_write=true candidate_reused=true lost_ack_replay=true cache_empty_replay=true no_derived_links=true field_adoption=true end_history=true metadata_kept=true no_network=true");
     assert.equal(external, 0);
     assert.deepEqual(errors, []);
-    console.log("N03_POSITIVE_IMPORT_BROWSER_PASS explicit_confirmation=true read_only_preview=true lost_ack_replay=true disabled_replay=true one_release=true history=true unauthorized_links=0 no_network=true");
+    console.log("N03_POSITIVE_IMPORT_BROWSER_PASS explicit_confirmation=true read_only_preview=true lost_ack_replay=true cache_empty_replay=true one_release=true history=true unauthorized_links=0 no_network=true");
   } finally { await browser.close(); }
 }
 run().catch(e => { console.error(e); process.exitCode = 1; });

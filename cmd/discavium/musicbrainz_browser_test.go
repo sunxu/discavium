@@ -123,7 +123,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	length, recordingLength := int64(1234), int64(4321)
 	trackTitle := "Fixture Track"
 	artistName, join := "Fixture Artist", ""
-	source := &browserMusicBrainzSource{detail: musicbrainz.SourceResult[musicbrainz.Release]{
+	source := &browserMusicBrainzSource{enabled: true, detail: musicbrainz.SourceResult[musicbrainz.Release]{
 		FetchedAt: "2026-01-01T00:00:00Z",
 		Value: musicbrainz.Release{
 			ID: "11111111-1111-4111-8111-111111111111", Title: "Browser External Fixture",
@@ -152,6 +152,12 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
 	registerReleaseRoutes(mux, s)
 	registerMusicBrainzRoutes(mux, source)
+	mux.HandleFunc("POST /api/test/musicbrainz-clear-cache", func(w http.ResponseWriter, r *http.Request) {
+		source.mu.Lock()
+		source.seen = nil
+		source.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
 	registerMusicBrainzImportRoutes(mux, source, s)
 	registerWebRoutes(mux)
 	server := httptest.NewUnstartedServer(mux)
