@@ -4,16 +4,73 @@
 
 ## 1. 当前阶段
 
+**2026-12-08 — v0.5.0 S6 退出差距集中复核（工程证据，不是冻结批准）。**
+
+以 v7.0 原任务书第六、十二、十三节、已批准的全新数据库及来源边界、总规划 F501–510/T01–13 为准；固定已通过主线 `61a37efa75aa04867302dd6c24f4e2fd5619ed49`。以下是已实现路径与有限工程证据定位，不是重新做 S0、全量源码审计或真实用户效率 PASS。最新实际主线 [48019220403](https://github.com/sunxu/discavium/actions/runs/48019220403) 为 Web 专项；最近完整主线 [48017614595](https://github.com/sunxu/discavium/actions/runs/48017614595) 的原生证据属于前一树。阶段完整 L4 尚未触发。已通过的合成正反例不得代替现场。
+
+| UX 编号 | 最小处置及定位（均保留真人现场复核，非全项 PASS） |
+| --- | --- |
+| UX-01 | EXTEND #379：成员登记路径、格式、大小、状态及折叠标识；多位置明确待选。 |
+| UX-02 | EXTEND #379：唯一精确 FILE 显式批选，歧义仍人工；V040_CUE_INSPECT_BROWSER_PASS。 |
+| UX-03 | EXTEND #324/#319：原始轨号、标题、署名与采样时长；V050_CUE_RAW_TRACK_STRUCTURE_PASS / V050_CUE_DURATION_DISPLAY_PASS。 |
+| UX-04 | EXTEND #323：REM 折叠、重复原始资料；V050_CUE_REM_DISCLOSURE_PASS。 |
+| UX-05 | KEEP+EXTEND #337/#358/#368/#379：连续识别、审核、原对象恢复、目标模式；BETA2_ARCHIVE_NAV_BROWSER_PASS / V050_REVIEW_RECOVERY_NAV_BROWSER_PASS。未证真人点击/耗时、所有筛选和滚动恢复。 |
+| UX-06 | EXTEND #379：可新增曲目全选/取消，无默认采用。 |
+| UX-07 | EXTEND #379：新建草案隐藏已有目标选择，显式退出。 |
+| UX-08 | EXTEND #337/#379：固定技术标识和逐轨采样证据折叠。 |
+| UX-09 | EXTEND #379：只展示适用确认按钮；既有后端令牌约束不变。 |
+| UX-10 | EXTEND #380：说明部分/未知证据；V040_CUE_NEW_REGISTRATION_BROWSER_PASS / BETA2_COMPLETE_EXISTING_BROWSER_PASS 内断言默认未选与范围建议。已登记分母不证明整版。 |
+| UX-11 | EXTEND #379：同一曲目行包含审核和实际采样；复合/静音/HTOA 回归保留。 |
+| UX-12 | EXTEND #327/#331/#334/#340：初始明确标题、日期、署名、备注、流派及同名独立身份；V050_CUE_PERFORMER_BROWSER_PASS / V050_CUE_INITIAL_EXTRA_BROWSER_PASS。 |
+| UX-13 | EXTEND 同上及 #352–357：来源、历史、明确采用/恢复；N03_INITIAL_BROWSER_PASS / N03_FIELD_BROWSER_PASS。 |
+| UX-14 | EXTEND #363/#364/#366：署名、固定采样时长、独立外部 Track 声明、登记来源状态；V050_TRACK_EVIDENCE_BROWSER_PASS / V050_EXTERNAL_TRACK_DURATION_BROWSER_PASS。不是实时可用性证明。 |
+| UX-15 | KEEP+EXTEND #337/#379：名称/路径选择器、固定身份不靠手填 ID；V050_COLLECTION_IDENTITY_BROWSER_PASS；同名仍保留标识。 |
+| UX-16 | EXTEND #362–364：同一发行详情内摘要、封面、署名、碟轨、档案及编辑；V050_RELEASE_SUMMARY_BROWSER_PASS。保留已有编辑和安全确认，不全面重做收藏馆。 |
+| UX-17 | KEEP+EXTEND #327/#334/#340/#356/#358：必要写入原子、独立操作各自结果/冻结请求重放；不承诺跨 API 全局事务。 |
+| UX-18 | EXTEND #323/#369/#379：原始技术与历史折叠；V050_EXTERNAL_TECHNICAL_DISCLOSURE_BROWSER_PASS。 |
+| UX-19 | KEEP+EXTEND #355/#356/#368：已有目标明确查询、绑定、对应和字段审核；N03_BINDING_BROWSER_PASS / V050_MB_MAPPED_FIELDS_BROWSER_PASS。 |
+| UX-20 | EXTEND #352–357：精确标题/有序署名/曲目对应/Recording 关系与来源；未知不自动覆盖。 |
+| UX-21 | EXTEND #355/#356：明确曲目对应，解除保历史、拒绝错目标，不建立物理关系；V050_MB_TRACK_MAPPING_BROWSER_PASS / V050_MB_BOUND_TRACK_REVIEW_BROWSER_PASS。 |
+| UX-22 | EXTEND #368：从 CUE 候选进入既有采用流程；V050_CUE_ADOPTION_ENTRY_BROWSER_PASS / V050_CUE_EXISTING_ADOPTION_ENTRY_BROWSER_PASS。 |
+| UX-23 | HOLD：外部封面许可/实际联网及采用未批准；本地封面 KEEP。 |
+| UX-24 | EXTEND #367：可解释一致/差异/未知计数排序，非概率；V050_CUE_CANDIDATE_ORDER_BROWSER_PASS。 |
+| UX-25 | EXTEND #335/#366：CUE 实际采样与外部 Track 声明比较、发行详情独立展示；V050_CUE_EXTERNAL_COMPARISON_BROWSER_PASS；Recording 时长不替代 Track，比较不推导音频一致。 |
+| UX-26 | EXTEND #319/#364/#366：可读时长、原始采样/整数不变；V050_CUE_DURATION_DISPLAY_PASS / V050_TRACK_DURATION_BROWSER_PASS。 |
+| UX-27 | EXTEND #369：外部名称优先、精确 MBID 按需展开；V050_EXTERNAL_TECHNICAL_DISCLOSURE_BROWSER_PASS。Discogs 实际使用 HOLD。 |
+| UX-28 | EXTEND #346：有界最多三候选、逐行对照、显式选择/移除/替换；V050_CUE_MULTI_CANDIDATE_BROWSER_PASS。 |
+
+| F 编号 | 已取得工程证据及未完成退出 |
+| --- | --- |
+| F501 | #313/#329/#378：固定版本有界手动批校验、首次基准/冲突/取消、前台读取重叠；真实介质吞吐/资源影响仍 NOT_RUN，不新增自动任务。 |
+| F502 | #332/#360、48015207071：同字节/不同身份、同设备/硬链接拒绝独立故障域、不同文件系统人工声明、历史撤销、独立恢复；实际两物理设备故障域仍 NOT_RUN。 |
+| F503 | #341/#342、48015207071：根不可见/替换/权限等观察区分，复用移动、重绑；实际物理离线/克隆/别名仍 NOT_RUN。 |
+| F504 | #342/#350/#359/#365：明确参考、已知/未知分母、单档案与集合覆盖、复合有效范围、离线持有独立；不推导完整原抓。 |
+| F505 | DEFER：保留手动有界校验，不引入周期巡检。 |
+| F506 | KEEP+EXTEND #361：一致备份、验证/隔离恢复、未完成目录可见，不自动清理；不同文件系统合成恢复已验，现场新库独立物理介质恢复未验；自动周期/保留策略条件化。 |
+| F507 | DEFER：不自动建立固定/动态收藏目标。 |
+| F508 | DEFER：不自动切换健康副本，不改变已发布快照。 |
+| F509 | DEFER：保留管理备份及现有查询，不建设便携清单/同步。 |
+| F510 | HOLD：T01–08/11 适用合成证据及普通十万首查询/实挂已取得；T07 Discogs 实际使用 HOLD；混合十万首实际实挂已 PASS；T09/10/12/13 现场及最终 L4 未完成。 |
+
+**集中现场验收最短路径（仅冻结候选合格后执行，未授权不启动现有实例）：**
+1. 用唯一固定候选 macOS ARM64 原始 ZIP 核对包内 manifest、二进制 SHA-256、revision、Schema37、macFUSE/FSKit；新建独立空管理目录、空 APFS 挂载点、未占用 loopback 端口。旧库/旧备份/原服务不打开、不迁移、不切换。
+2. 一次代表性真实分轨及多轨 CUE（优先已有已授权、完成写入的样本，新增根须现场确认）：记录原件路径/数量/SHA，完成归组→来源审核→新建或已有目标→明确字段/曲目/归属→独立收藏事实。MusicBrainz 按用户明确启用、人工采用和来源历史；不要求 Discogs/外部封面。记录实际点击、确认次数、录入内容量、耗时及阻塞，未知或未覆盖样本标 NOT_RUN；不要求重复多个专辑或旧版数据库升级。
+3. 在独立挂载上实际播放/跳转、独立 flac 解码和固定采样、精确长度/随机读取、编辑及正常刷新、活动句柄拒绝、正常卸载。仅以授权原件前后摘要为 BT 原件保护；不暂停/控制 BT、强制卸载或人为制造上传。有限校验与前台读取同时观察时记录已读字节、RSS/FD/前台异常；不外推吞吐或长期 SLA，不重复历史 30 分钟观察。
+4. 使用两份已存在且明确授权的副本，分别校验并核对实际物理设备拓扑；同设备/别名不计独立，真正独立故障域人工声明。若无合适介质，保留 NOT_RUN；不拔插、移动、覆盖原件或制造故障。用新库一致备份，复制已验证备份至独立介质，再次验证并恢复到新目录；核对历史/关系/收藏/虚拟重建、原件及备份不变。现场仅回传聚合证据，不上传私人库、路径、标签或凭据。
+5. 合格 main 固定提交后手动完整 L4、三平台唯一候选及实际 ZIP/manifest/许可/漏洞证据，现场完成或未验边界明确后才交 Owner 发布裁决；不启动 v0.6.0，不自动发布部署。
+
 **2026-12-08 — v0.5.0 验收证据更新（非发布冻结）。**
 
 - [#376](https://github.com/sunxu/discavium/pull/376) 正式 L3 [48009350607](https://github.com/sunxu/discavium/actions/runs/48009350607) 11/11、146s；合并 `ddd290aab0d534ab9e3fc6613c36e28fd8677f07`，tree `3392bfe648ce34729fdbf030e4e6096a2d3af8fe`，[main 48009911768](https://github.com/sunxu/discavium/actions/runs/48009911768) 同 tree 11/11、127s（Linux Common104s）。永久真实 Chromium/Store 同名异 MBID 确认及取消反例 WCI02_SAME_TITLE_IMPORT_BROWSER_PASS / WCI02_SAME_TITLE_IMPORT_STORE_PASS 均实际 PASS；精确请求、收据、持久身份、取消无写入与响应丢失重放，82+19 marker，未新增生产业务逻辑。#372 反例正式收口。
 - 历史四份十万首镜像仍在 [47750199241](https://github.com/sunxu/discavium/actions/runs/47750199241)（普通冷/暖 16030467430/16030747114，混合冷/暖 16029159898/16030985406，至2027-01-06）。隔离 [48009771111](https://github.com/sunxu/discavium/actions/runs/48009771111) 2/2、34s，真实下载两冷镜像、核查摘要并只读挂载，旧库 Schema35/application_id=0，登记路径、设备/inode、大小/mtime、原件内容逐一相符，普通100000文件380600000B，混合150000文件15930000B；aggregate SHA-256 分别 25887aa29000486b4401b3db2c279c0c031db02093a0c632071fe98ca21f5374、deb3252da24a65e2466103306023cf14de0344c7a20a4bae86e66d85e4d60ccc，正常卸载。只证明原件复用，不等于新版管理库或实挂通过；历史千首辅助附件未出现在最新该 Run 列表，不推断删除。
 - S6/T13：main 三平台实际 V050_TRACK_QUERY_CAPACITY_PASS 为轻量十万发行/碟轨分页真值，不含十万原件关系；旧 Schema35 十万查询 [47785505096](https://github.com/sunxu/discavium/actions/runs/47785505096) 仅历史。新版隔离 [48010880453](https://github.com/sunxu/discavium/actions/runs/48010880453)，head `09d7339a0915adfad436c55f605b0dc4aa139656`，只读复用普通原件，独立新建 Schema37 库，复用正式登记确认路径，17组 HTTP 连接冷/暖各20次（计划680次真值；冷P95≤3s、暖P95≤1s），完成登记后单独保存新版库供复用；实际完成 680/680，最慢连接冷/暖 P95 453.920/454.574ms；新版冷管理库 artifact 16146670301（至2027-01-07），原件及逻辑摘要前后一致。无原件再生成、旧库迁移、正式工作流改动或重复性能采样。
 - 本次核查实际 main 日志的剩余退出条件：T01/T02/T03/T04/T05/T06/T08/T11 有合成原件保护、精确身份/历史、明确曲目对应、CUE/MB 采用事务、收藏与新库拒绝旧库/恢复证据；不替代真实收藏流程。F501 有三平台有限前台正确性证据（32MiB级校验和观察读取重叠，physical_io_sla=NOT_RUN），F502 有同设备拒绝、人工确认、取消、历史、备份及非派生关联证据，F503 有授权根/身份/路径原因证据，F504 有参考/个体收藏/未知分母，F506 有备份清单与新库恢复证据。真实独立介质/故障域、物理离线/克隆/别名、外置备份、真实 BT 并行 IO、macOS FSKit 与播放器及人类操作现场均待实际验证（T09/T10/T12/T13），F510 不标全 PASS。T07 Discogs 合成/拒绝永久写入已有证据，实际联网及永久采用继续 HOLD；UX23 外部封面 HOLD，本地封面 KEEP；F505/F507–509 按原条件暂缓。
-- S5 待核查已具备五类按需分页（未归组、无活动归属、未知持有、无活动音频关联曲目、已知内容冲突）；文件历史/手动校验、现场检查和存储扫描错误已有独立入口。未把离线/未知或未校验误标为冲突，也不声称五类结果覆盖全部待处理问题。UX01–28 保留逐项退出和人类现场验收，不以 marker 数代替 UX 评价。最终固定版本 L4 与发布批准仍未执行；#375 的冷 L4 是 CI 策略验收而非本版本发布候选。
+- S5 待核查已具备七类按需分页（未归组、无活动归属、未知持有、无活动音频关联曲目、已知内容冲突、待建立字节基准、登记观察需复查）；文件历史/手动校验、现场检查和存储扫描错误已有独立入口。未把离线/未知或未校验误标为冲突，也不声称七类结果覆盖全部待处理问题。UX01–28 保留逐项退出和人类现场验收，不以 marker 数代替 UX 评价。最终固定版本 L4 与发布批准仍未执行；#375 的冷 L4 是 CI 策略验收而非本版本发布候选。
 - #378 待核查文件筛选 PR 48014402587 11/11、131s；main 48014960719 11/11、145s；独立 48014826605 review job 160/160，最大冷/暖 P95 81.510/80.181ms。48015207071 不同文件系统观察、人工声明、替换根拒绝与隔离恢复 PASS；实际物理故障域仍 NOT_RUN。
-- 48013765796 ordinary job 147297727818 SUCCESS：复用新冷库，25步显式准备；100000首实际 Linux FUSE 挂载两轮完整枚举、每轮32首独立 PCM、随机读取、EOF、忙碌拒绝及原件不变通过。暖重挂0步/0投影写入；暖库 artifact 16147101243，混合任务尚未结束，不标全 PASS。
-- 本候选补齐 UX01/02/06/07/08/09/11：登记成员有界只读证据、唯一精确来源显式批选、可新增曲目全选/取消、目标模式及单一曲目审核行；实际 CI 待核查。
+- 48013765796 ordinary job 147297727818 SUCCESS：复用新冷库，25步显式准备；100000首实际 Linux FUSE 挂载两轮完整枚举、每轮32首独立 PCM、随机读取、EOF、忙碌拒绝及原件不变通过。暖重挂0步/0投影写入；暖库 artifact 16147101243，混合任务也已完成（见下）。
+- [#379](https://github.com/sunxu/discavium/pull/379) UX-01/02/06/07/08/09/11：登记成员有界只读证据、唯一精确来源显式批选、可新增曲目全选/取消、目标模式及单一曲目审核行；首轮旧数字列定位失败已修复，[PR 48016911814](https://github.com/sunxu/discavium/actions/runs/48016911814) 11/11、125s；合并 `2ea8f9e37aa11c2b985a93dd447d089cff684db2`，[main 48017614595](https://github.com/sunxu/discavium/actions/runs/48017614595) 11/11、162s；实际 83+19 浏览器 marker。
+- [#380](https://github.com/sunxu/discavium/pull/380) UX-10：普通分轨及 CUE 基于本次固定来源/目标范围解释部分、未知建议，默认不选、不推断整版或完整原抓；[PR 48018674278](https://github.com/sunxu/discavium/actions/runs/48018674278) L3-Web 2/2、155s，[main 48019220403](https://github.com/sunxu/discavium/actions/runs/48019220403) L3-Web 2/2、118s；实际 tree `69be0b6f6d2d985c94ff38f81c46f3df78f2f09a` 一致，main `61a37efa75aa04867302dd6c24f4e2fd5619ed49`。Common 实际 83+19 marker，两个事件均 `macos_jobs=0`，原生/PCM/实挂/交付仍延期至阶段 Full/L4，未宣称已在本树运行。CI37 自然 Web 样本仅证明本次路由，不外推稳定提速。
+- [48013765796](https://github.com/sunxu/discavium/actions/runs/48013765796) 完整 2/2 SUCCESS。混合 CUE job 147297728273 复用 150000 原件，首次新库登记 50000 发行/100000 轨/100000 音频源，setup_ms=1170092（登记 Job step 1178s），冷库完整性与固定身份通过，逻辑摘要 `51cfe3418c73547e961d7d43cb646b2dfe5a6842b98afdeb67646bcd9a50fdcd`；显式准备29步（step 942s），暖库逻辑摘要 `1e1111f0a58bfed9f1387b866ca11a50da96f0bec996a174e7f0681d8338255f`。生产 HTTP 实际 FUSE 首次挂载（已经准备）35.583s、服务重启暖挂载37.333s、无变化刷新37.611s、局部修改刷新36.507s；暖重用0步/0投影写入、两轮100000完整枚举/精确大小/各32轨独立 PCM/随机读取及EOF、活动句柄拒绝刷新/卸载、旧字节不变、只读与正常清理通过。原件前后 aggregate SHA-256 一致 `deb3252da24a65e2466103306023cf14de0344c7a20a4bae86e66d85e4d60ccc`。混合 cold artifact 16148146176（API ZIP digest sha256:1b70b1c75fb3307cd70726d6b70a5aa3374ef43125de43d63a3959ac32255051）、warm 16149106379（sha256:7ed7b3f827963f7c2a893d9df163848f2b70833c26c5dd966e0c274b83f3e789）；普通冷16146670301/暖16147101243，均至2027-01-07；四资产独立保存，API 摘要与运行日志可核查，未重新下载 ZIP。此次容量实际受测为独立实验树（生产基线 3e092dd02351ceb2347b0216fa5cbb5d1d3d5e74），后续 #378/#379/#380 未改变虚拟输出规则/Schema；不把容量专项当最终候选三平台或现场通过。禁止重复登记或重生成原件。
 
 
 **2026-12-08 — CI31–36 v1.5.3 及固定 Linux Common 正式通过；CI37 随自然业务采样。**
