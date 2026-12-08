@@ -125,7 +125,20 @@ async function run() {
   await onboarding.waitFor();
   assert.equal((await api("/storages")).length, 0);
   assert.equal((await api("/scans")).length, 0);
-  await button(onboarding, "选择目录并主动扫描").click();
+  // 复用真实空库入口验证窄屏键盘操作；不自动扫描，不增加独立测试流程。
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({width:390,height:844});
+  const firstAction = button(onboarding,"选择目录并主动扫描");
+  await firstAction.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  assert.equal(await firstAction.evaluate(el=>el===document.activeElement && el.matches(":focus-visible")),true);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true);
+  await page.keyboard.press("Enter");
+  await card(page,"存储状态").waitFor();
+  assert.deepEqual(await api("/storages"),[]);
+  assert.deepEqual(await api("/scans"),[]);
+  await page.setViewportSize(originalViewport);
   const newStoragePanel = card(page, "存储状态");
   await newStoragePanel.getByLabel("授权根绝对路径").fill(root);
   page.once("dialog", dialog => dialog.dismiss());
@@ -2460,6 +2473,22 @@ async function run() {
   await panel.getByRole("status").filter({hasText:/已读取 CUE 原始资料：Windows-1252/}).waitFor();
   await button(panel,"预览 CUE 采样区间").click();
   await panel.getByText(/强匹配建议 1 首；目标时长未提供/).waitFor();
+  const cueViewport = cp.viewportSize();
+  await cp.setViewportSize({width:390,height:844});
+  const mappingTable=panel.getByRole("table").filter({has:cp.getByRole("columnheader",{name:"明确选择目标曲目",exact:true})});
+  const scrollInfo=await mappingTable.evaluate(table=>{
+    const box=table.parentElement;
+    const head=table.querySelector("thead");
+    return {overflow:getComputedStyle(box).overflowY,sticky:getComputedStyle(head).position,maxHeight:parseFloat(getComputedStyle(box).maxHeight),width:box.getBoundingClientRect().width,viewport:window.innerWidth};
+  });
+  assert.equal(scrollInfo.overflow,"auto");
+  assert.equal(scrollInfo.sticky,"sticky");
+  assert.ok(scrollInfo.maxHeight<=844*0.6+1 && scrollInfo.width<=scrollInfo.viewport);
+  const confirmAction=button(panel,"确认所选 CUE 分轨");
+  await confirmAction.scrollIntoViewIfNeeded();
+  assert.equal(await confirmAction.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0 && r.right<=window.innerWidth+1 && r.bottom>0 && r.top<window.innerHeight;}),true);
+  await cp.setViewportSize(cueViewport);
+  console.log("V060_NARROW_BROWSER_PASS empty_keyboard=true passive_no_scan=true cue_local_scroll=true sticky_style=true confirm_reachable=true");
   assert.equal(await panel.getByLabel("CUE 轨 1 目标曲目").inputValue(),String(ct[0].id));
   assert.equal(await panel.getByLabel("CUE 轨 2 目标曲目").inputValue(),"");
   await panel.getByLabel("CUE 轨 1 目标曲目").selectOption("");
