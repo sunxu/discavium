@@ -36,7 +36,7 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 		FetchedAt: "2026-01-01T00:00:00Z",
 		Value: musicbrainz.Release{ID: "11111111-1111-4111-8111-111111111111", Title: "External edition",
 			Media: []musicbrainz.Medium{{Position: mbTestPtr(1), TrackCount: mbTestPtr(2), Tracks: []musicbrainz.Track{
-				{ID: firstMBID, Position: mbTestPtr(1), Title: mbTestPtr("External first"), Recording: &musicbrainz.Recording{ID: "44444444-4444-4444-8444-444444444444", Title: "First"}},
+				{ID: firstMBID, Position: mbTestPtr(1), Title: mbTestPtr("External first"), ArtistCredit: []musicbrainz.Credit{artist}, Recording: &musicbrainz.Recording{ID: "44444444-4444-4444-8444-444444444444", Title: "First"}},
 				{ID: secondMBID, Position: mbTestPtr(2), Title: mbTestPtr("External second"), Recording: &musicbrainz.Recording{ID: "55555555-5555-4555-8555-555555555555", Title: "Second"}},
 			}}},
 		},
@@ -111,7 +111,6 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 	check(t, err)
 	_, err = s.ConfirmMusicBrainzImport(ctx, ReviewedMusicBrainzImport{RequestKey: "mapped-artist-fixture", ReleaseMBID: artistSource.Value.ID, EvidenceKey: artistPreview.EvidenceKey}, &artistSource)
 	check(t, err)
-	source.Value.Media[0].Tracks[0].ArtistCredit = []musicbrainz.Credit{artist}
 	titleField := "track_title:" + strconv.FormatInt(first.ID, 10)
 	creditField := "track_credits:" + strconv.FormatInt(first.ID, 10)
 	find := func(preview MusicBrainzFieldPreview, field string) MusicBrainzFieldDifference {
