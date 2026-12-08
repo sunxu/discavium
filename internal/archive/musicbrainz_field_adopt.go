@@ -50,8 +50,9 @@ func normalizeReviewedMusicBrainzFields(input ReviewedMusicBrainzFields) (Review
 		switch field {
 		case "title", "release_date", "label", "catalog_number", "release_credits":
 		default:
-			id, err := strconv.ParseInt(strings.TrimPrefix(field, "track_title:"), 10, 64)
-			if err != nil || id <= 0 || field != "track_title:"+strconv.FormatInt(id, 10) {
+			prefix, rawID, ok := strings.Cut(field, ":")
+			id, err := strconv.ParseInt(rawID, 10, 64)
+			if !ok || (prefix != "track_title" && prefix != "track_credits") || err != nil || id <= 0 || rawID != strconv.FormatInt(id, 10) {
 				return input, ErrInvalidReleaseData
 			}
 		}
@@ -129,8 +130,12 @@ func (s *Store) ConfirmMusicBrainzFields(ctx context.Context, releaseID int64, i
 	}
 	for _, field := range input.Fields {
 		row := rows[field]
-		if field == "release_credits" {
-			ids, err := adoptMusicBrainzReleaseCredits(ctx, tx, releaseID, row.SourceCredits, input.RequestKey, stamp)
+		if row.CreditState != nil {
+			kind, id := "release", releaseID
+			if row.TrackID != 0 {
+				kind, id = "track", row.TrackID
+			}
+			ids, err := adoptMusicBrainzCredits(ctx, tx, kind, id, row.SourceCredits, input.RequestKey, stamp)
 			if err != nil {
 				return MusicBrainzFieldAdoptionReceipt{}, err
 			}
