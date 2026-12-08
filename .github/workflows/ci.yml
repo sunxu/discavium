@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 env:
-  # 保留唯一精确白名单及历史分层主体；L3/L4 一律三原生全量。
+  # L3-Web 仅按实际文件路径准入；L3-Full/L4 保留原完整拓扑。
   CI_COMMON_TESTS: >-
     TestMetadataBatchList
     TestMetadataBatchNumbers
@@ -63,6 +63,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_SOURCE: ${{ github.event.pull_request.head.ref }}
           TESTED_SHA: ${{ github.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           PUSH_AFTER: ${{ github.sha }}
@@ -79,6 +80,7 @@ jobs:
             workflow_dispatch) full manual-candidate ;;
             pull_request)
               [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]] || full missing-pr-sha
+              case "${PR_SOURCE:-}" in integration/*) full stage-checkpoint ;; esac
               base="$PR_BASE"
               head="$TESTED_SHA"
               ;;
@@ -90,38 +92,49 @@ jobs:
           esac
           [[ "$base" =~ ^[0-9a-f]{40}$ && "$head" =~ ^[0-9a-f]{40}$ ]] || full invalid-sha
           git cat-file -e "$base^{commit}" && git cat-file -e "$head^{commit}" || full missing-commit
-          # 禁用重命名合并，旧路径和新路径均参与判定；NUL 分隔保留特殊文件名。
+          if [ "$EVENT" = push ]; then
+            git merge-base --is-ancestor "$base" "$head" || full non-fast-forward
+            # 阶段使用 merge commit 收口，合并后的 push 也保持完整。
+            if [ "$(git rev-list --count "$base..$head")" != 1 ] || git rev-parse --verify "$head^2" >/dev/null 2>&1; then
+              full stage-or-batch-push
+            fi
+          fi
+          # 原始 NUL 分隔差异同时检查路径和文件模式；重命名按删除+新增处理。
           changes="$(mktemp)"
           trap 'rm -f "$changes"' EXIT
-          git diff --no-renames --name-only -z "$base" "$head" -- > "$changes" || full diff-failed
+          git diff --raw --no-abbrev --no-renames -z "$base" "$head" -- > "$changes" || full diff-failed
           [[ -s "$changes" ]] || full empty-diff
-          non_docs=false
-          while IFS= read -r -d '' file; do
-            case "$file" in
-              README.md|AGENTS.md|LICENSE|LICENSE.md|docs/*.md)
-                git cat-file -e "$head:$file" || full deleted-document
-                continue ;;
+          web=false
+          while IFS= read -r -d '' header; do
+            IFS= read -r -d '' file || full truncated-diff
+            [[ "$header" =~ ^:([0-7]{6})\ ([0-7]{6})\ [0-9a-f]{40}\ [0-9a-f]{40}\ ([AMD])$ ]] || full unsupported-diff
+            old_mode="${BASH_REMATCH[1]}"
+            new_mode="${BASH_REMATCH[2]}"
+            status="${BASH_REMATCH[3]}"
+            case "$status:$old_mode:$new_mode" in
+              M:100644:100644|M:100755:100755|A:000000:100644|A:000000:100755|D:100644:000000|D:100755:000000) ;;
+              *) full file-mode ;;
             esac
-            non_docs=true
-            # 保留实际路径诊断；普通非文档也执行 L3 全量。新增/删除保守全量。
-            git cat-file -e "$base:$file" && git cat-file -e "$head:$file" || full added-or-deleted
+            [[ -n "$file" && ! "$file" =~ [[:cntrl:]] ]] || full unusual-path
             case "$file" in
-              web/src/index.css|web/src/ui.tsx|web/src/common.tsx|web/src/named-picker.tsx|web/src/collection.tsx|internal/musicbrainz/client_test.go|internal/musicbrainz/service_test.go)
-                continue ;;
-              internal/archive/*|internal/musicbrainz/*|internal/cue/*|internal/flac/*|internal/virtualmount/*|cmd/discavium/mount_ids*.go|cmd/discavium/virtual_*.go|go.mod|go.sum)
-                full database-sensitive ;;
-              .github/*|scripts/*|cmd/*|web/package.json|web/package-lock.json|web/vite.config.*|web/tsconfig*.json)
+              AGENTS.md|*/AGENTS.md|.github/*|scripts/*|go.mod|go.sum|web/package*.json|web/*lock*|web/vite.config.*|web/tsconfig*.json|*/package.json|*/package-lock.json|*/yarn.lock|*/pnpm-lock.yaml|*/bun.lock*|*config.*|*/.github/*)
                 full platform-build-sensitive ;;
+              README.md|LICENSE|LICENSE.md|docs/*.md)
+                continue ;;
+              web/src/*.ts|web/src/*.tsx|web/src/*.js|web/src/*.jsx|web/src/*.mjs|web/src/*.cjs|web/src/*.css|web/src/*.scss|web/src/*.sass|web/src/*.less|web/src/*.html|web/src/*.json|web/src/*.svg|web/src/*.png|web/src/*.jpg|web/src/*.jpeg|web/src/*.webp|web/src/*.gif|web/src/*.ico|web/src/*.woff|web/src/*.woff2|web/src/*.ttf|web/public/*.svg|web/public/*.png|web/public/*.jpg|web/public/*.jpeg|web/public/*.webp|web/public/*.gif|web/public/*.ico|web/public/*.woff|web/public/*.woff2|web/public/*.ttf|web/index.html|web/tests/*.cjs|web/tests/*.js|web/tests/*.mjs|web/tests/*.ts|web/tests/*.tsx|web/tests/*.json)
+                web=true ;;
+              internal/*|cmd/*)
+                full backend-or-native ;;
               *) full unknown-path ;;
             esac
           done < "$changes"
-          if [ "$non_docs" = true ]; then
+          git diff --check "$base" "$head" --
+          if [ "$web" = true ]; then
             echo "full=true" >> "$GITHUB_OUTPUT"
-            echo "full_native=true" >> "$GITHUB_OUTPUT"
-            echo "CI_SCOPE full=true full_native=true reason=ordinary-full"
+            echo "full_native=false" >> "$GITHUB_OUTPUT"
+            echo "CI_SCOPE full=true full_native=false reason=web-only"
+            echo "CI_ROUTE level=L3-Web platform=linux deferred=native,pcm,mount,delivery"
           else
-            # 文档快通道仍有实际差异检查；不读取/执行文档内的命令。
-            git diff --check "$base" "$head" --
             echo "full=false" >> "$GITHUB_OUTPUT"
             echo "full_native=false" >> "$GITHUB_OUTPUT"
             echo "CI_SCOPE full=false full_native=false reason=documentation-only"
@@ -142,7 +155,7 @@ jobs:
   common-test:
     needs: scope
     if: needs.scope.outputs.full == 'true'
-    runs-on: macos-15
+    runs-on: ${{ needs.scope.outputs.full_native == 'true' && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
       CGO_ENABLED: '0'
@@ -165,7 +178,14 @@ jobs:
           set -euxo pipefail
           git rev-parse HEAD
           go env GOOS GOARCH CGO_ENABLED
-          test "$(go env GOOS)/$(go env GOARCH)" = darwin/arm64
+          if [ "$RUNNER_OS" = Linux ]; then
+            test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)" = linux/amd64/0/go1.26.11
+            test "$(git rev-parse HEAD)" = "${{ needs.scope.outputs.tested_sha }}"
+            test "$(git rev-parse HEAD^{tree})" = "${{ needs.scope.outputs.tested_tree }}"
+            go mod verify
+          else
+            test "$(go env GOOS)/$(go env GOARCH)" = darwin/arm64
+          fi
           unformatted="$(gofmt -l cmd internal)"
           if [ -n "$unformatted" ]; then printf '%s\n' "$unformatted"; exit 1; fi
       - uses: actions/setup-node@v4
@@ -221,10 +241,22 @@ jobs:
         run: |
           set -euxo pipefail
           start=$SECONDS
-          if ! command -v flac; then HOMEBREW_NO_AUTO_UPDATE=1 brew install flac; fi
+          if ! command -v flac; then
+            if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y flac
+            else HOMEBREW_NO_AUTO_UPDATE=1 brew install flac; fi
+          fi
           command -v flac
           flac --version
           echo "CI_PHASE phase=common_flac elapsed_seconds=$((SECONDS-start)) exit=0"
+      - name: Web 固定 HTTP 契约及内嵌资源测试
+        if: needs.scope.outputs.full_native == 'false'
+        env:
+          DISCAVIUM_REQUIRE_FLAC: '1'
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -json ./cmd/discavium -run "$(python3 scripts/ci-web-test.py regex)" | tee "$RUNNER_TEMP/wci-http.json"
+          python3 scripts/ci-web-test.py http "$RUNNER_TEMP/wci-http.json"
+          go vet -mod=readonly ./cmd/discavium
       - name: Common 原生测试程序
         run: |
           set -euxo pipefail
@@ -232,6 +264,10 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=all)"
           go build -mod=readonly -buildvcs=true -o discavium.exe ./cmd/discavium
           go version -m discavium.exe
+          if [ "$RUNNER_OS" = Linux ]; then
+            go version -m discavium.exe | grep -F "vcs.revision=$GITHUB_SHA"
+            go version -m discavium.exe | grep -F "vcs.modified=false"
+          fi
           echo "CI_PHASE phase=common_build elapsed_seconds=$((SECONDS-start)) exit=0"
       - name: Common 固定 Chromium 准备
         run: |
@@ -241,6 +277,9 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium
             echo "CI_CHROMIUM_INSTALL mode=full cold_candidate=true"
+          elif [ "$RUNNER_OS" = Linux ]; then
+            node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install --with-deps chromium --only-shell
+            echo "CI_CHROMIUM_INSTALL mode=only-shell cold_candidate=false"
           else
             node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium --only-shell
             echo "CI_CHROMIUM_INSTALL mode=only-shell cold_candidate=false"
@@ -257,11 +296,15 @@ jobs:
           grep -q "^CUE_HTOA_BROWSER_PASS " "$RUNNER_TEMP/discavium-common-business.log"
           NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" DISCAVIUM_TEST_MB_BROWSER=1 go test -mod=readonly -count=1 -v -timeout 3m ./cmd/discavium -run '^TestMusicBrainzPositiveBrowser$' | tee "$RUNNER_TEMP/discavium-common-mb.log"
           grep -qE '^--- PASS: TestMusicBrainzPositiveBrowser \(' "$RUNNER_TEMP/discavium-common-mb.log"
+          if [ "$RUNNER_OS" = Linux ]; then
+            python3 scripts/ci-web-test.py browser "$RUNNER_TEMP/discavium-common-business.log" "$RUNNER_TEMP/discavium-common-mb.log"
+            echo "CI_L3_WEB_PASS checkout=$GITHUB_SHA macos_jobs=0 deferred=native,pcm,mount,delivery"
+          fi
           echo "CI_COMMON_BROWSER_PASS business=true musicbrainz=true cue=true"
           echo "CI_PHASE phase=common_browser elapsed_seconds=$((SECONDS-start)) exit=0"
   common-pcm:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.full_native == 'true'
     runs-on: macos-15
     timeout-minutes: 15
     env:
@@ -311,7 +354,7 @@ jobs:
   test:
     name: ${{ matrix.role == 'native' && 'windows-native' || matrix.role == 'delivery' && 'windows-delivery' || matrix.role == 'mount' && 'windows-mount' || format('test ({0})', matrix.os) }}
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.full_native == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -522,7 +565,7 @@ jobs:
 
   windows-no-web:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.full_native == 'true'
     runs-on: windows-2025
     timeout-minutes: 15
     env:
@@ -568,7 +611,7 @@ jobs:
 
   windows-archive:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.full_native == 'true'
     runs-on: windows-2025
     timeout-minutes: 15
     env:
@@ -621,7 +664,7 @@ jobs:
 
   windows-archive-moved:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.full_native == 'true'
     runs-on: windows-2025
     timeout-minutes: 15
     env:
