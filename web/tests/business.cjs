@@ -2545,12 +2545,34 @@ async function run() {
     const verify=card(cp,"登记文件");
     const comparisons=card(cp,"副本证据对照");
     const history=card(cp,"文件校验历史");
-    for(const f of files) await verify.getByLabel("校验位置 #"+f.location_id,{exact:true}).check();
+    async function locateFile(id) {
+      const target=verify.getByLabel("校验位置 #"+id,{exact:true});
+      // 新登记位置可能不在首个 50 项分页；走真实游标，不扩大查询上限。
+      await verify.locator("tbody tr").first().waitFor();
+      async function move(name) {
+        const first=await verify.locator("tbody input[type=checkbox]").first().getAttribute("aria-label");
+        await button(verify,name).click();
+        await eventually(async()=> {
+          const inputs=verify.locator("tbody input[type=checkbox]");
+          return await inputs.count()>0 && await inputs.first().getAttribute("aria-label")!==first;
+        },"登记文件翻页");
+      }
+      if(await target.count())return target;
+      while(await button(verify,"上一页").isEnabled())await move("上一页");
+      for(let n=0;n<20;n++){
+        if(await target.count())return target;
+        if(!await button(verify,"下一页").isEnabled())break;
+        await move("下一页");
+      }
+      throw new Error("未找到指定登记位置 "+id);
+    }
+    for(const f of files) await (await locateFile(f.location_id)).check();
     cp.once("dialog",d=>d.accept());
     await button(verify,"确认校验所选文件").click();
     await verify.getByText(/本次校验取得 2\/2 项字节证据/).waitFor();
     for(const f of files){
       const v=(await api("/files/"+f.location_id+"/verifications"))[0];
+      await locateFile(f.location_id);
       await button(verify,"查看校验历史 #"+f.location_id).click();
       await button(history,"选择证据 #"+v.id).click();
       await button(history,"关闭校验历史").click();

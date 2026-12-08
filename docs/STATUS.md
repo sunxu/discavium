@@ -4,6 +4,11 @@
 
 ## 1. 当前阶段
 
+**2026-12-08 — S4/S5 冻结确认恢复及待核查业务证据切片通过。**
+
+- [#358](https://github.com/sunxu/discavium/pull/358) [PR L3 47979415574](https://github.com/sunxu/discavium/actions/runs/47979415574) 156s，[main L3 47979937375](https://github.com/sunxu/discavium/actions/runs/47979937375) 140s，均 11/11 首次 SUCCESS；main `2b635dfe8397cae4b67aa7da63c565eeca94942a`，tree `6664f17d91fd7bdd6e576a6dc6cfd1d6b3b5c862`。真实 Chromium V050_REVIEW_RECOVERY_NAV_BROWSER_PASS / V050_MB_RECORDING_RECOVERY_BROWSER_PASS；原始标签、发行批次、Recording 实际后端提交后丢响应、原对象恢复导航与同请求幂等重放。仅本浏览器会话冻结记录，不建立通用任务系统。
+- [#359](https://github.com/sunxu/discavium/pull/359) [PR L3 47980292694](https://github.com/sunxu/discavium/actions/runs/47980292694) 131s，[main L3 47980717012](https://github.com/sunxu/discavium/actions/runs/47980717012) 151s，均 11/11 首次 SUCCESS；main `0e64cef5d479f432398dece81fb8c37fca09866e`，tree `1cc8a4653f7ba1e882126281fbe4840a3a5e6d5f`。V050_PENDING_EVIDENCE_BROWSER_PASS / V050_PENDING_CONFLICT_BROWSER_PASS；有界按需查询未归组、无活动档案归属、未知持有及已知内容冲突，真实内容校验冲突及结束关系排除，直接导航，无原件或业务写入。四类可能重叠，不把空结果当全库健康。仍非 S4/S5 全阶段退出；F502 物理副本人工确认及现场、F506、S6 适用门槛保留。
+
 **2026-12-08 — S1/S2 明确曲目对应、字段采用与独立录音身份切片通过。**
 
 - [#354](https://github.com/sunxu/discavium/pull/354) main `4bd605a44fdc86c31b1d396884b89fa6aaf6fd04`，[PR L3 47973386473](https://github.com/sunxu/discavium/actions/runs/47973386473) 143s、[main L3 47973843267](https://github.com/sunxu/discavium/actions/runs/47973843267) 135s，11/11；历史零 Job 启动故障未以手动 L4 替代正式 L3。
