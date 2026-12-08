@@ -426,6 +426,7 @@ async function run() {
     page.once("dialog",dialog=>dialog.accept());
     await button(binding,"确认所选录音关系").click();
     await button(binding,"重试同一录音确认请求").waitFor();
+    await binding.getByRole("heading",{name:"MusicBrainz 录音身份审核",exact:true}).locator("..").getByRole("alert").waitFor();
     assert.ok(recordingPayload && recordingReceipt);
     await page.reload();
     const recovery=card(page,"本会话待恢复的确认");
