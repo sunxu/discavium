@@ -204,8 +204,12 @@ async function run() {
   assert.deepEqual((await (await pendingResponse).json()).map(v=>v.location_id), files.map(v=>v.location_id));
   await verificationPanel.getByLabel("校验位置 #" + files[0].location_id, { exact: true }).waitFor();
   assert.equal(await verificationPanel.getByLabel("校验位置 #" + coverFile.location_id, { exact: true }).count(), 0);
-  await button(verificationPanel, "登记观察需复查").click();
+  await button(page, "概览").click();
+  const observationNavigation = page.waitForResponse(res => res.url().includes("/api/files/review?") && new URL(res.url()).searchParams.get("state") === "observation_attention");
+  await button(fileReviewOverview, "核查登记观察异常或未完成的文件").click();
+  assert.deepEqual(await (await observationNavigation).json(), []);
   await verificationPanel.getByText("暂无记录", { exact: true }).waitFor();
+  assert.equal(await button(verificationPanel, "登记观察需复查").getAttribute("aria-pressed"), "true");
   await button(verificationPanel, "全部登记文件").click();
   await verificationPanel.getByLabel("校验位置 #" + coverFile.location_id, { exact: true }).waitFor();
   assert.deepEqual(await api("/files/" + coverFile.location_id + "/verifications"), beforeFileReview);
@@ -353,6 +357,15 @@ async function run() {
   await button(collection, "确认收藏事实").click();
   await eventually(async () => (await api("/archives/" + group.id + "/collection")).collection_state === "held", "人工确认收藏");
   assert.equal((await api("/archives/" + group.id + "/collection-changes")).length, 1);
+  await collection.getByText("已确认来源：实体抓轨；持有事实：当前持有。",{exact:true}).waitFor();
+  assert.equal(await button(collection,"查看人工确认历史").getAttribute("aria-expanded"),"false");
+  assert.equal(await collection.getByRole("heading",{name:"人工确认历史",exact:true}).count(),0);
+  const collectionHistory = page.waitForResponse(r=>r.url().includes("/api/archives/"+group.id+"/collection-changes") && r.request().method()==="GET");
+  await button(collection,"查看人工确认历史").click();
+  assert.equal((await (await collectionHistory).json()).length,1);
+  await collection.getByRole("cell",{name:"未知 → 当前持有",exact:true}).waitFor();
+  await button(collection,"收起人工确认历史").click();
+  assert.equal(await collection.getByRole("heading",{name:"人工确认历史",exact:true}).count(),0);
   await card(page, "当前档案 #" + group.id).getByRole("heading", { name: "当前档案 #" + group.id }).waitFor();
   await button(page, "概览").click();
   await button(page, "原始档案").click();
@@ -2800,6 +2813,22 @@ async function run() {
     assert.equal(facts.known_tracks,0);assert.equal(facts.verified_complete_rips,null);
     assert.equal(facts.held_archives,0);
     console.log("V040_COLLECTION_UNKNOWN_DENOMINATOR_BROWSER_PASS registered_only=true denominator_absent=true completeness_unknown=true");
+    // 复用此前已确认的 CUE 档案归属；未知持有不等于已丢失或未归属。
+    const unknownReleases = await api("/releases/query?holding=unknown&limit=500");
+    assert.ok(unknownReleases.length > 0);
+    const unknownID = unknownReleases[0].id;
+    await button(cp,"概览").click();
+    const unknownPending=card(cp,"待核查业务证据");
+    await button(unknownPending,"含未知持有事实的发行版").click();
+    await button(unknownPending,"核查发行版 #"+unknownID).waitFor();
+    const unknownNavigation=cp.waitForResponse(r=>r.url().includes("/api/releases/query?")&&new URL(r.url()).searchParams.get("holding")==="unknown");
+    await button(unknownPending,"核查发行版 #"+unknownID).click();
+    const unknownPage=await (await unknownNavigation).json();
+    assert.ok(unknownPage.length > 0 && unknownPage.some(v=>v.id===unknownID));
+    assert.deepEqual(unknownPage.map(v=>v.id),unknownReleases.slice(0,unknownPage.length).map(v=>v.id));
+    assert.equal(await card(cp,"发行版").getByLabel("发行收藏条件").inputValue(),"unknown");
+    await button(card(cp,"发行版 #"+unknownID),"编辑发行资料").waitFor();
+    console.log("V060_PENDING_UNKNOWN_NAV_BROWSER_PASS actual_query=true filter_preserved=true matching_results=true");
   }
   {
     // 另建两份同盘小文件，不改原有测试根、文件数量或 PCM 真值。

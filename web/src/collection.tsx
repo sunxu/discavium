@@ -38,12 +38,15 @@ function CollectionEditor({ value, done }: { value: ArchiveCollection; done: () 
 export function CollectionPanel({ archiveID, onChange }: { archiveID: number; onChange: () => void }) {
   const state = useLoad<ArchiveCollection>("/archives/" + archiveID + "/collection");
   const [revision, setRevision] = useState(0);
+  const [showHistory, setShowHistory] = useState(false);
   return <Card title="档案收藏事实">
     <Status error={state.error} loading={!state.data} />
+    {state.data && <p>已确认来源：{sourceLabel(state.data.source_kind)}；持有事实：{holdingLabel(state.data.collection_state)}。</p>}
     {state.data && <CollectionEditor key={state.data.revision} value={state.data} done={() => { state.reload(); setRevision(v => v + 1); onChange(); }} />}
     <Button variant="outline" onClick={state.reload}>重新读取收藏事实</Button>
-    <h3 className="mt-4 font-medium">人工确认历史</h3>
-    <Paged<CollectionChange> key={revision} path={"/archives/" + archiveID + "/collection-changes"} id={v => v.id} headers={["时间", "来源变化", "持有变化"]} cells={v => [v.changed_at, sourceLabel(v.previous_source_kind) + " → " + sourceLabel(v.source_kind), holdingLabel(v.previous_state) + " → " + holdingLabel(v.collection_state)]} />
+    <Button variant="outline" aria-expanded={showHistory} onClick={() => setShowHistory(v => !v)}>{showHistory ? "收起人工确认历史" : "查看人工确认历史"}</Button>
+    {showHistory && <><h3 className="mt-4 font-medium">人工确认历史</h3>
+    <Paged<CollectionChange> key={revision} path={"/archives/" + archiveID + "/collection-changes"} id={v => v.id} headers={["时间", "来源变化", "持有变化"]} cells={v => [v.changed_at, sourceLabel(v.previous_source_kind) + " → " + sourceLabel(v.source_kind), holdingLabel(v.previous_state) + " → " + holdingLabel(v.collection_state)]} /></>}
   </Card>;
 }
 export function CollectionOverview() {
