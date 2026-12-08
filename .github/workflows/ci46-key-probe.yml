@@ -1,0 +1,167 @@
+name: CI46 isolated cache key evidence
+on:
+  push:
+    branches: [experiment/ci46-key-probe]
+permissions:
+  contents: read
+jobs:
+  keys:
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
+      options: --user 1001:1001
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: 取得实际 Actions key baseline
+        env:
+          MOD: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.11-${{ hashFiles('go.mod', 'go.sum') }}
+          BUILD: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          NPM: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-npm-node22.23.5-${{ hashFiles('web/package-lock.json') }}
+          PREFIX: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$MOD" "$BUILD" "$NPM" "$PREFIX" > "$RUNNER_TEMP/ci46-baseline.keys"
+          cat "$RUNNER_TEMP/ci46-baseline.keys"
+      - name: 独立反例 npm
+        run: |
+          set -euo pipefail
+          printf '\n' >> web/package-lock.json
+      - name: 取得实际 Actions key npm
+        env:
+          MOD: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.11-${{ hashFiles('go.mod', 'go.sum') }}
+          BUILD: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          NPM: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-npm-node22.23.5-${{ hashFiles('web/package-lock.json') }}
+          PREFIX: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$MOD" "$BUILD" "$NPM" "$PREFIX" > "$RUNNER_TEMP/ci46-npm.keys"
+          cat "$RUNNER_TEMP/ci46-npm.keys"
+      - name: 独立反例 go-lock
+        run: |
+          set -euo pipefail
+          git restore -- web/package-lock.json; printf '\n' >> go.sum
+      - name: 取得实际 Actions key go-lock
+        env:
+          MOD: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.11-${{ hashFiles('go.mod', 'go.sum') }}
+          BUILD: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          NPM: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-npm-node22.23.5-${{ hashFiles('web/package-lock.json') }}
+          PREFIX: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$MOD" "$BUILD" "$NPM" "$PREFIX" > "$RUNNER_TEMP/ci46-go-lock.keys"
+          cat "$RUNNER_TEMP/ci46-go-lock.keys"
+      - name: 独立反例 go-source
+        run: |
+          set -euo pipefail
+          git restore -- go.sum; f=$(git ls-files '*.go' | head -n 1); printf '\n// CI46 isolation probe\n' >> "$f"
+      - name: 取得实际 Actions key go-source
+        env:
+          MOD: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.11-${{ hashFiles('go.mod', 'go.sum') }}
+          BUILD: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          NPM: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-npm-node22.23.5-${{ hashFiles('web/package-lock.json') }}
+          PREFIX: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$MOD" "$BUILD" "$NPM" "$PREFIX" > "$RUNNER_TEMP/ci46-go-source.keys"
+          cat "$RUNNER_TEMP/ci46-go-source.keys"
+      - name: 独立反例 restored
+        run: |
+          set -euo pipefail
+          git restore -- .; test -z "$(git status --porcelain --untracked-files=all)"
+      - name: 取得实际 Actions key restored
+        env:
+          MOD: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.11-${{ hashFiles('go.mod', 'go.sum') }}
+          BUILD: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          NPM: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-npm-node22.23.5-${{ hashFiles('web/package-lock.json') }}
+          PREFIX: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$MOD" "$BUILD" "$NPM" "$PREFIX" > "$RUNNER_TEMP/ci46-restored.keys"
+          cat "$RUNNER_TEMP/ci46-restored.keys"
+      - name: 验证独立失效矩阵
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path(os.environ["RUNNER_TEMP"])
+          def read(name):
+              a=(p/f"ci46-{name}.keys").read_text().splitlines()
+              assert len(a)==4
+              assert all(len(k)>120 for k in a)
+              return a
+          baseline=read("baseline")
+          for name,wanted in [("npm",[False,False,True,False]),("go-lock",[True,True,False,True]),("go-source",[False,True,False,False]),("restored",[False,False,False,False])]:
+              actual=[x!=y for x,y in zip(baseline,read(name))]
+              assert actual==wanted,(name,actual,wanted)
+              print("CI46_CACHE_KEY_PASS case="+name+" changed="+str(actual))
+          assert baseline[1].startswith(baseline[3])
+          assert not read("go-lock")[1].startswith(baseline[3])
+          assert read("go-source")[1].startswith(baseline[3])
+          print("CI46_CACHE_PREFIX_PASS go_source=true go_lock=false")
+          PY
+      - name: 模拟真实 Actions Cache 代际与冷边界
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ci46-probe"
+          printf 'original generation\n' > "$RUNNER_TEMP/ci46-probe/data"
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/ci46-probe
+          key: ci46-isolated-${{ github.run_id }}-go-deps-a-source-a
+      - run: rm -rf "$RUNNER_TEMP/ci46-probe"
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        id: old
+        with:
+          path: ${{ runner.temp }}/ci46-probe
+          key: ci46-isolated-${{ github.run_id }}-go-deps-a-source-b
+          restore-keys: |
+            ci46-isolated-${{ github.run_id }}-go-deps-a-
+      - name: 同依赖锁恢复旧代际
+        env:
+          MATCH: ${{ steps.old.outputs.cache-matched-key }}
+          EXACT: ${{ steps.old.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$MATCH" = "ci46-isolated-${GITHUB_RUN_ID}-go-deps-a-source-a"
+          test "$EXACT" = false
+          test "$(cat "$RUNNER_TEMP/ci46-probe/data")" = 'original generation'
+          printf 'new generation\n' > "$RUNNER_TEMP/ci46-probe/data"
+          echo CI46_CACHE_RESTORE_PREFIX_PASS
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/ci46-probe
+          key: ci46-isolated-${{ github.run_id }}-go-deps-a-source-b
+      - run: rm -rf "$RUNNER_TEMP/ci46-probe"
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        id: other
+        with:
+          path: ${{ runner.temp }}/ci46-probe
+          key: ci46-isolated-${{ github.run_id }}-go-deps-b-source-b
+          restore-keys: |
+            ci46-isolated-${{ github.run_id }}-go-deps-b-
+      - name: 禁止跨依赖锁回退
+        env:
+          MATCH: ${{ steps.other.outputs.cache-matched-key }}
+        run: |
+          set -euo pipefail
+          test -z "$MATCH"
+          test ! -e "$RUNNER_TEMP/ci46-probe/data"
+          echo CI46_CACHE_LOCK_BOUNDARY_PASS
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        id: new
+        with:
+          path: ${{ runner.temp }}/ci46-probe
+          key: ci46-isolated-${{ github.run_id }}-go-deps-a-source-b
+      - name: 精确恢复新代际
+        env:
+          EXACT: ${{ steps.new.outputs.cache-hit }}
+        run: |
+          test "$EXACT" = true
+          test "$(cat "$RUNNER_TEMP/ci46-probe/data")" = 'new generation'
+          echo CI46_CACHE_NEW_GENERATION_PASS
