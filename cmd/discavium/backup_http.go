@@ -58,6 +58,14 @@ func registerBackupRoutes(mux *http.ServeMux, s *archive.Store, service context.
 		}
 		writeJSON(w, items)
 	})
+	mux.HandleFunc("GET "+backupAPI+"/inventory", func(w http.ResponseWriter, r *http.Request) {
+		items, err := s.LocalBackupInventory(r.Context(), r.URL.Query().Get("after"), 100)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, items)
+	})
 	mux.HandleFunc("POST "+backupAPI, work(func(w http.ResponseWriter, r *http.Request, ctx context.Context) {
 		var request *struct{}
 		if !decodeManagementJSON(w, r, &request) {

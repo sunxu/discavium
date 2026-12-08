@@ -1055,6 +1055,15 @@ async function run() {
   assert.equal(path.dirname(backupDir), fs.realpathSync(data));
   const name = path.basename(backupDir);
   assert.ok((await api("/system/backups")).includes(name));
+  const incompleteBackup = path.join(data, "backup-0");
+  fs.mkdirSync(incompleteBackup);
+  await button(backupPanel, "查看目录盘点").click();
+  await backupPanel.getByText("backup-0：目录未完成", { exact: true }).waitFor();
+  await backupPanel.getByText(name + "：目录文件齐备，尚未校验", { exact: true }).waitFor();
+  assert.ok(!(await api("/system/backups")).includes("backup-0"));
+  assert.ok(fs.statSync(incompleteBackup).isDirectory());
+  await button(backupPanel, "收起目录盘点").click();
+  console.log("V050_BACKUP_INVENTORY_BROWSER_PASS incomplete_visible=true no_cleanup=true unverified_not_healthy=true");
   await button(backupPanel, "选择备份 " + name).click();
   await button(backupPanel, "验证所选备份").click();
   await backupPanel.getByLabel("已验证备份 SHA-256").waitFor();

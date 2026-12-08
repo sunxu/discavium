@@ -52,6 +52,12 @@ func TestLocalBackupHTTP(t *testing.T) {
 	if !strings.Contains(w.Body.String(), receipt.Name) {
 		t.Fatal("未列出备份", w.Body.String())
 	}
+	w = request("GET", backupAPI+"/inventory", "", "", "", 200)
+	var inventory []archive.LocalBackupObservation
+	if err := json.Unmarshal(w.Body.Bytes(), &inventory); err != nil || len(inventory) != 1 || inventory[0].Name != receipt.Name || inventory[0].State != "unverified" {
+		t.Fatal(w.Body.String(), err)
+	}
+	request("GET", backupAPI+"/inventory?after=../other", "", "", "", 400)
 	request("POST", backupAPI+"/verify", `{"name":"`+receipt.Name+`"}`, "1", "", 200)
 	request("POST", backupAPI+"/restore", `{"name":"`+receipt.Name+`","expected_sha256":"`+strings.Repeat("0", 64)+`"}`, "1", "", 409)
 	request("POST", backupAPI+"/restore", `{"name":"`+receipt.Name+`","expected_sha256":"`+receipt.Manifest.DatabaseSHA256+`","parent":"/tmp"}`, "1", "", 400)
