@@ -1,0 +1,100 @@
+name: V050 retained ordinary source new database and query scale
+on:
+  push:
+    branches: [experiment/v050-retained-query-scale]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  query:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_V050_QUERY_DATA: /mnt/discavium-v050-query-data
+      FIXTURE_ROOT: /mnt/discavium-capacity-fixture
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: '16030467430'
+          run-id: '47750199241'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/retained
+      - name: Restore exact read-only original filesystem
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/retained"
+          test "$(find . -name fixture.img.zst -type f | wc -l)" = 1
+          cd "$(dirname "$(find . -name fixture.img.zst -type f)")"
+          sha256sum -c SHA256SUMS
+          grep -Fx 'kind=ordinary' fixture.txt
+          grep -Fx 'state=cold' fixture.txt
+          grep -Fx 'schema=35' fixture.txt
+          zstd -q -d fixture.img.zst -o "$RUNNER_TEMP/retained.img"
+          sudo modprobe loop
+          test ! -e /dev/loop63 || ! sudo losetup /dev/loop63
+          test -b /dev/loop63 || sudo mknod -m 0600 /dev/loop63 b 7 63
+          sudo mkdir -p "$FIXTURE_ROOT"
+          sudo losetup --read-only /dev/loop63 "$RUNNER_TEMP/retained.img"
+          sudo mount -o ro,noload /dev/loop63 "$FIXTURE_ROOT"
+          test "$(stat -c %d "$FIXTURE_ROOT")" = "$((7*256+63))"
+          test "$(sudo blockdev --getro /dev/loop63)" = 1
+          sudo python3 "$GITHUB_WORKSPACE/scripts/experiment-v050-retained-source.py" "$FIXTURE_ROOT" ordinary | tee "$RUNNER_TEMP/source-before.log"
+          grep -q '^V050_RETAINED_SOURCE_PREFLIGHT_PASS ' "$RUNNER_TEMP/source-before.log"
+          sudo mkdir "$DISCAVIUM_V050_QUERY_DATA"
+          sudo chown "$(id -u):$(id -g)" "$DISCAVIUM_V050_QUERY_DATA"
+          test -r "$FIXTURE_ROOT/source/track-00000.flac"
+      - name: Seed only a new management database through current production registration
+        run: |
+          set -euxo pipefail
+          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)" = linux/amd64/0/go1.26.11
+          test -z "$(gofmt -l cmd/discavium/virtual_mount_capacity_test.go cmd/discavium/v050_retained_query_scale_test.go)"
+          go test -mod=readonly -count=1 -v -timeout 40m ./cmd/discavium -run '^TestV050RetainedReleaseQuerySeed$' | tee "$RUNNER_TEMP/seed.log"
+          grep -q 'V050_RETAINED_QUERY_SEED_PASS releases=100000 tracks=100000 sources=100000 ' "$RUNNER_TEMP/seed.log"
+          python3 scripts/experiment-v050-query-db.py | tee "$RUNNER_TEMP/db-before.log"
+          grep -q '^V050_QUERY_NEW_DB_PASS ' "$RUNNER_TEMP/db-before.log"
+          mkdir "$RUNNER_TEMP/new-db-asset"
+          cp "$DISCAVIUM_V050_QUERY_DATA/discavium.db" "$DISCAVIUM_V050_QUERY_DATA/release_ids.json" "$RUNNER_TEMP/new-db-asset/"
+          cd "$RUNNER_TEMP/new-db-asset"
+          printf 'schema=37\nsource_artifact=16030467430\ntracks=100000\nprojection=0\nsource_mount=/mnt/discavium-capacity-fixture\nsource_loop=63\nfixture_commit=%s\n' "$GITHUB_SHA" > fixture.txt
+          sha256sum discavium.db release_ids.json fixture.txt > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: discavium-v050-retained-ordinary-query-db-schema37-v1
+          path: ${{ runner.temp }}/new-db-asset
+          retention-days: 30
+          if-no-files-found: error
+      - name: Measure actual connection-cold and warm HTTP query
+        run: |
+          set -euxo pipefail
+          go test -mod=readonly -count=1 -v -timeout 12m ./cmd/discavium -run '^TestV050RetainedReleaseQueryScale$' | tee "$RUNNER_TEMP/query.log"
+          grep -q 'V050_QUERY_SCALE_PASS releases=100000 tracks=100000 cases=17 ' "$RUNNER_TEMP/query.log"
+      - name: Confirm all unchanged source bytes and database facts
+        if: always()
+        run: |
+          set -euxo pipefail
+          if [ -f "$RUNNER_TEMP/db-before.log" ] && grep -q '^V050_QUERY_NEW_DB_PASS ' "$RUNNER_TEMP/db-before.log"; then
+            python3 scripts/experiment-v050-query-db.py | tee "$RUNNER_TEMP/db-after.log"
+            cmp "$RUNNER_TEMP/db-before.log" "$RUNNER_TEMP/db-after.log"
+          fi
+          if mountpoint -q "$FIXTURE_ROOT"; then
+            sudo python3 scripts/experiment-v050-retained-source.py "$FIXTURE_ROOT" ordinary | tee "$RUNNER_TEMP/source-after.log"
+            sed -E 's/elapsed_ms=[0-9]+ /elapsed_ms=IGNORED /' "$RUNNER_TEMP/source-before.log" > "$RUNNER_TEMP/source-before-stable.log"
+            sed -E 's/elapsed_ms=[0-9]+ /elapsed_ms=IGNORED /' "$RUNNER_TEMP/source-after.log" > "$RUNNER_TEMP/source-after-stable.log"
+            cmp "$RUNNER_TEMP/source-before-stable.log" "$RUNNER_TEMP/source-after-stable.log"
+          fi
+      - name: Unmount retained original filesystem
+        if: always()
+        run: |
+          set -euxo pipefail
+          if mountpoint -q "$FIXTURE_ROOT"; then sudo umount "$FIXTURE_ROOT"; fi
+          if sudo losetup /dev/loop63 | grep -F "$RUNNER_TEMP/retained.img"; then sudo losetup -d /dev/loop63; fi
+          echo V050_QUERY_RETAINED_CLEANUP_PASS

@@ -418,6 +418,18 @@ func capacityMountFixture(t *testing.T, ctx context.Context, s *archive.Store, r
 		must(ctx.Err())
 		must(os.WriteFile(filepath.Join(root, fmt.Sprintf("track-%05d.flac", i)), raw, 0600))
 	}
+	return capacityMountRegister(t, ctx, s, root, count)
+}
+
+// 隔离复用已有音频时，仅调用实际登记与确认路径，不写原件。
+func capacityMountRegister(t *testing.T, ctx context.Context, s *archive.Store, root string, count int) ([]int64, map[int64]bool) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	_, err := s.Scan(ctx, root, false)
 	must(err)
 	var files []archive.Entry
