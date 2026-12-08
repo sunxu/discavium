@@ -4,6 +4,7 @@ import type { ArtistCredit, Disc, Release, Track } from "./api";
 import { Field, Paged, Status, Table, useLoad } from "./common";
 import { Button, Card, Input } from "./ui";
 import { MusicBrainzFieldReview } from "./musicbrainz-fields";
+import { MusicBrainzRecordingReview } from "./musicbrainz-recordings";
 
 type SourceRelease = { id: string; title: string; date: string | null; country: string | null; barcode: string | null; "artist-credit": { name: string | null; artist: { name: string }; joinphrase: string | null }[] | null; "label-info": { "catalog-number": string | null; label: { name: string } | null }[] | null; media: { position: number | null; format: string | null; "track-count": number | null; tracks: { id: string; position: number | null; number: string | null; title: string | null; recording: { id: string } | null }[] | null }[] | null };
 type TrackPair = { track_id: number; mbid: string };
@@ -171,7 +172,8 @@ export function MusicBrainzBindingPanel({ releaseID, candidate, onChange }: { re
   function end(id: number) {
     if (sessionStorage.getItem("discavium:musicbrainz-track-map:" + releaseID)) { setError("存在待恢复的曲目对应请求，请先重试原请求"); return; }
     if (sessionStorage.getItem("discavium:musicbrainz-fields:" + releaseID)) { setError("存在待恢复的字段采用请求，请先重试原请求"); return; }
-    if (!window.confirm("确认解除此外部身份绑定？相关活动曲目对应同时终止；已采用资料及历史仍保留，不会恢复旧值。")) return;
+    if (sessionStorage.getItem("discavium:musicbrainz-recording:" + releaseID)) { setError("存在待恢复的录音确认请求，请先重试原请求"); return; }
+    if (!window.confirm("确认解除此外部身份绑定？相关活动曲目对应同时终止；已采用资料、独立确认的录音关系及历史仍保留，不会恢复旧值。")) return;
     void perform(async signal => {
       try { await api(path + "s/" + id + "/end", "POST", {}, signal); setNotice("已解除绑定"); }
       finally { state.reload(); setRevision(v => v + 1); }
@@ -195,6 +197,7 @@ export function MusicBrainzBindingPanel({ releaseID, candidate, onChange }: { re
       {!pending && <BoundTrackReview key={'tracks:' + state.data.active.id} releaseID={releaseID} binding={state.data.active} />}
       {!pending && <MusicBrainzFieldReview key={state.data.active.id} releaseID={releaseID} mbid={state.data.active.preview.source.id} onChange={onChange} />}
     </div>}
+    {state.data && !state.data.imported && !pending && <MusicBrainzRecordingReview key={"recordings:"+ (state.data.active?.id ?? "ended")} releaseID={releaseID} mbid={state.data.active?.preview.source.id} onChange={onChange} />}
     {!state.data?.active && <details><summary>历史曲目对应</summary><Paged<MapHistory> key={revision} path={"/releases/" + releaseID + "/musicbrainz-track-mappings"} id={v => v.id} headers={["ID", "发行绑定", "本地曲目", "Track MBID", "确认时间", "解除时间"]} cells={v => [v.id,v.binding_id,v.track_id,v.mbid,v.confirmed_at,v.ended_at ?? "活动"]}/></details>}
     <Button variant="outline" disabled={busy} onClick={state.reload}>刷新身份状态</Button>
     <details><summary>身份绑定历史</summary><Paged<History> key={revision} path={path + "s"} id={v => v.id} headers={["ID", "MBID", "确认时间", "解除时间", "证据"]} cells={v => [v.id, v.mbid, v.confirmed_at, v.ended_at ?? "活动", <Button variant="outline" disabled={busy} onClick={() => void perform(async signal => { setEvidence(await api<Record>(path + "s/" + v.id, "GET", undefined, signal)); })}>查看身份凭据 #{v.id}</Button>]} />{evidence && <><p>历史凭据 #{evidence.receipt.id} · {evidence.receipt.license} · {evidence.ended_at ? "已解除" : "读取时活动"}</p><Comparison preview={evidence.receipt.preview} /></>}</details>

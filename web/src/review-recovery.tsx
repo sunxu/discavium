@@ -13,6 +13,7 @@ const kinds = [
   ["musicbrainz-binding", "release", "MusicBrainz 发行身份绑定"],
   ["musicbrainz-track-map", "release", "MusicBrainz 曲目对应"],
   ["musicbrainz-fields", "release", "MusicBrainz 字段采用"],
+  ["musicbrainz-recording", "release", "MusicBrainz 录音身份确认"],
 ] as const;
 type Item = { key: string; kind: "archive" | "release"; id: number; label: string };
 function readRecords(): { items: Item[]; error: string } {

@@ -8,6 +8,7 @@ import { Button, Card, Disclosure, Input } from "./ui";
 import { MetadataPanel } from "./metadata-panel";
 import { CoverPanel } from "./cover-panel";
 import { NamedPicker } from "./named-picker";
+import { MusicBrainzRecordingEvidence } from "./musicbrainz-recordings";
 
 function Submit({ busy, error, children }: { busy: boolean; error: string; children: ReactNode }) {
   return <><Status error={error} loading={false} /><Button type="submit" disabled={busy}>{busy ? "提交中…" : children}</Button></>;
@@ -247,7 +248,7 @@ function TrackLinks({ trackID, releaseID }: { trackID: number; releaseID: number
       </form>
     </Card>
     <Card title="录音关系">
-      <Paged<RecordingLink> key={recRev} path={"/release-tracks/" + trackID + "/recording-links"} id={v => v.id} headers={["关系", "录音 ID", "顺序", "解除时间", "操作"]} cells={v => [v.id, v.recording_id, v.position, v.ended_at ?? "—", v.ended_at ? "历史" : <EndLink path={"/track-recording-links/" + v.id} done={refreshRec} />]} />
+      <Paged<RecordingLink> key={recRev} path={"/release-tracks/" + trackID + "/recording-links"} id={v => v.id} headers={["关系", "录音 ID", "顺序", "解除时间", "来源", "操作"]} cells={v => [v.id, v.recording_id, v.position, v.ended_at ?? "—", v.external_request_key ? <MusicBrainzRecordingEvidence releaseID={releaseID} requestKey={v.external_request_key} linkID={v.id} /> : "—", v.ended_at ? "历史" : <EndLink path={"/track-recording-links/" + v.id} done={refreshRec} />]} />
       <form className="mt-3 space-y-2" onSubmit={e => { e.preventDefault(); void recMutation.run(() => api("/release-tracks/" + trackID + "/recording-links", "POST", { recording_id: positiveID(recording), position: positiveID(position) })); }}>
         <NamedPicker path="/recordings" kind="录音" label="明确录音 ID" value={recording} onChange={setRecording} disabled={recMutation.busy} />
         <Field label="录音顺序"><Input required value={position} onChange={e => setPosition(e.target.value)} /></Field>
