@@ -6,12 +6,13 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 )
 
-// 独立于 SQL 定义数量的 v0.5 格式标识；旧库不通过此保护。
-const currentDatabaseApplicationID = 0x44535635
+// 独立于 SQL 定义数量的 v0.6 格式标识；旧库不通过此保护。
+const currentDatabaseApplicationID = 0x44535636
 
-var ErrLegacyDatabase = errors.New("不是当前 Discavium v0.5 管理库；请使用独立空管理目录，保留原库及备份")
+var ErrLegacyDatabase = errors.New("不是当前 Discavium v0.6 管理库；请使用独立空管理目录，保留原库及备份")
 
 // 只读 SQLite 文件头，不启动 SQLite，也不创建 WAL/SHM 或尝试修复旧库。
 func checkCurrentDatabaseHeader(path string) error {
@@ -33,7 +34,7 @@ func checkCurrentDatabaseHeader(path string) error {
 	return nil
 }
 
-// 只有不存在数据库及任何附属日志时才创建新库；失败不删除目录或现有文件。
+// 仅在确认独立管理目录为空时创建新库；失败不删除目录或现有文件。
 func prepareDatabaseFile(path string) (bool, error) {
 	_, err := os.Lstat(path)
 	if err == nil {
@@ -46,6 +47,13 @@ func prepareDatabaseFile(path string) (bool, error) {
 		if _, err = os.Lstat(path + suffix); !os.IsNotExist(err) {
 			return false, errors.New("存在旧数据库附属文件或状态不明，拒绝初始化")
 		}
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		return false, err
+	}
+	if len(entries) != 0 {
+		return false, errors.New("管理目录非空且没有当前管理库；请使用独立空管理目录，保留原文件")
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
