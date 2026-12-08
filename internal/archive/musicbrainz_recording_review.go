@@ -15,6 +15,7 @@ import (
 type MusicBrainzRecordingCandidate struct {
 	TrackID           int64                 `json:"track_id"`
 	TrackMBID         string                `json:"track_mbid"`
+	TrackTitle        *string               `json:"track_title"`
 	MappingIdentityID int64                 `json:"mapping_identity_id,omitempty"`
 	DiscNumber        *int64                `json:"disc_number"`
 	TrackNumber       *int64                `json:"track_number"`
@@ -82,7 +83,7 @@ func readMusicBrainzRecordingReview(ctx context.Context, tx *sql.Tx, releaseID i
 			continue
 		}
 		row := MusicBrainzRecordingCandidate{
-			TrackID: field.TrackID, TrackMBID: field.ExternalTrack, MappingIdentityID: field.MappingIdentityID,
+			TrackID: field.TrackID, TrackMBID: field.ExternalTrack, MappingIdentityID: field.MappingIdentityID, TrackTitle: field.Managed,
 			DiscNumber: field.DiscNumber, TrackNumber: field.TrackNumber, Source: r,
 			CurrentLinks: []TrackRecordingLink{},
 		}
@@ -100,13 +101,13 @@ func readMusicBrainzRecordingReview(ctx context.Context, tx *sql.Tx, releaseID i
 		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM track_recording_link WHERE track_id=?", row.TrackID).Scan(&row.LinkRevision); err != nil {
 			return MusicBrainzRecordingReview{}, err
 		}
-		links, err := tx.QueryContext(ctx, "SELECT id,track_id,recording_id,position,confirmed_at,ended_at FROM track_recording_link WHERE track_id=? AND ended_at IS NULL ORDER BY position,id LIMIT 101", row.TrackID)
+		links, err := tx.QueryContext(ctx, "SELECT id,track_id,recording_id,position,confirmed_at,ended_at,external_request_key FROM track_recording_link WHERE track_id=? AND ended_at IS NULL ORDER BY position,id LIMIT 101", row.TrackID)
 		if err != nil {
 			return MusicBrainzRecordingReview{}, err
 		}
 		for links.Next() {
 			var v TrackRecordingLink
-			if err = links.Scan(&v.ID, &v.TrackID, &v.RecordingID, &v.Position, &v.ConfirmedAt, &v.EndedAt); err != nil {
+			if err = links.Scan(&v.ID, &v.TrackID, &v.RecordingID, &v.Position, &v.ConfirmedAt, &v.EndedAt, &v.ExternalRequestKey); err != nil {
 				links.Close()
 				return MusicBrainzRecordingReview{}, err
 			}
