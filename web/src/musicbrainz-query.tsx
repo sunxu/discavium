@@ -25,6 +25,10 @@ type ImportPreview = { evidence_key: string; fetched_at: string; source: Release
 type ImportRequest = { request_key: string; release_mbid: string; evidence_key: string };
 type ImportReceipt = { request_key: string; namespace: string; license: string; confirmed_at: string; preview: ImportPreview; release: LocalRelease; discs: { disc: LocalDisc; tracks: LocalTrack[] }[]; identities: { object_type: string; external_id: string; local_id: number; created: boolean }[] };
 const importKey = "discavium:musicbrainz-import";
+function uniqueImportedDisc(value: ImportReceipt): LocalDisc | undefined {
+  const disc = value.discs?.length === 1 ? value.discs[0].disc : undefined;
+  return disc && disc.release_id === value.release.id && Number.isSafeInteger(disc.id) && disc.id > 0 ? disc : undefined;
+}
 function readPendingImport(): ImportRequest | null {
   try { const raw = sessionStorage.getItem(importKey); return raw ? JSON.parse(raw) as ImportRequest : null; } catch { return null; }
 }
@@ -60,7 +64,7 @@ function credits(r: Release) {
   return r["artist-credit"]?.map(v => (v.name ?? v.artist.name) + (v.joinphrase ?? "")).join("") || "未知";
 }
 
-export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding, cueContext }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void; cueContext?: { title: string; artist: string; preview?: CUEComparisonPreview; selectImported: (release: LocalRelease) => void; disabled: boolean } }) {
+export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding, cueContext }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void; cueContext?: { title: string; artist: string; preview?: CUEComparisonPreview; revision: number; selectImported: (release: LocalRelease, disc?: LocalDisc) => void; disabled: boolean } }) {
   const status = useLoad<SourceStatus>("/musicbrainz/status");
   const [query, setQuery] = useState<Query>({ title: "", artist: "", catalog: "", barcode: "", offset: 0 });
   const [lastQuery, setLastQuery] = useState<Query>();
@@ -121,7 +125,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       else {
         const current = latestCUEContext.current;
         // 重放或已改变目标/预览时只显示原回执，不覆盖当前草稿。
-        if (!original && !c.signal.aborted && contextAtSubmit.comparisonToken && current.comparisonToken === contextAtSubmit.comparisonToken && current.selectedReleaseID === null && !current.cueContext?.disabled) current.cueContext?.selectImported(value.release);
+        if (!original && !c.signal.aborted && contextAtSubmit.comparisonToken && current.comparisonToken === contextAtSubmit.comparisonToken && current.cueContext?.revision === contextAtSubmit.cueContext?.revision && current.selectedReleaseID === null && !current.cueContext?.disabled) current.cueContext?.selectImported(value.release, uniqueImportedDisc(value));
       }
     } catch (e) {
       // 明确拒绝只发生在未提交该键时；已提交的同键请求先返回历史凭据。
@@ -167,7 +171,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     </>}
     {busy && !pending && <Button type="button" variant="outline" onClick={() => controller.current?.abort()}>取消当前请求</Button>}
     {pending && <div className="space-y-2 border border-border p-3"><p>已冻结导入请求：{pending.request_key}。若响应丢失，仅重试同一请求；已确认凭据可离线重放。</p><Button disabled={busy || cueContext?.disabled} onClick={() => void sendImport(pending)}>重试同一导入请求</Button></div>}
-    {receipt && <div><p role="status">已导入发行版 #{receipt.release.id}，凭据 {receipt.request_key}；未建立收藏或音频关联。</p>{cueContext && <Button variant="outline" disabled={busy || cueContext.disabled} onClick={() => cueContext.selectImported(receipt.release)}>选择已导入发行版作为 CUE 目标</Button>}</div>}
+    {receipt && <div><p role="status">已导入发行版 #{receipt.release.id}，凭据 {receipt.request_key}；未建立收藏或音频关联。</p>{cueContext && <Button variant="outline" disabled={busy || cueContext.disabled} onClick={() => cueContext.selectImported(receipt.release, uniqueImportedDisc(receipt))}>选择已导入发行版作为 CUE 目标</Button>}</div>}
     {status.data?.enabled && search && <>
       <p className="text-sm">来源 MusicBrainz · {search.cached ? "临时缓存" : "查询结果"} · {search.fetched_at} · 返回 {search.value.releases.length} 项；来源报告总数 {search.value.count}，不保证全球全集。</p>
       {!search.value.releases.length && <p>来源返回空结果，不表示发行版不存在。</p>}

@@ -2300,6 +2300,55 @@ async function run() {
   assert.equal(await adoptionPanel.count(),0);
   await button(cueMB,"清除当前查询结果").click();await cueMB.getByText(/当前：可用/).waitFor();
   console.log("V050_CUE_EXISTING_ADOPTION_ENTRY_BROWSER_PASS explicit_target=true exact_candidate=true no_automatic_query=true no_write=true target_context=true");
+  // 仅替换外部导入回执以验证真实界面草稿行为；真实 Store 导入事务由独立 MusicBrainz 浏览器验收覆盖。
+  const importedRelease=releaseBefore.find(v=>v.id===partialID);
+  const importedDiscs=await api("/releases/"+partialID+"/discs");
+  assert.ok(importedRelease && importedDiscs.length===1);
+  const importedDisc=importedDiscs[0];
+  const originalImportedLinks=await api("/releases/"+partialID+"/archive-links");
+  const receiptFor=payload=>({request_key:payload.request_key,namespace:"musicbrainz",license:"fixture",confirmed_at:"2026-01-01T00:00:00Z",preview:{source:{id:payload.release_mbid},evidence_key:payload.evidence_key},release:importedRelease,discs:[{disc:importedDisc,tracks:[]}],identities:[]});
+  await cp.route("**/api/musicbrainz/import-preview",route=>route.fulfill({json:{source:{id:cueMBID,title:"External candidate"},release:importedRelease,warnings:[],evidence_key:"fixture-receipt",fetched_at:"2026-01-01T00:00:00Z"}}));
+  async function prepareImportReceipt() {
+    await button(panel,"预览 CUE 采样区间").click();
+    await panel.getByText("尚未选择发行碟；仅展示实际采样证据，不允许确认业务关系。",{exact:true}).waitFor();
+    await button(cueMB,"填入 CUE 外部查询条件（不发送）").click();
+    await button(cueMB,"搜索 MusicBrainz").click();
+    await button(cueMB,"查看外部详情：External candidate").click();
+    await button(cueMB,"进入新发行资料采用审核").click();
+    await cueMB.getByRole("heading",{name:"待审核的新发行资料",exact:true}).waitFor();
+  }
+  await prepareImportReceipt();
+  await cp.route("**/api/musicbrainz/import-confirm",route=>route.fulfill({json:receiptFor(route.request().postDataJSON())}),{times:1});
+  cp.once("dialog",d=>d.accept());await button(cueMB,"确认导入新发行版").click();
+  await panel.getByText("目标："+importedRelease.title+"；碟号 "+(importedDisc.number??importedDisc.raw_number??"未知")+"。",{exact:true}).waitFor();
+  assert.equal(await button(panel,"确认所选 CUE 分轨").count(),0);
+  await button(panel,"取消 CUE 目标选择").click();
+  await prepareImportReceipt();
+  let releaseResponse, receiveRequest;
+  const responseGate=new Promise(resolve=>{releaseResponse=resolve;});
+  const requestSeen=new Promise(resolve=>{receiveRequest=resolve;});
+  await cp.route("**/api/musicbrainz/import-confirm",async route=>{
+    const payload=route.request().postDataJSON();
+    receiveRequest(payload);
+    await responseGate;
+    await route.fulfill({json:receiptFor(payload)});
+  },{times:1});
+  cp.once("dialog",d=>d.accept());await button(cueMB,"确认导入新发行版").click();
+  const delayedPayload=await requestSeen;
+  try {
+    await button(panel,"选择 CUE 目标发行版 #"+adoptionTarget.id).click();
+    await button(panel,"取消 CUE 目标选择").click();
+    await button(panel,"预览 CUE 采样区间").click();
+    await panel.getByText("尚未选择发行碟；仅展示实际采样证据，不允许确认业务关系。",{exact:true}).waitFor();
+  } finally { releaseResponse(); }
+  await cueMB.getByRole("status").filter({hasText:delayedPayload.request_key}).waitFor();
+  await panel.getByText("目标：未选发行版；未选碟。",{exact:true}).waitFor();
+  assert.deepEqual(await api("/releases/"+partialID+"/archive-links"),originalImportedLinks);
+  assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
+  assert.equal(await cp.evaluate(()=>sessionStorage.getItem("discavium:musicbrainz-import")),null);
+  await cp.unroute("**/api/musicbrainz/import-preview");
+  await button(cueMB,"清除当前查询结果").click();
+  console.log("V060_CUE_IMPORT_CONTEXT_BROWSER_PASS unique_disc_prefill=true same_token_new_revision_protected=true no_relation_write=true controlled_receipt=true");
   await cp.unroute("**/api/musicbrainz/search");await cp.unroute("**/api/musicbrainz/lookup");await cp.unroute("**/api/musicbrainz/cue-track-comparison");
   await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
   console.log("V050_CUE_EXTERNAL_COMPARISON_BROWSER_PASS explicit_medium=true preview_bound=true no_write=true mocked_source=true");
