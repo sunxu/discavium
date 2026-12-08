@@ -4,9 +4,11 @@
 
 ## 1. 当前阶段
 
-**2026-12-08 — CI31–37 v1.5.3 已合并，主线 Common 反例待修复，追加固定 Linux Common 候选。**
+**2026-12-08 — CI31–36 v1.5.3 及固定 Linux Common 正式通过；CI37 随自然业务采样。**
 
 Owner 最新裁决取消独立可信审核及绑定，按实际 Git 路径分类，接受部分问题在阶段 Full 才发现；保留 PR/push 独立实测、阶段完整 L3、冷 L4、现场和发布门槛。复用隔离 #371 / 47995402571（106s，25 HTTP、82+17 marker，零 macOS）及 #372 / 47997499117（136s，同名异 MBID 实际确认，82+19 marker，零 macOS，隔离未合并）。正式候选使用现有 Common 动态 Linux/macOS，不重复 #351，不改 Windows/PCM/原生 Full 拓扑。候选策略自身含 CI 文件，必须按旧规则完整 L3；通过后核查实际合并树及 main 完整回归、适用冷 L4。实际 #373 L3 48003785985 11/11 166s、冷 L4 48005920709 11/11 236s（三平台附件存在）、隔离 #374 48004182551 Web 2/2 141s，合并 63d5ea603d1b937c4581d5465db922389a745bfb；main 48006676762 10/11，Common 同名发行表在状态刷新期间计数为0（预期2），其余均通过。HOLD，修复测试等待实际响应，不削弱身份/不写入断言。Owner 追加固定 Common 为 Ubuntu 24.04，取消平台分支，Full/L4 的 Linux Common 复用同一真实浏览器校验，冷 Chromium 完整安装、原生 macOS 与独立 PCM 保留，Full macOS 需求3→2；策略候选须完整 L3、冷 L4、main 回归。自然混合负载收益未证明。
+
+- #375 正式 L3 [48007577007](https://github.com/sunxu/discavium/actions/runs/48007577007) 11/11 132s，Linux Common 101s；冷 L4 [48007826178](https://github.com/sunxu/discavium/actions/runs/48007826178) 11/11 173s，Linux Common 156s，三平台各唯一候选附件 16144251849/16143814996/16143854926（API 摘要可查，未独立下载）。合并 `849cea2e8413a298ff8825abf7eb4e8151bd2f3e`，tree `8ed7d52e70f136c364b93b82e3143e9d23ea7177` 与 L3/L4 一致；[main 48008344552](https://github.com/sunxu/discavium/actions/runs/48008344552) 11/11 168s，Linux Common 95s，实际同名异 MBID、82+17浏览器、三平台15项、原生无前端、独立 PCM、Linux/Windows 实挂、候选/漏洞均 PASS。解除 #373 Common 失败 HOLD；正式 Common 固定 Ubuntu，Full 3 Linux/2 macOS/6 Windows，Web 2 Linux，不启动额外性能实验、不启用 CI22–23 等价复用，#351 保持独立。此前 #372 Store 反例只在隔离通过，现候选复用原夹具并增加永久 marker，待本 PR 实际验收。
 
 **2026-12-08 — S4/S5 冻结确认恢复及待核查业务证据切片通过。**
 
