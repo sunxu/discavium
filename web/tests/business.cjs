@@ -116,7 +116,11 @@ async function run() {
   const pageErrors = [];
   page.on("pageerror", e => pageErrors.push(String(e)));
   await page.goto(origin);
-  await button(page, "存储管理").click();
+  const onboarding = card(page, "首次建档");
+  await onboarding.waitFor();
+  assert.equal((await api("/storages")).length, 0);
+  assert.equal((await api("/scans")).length, 0);
+  await button(onboarding, "选择目录并主动扫描").click();
   const newStoragePanel = card(page, "存储状态");
   await newStoragePanel.getByLabel("授权根绝对路径").fill(root);
   page.once("dialog", dialog => dialog.dismiss());
@@ -515,7 +519,14 @@ async function run() {
     await pending.getByText("暂无记录",{exact:true}).waitFor();
     await button(pending,"无活动档案归属的发行版").click();
     await button(pending,"核查发行版 #"+firstID).click();
-    await card(page,"发行版 #"+firstID).getByLabel("发行版标题").waitFor();
+    const releaseDetails = card(page,"发行版 #"+firstID);
+    await button(releaseDetails,"编辑发行资料").waitFor();
+    assert.equal(await releaseDetails.getByLabel("发行版标题").count(),0);
+    await button(releaseDetails,"编辑发行资料").click();
+    await releaseDetails.getByLabel("发行版标题").fill("未保存的临时修改");
+    await button(releaseDetails,"取消编辑").click();
+    await button(releaseDetails,"编辑发行资料").waitFor();
+    assert.equal((await api("/releases/"+firstID)).title,originalRelease.title);
     const summary = card(page,"发行资料摘要");
     await summary.getByRole("heading",{name:originalRelease.title,exact:true}).waitFor();
     await summary.getByText("已登记署名：Fixture Artist",{exact:true}).waitFor();
@@ -2549,7 +2560,7 @@ async function run() {
     const pendingConflict=card(cp,"待核查业务证据");
     await button(pendingConflict,"含已知音频内容冲突的发行版").click();
     await button(pendingConflict,"核查发行版 #"+mr.id).click();
-    await card(cp,"发行版 #"+mr.id).getByLabel("发行版标题").waitFor();
+    await button(card(cp,"发行版 #"+mr.id),"编辑发行资料").waitFor();
     const partialEnd=await cp.request.delete(origin + "/api/track-asset-links/" + firstLinks[1].id,{headers:crossHeaders});
     assert.equal(partialEnd.status(),409);
     const groupEnd=await cp.request.delete(origin + "/api/cue-track-groups/" + firstLinks[0].id,{headers:crossHeaders});
