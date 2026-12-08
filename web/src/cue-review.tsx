@@ -3,7 +3,8 @@ import { api, APIError } from "./api";
 import type { Disc, FileEntry, Member, Release, Track } from "./api";
 import { Field, Paged, Status, Table } from "./common";
 import { Button, Card, Input } from "./ui";
-import { MusicBrainzQuery } from "./musicbrainz-query";
+import { MusicBrainzQuery, MusicBrainzImportHistory } from "./musicbrainz-query";
+import { MusicBrainzBindingPanel } from "./musicbrainz-binding";
 import { NamedPicker } from "./named-picker";
 
 type Binding = { member_id: number; location_id: number; version_id: number };
@@ -111,6 +112,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   const [cue, setCUE] = useState<Selected>();
   const [audio, setAudio] = useState<Selected[]>([]);
   const [release, setRelease] = useState<Release>();
+  const [externalReview,setExternalReview] = useState<{releaseID:number; mbid:string; cueSHA:string}>();
   const [releaseTitle, setReleaseTitle] = useState("");
   const [releaseArtist, setReleaseArtist] = useState("");
   const [releaseSearch, setReleaseSearch] = useState("");
@@ -303,7 +305,8 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
         <Paged<Release> key={releaseSearch} path={releaseSearch ? "/releases/query?" + releaseSearch : "/releases"} id={v => v.id} headers={["发行版","标题","版本 / 日期","厂牌 / 目录号","选择"]} cells={v => [v.id,v.title,[v.edition,v.release_date].filter(Boolean).join(" / ") || "未知",[v.label,v.catalog_number].filter(Boolean).join(" / ") || "未知",<Button variant="outline" disabled={busy} onClick={() => {setRelease(v);setDisc(undefined);invalidate();}}>选择 CUE 目标发行版 #{v.id}</Button>]}/>
       </div>
       {inspection && <details><summary className="cursor-pointer text-sm">比较 MusicBrainz 外部发行证据</summary>
-        <MusicBrainzQuery key={inspection.cue_sha256 + ":" + inspection.decoded_encoding} openRelease={openRelease} selectedReleaseID={null} selectBinding={() => {}} cueContext={{title:originalValue("TITLE"),artist:originalValue("PERFORMER"),preview}}/>
+        <MusicBrainzQuery key={inspection.cue_sha256 + ":" + inspection.decoded_encoding} openRelease={openRelease} selectedReleaseID={release?.id ?? null} selectBinding={mbid => {if (release && !inFlight.current) setExternalReview({releaseID:release.id,mbid,cueSHA:inspection.cue_sha256});}} cueContext={{title:originalValue("TITLE"),artist:originalValue("PERFORMER"),preview,disabled:busy,selectImported:v=>{if(!inFlight.current){setRelease(v);setDisc(undefined);invalidate();}}}}/>
+        {release && externalReview?.releaseID===release.id && externalReview.cueSHA===inspection.cue_sha256 && <div className="space-y-2"><p>当前采用审核目标：{release.title}。身份、曲目对应及字段采用独立确认；不会建立 CUE 音频关系。采用后重新预览 CUE。</p><MusicBrainzImportHistory key={"import:"+release.id} releaseID={release.id} onChange={invalidate}/><MusicBrainzBindingPanel key={release.id+":"+externalReview.mbid} releaseID={release.id} candidate={externalReview.mbid} onChange={invalidate}/></div>}
       </details>}
       {release && <Paged<Disc> key={release.id} path={"/releases/" + release.id + "/discs"} id={v => v.id} headers={["碟片","编号","选择"]} cells={v => [v.id,v.number ?? v.raw_number ?? "未知",<Button variant="outline" disabled={busy} onClick={() => {setDisc(v);invalidate();}}>选择 CUE 目标碟 #{v.id}</Button>]}/>}
       {release && <Button variant="outline" disabled={busy} onClick={() => {setRelease(undefined);setDisc(undefined);invalidate();}}>取消 CUE 目标选择</Button>}
