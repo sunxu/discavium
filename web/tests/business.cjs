@@ -3098,3 +3098,5 @@ run().catch(error => { console.error(error); process.exitCode = 1; }).finally(as
   await stop();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+// CI45 隔离探针：仅触发现有 L2 Web 验收路径，不改变测试逻辑或进入 main。
