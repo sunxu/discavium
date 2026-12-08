@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
 import { Button } from "./ui";
-import { Status, Table } from "./common";
+import { Status, Table, TechnicalEvidence } from "./common";
 
 type Candidate = { track_id: number; track_mbid: string; track_title: string | null; disc_number: number | null; track_number: number | null; source: { id: string; title: string }; existing: { id: number; title: string } | null; current_links: { id: number; recording_id: number; position: number }[]; state: string; selectable: boolean };
 type Preview = { release_id: number; release_mbid: string; fetched_at: string; candidates: Candidate[]; token: string };
@@ -90,7 +90,7 @@ export function MusicBrainzRecordingReview({ releaseID, mbid, onChange }: { rele
     {busy && !pending && <Button variant="outline" onClick={() => active.current?.abort()}>取消录音查询</Button>}
     <Status error={error} loading={busy} />
     {pending && <div><p>已冻结录音确认请求：{pending.request_key}。仅重试原请求，历史重放不恢复已解除关系。</p><Button disabled={busy} onClick={() => send(pending)}>重试同一录音确认请求</Button></div>}
-    {preview && !pending && <><Table headers={["曲目", "外部录音", "本地录音 / 现有关系", "状态", "明确选择"]} rows={preview.candidates.map(v => [(v.disc_number ?? "未知") + " / " + (v.track_number ?? "未知") + " · " + (v.track_title ?? "未知"), v.source.title + " · " + v.source.id, (v.existing ? "#" + v.existing.id + " · " + v.existing.title : "—") + (v.current_links.length ? "；已有关系 " + v.current_links.map(l => "#" + l.id + " → 录音 #" + l.recording_id).join("、") : ""), states[v.state] ?? v.state, <input type="checkbox" aria-label={"确认录音关系 #" + v.track_id} checked={selected.includes(v.track_id)} disabled={!v.selectable || busy || (!selected.includes(v.track_id) && selected.length >= 32)} onChange={e => setSelected(old => e.target.checked ? [...old, v.track_id] : old.filter(id => id !== v.track_id))} />])} />
+    {preview && !pending && <><Table headers={["曲目", "外部录音", "本地录音 / 现有关系", "状态", "明确选择"]} rows={preview.candidates.map(v => [(v.disc_number ?? "未知") + " / " + (v.track_number ?? "未知") + " · " + (v.track_title ?? "未知"), <div>{v.source.title}<TechnicalEvidence>{v.source.id}</TechnicalEvidence></div>, (v.existing ? "#" + v.existing.id + " · " + v.existing.title : "—") + (v.current_links.length ? "；已有关系 " + v.current_links.map(l => "#" + l.id + " → 录音 #" + l.recording_id).join("、") : ""), states[v.state] ?? v.state, <input type="checkbox" aria-label={"确认录音关系 #" + v.track_id} checked={selected.includes(v.track_id)} disabled={!v.selectable || busy || (!selected.includes(v.track_id) && selected.length >= 32)} onChange={e => setSelected(old => e.target.checked ? [...old, v.track_id] : old.filter(id => id !== v.track_id))} />])} />
       <Button disabled={busy || !selected.length} onClick={confirm}>确认所选录音关系</Button></>}
     {receipt && <><p role="status">已确认 {receipt.applied.length} 条录音关系</p><ReceiptView value={receipt} /></>}
   </div>;

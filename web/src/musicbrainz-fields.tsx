@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
 import { Button } from "./ui";
-import { Status, Table } from "./common";
+import { Status, Table, TechnicalEvidence } from "./common";
 
 type Difference = { field: string; track_id?: number; disc_number?: number; track_number?: number; external_track?: string; managed: string | null; source_value: string | null; mode: string; state: string; selectable: boolean; value_history_id: number | null; mode_history_id: number | null };
 type Preview = { release_id: number; fetched_at: string; source: { id: string; title: string }; fields: Difference[]; token: string };
@@ -91,7 +91,7 @@ export function MusicBrainzFieldReview({ releaseID, mbid, onChange }: { releaseI
   }
   return <div className="space-y-2 border-t border-border pt-3">
     <h3 className="font-medium">MusicBrainz 字段审核</h3>
-    <p className="text-sm">仅比较已绑定的发行 MBID {mbid}。请先在外部文字查询区明确启用来源。查询可复用会话缓存，不自动采用，不改变身份或收藏。</p>
+    <p className="text-sm">仅比较已绑定的发行。请先在外部文字查询区明确启用来源。查询可复用会话缓存，不自动采用，不改变身份或收藏。</p><TechnicalEvidence>发行 MBID：{mbid}</TechnicalEvidence>
     <Button type="button" variant="outline" disabled={busy || !!pending} onClick={compare}>查询并比较外部字段</Button>
     {busy && !pending && <Button type="button" variant="outline" onClick={() => active.current?.abort()}>取消字段查询</Button>}
     <Status error={error} loading={busy} />

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
 import type { ArtistCredit, Disc, Release, Track } from "./api";
-import { Field, Paged, Status, Table, useLoad } from "./common";
+import { Field, Paged, Status, Table, TechnicalEvidence, useLoad } from "./common";
 import { Button, Card, Input } from "./ui";
 import { MusicBrainzFieldReview } from "./musicbrainz-fields";
 import { MusicBrainzRecordingReview } from "./musicbrainz-recordings";
@@ -22,7 +22,7 @@ type Record = { receipt: Receipt; ended_at: string | null };
 function Comparison({ preview: p }: { preview: Preview }) {
   const source = p.source;
   return <div className="space-y-2">
-    <p>本地发行 #{p.release.id} 与外部发行 MBID {source.id}；获取 {p.fetched_at}。人工判断是否同一发行版，未知或同名不构成身份依据。</p>
+    <p>本地发行 {p.release.title} 与外部发行 {source.title}；获取 {p.fetched_at}。人工判断是否同一发行版，未知或同名不构成身份依据。</p><TechnicalEvidence>本地发行 #{p.release.id}；发行 MBID {source.id}</TechnicalEvidence>
     <Table headers={["字段", "本地登记", "外部资料"]} rows={[
       ["标题", p.release.title, source.title],
       ["署名", p.credits?.map(v => v.credited_name + v.join_phrase).join("") || "未知", source["artist-credit"]?.map(v => (v.name ?? v.artist.name) + (v.joinphrase ?? "")).join("") || "未知"],
@@ -32,7 +32,7 @@ function Comparison({ preview: p }: { preview: Preview }) {
     ]} />
     <div className="grid gap-2 lg:grid-cols-2">
       <div><h4 className="font-medium">本地登记碟轨（可能不完整）</h4>{p.discs.map(d => <div key={d.disc.id}><p>碟 {d.disc.number ?? "未知"} · {d.tracks.length} 首登记曲目</p><Table headers={["内部 ID", "位置/原始编号", "标题"]} rows={d.tracks.map(t => [t.id, (t.number ?? "未知") + " / " + (t.raw_number ?? "未知"), t.title ?? "未知"])} /></div>)}</div>
-      <div><h4 className="font-medium">外部返回碟轨</h4>{(source.media ?? []).map((d, i) => <div key={i}><p>碟 {d.position ?? "未知"} · {d.format ?? "未知"} · {d["track-count"] ?? "未知"} 首</p><Table headers={["位置/原始编号", "标题", "Track / Recording MBID"]} rows={(d.tracks ?? []).map(t => [(t.position ?? "未知") + " / " + (t.number ?? "未知"), t.title ?? "未知", t.id + " / " + (t.recording?.id ?? "未知")])} /></div>)}</div>
+      <div><h4 className="font-medium">外部返回碟轨</h4>{(source.media ?? []).map((d, i) => <div key={i}><p>碟 {d.position ?? "未知"} · {d.format ?? "未知"} · {d["track-count"] ?? "未知"} 首</p><Table headers={["位置/原始编号", "标题", "Track / Recording MBID"]} rows={(d.tracks ?? []).map(t => [(t.position ?? "未知") + " / " + (t.number ?? "未知"), t.title ?? "未知", <TechnicalEvidence><div>Track：{t.id}</div><div>Recording：{t.recording?.id ?? "未知"}</div></TechnicalEvidence>])} /></div>)}</div>
     </div>
     <details><summary>完整白名单外部证据</summary><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(source, null, 2)}</pre></details>
   </div>;
@@ -105,7 +105,7 @@ function BoundTrackReview({ releaseID, binding }: { releaseID: number; binding: 
     {busy && !pending && <Button variant="outline" onClick={() => active.current?.abort()}>取消碟轨复核</Button>}
     {preview && <><p>当前复核基于活动绑定 #{preview.binding_id}，不是初始历史凭据。</p><Comparison preview={preview} />
       <h4 className="font-medium">可审核的一对一候选</h4>
-      <Table headers={["本地位置 / ID", "本地标题", "外部标题 / Track MBID", "明确选择"]} rows={(preview.candidates ?? []).map(v => [v.disc_number + " / " + v.track_number + " · #" + v.track_id, v.local_title ?? "未知", (v.source_title ?? "未知") + " · " + v.mbid, <input type="checkbox" aria-label={"确认曲目对应 #" + v.track_id} checked={selected.includes(v.track_id)} disabled={busy || !!pending || (!selected.includes(v.track_id) && selected.length >= 32)} onChange={e => setSelected(old => e.target.checked ? [...old, v.track_id] : old.filter(id => id !== v.track_id))}/>])} />
+      <Table headers={["本地位置 / ID", "本地标题", "外部标题 / Track MBID", "明确选择"]} rows={(preview.candidates ?? []).map(v => [v.disc_number + " / " + v.track_number + " · #" + v.track_id, v.local_title ?? "未知", <div>{v.source_title ?? "未知"}<TechnicalEvidence>{v.mbid}</TechnicalEvidence></div>, <input type="checkbox" aria-label={"确认曲目对应 #" + v.track_id} checked={selected.includes(v.track_id)} disabled={busy || !!pending || (!selected.includes(v.track_id) && selected.length >= 32)} onChange={e => setSelected(old => e.target.checked ? [...old, v.track_id] : old.filter(id => id !== v.track_id))}/>])} />
       <Button disabled={busy || !!pending || selected.length === 0} onClick={confirm}>确认所选曲目对应</Button>
     </>}
     <details><summary>当前及历史曲目对应</summary><Paged<MapHistory> key={revision} path={"/releases/" + releaseID + "/musicbrainz-track-mappings"} id={v => v.id} headers={["ID", "发行绑定", "本地曲目", "Track MBID", "确认时间", "解除时间"]} cells={v => [v.id,v.binding_id,v.track_id,v.mbid,v.confirmed_at,v.ended_at ?? "活动"]}/></details>
@@ -192,7 +192,7 @@ export function MusicBrainzBindingPanel({ releaseID, candidate, onChange }: { re
       {preview && <><Comparison preview={preview} /><Button disabled={busy} onClick={confirm}>确认精确发行身份绑定</Button></>}
     </>}
     {state.data?.active && <div className="space-y-2">
-      <p>当前活动绑定 #{state.data.active.id} · MBID {state.data.active.preview.source.id}</p>
+      <p>当前活动绑定：{state.data.active.preview.source.title}</p><TechnicalEvidence>绑定 #{state.data.active.id} · MBID {state.data.active.preview.source.id}</TechnicalEvidence>
       <Button variant="outline" disabled={busy || !!pending} onClick={() => end(state.data!.active!.id)}>解除当前外部身份绑定</Button>
       {!pending && <BoundTrackReview key={'tracks:' + state.data.active.id} releaseID={releaseID} binding={state.data.active} />}
       {!pending && <MusicBrainzFieldReview key={state.data.active.id} releaseID={releaseID} mbid={state.data.active.preview.source.id} onChange={onChange} />}

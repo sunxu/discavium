@@ -38,7 +38,7 @@ async function run() {
     await mb.getByText(/当前：已启用/).waitFor();
     await mb.getByLabel("外部专辑标题").fill("Browser External Fixture");
     await button(mb, "搜索 MusicBrainz").click();
-    await button(mb, "查看外部详情 " + id).click();
+    await button(mb, "查看外部详情：Browser External Fixture").click();
     await mb.getByText("外部发行详情：Browser External Fixture", { exact: true }).waitFor();
     await button(mb, "预览新发行资料导入").click();
     await mb.getByRole("heading", { name: "待审核的新发行资料", exact: true }).waitFor();
@@ -298,7 +298,7 @@ async function run() {
     await mb.getByText(/当前：已启用/).waitFor();
     await mb.getByLabel("外部专辑标题").fill("Existing Edition External");
     await button(mb, "搜索 MusicBrainz").click();
-    await button(mb, "查看外部详情 " + secondMBID).click();
+    await button(mb, "查看外部详情：Existing Edition External").click();
     await button(mb, "将此 MBID 送入本地发行 #" + existing.id + " 身份审核").click();
     await binding.locator('input[value="' + secondMBID + '"]').waitFor();
     assert.equal(await page.locator("summary").filter({ hasText: /^MusicBrainz 外部资料与来源历史$/ }).locator("..").evaluate(el => el.open), true);
@@ -331,7 +331,7 @@ async function run() {
     const bindingRetry = page.waitForRequest(req => req.url().endsWith("/musicbrainz/binding-confirm") && req.method() === "POST");
     await button(binding, "重试同一身份绑定请求").click();
     assert.deepEqual((await bindingRetry).postDataJSON(), bindingPayload);
-    await binding.getByText(/当前活动绑定 #/).waitFor();
+    await binding.getByText(/当前活动绑定：/).waitFor();
     await button(binding, "查询并比较外部字段").waitFor();
     assert.equal((await get(existingPath + "/musicbrainz-binding")).active.id, bindingReceipt.id);
     await mb.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
