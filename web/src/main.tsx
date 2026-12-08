@@ -14,6 +14,7 @@ import { MusicBrainzQuery, MusicBrainzImportHistory } from "./musicbrainz-query"
 import { MusicBrainzBindingPanel } from "./musicbrainz-binding";
 import { MetadataPanel } from "./metadata-panel";
 import { CoverPanel } from "./cover-panel";
+import { ReleaseSummary } from "./release-summary";
 import { BatchPanel } from "./batch-panel";
 import { ReleaseBatchPanel } from "./release-batch-panel";
 import { VirtualMountPage } from "./virtual-mount";
@@ -204,14 +205,16 @@ function hasFrozen(key: string) {
 }
 function ReleaseDetail({ id, bindingCandidate, onChange }: { id: number; bindingCandidate?: string; onChange: () => void }) {
   const detail = useLoad<Release>("/releases/" + id);
+  const [summaryRevision, setSummaryRevision] = useState(0);
   return <div className="space-y-4">
+    {detail.data && <ReleaseSummary key={id + ":" + summaryRevision} release={detail.data} />}
     <Card title={"发行版 #" + id}><Status error={detail.error} loading={!detail.data} />{detail.data && <ReleaseEditor key={id} current={detail.data} done={() => { detail.reload(); onChange(); }} />}</Card>
     <ReleaseCollectionPanel releaseID={id} />
     <p className="text-sm text-muted-foreground">整理顺序：核查发行资料 → 明确档案归属 → 确认固定音频来源 → 检查碟轨、封面及标签 → 在虚拟曲库选择挂载。外部资料按需采用。</p>
     {detail.data && <ReleaseOperations release={detail.data} onChange={() => { detail.reload(); onChange(); }} />}
     <Disclosure title="发行版元数据、封面与批量编辑" initialOpen={hasFrozen("discavium:batch-confirm:" + id)}>
       <BatchPanel releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
-      {detail.data && <CoverPanel kind="release" id={id} releaseID={id} />}
+      {detail.data && <CoverPanel kind="release" id={id} releaseID={id} onChange={() => setSummaryRevision(v => v + 1)} />}
       {detail.data && <MetadataPanel kind="release" id={id} releaseID={id} onChange={() => { detail.reload(); onChange(); }} />}
     </Disclosure>
     <Disclosure title="MusicBrainz 外部资料与来源历史" reveal={bindingCandidate} initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-track-map:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)}>

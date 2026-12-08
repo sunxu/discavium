@@ -495,6 +495,10 @@ async function run() {
     await button(pending,"无活动档案归属的发行版").click();
     await button(pending,"核查发行版 #"+firstID).click();
     await card(page,"发行版 #"+firstID).getByLabel("发行版标题").waitFor();
+    const summary = card(page,"发行资料摘要");
+    await summary.getByRole("heading",{name:originalRelease.title,exact:true}).waitFor();
+    await summary.getByText("已登记署名：Fixture Artist",{exact:true}).waitFor();
+    await summary.getByText("无生效封面",{exact:true}).waitFor();
     assert.deepEqual(await api("/releases/"+firstID),originalRelease);
     assert.deepEqual(await api("/releases/"+firstID+"/archive-links"),[]);
     assert.deepEqual(snapshot(),before);
@@ -657,6 +661,10 @@ async function run() {
   const embeddedCover = await eventually(async () => { const v = await api(releaseCoverPath); return v.current.source_kind === "embedded" && v.current; }, "内嵌封面采用");
   assert.equal(embeddedCover.source.content_version_id, source.content_version_id);
   await releaseCover.getByRole("img", { name: "生效正面封面" }).waitFor();
+  const summaryCover = card(page,"发行资料摘要").getByRole("img",{name:"发行摘要正面封面"});
+  await eventually(async()=>await summaryCover.getAttribute("src")==="/api/cover-images/"+embeddedCover.image.id,"摘要自动更新生效封面");
+  await eventually(async()=>summaryCover.evaluate(img=>img.complete&&img.naturalWidth===3),"摘要实际解码");
+  console.log("V050_RELEASE_SUMMARY_BROWSER_PASS registered_credit=true no_cover_unknown=true active_local_cover=true actual_decode=true refresh_after_adoption=true");
   await eventually(async () => releaseCover.getByRole("img", { name: "生效正面封面" }).evaluate(img => img.complete && img.naturalWidth === 3), "原图实际显示");
   await releaseCover.getByLabel("封面来源类型").selectOption("directory");
   assert.equal(await releaseCover.getByLabel("封面文件位置 ID").inputValue(), "", "切换来源类型清除旧位置");
