@@ -59,7 +59,7 @@ jobs:
       - name: 独立反例 go-source
         run: |
           set -euo pipefail
-          git restore -- go.sum; f=$(git ls-files '*.go' | head -n 1); printf '\n// CI46 isolation probe\n' >> "$f"
+          git restore -- go.sum; f=$(git ls-files '*.go' | sed -n '1p'); printf '\n// CI46 isolation probe\n' >> "$f"
       - name: 取得实际 Actions key go-source
         env:
           MOD: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.11-${{ hashFiles('go.mod', 'go.sum') }}
