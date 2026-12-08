@@ -4,6 +4,14 @@
 
 ## 1. 当前阶段
 
+**2026-12-08 — v0.5.0-beta.1 已按 Owner 独立批准发布（公开预览版）。**
+
+- 固定候选及 tag 指向 `f92fe7d7567183f88dc51da84b9fe740e588ddae`，[L4 48022492771](https://github.com/sunxu/discavium/actions/runs/48022492771) 11/11 SUCCESS；真实 Chromium 83+19、三平台原生、独立 PCM、Linux/Windows 实挂、交付及实际二进制已知 Go 漏洞扫描通过。三平台原始候选 ZIP 及包内摘要、架构、manifest 与许可独立核验通过。
+- Owner 在同一 macOS 冻结候选上确认普通分轨、CUE、MusicBrainz 真实采用、挂载、解码播放、原件完整性及正常卸载通过，并确认新版备份与独立恢复、独立物理设备与故障域、批量校验与前台播放共存通过；后三项无详细测量日志，不外推总体真人效率、长期负载或未测场景。Discogs 实际联网与永久采用、外部封面保持 HOLD，WAV 整轨分轨不支持。
+- [Release v0.5.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.5.0-beta.1) ID 473516873，发布时间 2026-12-08T09:49:01Z，draft=false，prerelease=true。[一次性发布 48033157847](https://github.com/sunxu/discavium/actions/runs/48033157847) SUCCESS，实际 RELEASE_FROZEN_ZIP_PASS（3平台）、RELEASE_FORMAT_PASS、RELEASE_DRAFT_VERIFIED、RELEASE_PUBLISHED_PASS。发布前后历史 Release 和 tag 保持不变。
+- 附件 4/4 核验：darwin-arm64 ID 849793682，11644048 B，SHA-256 `89c748b5cd8d1920c7b6d7c5c3c17b30360da3b56fccd5157e5e6947e263f260`；linux-amd64 ID 849793784，11903114 B，`97151a68d7d393540fcd8039f2111044d8677615b691a3fa9d6b4bac0f53b54d`；windows-amd64 ID 849793860，12222178 B，`a24c1b57ef966cb52abf6577d2b6ec2750479bddabc24279196d1dfb058a8b36`；SHA256SUMS.txt ID 849793937，321 B，`4e4539880490d24f74ce4a08076cbaa79bf5030b9255cad3ee9e8d1d6e5c2455`。
+- Schema37 全新管理库，不兼容旧版。未重编译、重打包、重复执行已完成的验收或重建容量夹具；一次性发布工作流不合入 main，完成后从发布分支移除。按 Owner 裁决不记录现场问题清单，不启动 v0.6.0，不部署、不自动切换实例、不删除历史数据库或备份。以下为历史阶段记录。
+
 **2026-12-08 — v0.5.0 S6 退出差距集中复核（工程证据，不是冻结批准）。**
 
 以 v7.0 原任务书第六、十二、十三节、已批准的全新数据库及来源边界、总规划 F501–510/T01–13 为准；固定已通过主线 `61a37efa75aa04867302dd6c24f4e2fd5619ed49`。以下是已实现路径与有限工程证据定位，不是重新做 S0、全量源码审计或真实用户效率 PASS。最新实际主线 [48019220403](https://github.com/sunxu/discavium/actions/runs/48019220403) 为 Web 专项；最近完整主线 [48017614595](https://github.com/sunxu/discavium/actions/runs/48017614595) 的原生证据属于前一树。阶段完整 L4 尚未触发。已通过的合成正反例不得代替现场。
