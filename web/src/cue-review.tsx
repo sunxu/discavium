@@ -375,9 +375,9 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
         <div className="rounded-md border border-border p-2 text-sm" aria-label="CUE 范围判断依据">
           <p>本次已选固定采样曲目 {selected.length + chosenDrafts.length} / {preview.tracks.length} 首（采样预览范围）；其中新增 {chosenDrafts.length} 首。{preview.target ? "目标碟已登记 " + preview.target.tracks.length + " 首，本次选择已有目标 " + selected.length + " 首。" : "尚无已登记目标碟，完整发行曲目数未知。"}</p>
           <p>{selected.length + chosenDrafts.length > 0 && (selected.length + chosenDrafts.length < preview.tracks.length || (preview.target && selected.length < preview.target.tracks.length)) ? "建议核查「部分」：本次所选关系未覆盖所有预览曲目或已登记目标；其他关系及档案实际范围需另行核查。" : "建议核查「未知」：即使本次全部预览曲目已选，也没有完整发行及独立原抓的充分证据。"}</p>
-          <p className="text-muted-foreground">分母不是完整发行参考；不据此自动声明归属、持有、完整原抓或独立副本。请按实际档案证据人工选择。</p>
+          <p className="text-muted-foreground">分母不是完整发行参考；不据此自动声明归属、持有、完整原抓或独立副本。请按实际档案证据人工选择。整版全部归属仅为人工声明，不代表完整原抓已验证。</p>
         </div>
-        <Field label="CUE 归属范围"><select aria-label="CUE 归属范围" className="rounded-md border border-border p-2" disabled={busy} value={coverage} onChange={e => {setCoverage(e.target.value);setAck(false);}}><option value="">请选择</option><option value="partial">部分</option><option value="unknown">未知</option></select></Field>
+        <Field label="CUE 归属范围"><select aria-label="CUE 归属范围" className="rounded-md border border-border p-2" disabled={busy} value={coverage} onChange={e => {setCoverage(e.target.value);setAck(false);}}><option value="">请选择</option><option value="partial">部分归属</option><option value="unknown">未确认</option><option value="whole">整版全部归属（人工声明）</option></select></Field>
         <p role="status">拟确认 {selected.length + chosenDrafts.length} 首（已有目标 {selected.length} 首，新增 {chosenDrafts.length} 首），未选区间不写入。</p>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={ack} disabled={busy} onChange={e => setAck(e.target.checked)}/>{proposal ? "我已审核新建或补齐资料、采样区间及所选关系。" : "我已审核采样区间、编码和目标曲目，仅确认所选固定关系。"}</label>
         {proposal ? <Button disabled={busy || !canRegister || !ack || !coverage} onClick={confirmRegistration}>确认 CUE 建档及关联</Button> : <Button disabled={busy || !preview.target || !ack || !coverage || !selected.length} onClick={confirm}>确认所选 CUE 分轨</Button>}

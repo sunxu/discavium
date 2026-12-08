@@ -161,3 +161,82 @@ func TestCUEConfirmStaleBytes(t *testing.T) {
 	}
 	t.Log("CUE_CONFIRM_STALE_BYTES_PASS changed_cue=true same_size=true restored_mtime=true no_write=true")
 }
+
+// 全部归属仅为显式人工声明，不等于登记覆盖或已验证完整原抓。
+func TestCUEExplicitCoverage(t *testing.T) {
+	for _, coverage := range []string{"unknown", "partial", "whole"} {
+		t.Run(coverage, func(t *testing.T) {
+			ctx := t.Context()
+			s, req, root, _, audio, cueData := cueAuthorizedFixture(t, cue.EncodingUTF16LE)
+			r, err := s.CreateRelease(ctx, Release{Title: "CUE coverage"})
+			check(t, err)
+			d, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID})
+			check(t, err)
+			req.TargetDiscID = d.ID
+			var mappings []CUETrackMapping
+			for _, n := range []int64{1, 2} {
+				tr, e := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &n})
+				check(t, e)
+				mappings = append(mappings, CUETrackMapping{int(n), tr.ID})
+			}
+			zero := int64(0)
+			_, err = s.SetArchiveCollection(ctx, req.ArchiveID, CollectionUpdate{SourceKind: "rip", CollectionState: "held", ExpectedRevision: &zero})
+			check(t, err)
+			p, err := s.PreviewCUE(ctx, req)
+			check(t, err)
+			input := ReviewedCUE{RequestKey: "v060-cue-coverage-0001", Preview: req, Token: p.Token, Coverage: coverage, Mappings: mappings}
+			for _, invalid := range []string{"", "automatic"} {
+				bad := input
+				bad.Coverage = invalid
+				if _, e := s.ConfirmCUE(ctx, bad); !errors.Is(e, ErrInvalidReleaseData) {
+					t.Fatal("无明确合法归属未拒绝", e)
+				}
+			}
+			var count int
+			check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM archive_release_link").Scan(&count))
+			if count != 0 {
+				t.Fatal("无效声明产生关系", count)
+			}
+			out, err := s.ConfirmCUE(ctx, input)
+			check(t, err)
+			if out.Coverage != coverage || len(out.Mappings) != 2 {
+				t.Fatal("归属凭据不符", out)
+			}
+			var stored string
+			check(t, s.db.QueryRowContext(ctx, "SELECT coverage FROM archive_release_link WHERE id=?", out.ArchiveReleaseLinkID).Scan(&stored))
+			if stored != coverage {
+				t.Fatal("归属被自动改写", stored)
+			}
+			col, err := s.ReleaseCollection(ctx, r.ID)
+			check(t, err)
+			wantWhole := int64(0)
+			if coverage == "whole" {
+				wantWhole = 1
+			}
+			if col.DeclaredWholeRips != wantWhole || col.CoveredKnownTracks != 2 || col.VerifiedCompleteRips != nil {
+				t.Fatal("人工声明、登记覆盖和完整原抓混淆", col)
+			}
+			retry, err := s.ConfirmCUE(ctx, input)
+			check(t, err)
+			if !reflect.DeepEqual(out, retry) {
+				t.Fatal("同请求回执变化")
+			}
+			bad := input
+			bad.Coverage = "whole"
+			if coverage == "whole" {
+				bad.Coverage = "partial"
+			}
+			if _, e := s.ConfirmCUE(ctx, bad); !errors.Is(e, ErrReleaseConflict) {
+				t.Fatal("同键不同声明未拒绝", e)
+			}
+			for name, want := range map[string][]byte{"A.flac": audio, "A.cue": cueData} {
+				got, e := os.ReadFile(filepath.Join(root, name))
+				check(t, e)
+				if !bytes.Equal(got, want) {
+					t.Fatal("原件变化", name)
+				}
+			}
+		})
+	}
+	t.Log("V060_CUE_EXPLICIT_COVERAGE_PASS three_values=true invalid_rejected=true no_auto_whole=true verified_complete_unknown=true replay=true source_unchanged=true")
+}

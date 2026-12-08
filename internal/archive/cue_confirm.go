@@ -107,8 +107,8 @@ func readCUEReceipt(ctx context.Context, db metadataReader, key, digest string) 
 // 可选登记只创建明确审核的新实体，不修改既有资料；历史重试不恢复已解除关系。
 func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmationReceipt, error) {
 	var out CUEConfirmationReceipt
-	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey || len(input.Token) != 64 || !validCUERegistrationInput(input) || (input.Coverage != "unknown" && input.Coverage != "partial") {
-		// 首切片只确认部分/未知归属，避免把单份 CUE 推断为整发行。
+	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey || len(input.Token) != 64 || !validCUERegistrationInput(input) || (input.Coverage != "unknown" && input.Coverage != "partial" && input.Coverage != "whole") {
+		// 归属范围只接受显式人工声明；不依据 CUE 曲目数量推断整版或完整原抓。
 		return out, ErrInvalidReleaseData
 	}
 	seenN, seenT := map[int]bool{}, map[int64]bool{}
