@@ -29,14 +29,66 @@ def verify(path, expected, prefix=""):
         count = sum(bool(re.match(prefix + re.escape(marker) + r"(?: |$)", line)) for line in lines)
         need(count == 1, "marker 缺失或重复: " + marker + " count=" + str(count))
 
+def business(path):
+    verify(path, BUSINESS)
+    print("WCI_LINUX_BUSINESS_PASS business=%d" % len(BUSINESS))
+
+
+def musicbrainz(path):
+    verify(path, MB, r"^(?:\s+musicbrainz_browser_test\.go:\d+: )?")
+    lines = Path(path).read_text().splitlines()
+    need(sum(l.startswith("--- PASS: TestMusicBrainzPositiveBrowser (") for l in lines) == 1, "真实 MB 测试未通过")
+    need(not any(re.match(r"^\s*--- (?:FAIL|SKIP):", l) for l in lines), "MB 存在失败或跳过")
+    print("WCI_LINUX_MUSICBRAINZ_PASS musicbrainz=%d" % len(MB))
+
+
+def browser_selftest():
+    # 仅检查日志校验器的正反例，不替代真实浏览器验收。
+    from tempfile import TemporaryDirectory
+    import contextlib
+    import io
+
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "browser.log"
+        for validator, markers, tail in (
+            (business, BUSINESS, []),
+            (musicbrainz, MB, ["--- PASS: TestMusicBrainzPositiveBrowser (1.00s)"]),
+        ):
+            cases = [
+                (markers + tail, True),
+                (markers[1:] + tail, False),
+                (markers + markers[:1] + tail, False),
+                ([], False),
+            ]
+            if tail:
+                cases += [(markers, False), (markers + tail + tail, False),
+                          (markers + tail + ["--- SKIP: TestMusicBrainzPositiveBrowser/required (0.00s)"], False),
+                          (markers + tail + ["--- FAIL: TestMusicBrainzPositiveBrowser/required (0.00s)"], False)]
+            for rows, expected in cases:
+                path.write_text("\n".join(rows) + "\n")
+                passed = True
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        validator(path)
+                except SystemExit:
+                    passed = False
+                need(passed == expected, "浏览器日志校验器正反例不符")
+    print("CI_BROWSER_VALIDATOR_SELFTEST_PASS")
+
+
 if sys.argv[1:] == ["regex"]:
     print("^(" + "|".join(TESTS) + ")$")
 elif len(sys.argv) == 3 and sys.argv[1] == "http":
     http(sys.argv[2])
 elif len(sys.argv) == 4 and sys.argv[1] == "browser":
-    verify(sys.argv[2], BUSINESS)
-    verify(sys.argv[3], MB, r"^(?:\s+musicbrainz_browser_test\.go:\d+: )?")
-    need(sum(l.startswith("--- PASS: TestMusicBrainzPositiveBrowser (") for l in Path(sys.argv[3]).read_text().splitlines()) == 1, "真实 MB 测试未通过")
+    business(sys.argv[2])
+    musicbrainz(sys.argv[3])
     print("WCI_LINUX_BROWSER_PASS business=%d musicbrainz=%d" % (len(BUSINESS), len(MB)))
+elif len(sys.argv) == 3 and sys.argv[1] == "business":
+    business(sys.argv[2])
+elif len(sys.argv) == 3 and sys.argv[1] == "musicbrainz":
+    musicbrainz(sys.argv[2])
+elif sys.argv[1:] == ["browser-selftest"]:
+    browser_selftest()
 else:
     raise SystemExit("参数无效")
