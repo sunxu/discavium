@@ -56,4 +56,6 @@ jobs:
           export DOCKER_CONFIG="$(mktemp -d)"
           time docker pull --platform linux/amd64 "$IMAGE"
           docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Size}}' "$IMAGE"
+          docker manifest inspect "$IMAGE" > "$RUNNER_TEMP/ci-image-manifest.json"
+          python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); layers=m["layers"]; assert layers; print("CI_IMAGE_COMPRESSED_BYTES",sum(x["size"] for x in layers))' "$RUNNER_TEMP/ci-image-manifest.json"
           docker run --rm --user 1000:1000 -e HOME=/tmp "$IMAGE" discavium-ci-smoke
