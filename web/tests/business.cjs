@@ -1911,6 +1911,13 @@ async function run() {
   await button(cp, ca.name).click();
   await openSection(cp, "CUE 整轨分轨");
   const panel = card(cp, "CUE 整轨分轨审核");
+  async function revealRange(scope,range) {
+    const evidence=scope.locator("details").filter({has:scope.getByText(range,{exact:true})});
+    await evidence.waitFor();
+    if(!(await evidence.evaluate(el=>el.open)))await evidence.locator("summary").click();
+    await evidence.getByText(range,{exact:true}).waitFor();
+  }
+
   const releaseBefore = await api("/releases?limit=500");
   const cf = cueFiles.find(v => v.relative_path.endsWith(".cue"));
   const af = cueFiles.find(v => v.relative_path.endsWith(".flac"));
@@ -2002,7 +2009,9 @@ async function run() {
   console.log("V040_CUE_EVIDENCE_PRESENTATION_BROWSER_PASS actual_counts=true unknown_distinct=true technical_collapsed=true wave_flac=true explicit_selection=true");
   await button(panel, "预览 CUE 采样区间").click();
   await panel.getByText("尚未选择发行碟；仅展示实际采样证据，不允许确认业务关系。",{exact:true}).waitFor();
-  assert.equal(await button(panel,"确认所选 CUE 分轨").isEnabled(),false);
+  assert.equal(await button(panel,"确认所选 CUE 分轨").count(),0);
+  assert.equal(await button(panel,"确认 CUE 建档及关联").count(),0);
+  assert.equal(await panel.getByLabel("CUE 归属范围").count(),0);
   for (const [duration, evidence] of [["0:00.040","1764 / 0.040 秒"],["0:00.060","2646 / 0.060 秒"]]) {
     const row = panel.getByRole("row").filter({has:cp.getByText(duration,{exact:true})});
     await row.getByText(evidence,{exact:true}).waitFor();
@@ -2137,6 +2146,16 @@ async function run() {
   assert.equal(await panel.getByLabel("CUE 新发行标题").inputValue(),"é");
   assert.equal(await panel.getByLabel("CUE 新增轨 1",{exact:true}).isChecked(),false);
   assert.equal(await button(panel,"确认 CUE 建档及关联").isEnabled(),false);
+  assert.equal(await button(panel,"确认所选 CUE 分轨").count(),0);
+  assert.equal(await panel.getByLabel("CUE 发行标题条件").count(),0);
+  await button(panel,"选择全部可新增曲目").click();
+  for(const n of [1,2]) assert.equal(await panel.getByLabel("CUE 新增轨 "+n,{exact:true}).isChecked(),true);
+  assert.equal(await panel.getByLabel("采用 CUE 发行标题",{exact:true}).isChecked(),false);
+  await panel.getByLabel("采用 CUE 曲目 2 备注",{exact:true}).check();
+  await button(panel,"取消全部新增选择").click();
+  for(const n of [1,2]) assert.equal(await panel.getByLabel("CUE 新增轨 "+n,{exact:true}).isChecked(),false);
+  assert.equal(await panel.getByLabel("采用 CUE 曲目 2 备注",{exact:true}).isChecked(),false);
+  console.log("V050_CUE_UNIFIED_REVIEW_BROWSER_PASS single_confirmation=true targetless_readonly=true draft_mode=true bounded_select=true clear_adoption=true");
   assert.equal(await panel.getByLabel("采用 CUE 发行标题",{exact:true}).isChecked(),false);
   assert.equal(await panel.getByLabel("采用 CUE 发行日期",{exact:true}).isChecked(),false);
   await panel.getByLabel("采用 CUE 发行标题",{exact:true}).check();
@@ -2174,6 +2193,8 @@ async function run() {
   await button(performerBox,"选择艺术家：CUE Identical Artist (#"+cueArtistA.id+")").waitFor();
   await button(performerBox,"选择艺术家：CUE Identical Artist (#"+cueArtistB.id+")").click();
   assert.equal(await performerBox.getByLabel("CUE 曲目 1 署名 Artist ID",{exact:true}).inputValue(),String(cueArtistB.id));
+  await panel.getByRole("status").filter({hasText:/范围建议：未知/}).waitFor();
+  assert.equal(await panel.getByLabel("CUE 归属范围").inputValue(),"");
   await panel.getByLabel("CUE 归属范围").selectOption("partial");
   await panel.getByLabel("我已审核新建或补齐资料、采样区间及所选关系。").check();
   const artistBeforeCUE = await api("/artists?limit=500");
@@ -2397,15 +2418,15 @@ async function run() {
     await button(mp,"选择 CUE 目标碟 #" + md.id).click();
     await button(mp,"预览 CUE 采样区间").click();
     await mp.getByRole("status").filter({hasText:/实际编码：UTF-8/}).waitFor();
-    await mp.getByText("A.flac [0, 4410)；B.flac [0, 588)",{exact:true}).waitFor();
+    await revealRange(mp,"A.flac [0, 4410)；B.flac [0, 588)");
     assert.equal(await mp.getByLabel("CUE 轨 1 目标曲目").inputValue(),"");
     await mp.getByLabel("CUE 间隙策略",{exact:true}).selectOption("1");
     await button(mp,"预览 CUE 采样区间").click();
-    await mp.getByText("A.flac [0, 4410)",{exact:true}).waitFor();
-    await mp.getByText("B.flac [0, 4410)",{exact:true}).waitFor();
+    await revealRange(mp,"A.flac [0, 4410)");
+    await revealRange(mp,"B.flac [0, 4410)");
     await mp.getByLabel("CUE 间隙策略",{exact:true}).selectOption("0");
     await button(mp,"预览 CUE 采样区间").click();
-    await mp.getByText("A.flac [0, 4410)；B.flac [0, 588)",{exact:true}).waitFor();
+    await revealRange(mp,"A.flac [0, 4410)；B.flac [0, 588)");
     await mp.getByLabel("CUE 轨 1 目标曲目").selectOption(String(mt[0].id));
     await mp.getByLabel("CUE 轨 2 目标曲目").selectOption(String(mt[1].id));
     await mp.getByLabel("CUE 归属范围").selectOption("partial");
@@ -2505,7 +2526,7 @@ async function run() {
     await button(sp,"选择 CUE 目标碟 #" + disc.id).click();
     await sp.getByLabel("CUE 间隙策略",{exact:true}).selectOption("1");
     await button(sp,"预览 CUE 采样区间").click();
-    await sp.getByText("声明静音 [0, 588)；whole.flac [0, 1764)",{exact:true}).waitFor();
+    await revealRange(sp,"声明静音 [0, 588)；whole.flac [0, 1764)");
     assert.equal(await sp.getByLabel("CUE 轨 1 目标曲目").inputValue(),"");
     assert.equal(await button(sp,"确认所选 CUE 分轨").isEnabled(),false);
     await sp.getByLabel("CUE 轨 1 目标曲目").selectOption(String(track.id));
@@ -2564,10 +2585,10 @@ async function run() {
     assert.equal(await short.isChecked(),false);
     await button(hp,"预览 CUE 采样区间").click();
     await hp.getByText("whole.flac [588, 1764)",{exact:true}).waitFor();
-    assert.equal(await hp.getByRole("cell",{name:"whole.flac [0, 588)",exact:true}).count(),0);
+    assert.equal(await hp.getByText("whole.flac [0, 588)",{exact:true}).count(),0);
     await short.check();
     await button(hp,"预览 CUE 采样区间").click();
-    await hp.getByRole("cell",{name:"whole.flac [0, 588)",exact:true}).waitFor();
+    await revealRange(hp,"whole.flac [0, 588)");
     assert.equal(await hp.getByLabel("CUE 轨 0 目标曲目").count(),0);
     assert.equal(await hp.getByLabel("CUE 轨 1 目标曲目").inputValue(),"");
     await hp.getByLabel("CUE 轨 1 目标曲目").selectOption(String(track.id));

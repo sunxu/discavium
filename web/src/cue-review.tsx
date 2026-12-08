@@ -231,6 +231,20 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   const selected = preview?.tracks.filter(t => t.confirmable && mappings[t.number] && choices(t).some(v => v.track.id === mappings[t.number])).map(t => ({ number: t.number, track_id: mappings[t.number] })) ?? [];
   const chosenDrafts = proposal?.tracks.filter(v => additions[v.number] && v.draft && (v.state === "new" || v.state === "missing")).map(v => ({...v.draft!,title:(initialSelected[v.number + ":title"] ? draftTrackTitles[v.number] : draftTrackTitles[v.number]?.trim()) || null})) ?? [];
   const newDraft = !!proposal && !preview?.target;
+  const eligibleDrafts = (proposal?.tracks ?? []).filter(v => v.draft && (v.state === "new" || v.state === "missing") && preview?.tracks.some(t=>t.number===v.number && t.confirmable));
+  const additionLimit = Math.max(0,Math.min(99-selected.length,99-(preview?.target?.tracks.length ?? 0)));
+  function selectDrafts(numbers:number[], checked:boolean) {
+    if (busy || !proposal || inFlight.current) return;
+    const allowed = numbers.filter(n=>eligibleDrafts.some(v=>v.number===n));
+    if(checked && new Set([...chosenDrafts.map(v=>v.number),...allowed]).size>additionLimit) return;
+    setAdditions(old=>({...old,...Object.fromEntries(allowed.map(n=>[n,checked]))}));
+    if(!checked) {
+      setInitialSelected(old=>({...old,...Object.fromEntries(allowed.flatMap(n=>["title","comment","genres"].map(field=>[n+":"+field,false])))}));
+      setPerformerArtists(old=>({...old,...Object.fromEntries(allowed.map(n=>[n,""]))}));
+      setPerformerDraftKeys(old=>({...old,...Object.fromEntries(allowed.map(n=>[n,0]))}));
+    }
+    setAck(false);
+  }
   const numberOK = !draftDiscNumber || (/^[1-9][0-9]*$/.test(draftDiscNumber) && Number.isSafeInteger(Number(draftDiscNumber)));
   const selectedInitial = (proposal?.initial_fields ?? []).filter(v => initialSelected[initialKey(v)] && (!v.track_number ? newDraft : !!additions[v.track_number]));
   const activePerformers = (proposal?.initial_credits ?? []).filter(v => !v.track_number ? newDraft : !!additions[v.track_number]);
@@ -252,7 +266,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
     setAck(false);
   }
   const dateOK = !draftDate.trim() || /^\d{4}(-\d{2}(-\d{2})?)?$/.test(draftDate.trim());
-  const canRegister = !!proposal && !!preview && chosenDrafts.length > 0 && performerDraftsValid && (!newDraft || (!release && !!draftTitle.trim() && dateOK && numberOK));
+  const canRegister = !!proposal && !!preview && chosenDrafts.length > 0 && chosenDrafts.length <= additionLimit && performerDraftsValid && (!newDraft || (!release && !!draftTitle.trim() && dateOK && numberOK));
   function confirmRegistration() {
     if (!canRegister || !preview || !proposal || !ack || !coverage || inFlight.current || pending || new Set(selected.map(v => v.track_id)).size !== selected.length) return;
     const registration: RegistrationInput = {additions:chosenDrafts, ...(selectedInitial.length ? {adopted_fields:selectedInitial.map(({track_number,field,lines,values}) => ({track_number,field,lines,...(values ? {values} : {})}))} : {}), ...(selectedPerformers.length ? {adopted_credits:selectedPerformers} : {})};
@@ -293,7 +307,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
         <details><summary className="cursor-pointer text-sm">原始资料技术证据</summary><p className="break-all text-sm">CUE SHA-256：{inspection.cue_sha256}</p><Table headers={["行号","原始指令"]} rows={[...inspection.document.fields,...inspection.document.tracks.flatMap(t => t.fields)].map(v => [v.line,v.raw])}/></details>
       </div>}
       {cue && audio.length > 0 && !compatible && <p role="alert">请选择同一授权目录的不同成员、位置及版本。</p>}
-      <div className="space-y-2">
+      {newDraft ? <div className="space-y-2"><p>当前模式：新发行版建档。既有发行及碟片选择暂不适用。</p><Button variant="outline" disabled={busy} onClick={invalidate}>退出新发行建档草案，返回目标选择</Button></div> : <div className="space-y-2">
         <p className="text-sm font-medium">查询已有发行版（候选不代表确认）</p>
         {inspection && <Button variant="outline" disabled={busy || (!originalValue("TITLE") && !originalValue("PERFORMER"))} onClick={() => {setReleaseTitle(originalValue("TITLE"));setReleaseArtist(originalValue("PERFORMER"));}}>使用 CUE 原始资料作为查询条件</Button>}
         <div className="flex flex-wrap gap-2">
@@ -303,8 +317,8 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
           <Button variant="outline" disabled={busy} onClick={() => queryReleases(true)}>清除 CUE 查询条件</Button>
         </div>
         <Paged<Release> key={releaseSearch} path={releaseSearch ? "/releases/query?" + releaseSearch : "/releases"} id={v => v.id} headers={["发行版","标题","版本 / 日期","厂牌 / 目录号","选择"]} cells={v => [v.id,v.title,[v.edition,v.release_date].filter(Boolean).join(" / ") || "未知",[v.label,v.catalog_number].filter(Boolean).join(" / ") || "未知",<Button variant="outline" disabled={busy} onClick={() => {setRelease(v);setDisc(undefined);invalidate();}}>选择 CUE 目标发行版 #{v.id}</Button>]}/>
-      </div>
-      {inspection && <details><summary className="cursor-pointer text-sm">比较 MusicBrainz 外部发行证据</summary>
+      </div>}
+      {inspection && !newDraft && <details><summary className="cursor-pointer text-sm">比较 MusicBrainz 外部发行证据</summary>
         <MusicBrainzQuery key={inspection.cue_sha256 + ":" + inspection.decoded_encoding} openRelease={openRelease} selectedReleaseID={release?.id ?? null} selectBinding={mbid => {if (release && !inFlight.current) setExternalReview({releaseID:release.id,mbid,cueSHA:inspection.cue_sha256});}} cueContext={{title:originalValue("TITLE"),artist:originalValue("PERFORMER"),preview,disabled:busy,selectImported:v=>{if(!inFlight.current){setRelease(v);setDisc(undefined);invalidate();}}}}/>
         {release && externalReview?.releaseID===release.id && externalReview.cueSHA===inspection.cue_sha256 && <div className="space-y-2"><p>当前采用审核目标：{release.title}。身份、曲目对应及字段采用独立确认；不会建立 CUE 音频关系。采用后重新预览 CUE。</p><MusicBrainzImportHistory key={"import:"+release.id} releaseID={release.id} onChange={invalidate}/><MusicBrainzBindingPanel key={release.id+":"+externalReview.mbid} releaseID={release.id} candidate={externalReview.mbid} onChange={invalidate}/></div>}
       </details>}
@@ -331,7 +345,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
             <Field label="CUE 新碟编号（可空）"><Input value={draftDiscNumber} disabled={busy} onChange={e => {setDraftDiscNumber(e.target.value);setAck(false);}}/></Field>
           </div>}
           <details><summary>建档原始资料</summary><Table headers={["原始字段","值"]} rows={proposal.document.fields.map(v => [v.key,v.value])}/></details>
-          <Table headers={["轨号","候选状态","新增选择","审核后标题"]} rows={proposal.tracks.map(v => [v.number,registrationState(v.state),v.draft && (v.state === "new" || v.state === "missing") ? <label><input type="checkbox" aria-label={"CUE 新增轨 " + v.number} checked={!!additions[v.number]} disabled={busy} onChange={e => {setAdditions(old => ({...old,[v.number]:e.target.checked}));if (!e.target.checked) {setInitialSelected(old => ({...old,[v.number + ":title"]:false,[v.number + ":comment"]:false,[v.number + ":genres"]:false}));setPerformerArtists(old => ({...old,[v.number]:""}));setPerformerDraftKeys(old => ({...old,[v.number]:0}));}setAck(false);}}/> 新增并关联</label> : "—",v.draft ? <Input aria-label={"CUE 新增轨 " + v.number + " 标题"} value={draftTrackTitles[v.number] ?? ""} disabled={busy} onChange={e => {setDraftTrackTitles(old => ({...old,[v.number]:e.target.value}));setInitialSelected(old => ({...old,[v.number + ":title"]:false}));setAck(false);}}/> : v.existing.map(x => x.track.title ?? "未知").join(" / ")])}/>
+          <p className="text-sm">新增曲目及既有对应在统一曲目表审核，字段和署名仍需独立明确选择。</p>
           {(proposal.initial_fields ?? []).length > 0 && <div className="space-y-2"><p className="text-sm">明确采用原始字段（默认不选；人工修改会解除采用标记）。</p><Table headers={["字段","原始值","原始行","采用"]} rows={proposal.initial_fields.map(v => [initialLabel(v),v.field === "genres" ? <div>{v.values?.map((value,i)=><div key={i}>{value}</div>)}</div> : v.value,v.lines.join("、"),<label><input type="checkbox" aria-label={"采用 CUE " + initialLabel(v)} checked={!!initialSelected[initialKey(v)]} disabled={busy || (v.track_number > 0 && !additions[v.track_number])} onChange={e => chooseInitial(v,e.target.checked)}/> 采用</label>])}/></div>}
           {(proposal.initial_credits ?? []).length > 0 && <div className="space-y-2"><p className="text-sm">CUE 原始 PERFORMER 仅证明署名文字。可明确选择已有艺术家，或在本次确认内新建身份；未选不采用。只有明确共用同一新建草案才复用新身份，不按名称自动合并。</p>{activePerformers.map(v => {
             const own = v.track_number + 1, key = performerDraftKeys[v.track_number] || 0;
@@ -345,16 +359,24 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
               {key ? <Field label={"CUE " + performerLabel(v) + " 新 Artist 名称"}><Input value={performerDraftNames[key] ?? ""} disabled={busy} onChange={e=>{setPerformerDraftNames(old=>({...old,[key]:e.target.value}));setAck(false);}}/></Field> : <NamedPicker path="/artists" kind="艺术家" label={"CUE " + performerLabel(v) + " Artist ID"} value={performerArtists[v.track_number] ?? ""} disabled={busy} clearable onChange={id=>{setPerformerArtists(old=>({...old,[v.track_number]:id}));setAck(false);}}/>}
             </div>;
           })}</div>}
-          <p role="status">拟新增并关联 {chosenDrafts.length} 首；已有曲目映射仍需在下表明确选择。</p>
+          <p role="status">拟新增并关联 {chosenDrafts.length} 首；已有曲目映射仍需明确选择。</p>
         </div>}
         <details><summary className="cursor-pointer text-sm">采样技术证据</summary><p className="text-sm break-all">CUE SHA-256：{preview.cue_sha256}</p><Table headers={["音频来源","帧证据 SHA-256"]} rows={[[preview.audio_path,preview.frame_evidence_sha256],...(preview.additional_evidence ?? []).map(v => [v.path,v.frame_evidence_sha256])]}/></details>
-        <Table headers={["轨号","半开采样区间","时长 / 采样数 / 秒","明确选择目标曲目"]} rows={preview.tracks.map(t => [t.number,t.spans.map(s => range(s,paths)).join("；"),<div><span>{sampleDuration(t.samples, preview.rate)}</span><div className="text-xs text-muted-foreground">{t.samples} / {(t.samples/preview.rate).toFixed(3)} 秒</div></div>,t.confirmable && preview.target ? <select className="max-w-full rounded-md border border-border p-2" aria-label={"CUE 轨 " + t.number + " 目标曲目"} disabled={busy || !choices(t).length} value={mappings[t.number] || ""} onChange={e => {setMappings(old => ({...old,[t.number]:Number(e.target.value)}));setAck(false);}}><option value="">不关联</option>{choices(t).map(v => <option key={v.track.id} value={v.track.id}>#{v.track.id} · {v.track.title ?? "未知"}</option>)}</select> : !preview.target ? "待选择发行碟" : t.reason ?? "暂不支持确认"])}/>
-        <p className="text-sm">隐藏区间：{preview.hidden?.map(s => range(s,paths)).join("；") || "无"}。目标已有关联或轨号不符时不可选择。</p>
+        {proposal && <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !eligibleDrafts.length || eligibleDrafts.length>additionLimit} onClick={()=>selectDrafts(eligibleDrafts.map(v=>v.number),true)}>选择全部可新增曲目</Button><Button variant="outline" disabled={busy || !chosenDrafts.length} onClick={()=>selectDrafts(eligibleDrafts.map(v=>v.number),false)}>取消全部新增选择</Button><p>可新增 {eligibleDrafts.length} 首；本次上限 {additionLimit}。不会选中歧义、占用或不可确认曲目，也不会自动采用原始字段。</p></div>}
+        <Table headers={["轨号","原始标题 / 状态","时长 / 采样数 / 秒","固定采样证据","明确审核"]} rows={preview.tracks.map(t=>{
+          const reg=proposal?.tracks.find(v=>v.number===t.number);
+          const raw=inspection?.document.tracks.find(v=>Number(v.number)===t.number);
+          return [t.number,<div>{raw ? originalFieldValues(raw.fields,"TITLE") : "—"}{reg && <p>{registrationState(reg.state)}</p>}{!t.confirmable && <p>{t.reason ?? "暂不支持确认"}</p>}</div>,<div><span>{sampleDuration(t.samples, preview.rate)}</span><div className="text-xs text-muted-foreground">{t.samples} / {(t.samples/preview.rate).toFixed(3)} 秒</div></div>,<details><summary>展开采样区间（{t.spans.length} 段）</summary><p>{t.spans.map(s => range(s,paths)).join("；")}</p></details>,reg && eligibleDrafts.some(v=>v.number===t.number) ? <div className="space-y-1"><label><input type="checkbox" aria-label={"CUE 新增轨 " + t.number} checked={!!additions[t.number]} disabled={busy || (!additions[t.number] && chosenDrafts.length>=additionLimit)} onChange={e=>selectDrafts([t.number],e.target.checked)}/> 新增并关联</label><Input aria-label={"CUE 新增轨 " + t.number + " 标题"} value={draftTrackTitles[t.number] ?? ""} disabled={busy} onChange={e=>{setDraftTrackTitles(old=>({...old,[t.number]:e.target.value}));setInitialSelected(old=>({...old,[t.number+":title"]:false}));setAck(false);}}/></div> : t.confirmable && preview.target ? <select className="max-w-full rounded-md border border-border p-2" aria-label={"CUE 轨 " + t.number + " 目标曲目"} disabled={busy || !choices(t).length} value={mappings[t.number] || ""} onChange={e => {setMappings(old => ({...old,[t.number]:Number(e.target.value)}));setAck(false);}}><option value="">不关联</option>{choices(t).map(v => <option key={v.track.id} value={v.track.id}>{v.track.title ?? "未知"} · #{v.track.id}</option>)}</select> : !preview.target ? "未选择目标" : reg ? registrationState(reg.state) : t.reason ?? "暂不支持确认"];
+        })}/>
+        <details><summary>隐藏区间（{preview.hidden?.length ?? 0} 段）</summary><p>{preview.hidden?.map(s=>range(s,paths)).join("；") || "无"}</p></details>
+        <p className="text-sm">目标已有关联或轨号不符时不可选择。</p>
+        {(proposal || preview.target) && <>
+        <p role="status">范围建议：{selected.length+chosenDrafts.length>0 && (selected.length+chosenDrafts.length<preview.tracks.filter(t=>t.number>0).length || (!!preview.target && selected.length<preview.target.tracks.length)) ? "部分（本次选择未覆盖全部登记或声明曲目）" : "未知（本次证据不足以认定整版完整）"}。仅供审核，不自动选择；与实际收藏、独立副本及完整原抓分开。</p>
         <Field label="CUE 归属范围"><select aria-label="CUE 归属范围" className="rounded-md border border-border p-2" disabled={busy} value={coverage} onChange={e => {setCoverage(e.target.value);setAck(false);}}><option value="">请选择</option><option value="partial">部分</option><option value="unknown">未知</option></select></Field>
         <p role="status">拟确认 {selected.length + chosenDrafts.length} 首（已有目标 {selected.length} 首，新增 {chosenDrafts.length} 首），未选区间不写入。</p>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={ack} disabled={busy} onChange={e => setAck(e.target.checked)}/>{proposal ? "我已审核新建或补齐资料、采样区间及所选关系。" : "我已审核采样区间、编码和目标曲目，仅确认所选固定关系。"}</label>
-        <Button disabled={busy || !!proposal || !preview.target || !ack || !coverage || !selected.length} onClick={confirm}>确认所选 CUE 分轨</Button>
-        {proposal && <Button disabled={busy || !canRegister || !ack || !coverage} onClick={confirmRegistration}>确认 CUE 建档及关联</Button>}
+        {proposal ? <Button disabled={busy || !canRegister || !ack || !coverage} onClick={confirmRegistration}>确认 CUE 建档及关联</Button> : <Button disabled={busy || !ack || !coverage || !selected.length} onClick={confirm}>确认所选 CUE 分轨</Button>}
+        </>}
       </div>}
       <Status error={error} loading={busy}/>
     </div>
