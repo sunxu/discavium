@@ -12,9 +12,10 @@ const categories = [
   { key: "conflict", title: "含已知音频内容冲突的发行版", description: "活动音频关系上已有内容版本冲突证据；未知、未校验、离线及已解除关系不计入。请核查固定来源与校验历史。", path: "/releases/query?source_conflict=true" },
 ] as const;
 type Category = typeof categories[number]["key"];
+export type PendingReleaseFilter = Exclude<Category, "ungrouped">;
 
 // 按需复用既有有界查询，不构造第二份业务状态，不逐对象读取全库。
-export function PendingEvidence({ openRelease, openUngrouped, openVerification }: { openRelease: (id: number) => void; openUngrouped: () => void; openVerification: (filter: FileReviewFilter) => void }) {
+export function PendingEvidence({ openRelease, openUngrouped, openVerification }: { openRelease: (id: number, filter: PendingReleaseFilter) => void; openUngrouped: () => void; openVerification: (filter: FileReviewFilter) => void }) {
   const [category, setCategory] = useState<Category>();
   const current = categories.find(v => v.key === category);
   return <Card title="待核查业务证据">
@@ -29,7 +30,7 @@ export function PendingEvidence({ openRelease, openUngrouped, openVerification }
       {current.key === "ungrouped" ? <>
         <Button variant="outline" onClick={openUngrouped}>进入未归组审核</Button>
         <Paged<FileEntry> key={current.key} path="/archives/ungrouped-files" id={v => v.location_id} headers={["登记路径", "存储", "格式", "登记观察"]} cells={v => [v.relative_path, v.storage_id, v.format || "其他", v.observation_state]} />
-      </> : <Paged<Release> key={current.key} path={current.path} id={v => v.id} headers={["发行版", "版本", "日期", "厂牌", "操作"]} cells={v => [v.title, v.edition ?? "未知", v.release_date ?? "未知", v.label ?? "未知", <Button variant="outline" onClick={() => openRelease(v.id)}>核查发行版 #{v.id}</Button>]} />}
+      </> : <Paged<Release> key={current.key} path={current.path} id={v => v.id} headers={["发行版", "版本", "日期", "厂牌", "操作"]} cells={v => [v.title, v.edition ?? "未知", v.release_date ?? "未知", v.label ?? "未知", <Button variant="outline" onClick={() => openRelease(v.id, current.key)}>核查发行版 #{v.id}</Button>]} />}
     </div>}
   </Card>;
 }
