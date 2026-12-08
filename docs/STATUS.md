@@ -28,7 +28,7 @@ Owner 已接受技术验证边界：本代十万首容量、实际 macOS FSKit�
 - 反例 [48133097942](https://github.com/sunxu/discavium/actions/runs/48133097942)：错误 tree、缺 Go、失败命令、损坏模块缓存、marker 缺失/重复/空日志正确阻断；不存在镜像 digest 在初始化失败（故意整体红）。首轮容器所有权失败 48130243725 及后续非 root 修复均保留历史；UID/GID1001:1001、socket 不可写及缓存实际恢复/保存验证通过。CI44 最终固定树 Full、冷 L4、独立候选包与合并后 main 验收为启用门槛，未取得不得视为正式启用。未改变发布、产品源码、Schema、历史容量资产，未启动 v0.7.0。
 
 - v1.6 最终 [#394](https://github.com/sunxu/discavium/pull/394) 固定候选 `9284dcc2df524f6f7ce63dea2688ed1c5bab313b`，tree `0e99a92b6fa00c22276702f754063e43a3befa15`；PR Full 48135125291 118s、冷 L4 48135726452 414s（macOS 排队约305s、实际96s）及 main 48137751384 135s 均13/13 SUCCESS，三平台唯一候选及120份许可摘要独立验证通过。合并 `578ec0ad8a68d16fffc2fcfe0ebe2fe758bd6946`，CI38–45 收口；未发布产品。
-- CI46（Owner 单独批准）：Common 三类缓存解耦及 Go 编译缓存代际更新；Native/Dev 原有 setup-go/setup-node 已独立，保持不变。以 v1.6 main 为基线，保留固定镜像、四 Common、所有现行测试、真实冷 L4 和独立 main 回归。未授权 Business/CUE 拆分及 v0.7.0 建设；验收证据见对应 PR，未通过不启用。
+- CI46（Owner 单独批准）：Common 三类缓存解耦及 Go 编译缓存代际更新；Native/Dev 原有 setup-go/setup-node 已独立，保持不变。以 v1.6 main 为基线，保留固定镜像、四 Common、所有现行测试、真实冷 L4 和独立 main 回归。未授权 Business/CUE 拆分及 v0.7.0 建设；已正式启用。 [#397](https://github.com/sunxu/discavium/pull/397) 固定候选 `fea8fc02bd128ab4d2ef8eedf0704a30ec621c9b` / tree `5a34d73e78764334e3fe8f16cc71172a37267497`；独立反例 48141249689（35s，实际 Actions hashFiles、旧代际恢复/跨锁阻断/新代际精确命中），Full 48140364573（158s）、冷 L4 48141105390（173s）、main 48142185740（155s）均通过，三平台唯一候选（16202834412、16205621400、16206325889）ZIP/二进制/120 许可摘要独立核验通过。合并 `18815e8fa0c1c90064a93ebb1f968df744653d36`；首次 PR 与 main 各独立冷缓存保存成功，暖性能尚无新样本，不宣称提速，不为凑数重复完整 CI。
 
 以下为本版施工过程历史记录（当时的待验收状态不代表当前状态）。
 
