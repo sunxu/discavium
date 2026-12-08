@@ -107,12 +107,12 @@ function CoverSources({ path, releaseID, trackID, done }: { path: string; releas
   </div>;
 }
 
-function CoverContent({ kind, id, releaseID }: { kind: "release" | "track"; id: number; releaseID: number }) {
+function CoverContent({ kind, id, releaseID, onChange }: { kind: "release" | "track"; id: number; releaseID: number; onChange?: () => void }) {
   const path = (kind === "release" ? "/releases/" : "/release-tracks/") + id + "/cover";
   const result = useLoad<CoverView>(path);
   const [revision, setRevision] = useState(0);
   const [file, setFile] = useState<File | null>(null);
-  const refresh = () => { result.reload(); setRevision(v => v + 1); };
+  const refresh = () => { result.reload(); setRevision(v => v + 1); onChange?.(); };
   const mutation = useMutation(refresh);
   function change(mode: string, historyID?: number) {
     if (window.confirm("确认调整当前对象封面？原件及历史图片保留。")) void mutation.run(() => api(path, "PUT", { mode, ...(historyID == null ? {} : { history_id: historyID }) }));
@@ -130,8 +130,8 @@ function CoverContent({ kind, id, releaseID }: { kind: "release" | "track"; id: 
   </div>;
 }
 
-export function CoverPanel({ kind, id, releaseID }: { kind: "release" | "track"; id: number; releaseID: number }) {
+export function CoverPanel({ kind, id, releaseID, onChange }: { kind: "release" | "track"; id: number; releaseID: number; onChange?: () => void }) {
   const [open, setOpen] = useState(false);
   const title = kind === "release" ? "发行版封面" : "曲目封面";
-  return <Card title={title}><Button variant="outline" onClick={() => setOpen(v => !v)}>{open ? "收起" : "展开"}{title}</Button>{open && <CoverContent kind={kind} id={id} releaseID={releaseID} />}</Card>;
+  return <Card title={title}><Button variant="outline" onClick={() => setOpen(v => !v)}>{open ? "收起" : "展开"}{title}</Button>{open && <CoverContent kind={kind} id={id} releaseID={releaseID} onChange={onChange} />}</Card>;
 }

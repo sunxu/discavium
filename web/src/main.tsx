@@ -14,6 +14,8 @@ import { MusicBrainzQuery, MusicBrainzImportHistory } from "./musicbrainz-query"
 import { MusicBrainzBindingPanel } from "./musicbrainz-binding";
 import { MetadataPanel } from "./metadata-panel";
 import { CoverPanel } from "./cover-panel";
+import { ReleaseSummary } from "./release-summary";
+import { NamedPicker } from "./named-picker";
 import { BatchPanel } from "./batch-panel";
 import { ReleaseBatchPanel } from "./release-batch-panel";
 import { VirtualMountPage } from "./virtual-mount";
@@ -204,14 +206,16 @@ function hasFrozen(key: string) {
 }
 function ReleaseDetail({ id, bindingCandidate, onChange }: { id: number; bindingCandidate?: string; onChange: () => void }) {
   const detail = useLoad<Release>("/releases/" + id);
+  const [summaryRevision, setSummaryRevision] = useState(0);
   return <div className="space-y-4">
+    {detail.data && <ReleaseSummary key={id + ":" + summaryRevision} release={detail.data} />}
     <Card title={"发行版 #" + id}><Status error={detail.error} loading={!detail.data} />{detail.data && <ReleaseEditor key={id} current={detail.data} done={() => { detail.reload(); onChange(); }} />}</Card>
     <ReleaseCollectionPanel releaseID={id} />
     <p className="text-sm text-muted-foreground">整理顺序：核查发行资料 → 明确档案归属 → 确认固定音频来源 → 检查碟轨、封面及标签 → 在虚拟曲库选择挂载。外部资料按需采用。</p>
     {detail.data && <ReleaseOperations release={detail.data} onChange={() => { detail.reload(); onChange(); }} />}
     <Disclosure title="发行版元数据、封面与批量编辑" initialOpen={hasFrozen("discavium:batch-confirm:" + id)}>
       <BatchPanel releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
-      {detail.data && <CoverPanel kind="release" id={id} releaseID={id} />}
+      {detail.data && <CoverPanel kind="release" id={id} releaseID={id} onChange={() => setSummaryRevision(v => v + 1)} />}
       {detail.data && <MetadataPanel kind="release" id={id} releaseID={id} onChange={() => { detail.reload(); onChange(); }} />}
     </Disclosure>
     <Disclosure title="MusicBrainz 外部资料与来源历史" reveal={bindingCandidate} initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-track-map:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)}>
@@ -231,6 +235,9 @@ function ReleasesPage({ initialID }: { initialID: number | null }) {
   const [search, setSearch] = useState("");
   const [titleQuery, setTitleQuery] = useState("");
   const [artistQuery, setArtistQuery] = useState("");
+  const [identityFilter, setIdentityFilter] = useState(false);
+  const [artistID, setArtistID] = useState("");
+  const [groupID, setGroupID] = useState("");
   const [labelQuery, setLabelQuery] = useState("");
   const [catalogQuery, setCatalogQuery] = useState("");
   const [ungrouped, setUngrouped] = useState(false);
@@ -242,16 +249,18 @@ function ReleasesPage({ initialID }: { initialID: number | null }) {
     for (const [key, value] of [["q", query.trim()], ["title", titleQuery.trim()], ["artist", artistQuery.trim()], ["label", labelQuery.trim()], ["catalog_number", catalogQuery]]) {
       if (value) values.set(key, value);
     }
+    if (artistID) values.set("artist_id", artistID);
+    if (groupID) values.set("group_id", groupID);
     if (ungrouped) values.set("ungrouped", "true");
     if (holdingQuery) values.set("holding", holdingQuery);
     if (sourceConflict) values.set("source_conflict", "true");
     setSearch(values.toString());
   }
   function clearSearch() {
-    setQuery(""); setTitleQuery(""); setArtistQuery(""); setLabelQuery(""); setCatalogQuery(""); setUngrouped(false); setHoldingQuery(""); setSourceConflict(false); setSearch("");
+    setQuery(""); setTitleQuery(""); setArtistQuery(""); setLabelQuery(""); setCatalogQuery(""); setArtistID(""); setGroupID(""); setUngrouped(false); setHoldingQuery(""); setSourceConflict(false); setSearch("");
   }
   function updated(id: number) { setBindingCandidate(undefined); setSelected(id); setCreate(false); setRevision(v => v + 1); }
-  return <div className="space-y-4"><IdentityManagement /><Card title="发行版"><Button onClick={() => setCreate(v => !v)}>{create ? "取消新建" : "新建发行版"}</Button><form className="my-3 flex flex-wrap items-end gap-2" onSubmit={submitSearch}><Field label="搜索发行版"><Input value={query} onChange={e => setQuery(e.target.value)} placeholder="标题、版本、厂牌、目录号" /></Field><Field label="标题条件"><Input value={titleQuery} onChange={e => setTitleQuery(e.target.value)} /></Field><Field label="艺术家条件"><Input value={artistQuery} onChange={e => setArtistQuery(e.target.value)} /></Field><Field label="厂牌条件"><Input value={labelQuery} onChange={e => setLabelQuery(e.target.value)} /></Field><Field label="精确目录号"><Input value={catalogQuery} onChange={e => setCatalogQuery(e.target.value)} /></Field><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ungrouped} onChange={e => setUngrouped(e.target.checked)} />仅未归组</label><Field label="发行收藏条件"><select value={holdingQuery} onChange={e => setHoldingQuery(e.target.value)}><option value="">不限</option><option value="held">有当前持有档案</option><option value="unassociated">当前无档案归属</option><option value="unknown">含未知持有状态档案</option><option value="former">含曾持有档案</option><option value="lost">含已丢失档案</option></select></Field><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sourceConflict} onChange={e => setSourceConflict(e.target.checked)}/>含活动音频版本的已知内容冲突</label><Button type="submit">搜索</Button><Button type="button" variant="outline" onClick={clearSearch}>清除搜索</Button></form><Paged<Release> key={revision + ":" + search} path={search ? "/releases/query?" + search : "/releases?q="} id={v => v.id} headers={["ID", "标题", "版本", "日期", "厂牌", "目录号", "批次选择"]} cells={v => [v.id, <Button variant="outline" onClick={() => { setBindingCandidate(undefined); setSelected(v.id); setCreate(false); }}>{v.title}</Button>, v.edition ?? "—", v.release_date ?? "—", v.label ?? "—", v.catalog_number ?? "—", <input type="checkbox" aria-label={"选择批次发行版 #" + v.id} checked={batchSelection.some(r => r.id === v.id)} disabled={batchSelection.length >= 20 && !batchSelection.some(r => r.id === v.id)} onChange={() => setBatchSelection(old => old.some(r => r.id === v.id) ? old.filter(r => r.id !== v.id) : old.length < 20 ? [...old, v] : old)} />]} /></Card><ReleaseBatchPanel selected={batchSelection} remove={id => setBatchSelection(old => old.filter(r => r.id !== id))} openRelease={updated} onChange={() => { setRevision(v => v + 1); setBatchRevision(v => v + 1); }} /><MusicBrainzQuery openRelease={updated} selectedReleaseID={!create ? selected : null} selectBinding={mbid => { if (selected !== null && !create) setBindingCandidate({ releaseID: selected, mbid }); }} />{create && <Card title="新建独立发行资料"><ReleaseEditor done={updated} /></Card>}{selected !== null && !create && <ReleaseDetail key={selected + ":" + batchRevision} id={selected} bindingCandidate={bindingCandidate?.releaseID === selected ? bindingCandidate.mbid : undefined} onChange={() => setRevision(v => v + 1)} />}</div>;
+  return <div className="space-y-4"><IdentityManagement /><Card title="发行版"><Button onClick={() => setCreate(v => !v)}>{create ? "取消新建" : "新建发行版"}</Button><form className="my-3 flex flex-wrap items-end gap-2" onSubmit={submitSearch}><Field label="搜索发行版"><Input value={query} onChange={e => setQuery(e.target.value)} placeholder="标题、版本、厂牌、目录号" /></Field><Field label="标题条件"><Input value={titleQuery} onChange={e => setTitleQuery(e.target.value)} /></Field><Field label="艺术家条件"><Input value={artistQuery} onChange={e => setArtistQuery(e.target.value)} /></Field><Field label="厂牌条件"><Input value={labelQuery} onChange={e => setLabelQuery(e.target.value)} /></Field><Field label="精确目录号"><Input value={catalogQuery} onChange={e => setCatalogQuery(e.target.value)} /></Field><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ungrouped} onChange={e => { setUngrouped(e.target.checked); if (e.target.checked) setGroupID(""); }} />仅未归组</label><Field label="发行收藏条件"><select value={holdingQuery} onChange={e => setHoldingQuery(e.target.value)}><option value="">不限</option><option value="held">有当前持有档案</option><option value="unassociated">当前无档案归属</option><option value="unknown">含未知持有状态档案</option><option value="former">含曾持有档案</option><option value="lost">含已丢失档案</option></select></Field><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sourceConflict} onChange={e => setSourceConflict(e.target.checked)}/>含活动音频版本的已知内容冲突</label><Button type="button" variant="outline" onClick={() => setIdentityFilter(v => !v)}>{identityFilter ? "收起精确身份筛选" : "按艺术家或发行组浏览"}</Button>{identityFilter && <div className="w-full space-y-2 rounded-md border border-border p-3"><p className="text-sm">选择已登记的明确身份。同名艺术家或发行组仍相互独立；可叠加现有收藏条件，未归组与指定发行组互斥。</p><NamedPicker path="/artists" kind="筛选艺术家" label="已选艺术家身份" value={artistID} onChange={setArtistID} disabled={false} clearable /><NamedPicker path="/release-groups" kind="筛选发行组" label="已选发行组身份" value={groupID} onChange={v => { setGroupID(v); if (v) setUngrouped(false); }} disabled={false} clearable /></div>}<Button type="submit">搜索</Button><Button type="button" variant="outline" onClick={clearSearch}>清除搜索</Button></form><Paged<Release> key={revision + ":" + search} path={search ? "/releases/query?" + search : "/releases?q="} id={v => v.id} headers={["ID", "标题", "版本", "日期", "厂牌", "目录号", "批次选择"]} cells={v => [v.id, <Button variant="outline" onClick={() => { setBindingCandidate(undefined); setSelected(v.id); setCreate(false); }}>{v.title}</Button>, v.edition ?? "—", v.release_date ?? "—", v.label ?? "—", v.catalog_number ?? "—", <input type="checkbox" aria-label={"选择批次发行版 #" + v.id} checked={batchSelection.some(r => r.id === v.id)} disabled={batchSelection.length >= 20 && !batchSelection.some(r => r.id === v.id)} onChange={() => setBatchSelection(old => old.some(r => r.id === v.id) ? old.filter(r => r.id !== v.id) : old.length < 20 ? [...old, v] : old)} />]} /></Card><ReleaseBatchPanel selected={batchSelection} remove={id => setBatchSelection(old => old.filter(r => r.id !== id))} openRelease={updated} onChange={() => { setRevision(v => v + 1); setBatchRevision(v => v + 1); }} /><MusicBrainzQuery openRelease={updated} selectedReleaseID={!create ? selected : null} selectBinding={mbid => { if (selected !== null && !create) setBindingCandidate({ releaseID: selected, mbid }); }} />{create && <Card title="新建独立发行资料"><ReleaseEditor done={updated} /></Card>}{selected !== null && !create && <ReleaseDetail key={selected + ":" + batchRevision} id={selected} bindingCandidate={bindingCandidate?.releaseID === selected ? bindingCandidate.mbid : undefined} onChange={() => setRevision(v => v + 1)} />}</div>;
 }
 const tabs = ["概览", "原始档案", "发行版", "存储管理", "虚拟曲库", "系统设置"] as const;
 function App() {
