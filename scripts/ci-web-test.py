@@ -15,9 +15,10 @@ def need(ok, message):
 
 def http(path):
     rows = [json.loads(line) for line in Path(path).read_text().splitlines()]
+    need(all(r.get("Package") == "github.com/sunxu/discavium/cmd/discavium" for r in rows), "测试包不一致")
     for test in TESTS:
-        actions = [r["Action"] for r in rows if r.get("Test") == test]
-        need(actions.count("run") == actions.count("pass") == 1 and not any(a in actions for a in ("skip", "fail")), "HTTP/嵌入测试不完整: " + test)
+        actions = [r["Action"] for r in rows if r.get("Test") == test and r.get("Action") in ("run", "pass", "skip", "fail")]
+        need(actions == ["run", "pass"], "HTTP/嵌入测试不完整: " + test)
     need(sum(r.get("Action") == "pass" and not r.get("Test") and r.get("Package") == "github.com/sunxu/discavium/cmd/discavium" for r in rows) == 1, "包未通过")
     need(not any(r.get("Action") in ("skip", "fail") for r in rows), "存在跳过或失败")
     print("WCI_LINUX_HTTP_PASS tests=" + str(len(TESTS)))

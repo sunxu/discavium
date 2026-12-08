@@ -14,9 +14,9 @@ cd "$work"
 git init -q -b main
 git config user.name "CI fixture"
 git config user.email "ci@example.invalid"
-mkdir -p web/src internal/musicbrainz internal/archive .github/workflows scripts docs cmd/discavium
+mkdir -p web/src web/tests internal/musicbrainz internal/archive .github/workflows scripts docs cmd/discavium
 for p in web/src/index.css web/src/ui.tsx web/tests/business.cjs web/package-lock.json web/vite.config.ts AGENTS.md internal/musicbrainz/client_test.go internal/musicbrainz/service_test.go internal/archive/001.sql internal/archive/store.go internal/musicbrainz/service.go .github/workflows/ci.yml scripts/package-candidate.cjs cmd/discavium/web_ui.go go.sum docs/STATUS.md; do echo original > "$p"; done
-git add web internal .github scripts cmd go.sum docs
+git add web internal .github scripts cmd go.sum docs AGENTS.md
 git commit -qm initial
 base="$(git rev-parse HEAD)"
 count=0

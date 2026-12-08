@@ -117,7 +117,7 @@ jobs:
             esac
             [[ -n "$file" && ! "$file" =~ [[:cntrl:]] ]] || full unusual-path
             case "$file" in
-              AGENTS.md|*/AGENTS.md|.github/*|scripts/*|go.mod|go.sum|web/package*.json|web/*lock*|web/vite.config.*|web/tsconfig*.json|*/package.json|*/package-lock.json|*/yarn.lock|*/pnpm-lock.yaml|*/bun.lock*|*config.*|*/.github/*)
+              AGENTS.md|*/AGENTS.md|.github/*|scripts/*|go.mod|go.sum|web/package*.json|web/yarn.lock|web/pnpm-lock.yaml|web/bun.lock*|web/vite.config.*|web/tsconfig*.json|*/package.json|*/package-lock.json|*/yarn.lock|*/pnpm-lock.yaml|*/bun.lock*|*/vite.config.*|*/tsconfig*.json|*/eslint.config.*|*/postcss.config.*|*/tailwind.config.*|*/playwright.config.*|*/.github/*)
                 full platform-build-sensitive ;;
               README.md|LICENSE|LICENSE.md|docs/*.md)
                 continue ;;
