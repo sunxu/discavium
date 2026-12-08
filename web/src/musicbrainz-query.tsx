@@ -226,13 +226,33 @@ function readableComparisonMS(ms:number) {
 function CUEComparisonRows({result}:{result:CUEComparison}) {
   return <Table headers={["CUE 轨","外部原始位置","标题（原始 / 外部）","本地采样 / 外部时长","位置","标题","时长"]} rows={result.rows.map(v=>[v.cue_number ?? "未知",v.raw_position || (v.external_row ? "返回行 "+v.external_row : "未知"),(v.cue_title || "未知")+" / "+(v.external_title || "未知"),(v.samples && v.rate ? v.samples+" / "+v.rate+" Hz" : "未知")+" / "+(v.external_duration_ms===undefined ? "未知" : readableComparisonMS(v.external_duration_ms)+" ("+v.external_duration_ms+" ms)"),comparisonState[v.position_state] ?? v.position_state,comparisonState[v.title_state] ?? v.title_state,comparisonState[v.duration_state] ?? v.duration_state])}/>;
 }
-function RetainedCUEComparisons({values,remove,clear}:{values:RetainedComparison[];remove:(key:string)=>void;clear:()=>void}) {
+function comparisonEvidence(v:CUEComparison) {
+  let positions=0,titles=0,durations=0,conflicts=0,unknown=0;
+  for(const row of v.rows) {
+    if(row.position_state==="position_equal") positions++;
+    else if(["position_absent","cue_position_absent"].includes(row.position_state)) conflicts++;
+    else unknown++;
+    if(row.title_state==="equal") titles++;
+    else if(row.title_state==="different") conflicts++;
+    else unknown++;
+    if(["equal_at_reported_precision","within_source_precision"].includes(row.duration_state)) durations++;
+    else if(row.duration_state==="different") conflicts++;
+    else unknown++;
+  }
+  return {positions,titles,durations,conflicts,unknown};
+}
+function RetainedCUEComparisons({values:retained,remove,clear}:{values:RetainedComparison[];remove:(key:string)=>void;clear:()=>void}) {
+  const values = retained.map(v=>({...v,evidence:comparisonEvidence(v.result)})).sort((a,b)=>
+    b.evidence.positions-a.evidence.positions || b.evidence.titles-a.evidence.titles ||
+    b.evidence.durations-a.evidence.durations || a.evidence.conflicts-b.evidence.conflicts ||
+    a.evidence.unknown-b.evidence.unknown ||
+    (comparisonKey(a.result)<comparisonKey(b.result)?-1:comparisonKey(a.result)>comparisonKey(b.result)?1:0));
   const local = values.map(v=>v.result.rows.filter(row=>row.cue_number!==undefined));
   const aligned = local[0].length>0 && local.every(rows=>rows.length===local[0].length && rows.every((row,i)=>row.cue_number===local[0][i].cue_number && row.samples===local[0][i].samples && row.rate===local[0][i].rate));
   return <Card title="已保留外部候选对照">
-    <p>已保留 {values.length}/{maxRetainedComparisons} 项；仅当前固定 CUE 预览的临时比较证据。不自动查询或排序，不代表发行身份、录音相同或资料采用。</p>
+    <p>已保留 {values.length}/{maxRetainedComparisons} 项；仅当前固定 CUE 预览的临时比较证据。仅按已有证据排序：位置一致数、标题一致数、时长一致数降序，再按差异数、未知数升序；同分按来源键稳定排序。未知不算差异，排序不代表发行身份、录音相同或资料采用。不自动查询或选择。</p>
     <Button type="button" variant="outline" onClick={clear}>清除候选对照</Button>
-    <Table headers={["发行与碟","版本特征","返回结构","获取时间","操作"]} rows={values.map(v=>[v.title+" · 碟 "+v.result.medium_position,v.edition,comparisonState[v.result.structure_state] ?? v.result.structure_state,v.result.fetched_at,<Button type="button" variant="outline" onClick={()=>remove(comparisonKey(v.result))}>移除候选 {v.title} · 碟 {v.result.medium_position}</Button>])}/>
+    <Table headers={["发行与碟","版本特征","返回结构","一致证据 / 差异 / 未知","获取时间","操作"]} rows={values.map(v=>[v.title+" · 碟 "+v.result.medium_position,v.edition,comparisonState[v.result.structure_state] ?? v.result.structure_state,`位置 ${v.evidence.positions} / 标题 ${v.evidence.titles} / 时长 ${v.evidence.durations}；差异 ${v.evidence.conflicts}；未知 ${v.evidence.unknown}`,v.result.fetched_at,<Button type="button" variant="outline" onClick={()=>remove(comparisonKey(v.result))}>移除候选 {v.title} · 碟 {v.result.medium_position}</Button>])}/>
     {aligned ? <Table headers={["CUE 原轨",...values.map(v=>v.title+" · 碟 "+v.result.medium_position)]} rows={local[0].map((row,i)=>[String(row.cue_number),...local.map(rows=>{const v=rows[i];return <div className="space-y-1"><p>{v.external_title || "未知标题"} · {v.raw_position || "未知位置"}</p><p>{v.external_duration_ms===undefined ? "未知时长" : readableComparisonMS(v.external_duration_ms)+" ("+v.external_duration_ms+" ms)"}</p><p>{comparisonState[v.position_state] ?? v.position_state} / {comparisonState[v.title_state] ?? v.title_state} / {comparisonState[v.duration_state] ?? v.duration_state}</p></div>})])}/> : <p>本地比较行不完全对应，保留各自原始比较行，不强制对齐。</p>}
     {values.map(v=><details key={comparisonKey(v.result)}><summary>完整比较证据：{v.title} · 碟 {v.result.medium_position}</summary><p className="break-all">发行 MBID：{v.result.release.external_id}；固定预览：{v.result.preview_token}</p><CUEComparisonRows result={v.result}/></details>)}
   </Card>;

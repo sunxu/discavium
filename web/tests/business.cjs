@@ -2042,6 +2042,9 @@ async function run() {
   await retained.getByText(/已保留 2\/3 项/).waitFor();
   await retained.getByRole("columnheader",{name:"External candidate · 碟 1",exact:true}).waitFor();
   await retained.getByRole("columnheader",{name:"Second edition · 碟 1",exact:true}).waitFor();
+  assert.deepEqual(await retained.getByRole("table").first().locator("tbody tr").evaluateAll(rows=>rows.map(r=>r.cells[0].textContent)),["Second edition · 碟 1","External candidate · 碟 1"]);
+  await retained.getByText("位置 0 / 标题 0 / 时长 0；差异 0；未知 3",{exact:true}).waitFor();
+  await retained.getByText("位置 1 / 标题 0 / 时长 0；差异 2；未知 0",{exact:true}).waitFor();
   await retained.getByText("Different title · 1",{exact:true}).waitFor();
   await retained.getByText("0:00.055 (55 ms)",{exact:true}).first().waitFor();
   assert.equal(compareRequests,2);
@@ -2060,6 +2063,8 @@ async function run() {
       await button(cueMB,"加入或更新候选对照").click();
       await retained.getByText(/已保留 3\/3 项/).waitFor();
       await retained.getByRole("columnheader",{name:"Fourth edition · 碟 1",exact:true}).waitFor();
+      assert.deepEqual(await retained.getByRole("table").first().locator("tbody tr").evaluateAll(rows=>rows.map(r=>r.cells[0].textContent)),["Second edition · 碟 1","Third edition · 碟 1","Fourth edition · 碟 1"]);
+      console.log("V050_CUE_CANDIDATE_ORDER_BROWSER_PASS deterministic=true unknown_distinct=true evidence_counts=true no_auto_select=true");
     }
   }
   assert.equal(compareRequests,4);
