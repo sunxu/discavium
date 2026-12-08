@@ -203,6 +203,11 @@ func (s *Store) ReleaseCollection(ctx context.Context, id int64) (ReleaseCollect
 
 // 同一覆盖事实供发行版并集和单档案分页复用；不能以跨档案并集证明独立原抓。
 func collectionValidLinks() string {
+	return registeredValidLinks() + " AND a.collection_state='held'"
+}
+
+// 同一固定关系和复合范围事实也供曲目资料页使用；持有只是收藏统计的额外限制。
+func registeredValidLinks() string {
 	return ` SELECT l.id,l.track_id,l.archive_release_link_id FROM track_asset_link l
  JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
  JOIN archive a ON a.id=ar.archive_id
@@ -210,7 +215,7 @@ func collectionValidLinks() string {
  JOIN audio_asset asset ON asset.id=l.asset_id
  JOIN content_version v ON v.id=asset.content_version_id AND v.original_file_id=m.original_file_id
  JOIN release_track t ON t.id=l.track_id JOIN disc d ON d.id=t.disc_id AND d.release_id=ar.release_id
- WHERE ar.release_id=? AND a.collection_state='held' AND ar.ended_at IS NULL AND m.ended_at IS NULL AND l.ended_at IS NULL
+ WHERE ar.release_id=? AND ar.ended_at IS NULL AND m.ended_at IS NULL AND l.ended_at IS NULL
  AND EXISTS(SELECT 1 FROM location_binding b JOIN file_location f ON f.id=b.location_id
  WHERE b.version_id=v.id AND b.ended_at IS NULL AND f.retired_at IS NULL)
  AND NOT ` + versionConflicted("v.id")
