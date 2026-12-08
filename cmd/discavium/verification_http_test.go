@@ -34,6 +34,7 @@ func TestVerificationBatchHTTP(t *testing.T) {
 		t.Fatal(files)
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/files/{id}/availability", func(w http.ResponseWriter, r *http.Request) {})
 	registerVerificationRoutes(mux, s, ctx)
 	h := localAPIHandler(mux, "127.0.0.1:18590", "localhost:18590")
 	body, err := json.Marshal(map[string]any{"targets": []archive.VerificationTarget{{LocationID: files[0].ID, VersionID: files[0].VersionID}}})
@@ -120,5 +121,48 @@ func TestVerifiedCopyComparisonHTTP(t *testing.T) {
 	if result.Left.ID != ids[0] || result.Right.ID != ids[1] || result.Bytes != "equal_at_verification" || result.IndependentFaultDomain != "unknown" || result.CurrentHealth != "not_verified" {
 		t.Fatal(result)
 	}
+	request := func(method, path, body, write, origin string, status int) []byte {
+		t.Helper()
+		r := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		r.Host = "127.0.0.1:18590"
+		r.Header.Set("X-Discavium-Write", write)
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("HTTP %d want %d: %s", w.Code, status, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+	if !result.Confirmable || result.DomainDeclarationAllowed {
+		t.Fatal("同设备确认资格", result)
+	}
+	in := archive.ReviewedCopyConfirmation{RequestKey: "copy-confirm-http-1", LeftID: ids[0], RightID: ids[1], Token: result.Token, Confirmed: true}
+	body, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const endpoint = "/api/copy-confirmations"
+	request("POST", endpoint, string(body), "", "", 403)
+	request("POST", endpoint, string(body), "1", "http://evil.test", 403)
+	request("POST", endpoint, "null", "1", "", 400)
+	request("POST", endpoint, string(body[:len(body)-1])+",\"path\":\"/tmp\"}", "1", "", 400)
+	var receipt archive.CopyConfirmation
+	if err = json.Unmarshal(request("POST", endpoint, string(body), "1", "", 200), &receipt); err != nil || receipt.ID <= 0 {
+		t.Fatal(receipt, err)
+	}
+	detail := fmt.Sprintf("%s/%d", endpoint, receipt.ID)
+	var state archive.CopyConfirmationStatus
+	if err = json.Unmarshal(request("GET", detail, "", "", "", 200), &state); err != nil || state.State != "registration_matches" {
+		t.Fatal(state, err)
+	}
+	request("DELETE", detail, "", "", "", 403)
+	request("DELETE", detail, "", "1", "", 204)
+	request("POST", endpoint, string(body), "1", "", 200)
+	if err = json.Unmarshal(request("GET", detail, "", "", "", 200), &state); err != nil || state.State != "ended" || state.Confirmation.EndedAt == nil {
+		t.Fatal(state, err)
+	}
+	t.Log("V050_COPY_CONFIRMATION_HTTP_PASS same_origin=true no_path=true historical_replay=true ended=true")
 	t.Log("V050_COPY_COMPARISON_HTTP_PASS explicit=true no_path=true read_only=true domain_unknown=true")
 }

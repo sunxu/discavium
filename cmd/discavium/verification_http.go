@@ -33,6 +33,48 @@ func registerVerificationRoutes(mux *http.ServeMux, s *archive.Store, serviceCtx
 			writeJSON(w, out)
 		}
 	})
+	mux.HandleFunc("GET /api/copy-confirmations", func(w http.ResponseWriter, r *http.Request) {
+		servePageWithError(w, r, s.CopyConfirmations, func(err error) { managementError(w, err) })
+	})
+	mux.HandleFunc("POST /api/copy-confirmations", func(w http.ResponseWriter, r *http.Request) {
+		var in *archive.ReviewedCopyConfirmation
+		if !decodeManagementJSON(w, r, &in) {
+			return
+		}
+		if in == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		out, err := s.ConfirmVerifiedCopies(r.Context(), *in)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("GET /api/copy-confirmations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		out, err := s.CopyConfirmationStatus(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("DELETE /api/copy-confirmations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		if err := s.EndCopyConfirmation(r.Context(), id); err != nil {
+			managementError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /api/files/verify-batch", func(w http.ResponseWriter, r *http.Request) {
 		var req *struct {
 			Targets []archive.VerificationTarget `json:"targets"`

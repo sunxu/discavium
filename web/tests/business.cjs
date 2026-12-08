@@ -2535,6 +2535,95 @@ async function run() {
     assert.equal(facts.held_archives,0);
     console.log("V040_COLLECTION_UNKNOWN_DENOMINATOR_BROWSER_PASS registered_only=true denominator_absent=true completeness_unknown=true");
   }
+  {
+    // 另建两份同盘小文件，不改原有测试根、文件数量或 PCM 真值。
+    const copyRoot=path.join(tmp,"copy-confirmation");
+    fs.mkdirSync(copyRoot);
+    for(const name of ["copy-a.log","copy-b.log"])fs.writeFileSync(path.join(copyRoot,name),"same bytes");
+    const before=fs.readdirSync(copyRoot).sort().map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(copyRoot,name))).digest("hex")]);
+    await button(cp,"存储管理").click();
+    await cueStoragePanel.getByLabel("授权根绝对路径").fill(copyRoot);
+    cp.once("dialog",d=>d.accept());
+    await button(cueStoragePanel,"授权登记并扫描").click();
+    await cueStoragePanel.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const storage=(await api("/storages?limit=500")).find(v=>v.root_path===copyRoot);
+    const files=await api("/files?storage_id="+storage.id+"&dir=.");
+    assert.equal(files.length,2);
+    await cp.reload();
+    await button(cp,"原始档案").click();
+    const verify=card(cp,"登记文件");
+    const comparisons=card(cp,"副本证据对照");
+    const history=card(cp,"文件校验历史");
+    async function locateFile(id) {
+      const target=verify.getByLabel("校验位置 #"+id,{exact:true});
+      // 新登记位置可能不在首个 50 项分页；走真实游标，不扩大查询上限。
+      await verify.locator("tbody input[type=checkbox]").first().waitFor();
+      async function move(name) {
+        const first=await verify.locator("tbody input[type=checkbox]").first().getAttribute("aria-label");
+        await button(verify,name).click();
+        await eventually(async()=> {
+          const inputs=verify.locator("tbody input[type=checkbox]");
+          return await inputs.count()>0 && await inputs.first().getAttribute("aria-label")!==first;
+        },"登记文件翻页");
+      }
+      if(await target.count())return target;
+      while(await button(verify,"上一页").isEnabled())await move("上一页");
+      for(let n=0;n<20;n++){
+        if(await target.count())return target;
+        if(!await button(verify,"下一页").isEnabled())break;
+        await move("下一页");
+      }
+      throw new Error("未找到指定登记位置 "+id);
+    }
+    for(const f of files) await (await locateFile(f.location_id)).check();
+    cp.once("dialog",d=>d.accept());
+    await button(verify,"确认校验所选文件").click();
+    await verify.getByText(/本次校验取得 2\/2 项字节证据/).waitFor();
+    for(const f of files){
+      const v=(await api("/files/"+f.location_id+"/verifications"))[0];
+      await locateFile(f.location_id);
+      await button(verify,"查看校验历史 #"+f.location_id).click();
+      await button(history,"选择证据 #"+v.id).click();
+      await button(history,"关闭校验历史").click();
+    }
+    await button(comparisons,"对照所选校验证据").click();
+    await comparisons.getByText("校验时字节一致",{exact:true}).waitFor();
+    await comparisons.getByText("同设备观察：不能声明独立故障域。",{exact:true}).waitFor();
+    assert.equal(await button(comparisons,"确认副本证据").isEnabled(),false);
+    await comparisons.getByLabel("我已审核这两份固定校验记录并明确确认字节副本证据").check();
+    cp.once("dialog",d=>d.dismiss());
+    await button(comparisons,"确认副本证据").click();
+    assert.deepEqual(await api("/copy-confirmations"),[]);
+    let payload, receipt;
+    await cp.route("**/api/copy-confirmations",async route=>{
+      payload=route.request().postDataJSON();
+      const response=await route.fetch();
+      assert.equal(response.status(),200);
+      receipt=await response.json();
+      await route.abort("failed");
+    },{times:1});
+    cp.once("dialog",d=>d.accept());
+    await button(comparisons,"确认副本证据").click();
+    await comparisons.getByRole("alert").waitFor();
+    assert.ok(payload&&receipt);
+    assert.equal((await api("/copy-confirmations")).length,1);
+    await cp.reload();
+    await button(card(cp,"本会话待恢复的确认"),"打开副本确认恢复入口").click();
+    await button(comparisons,"重试同一副本确认请求").click();
+    await comparisons.getByText("已收到副本确认历史凭据 #"+receipt.id,{exact:true}).waitFor();
+    assert.equal((await api("/copy-confirmations")).length,1);
+    await button(comparisons,"核查副本确认 #"+receipt.id).click();
+    await comparisons.getByText("登记核查：登记仍匹配（不代表当前健康）",{exact:true}).waitFor();
+    cp.once("dialog",d=>d.accept());
+    await button(comparisons,"撤销副本确认 #"+receipt.id).click();
+    await comparisons.getByText("登记核查：已撤销",{exact:true}).waitFor();
+    const replay=await cp.request.post(origin+"/api/copy-confirmations",{headers:crossHeaders,data:payload});
+    assert.equal(replay.status(),200);
+    assert.deepEqual(await replay.json(),receipt);
+    assert.equal((await api("/copy-confirmations/"+receipt.id)).state,"ended");
+    assert.deepEqual(fs.readdirSync(copyRoot).sort().map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(copyRoot,name))).digest("hex")]),before);
+    console.log("V050_COPY_CONFIRMATION_BROWSER_PASS explicit=true cancel=true same_device_rejected=true lost_ack=true ended_replay=true source_unchanged=true");
+  }
   await cp.close();
   console.log("CUE_BROWSER_ACCEPTANCE_PASS ambiguous=true explicit_encoding=true no_default=true cancel_no_write=true lost_ack_replay=true exact_ranges=true metadata_unchanged=true source_unchanged=true");
 
