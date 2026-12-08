@@ -2548,7 +2548,7 @@ async function run() {
     async function locateFile(id) {
       const target=verify.getByLabel("校验位置 #"+id,{exact:true});
       // 新登记位置可能不在首个 50 项分页；走真实游标，不扩大查询上限。
-      await verify.locator("tbody tr").first().waitFor();
+      await verify.locator("tbody input[type=checkbox]").first().waitFor();
       async function move(name) {
         const first=await verify.locator("tbody input[type=checkbox]").first().getAttribute("aria-label");
         await button(verify,name).click();
