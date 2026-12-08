@@ -185,7 +185,7 @@ jobs:
           test "$(node --version)" = v22.23.5
           test "$(flac --version)" = 'flac 1.4.3'
           test "$(node -p "require('playwright/package.json').version")" = 1.58.2
-          node -e 'const fs=require("node:fs"),b=require("/opt/discavium-browser/node_modules/playwright-core/browsers.json"); for(const name of ["chromium","chromium-headless-shell"]){if(b.browsers.find(x=>x.name===name)?.revision!=="1208"||!fs.existsSync(process.env.PLAYWRIGHT_BROWSERS_PATH+"/"+name+"-1208")) process.exit(1)}'
+          node -e 'const fs=require("node:fs"),b=require("/opt/discavium-browser/node_modules/playwright-core/browsers.json"); for(const name of ["chromium","chromium-headless-shell"]){if(b.browsers.find(x=>x.name===name)?.revision!=="1208"||!fs.existsSync(process.env.PLAYWRIGHT_BROWSERS_PATH+"/"+name.replaceAll("-","_")+"-1208")) process.exit(1)}'
           git --version
           python3 --version
           test -w "$GITHUB_WORKSPACE" && test -w "$RUNNER_TEMP" && test -w "$HOME"
@@ -319,7 +319,7 @@ jobs:
           test "$(node --version)" = v22.23.5
           test "$(flac --version)" = 'flac 1.4.3'
           test "$(node -p "require('playwright/package.json').version")" = 1.58.2
-          node -e 'const fs=require("node:fs"),b=require("/opt/discavium-browser/node_modules/playwright-core/browsers.json"); for(const name of ["chromium","chromium-headless-shell"]){if(b.browsers.find(x=>x.name===name)?.revision!=="1208"||!fs.existsSync(process.env.PLAYWRIGHT_BROWSERS_PATH+"/"+name+"-1208")) process.exit(1)}'
+          node -e 'const fs=require("node:fs"),b=require("/opt/discavium-browser/node_modules/playwright-core/browsers.json"); for(const name of ["chromium","chromium-headless-shell"]){if(b.browsers.find(x=>x.name===name)?.revision!=="1208"||!fs.existsSync(process.env.PLAYWRIGHT_BROWSERS_PATH+"/"+name.replaceAll("-","_")+"-1208")) process.exit(1)}'
           git --version
           python3 --version
           test -w "$GITHUB_WORKSPACE" && test -w "$RUNNER_TEMP" && test -w "$HOME"
@@ -415,7 +415,7 @@ jobs:
           test "$(node --version)" = v22.23.5
           test "$(flac --version)" = 'flac 1.4.3'
           test "$(node -p "require('playwright/package.json').version")" = 1.58.2
-          node -e 'const fs=require("node:fs"),b=require("/opt/discavium-browser/node_modules/playwright-core/browsers.json"); for(const name of ["chromium","chromium-headless-shell"]){if(b.browsers.find(x=>x.name===name)?.revision!=="1208"||!fs.existsSync(process.env.PLAYWRIGHT_BROWSERS_PATH+"/"+name+"-1208")) process.exit(1)}'
+          node -e 'const fs=require("node:fs"),b=require("/opt/discavium-browser/node_modules/playwright-core/browsers.json"); for(const name of ["chromium","chromium-headless-shell"]){if(b.browsers.find(x=>x.name===name)?.revision!=="1208"||!fs.existsSync(process.env.PLAYWRIGHT_BROWSERS_PATH+"/"+name.replaceAll("-","_")+"-1208")) process.exit(1)}'
           git --version
           python3 --version
           test -w "$GITHUB_WORKSPACE" && test -w "$RUNNER_TEMP" && test -w "$HOME"
@@ -498,7 +498,7 @@ jobs:
           test "$(node --version)" = v22.23.5
           test "$(flac --version)" = 'flac 1.4.3'
           test "$(node -p "require('playwright/package.json').version")" = 1.58.2
-          node -e 'const fs=require("node:fs"),b=require("/opt/discavium-browser/node_modules/playwright-core/browsers.json"); for(const name of ["chromium","chromium-headless-shell"]){if(b.browsers.find(x=>x.name===name)?.revision!=="1208"||!fs.existsSync(process.env.PLAYWRIGHT_BROWSERS_PATH+"/"+name+"-1208")) process.exit(1)}'
+          node -e 'const fs=require("node:fs"),b=require("/opt/discavium-browser/node_modules/playwright-core/browsers.json"); for(const name of ["chromium","chromium-headless-shell"]){if(b.browsers.find(x=>x.name===name)?.revision!=="1208"||!fs.existsSync(process.env.PLAYWRIGHT_BROWSERS_PATH+"/"+name.replaceAll("-","_")+"-1208")) process.exit(1)}'
           git --version
           python3 --version
           test -w "$GITHUB_WORKSPACE" && test -w "$RUNNER_TEMP" && test -w "$HOME"
