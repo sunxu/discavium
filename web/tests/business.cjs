@@ -1912,7 +1912,7 @@ async function run() {
   await openSection(cp, "CUE 整轨分轨");
   const panel = card(cp, "CUE 整轨分轨审核");
   async function revealRange(scope,range) {
-    const evidence=scope.locator("details").filter({has:scope.getByText(range,{exact:true})});
+    const evidence=scope.locator("table").getByText(range,{exact:true}).locator("..");
     await evidence.waitFor();
     if(!(await evidence.evaluate(el=>el.open)))await evidence.locator("summary").click();
     await evidence.getByText(range,{exact:true}).waitFor();
@@ -2148,6 +2148,9 @@ async function run() {
   assert.equal(await button(panel,"确认 CUE 建档及关联").isEnabled(),false);
   assert.equal(await button(panel,"确认所选 CUE 分轨").count(),0);
   assert.equal(await panel.getByLabel("CUE 发行标题条件").count(),0);
+  await panel.getByLabel("CUE 新增轨 1",{exact:true}).check();
+  await panel.getByRole("status").filter({hasText:/范围建议：部分/}).waitFor();
+  assert.equal(await panel.getByLabel("CUE 归属范围").inputValue(),"");
   await button(panel,"选择全部可新增曲目").click();
   for(const n of [1,2]) assert.equal(await panel.getByLabel("CUE 新增轨 "+n,{exact:true}).isChecked(),true);
   assert.equal(await panel.getByLabel("采用 CUE 发行标题",{exact:true}).isChecked(),false);
@@ -2584,8 +2587,8 @@ async function run() {
     const short = hp.getByLabel("显示短 HTOA 独立 00 轨",{exact:true});
     assert.equal(await short.isChecked(),false);
     await button(hp,"预览 CUE 采样区间").click();
-    await hp.getByText("whole.flac [588, 1764)",{exact:true}).waitFor();
-    assert.equal(await hp.getByText("whole.flac [0, 588)",{exact:true}).count(),0);
+    await revealRange(hp,"whole.flac [588, 1764)");
+    assert.equal(await hp.locator("table").getByText("whole.flac [0, 588)",{exact:true}).count(),0);
     await short.check();
     await button(hp,"预览 CUE 采样区间").click();
     await revealRange(hp,"whole.flac [0, 588)");
