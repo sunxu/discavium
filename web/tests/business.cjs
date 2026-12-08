@@ -2068,9 +2068,52 @@ async function run() {
     }
   }
   assert.equal(compareRequests,4);
+  // 固定预览后的直接采用审核使用既有导入预览契约；取消不得提交或选中目标。
+  let importPreviews=0,importCommits=0;
+  await cp.route("**/api/musicbrainz/import-preview",route=>{
+    importPreviews++;
+    assert.deepEqual(route.request().postDataJSON(),{id:fourthCueMBID});
+    return route.fulfill({json:{source:{id:fourthCueMBID,title:"Fourth edition"},release:{title:"Fourth edition"},warnings:[],evidence_key:"fixture-evidence",fetched_at:"2026-01-01T00:00:00Z"}});
+  });
+  await cp.route("**/api/musicbrainz/import-confirm",route=>{importCommits++;return route.abort();});
+  await button(cueMB,"进入新发行资料采用审核").click();
+  await cueMB.getByRole("heading",{name:"待审核的新发行资料",exact:true}).waitFor();
+  cp.once("dialog",d=>d.dismiss());await button(cueMB,"确认导入新发行版").click();
+  assert.equal(importPreviews,1);assert.equal(importCommits,0);
+  await panel.getByText("目标：未选发行版；未选碟。",{exact:true}).waitFor();
+  assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
+  await cp.unroute("**/api/musicbrainz/import-preview");await cp.unroute("**/api/musicbrainz/import-confirm");
+  console.log("V050_CUE_ADOPTION_ENTRY_BROWSER_PASS explicit=true cancel=true no_auto_create=true context_preserved=true mocked_source=true");
   await button(cueMB,"禁用并清除临时缓存").click();await cueMB.getByText(/当前：已禁用/).waitFor();
   assert.equal(await retained.count(),0);
   console.log("V050_CUE_MULTI_CANDIDATE_BROWSER_PASS bounded=true fourth_rejected=true replace_after_remove=true explicit=true dedup=true aligned=true session_clear=true no_write=true mocked_source=true");
+  // 已有发行目标直接打开集中身份审核，但不触发查询或确认。
+  assert.ok(releaseBefore.length>0);
+  const adoptionTarget=releaseBefore[0];
+  const linksBefore=await api("/releases/"+adoptionTarget.id+"/archive-links");
+  await button(panel,"选择 CUE 目标发行版 #"+adoptionTarget.id).click();
+  await cueMB.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
+  cp.once("dialog",d=>d.accept());await button(cueMB,"明确启用本次会话").click();
+  await cueMB.getByText(/当前：已启用/).waitFor();
+  await button(cueMB,"填入 CUE 外部查询条件（不发送）").click();
+  await button(cueMB,"搜索 MusicBrainz").click();await button(cueMB,"查看外部详情 "+cueMBID).click();
+  await cueMB.getByText("外部发行详情：External candidate",{exact:true}).waitFor();
+  let adoptionRequests=0;
+  const observeAdoption=req=>{if(req.method()==="POST"&&/\/api\/musicbrainz\/(lookup|binding-preview|binding-confirm|field-preview|field-confirm)$/.test(req.url()))adoptionRequests++;};
+  cp.on("request",observeAdoption);
+  await button(cueMB,"将此 MBID 送入本地发行 #"+adoptionTarget.id+" 身份审核").click();
+  const adoptionPanel=card(cp,"MusicBrainz 发行身份绑定");
+  await adoptionPanel.getByLabel("待审核外部发行 MBID").waitFor();
+  assert.equal(await adoptionPanel.getByLabel("待审核外部发行 MBID").inputValue(),cueMBID);
+  assert.equal(adoptionRequests,0);
+  assert.deepEqual(await api("/releases/"+adoptionTarget.id+"/archive-links"),linksBefore);
+  assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
+  await panel.getByText("目标："+adoptionTarget.title+"；未选碟。",{exact:true}).waitFor();
+  cp.off("request",observeAdoption);
+  await button(panel,"取消 CUE 目标选择").click();
+  assert.equal(await adoptionPanel.count(),0);
+  await button(cueMB,"禁用并清除临时缓存").click();await cueMB.getByText(/当前：已禁用/).waitFor();
+  console.log("V050_CUE_EXISTING_ADOPTION_ENTRY_BROWSER_PASS explicit_target=true exact_candidate=true no_automatic_query=true no_write=true target_context=true");
   await cp.unroute("**/api/musicbrainz/search");await cp.unroute("**/api/musicbrainz/lookup");await cp.unroute("**/api/musicbrainz/cue-track-comparison");
   await panel.getByText("比较 MusicBrainz 外部发行证据",{exact:true}).click();
   console.log("V050_CUE_EXTERNAL_COMPARISON_BROWSER_PASS explicit_medium=true preview_bound=true no_write=true mocked_source=true");

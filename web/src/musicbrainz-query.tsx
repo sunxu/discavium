@@ -60,7 +60,7 @@ function credits(r: Release) {
   return r["artist-credit"]?.map(v => (v.name ?? v.artist.name) + (v.joinphrase ?? "")).join("") || "未知";
 }
 
-export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding, cueContext }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void; cueContext?: { title: string; artist: string; preview?: CUEComparisonPreview } }) {
+export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding, cueContext }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void; cueContext?: { title: string; artist: string; preview?: CUEComparisonPreview; selectImported: (release: LocalRelease) => void; disabled: boolean } }) {
   const status = useLoad<SourceStatus>("/musicbrainz/status");
   const [contact, setContact] = useState("");
   const [query, setQuery] = useState<Query>({ title: "", artist: "", catalog: "", barcode: "", offset: 0 });
@@ -69,6 +69,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
   const [detail, setDetail] = useState<SourceResult<Release>>();
   const [retained, setRetained] = useState<RetainedComparison[]>([]);
   const comparisonToken = cueContext?.preview?.token;
+  const canImport = !cueContext || (!!comparisonToken && selectedReleaseID === null && !cueContext.disabled);
   const currentRetained = retained.filter(v => v.result.preview_token === comparisonToken);
   useEffect(() => {setRetained([]);}, [comparisonToken]);
   useEffect(() => {if(status.data?.enabled === false) setRetained([]);}, [status.data?.enabled]);
@@ -82,6 +83,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     });
   }
   const [preview, setPreview] = useState<ImportPreview>();
+  useEffect(() => {setPreview(undefined);}, [comparisonToken, selectedReleaseID]);
   const [pending, setPending] = useState<ImportRequest | null>(readPendingImport);
   const [receipt, setReceipt] = useState<ImportReceipt>();
   const [error, setError] = useState("");
@@ -99,7 +101,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     finally { if (controller.current === c) { controller.current = null; setBusy(false); status.reload(); } }
   }
   async function sendImport(payload: ImportRequest) {
-    if (controller.current || cueContext) return;
+    if (controller.current || cueContext?.disabled) return;
     const c = new AbortController();
     controller.current = c; setBusy(true); setError("");
     try {
@@ -109,7 +111,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       if (value.request_key !== payload.request_key || value.preview.source.id !== payload.release_mbid || value.preview.evidence_key !== payload.evidence_key || !Number.isSafeInteger(value.release.id) || value.release.id <= 0) throw new Error("导入凭据不匹配，保留原请求重试");
       setReceipt(value); setPreview(undefined);
       sessionStorage.removeItem(importKey); setPending(null);
-      openRelease(value.release.id);
+      if (!cueContext) openRelease(value.release.id);
     } catch (e) {
       // 明确拒绝只发生在未提交该键时；已提交的同键请求先返回历史凭据。
       if (e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) {
@@ -119,7 +121,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     } finally { if (controller.current === c) { controller.current = null; setBusy(false); status.reload(); } }
   }
   function confirmImport(v: ImportPreview) {
-    if (busy || pending || !status.data?.enabled || cueContext) return;
+    if (busy || pending || !status.data?.enabled || !canImport) return;
     if (!window.confirm("确认按已审核资料创建独立新发行版？不自动建立档案归属、收藏或固定音频关联，不覆盖已有人工值。")) return;
     void sendImport({ request_key: crypto.randomUUID(), release_mbid: v.source.id, evidence_key: v.evidence_key });
   }
@@ -142,7 +144,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     setSearch(undefined);setDetail(undefined);setLastQuery(undefined);setPreview(undefined);
   }
   return <Card title={cueContext ? "MusicBrainz CUE 外部候选比较" : "MusicBrainz 外部文字查询"}>
-    <p className="text-sm text-muted-foreground">本地发行优先。外部查询默认禁用，启用仅在本次服务进程有效；无自动搜索、无封面下载。{cueContext ? "此处仅比较外部证据，不导入、绑定或采用字段；只有明确点击搜索才发送已审核的公开文字。" : "仅明确确认后导入新发行资料。"}请只填写可公开的专辑/艺术家/目录号/条码。</p>
+    <p className="text-sm text-muted-foreground">本地发行优先。外部查询默认禁用，启用仅在本次服务进程有效；无自动搜索、无封面下载。{cueContext ? "比较本身只读；固定预览后可明确进入新发行采用审核，或将候选交给所选本地发行的身份审核。只有明确操作才查询或提交；不自动建档或关联。" : "仅明确确认后导入新发行资料。"}请只填写可公开的专辑/艺术家/目录号/条码。</p>
     <Status error={status.error || error} loading={!status.data || busy} />
     {status.data && <p>当前：{status.data.enabled ? "已启用" : "已禁用"}；临时缓存 {status.data.cache_entries} 项 / {status.data.cache_bytes} B。<Button type="button" variant="outline" disabled={busy} onClick={status.reload}>刷新外部状态</Button></p>}
     {status.data && !status.data.enabled && <div className="space-y-2">
@@ -161,8 +163,8 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       </form>
     </>}
     {busy && !pending && <Button type="button" variant="outline" onClick={() => controller.current?.abort()}>取消当前请求</Button>}
-    {pending && <div className="space-y-2 border border-border p-3"><p>已冻结导入请求：{pending.request_key}。若响应丢失，仅重试同一请求；已确认凭据可离线重放。</p>{cueContext ? <p>请在发行版页面恢复原导入请求；此处不提交。</p> : <Button disabled={busy} onClick={() => void sendImport(pending)}>重试同一导入请求</Button>}</div>}
-    {receipt && <p role="status">已导入发行版 #{receipt.release.id}，凭据 {receipt.request_key}；未建立收藏或音频关联。</p>}
+    {pending && <div className="space-y-2 border border-border p-3"><p>已冻结导入请求：{pending.request_key}。若响应丢失，仅重试同一请求；已确认凭据可离线重放。</p><Button disabled={busy || cueContext?.disabled} onClick={() => void sendImport(pending)}>重试同一导入请求</Button></div>}
+    {receipt && <div><p role="status">已导入发行版 #{receipt.release.id}，凭据 {receipt.request_key}；未建立收藏或音频关联。</p>{cueContext && <Button variant="outline" disabled={busy || cueContext.disabled} onClick={() => cueContext.selectImported(receipt.release)}>选择已导入发行版作为 CUE 目标</Button>}</div>}
     {status.data?.enabled && search && <>
       <p className="text-sm">来源 MusicBrainz · {search.cached ? "临时缓存" : "查询结果"} · {search.fetched_at} · 返回 {search.value.releases.length} 项；来源报告总数 {search.value.count}，不保证全球全集。</p>
       {!search.value.releases.length && <p>来源返回空结果，不表示发行版不存在。</p>}
@@ -177,9 +179,9 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       <p className="text-sm">仅展示返回的结构，缺失或部分数据不证明缺轨、完整性或本地持有。</p>
       {(detail.value.media ?? []).map((m, i) => <div key={i}><h4 className="font-medium">碟 {m.position ?? "未知"} · {m.format ?? "未知"} · 返回 {(m.tracks ?? []).length} / {m["track-count"] ?? "未知"}</h4><Table headers={["位置/原始轨号", "标题", "时长(ms)", "Track MBID", "Recording MBID"]} rows={(m.tracks ?? []).map(t => [(t.position ?? "未知") + " / " + (t.number ?? "未知"), t.title ?? "未知", t.length ?? "未知", t.id, t.recording?.id ?? "未知"])} /></div>)}
       {cueContext?.preview && <CUETrackComparison key={cueContext.preview.token + ":" + detail.value.id + ":" + detail.fetched_at} plan={cueContext.preview} detail={detail} disabled={busy || !!pending} retained={currentRetained} retain={retainComparison}/>}
-      {!cueContext && selectedReleaseID !== null && <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => selectBinding(detail.value.id)}>将此 MBID 送入本地发行 #{selectedReleaseID} 身份审核</Button>}
-      {!cueContext && <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setPreview(undefined); void perform<ImportPreview>("import-preview", { id: detail.value.id }, v => { if (v.source.id !== detail.value.id) { setError("来源预览不匹配"); return; } setPreview(v); }); }}>预览新发行资料导入</Button>}
-      {!cueContext && preview && <div className="space-y-2 border border-border p-3">
+      {selectedReleaseID !== null && <Button type="button" variant="outline" disabled={busy || !!pending || cueContext?.disabled} onClick={() => selectBinding(detail.value.id)}>将此 MBID 送入本地发行 #{selectedReleaseID} 身份审核</Button>}
+      {canImport && <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setPreview(undefined); void perform<ImportPreview>("import-preview", { id: detail.value.id }, v => { if (v.source.id !== detail.value.id) { setError("来源预览不匹配"); return; } setPreview(v); }); }}>{cueContext ? "进入新发行资料采用审核" : "预览新发行资料导入"}</Button>}
+      {canImport && preview && <div className="space-y-2 border border-border p-3">
         <h4 className="font-medium">待审核的新发行资料</h4>
         <p>仅采用可表达的字段；以下未采用字段仍作为来源证据保留。已有同类型 MBID 且名称一致才复用；冲突拒绝。</p>
         <Table headers={["本地字段", "采用值"]} rows={[["标题", preview.release.title], ["日期", preview.release.release_date ?? "未知"], ["厂牌", preview.release.label ?? "未知"], ["目录号", preview.release.catalog_number ?? "未知"]]} />
