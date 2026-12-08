@@ -7,13 +7,19 @@ import (
 
 // DiscTrackEvidence 仅表示登记曲目、当前人工署名和固定逻辑关系证据。
 // 不读取原件、不推断现场可用性、PCM 一致性或收藏事实。
+type ExternalTrackDuration struct {
+	Milliseconds *int64 `json:"milliseconds"`
+	FetchedAt    string `json:"fetched_at"`
+}
+
 type DiscTrackEvidence struct {
 	ReleaseTrack
-	Credits       []ArtistCredit `json:"credits"`
-	SourceState   string         `json:"source_state"`
-	DurationState string         `json:"duration_state"`
-	Samples       *int64         `json:"samples"`
-	Rate          *int64         `json:"rate"`
+	Credits             []ArtistCredit         `json:"credits"`
+	SourceState         string                 `json:"source_state"`
+	DurationState       string                 `json:"duration_state"`
+	Samples             *int64                 `json:"samples"`
+	Rate                *int64                 `json:"rate"`
+	MusicBrainzDuration *ExternalTrackDuration `json:"musicbrainz_duration"`
 }
 
 func (s *Store) DiscTrackEvidencePage(ctx context.Context, discID, after int64, limit int) ([]DiscTrackEvidence, error) {
@@ -103,6 +109,38 @@ func (s *Store) DiscTrackEvidencePage(ctx context.Context, discID, after int64, 
 			return nil, ErrReleaseConflict
 		}
 		out[i].Credits = append(out[i].Credits, credit)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	// 只读取活动精确 Track 身份的确认时快照。Recording 的 length 不能替代发行曲目的 length。
+	rows, err = tx.QueryContext(ctx, `WITH page AS (`+page+`)
+ SELECT i.track_id,json_extract(t.value,'$.length'),json_extract(c.receipt_json,'$.preview.fetched_at')
+ FROM page p JOIN external_identity i ON i.track_id=p.id
+ JOIN external_confirmation c ON c.request_key=i.request_key AND c.namespace=i.namespace AND c.operation=i.operation
+ JOIN json_each(c.receipt_json,'$.preview.source.media') m
+ JOIN json_each(m.value,'$.tracks') t ON json_extract(t.value,'$.id')=i.external_id
+ WHERE i.namespace='musicbrainz' AND i.object_type='track' AND i.ended_at IS NULL
+ AND c.operation IN ('import','map') AND c.release_id=?
+ AND json_extract(c.receipt_json,'$.preview.source.id')=c.external_release_id`, discID, after, limit, releaseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var trackID int64
+		var v ExternalTrackDuration
+		if err = rows.Scan(&trackID, &v.Milliseconds, &v.FetchedAt); err != nil {
+			return nil, err
+		}
+		i, ok := index[trackID]
+		if !ok || out[i].MusicBrainzDuration != nil || v.Milliseconds != nil && *v.Milliseconds < 0 {
+			return nil, ErrReleaseConflict
+		}
+		out[i].MusicBrainzDuration = &v
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err

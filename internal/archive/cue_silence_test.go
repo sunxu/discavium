@@ -46,6 +46,12 @@ func TestCUEDeclaredSilence(t *testing.T) {
 	if version != req.Audio.VersionID || start != 0 || end != 588 || assets != 1 {
 		t.Fatal("声明静音伪造物理资产", version, start, end, assets)
 	}
+	evidence, err := s.DiscTrackEvidencePage(ctx, d.ID, 0, 1)
+	check(t, err)
+	if len(evidence) != 1 || evidence[0].DurationState != "fixed" || evidence[0].Samples == nil || *evidence[0].Samples != 1176 || evidence[0].Rate == nil || *evidence[0].Rate != int64(p.Rate) {
+		t.Fatal("声明静音未计入固定时长", evidence)
+	}
+	t.Log("V050_TRACK_SILENCE_DURATION_PASS physical_samples=588 silent_samples=588 logical_samples=1176")
 	first, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
 	check(t, err)
 	if first.Stats().Ready != 1 || first.Stats().Recomputed != 1 {

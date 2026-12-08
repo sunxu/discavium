@@ -73,6 +73,12 @@ async function run() {
     assert.deepEqual(await get("/releases/" + receipt.release.id + "/musicbrainz-import"), receipt);
     assert.deepEqual(await get("/releases/" + receipt.release.id + "/archive-links"), []);
     assert.deepEqual(await get("/release-tracks/" + receipt.discs[0].tracks[0].id + "/asset-links"), []);
+    const importedEvidence = (await get("/discs/"+receipt.discs[0].disc.id+"/track-evidence"))[0];
+    assert.equal(importedEvidence.musicbrainz_duration.milliseconds,1234);
+    assert.equal(importedEvidence.duration_state,"unknown");
+    await openSection(page,"碟片与曲目");
+    await button(page,"碟片详情").first().click();
+    await card(page,"曲目").getByRole("cell",{name:"0:01.234",exact:true}).waitFor();
     const history = card(page, "MusicBrainz 导入凭据");
     await openSection(page, "MusicBrainz 外部资料与来源历史");
     await button(history, "查看导入时证据").click();
@@ -379,6 +385,7 @@ async function run() {
     assert.equal(mappings.length,1);
     assert.equal(mappings[0].track_id,localTrack.id);
     assert.equal(mappings[0].ended_at,null);
+    assert.equal((await get("/discs/"+disc.id+"/track-evidence"))[0].musicbrainz_duration.milliseconds,1234);
     assert.equal((await get("/release-tracks/"+localTrack.id)).title,"New local track after binding");
     assert.deepEqual(await get("/release-tracks/"+localTrack.id+"/asset-links"),[]);
     await button(binding,"查询并比较外部字段").click();
@@ -459,6 +466,8 @@ async function run() {
     const endedReview = await page.request.post(origin+"/api/musicbrainz/bound-track-preview",{headers,data:reviewInput});
     assert.equal(endedReview.status(),409);
     assert.ok((await get(mapPath))[0].ended_at);
+    assert.equal((await get("/discs/"+disc.id+"/track-evidence"))[0].musicbrainz_duration,null);
+    console.log("V050_EXTERNAL_TRACK_DURATION_BROWSER_PASS exact_track=true recording_distinct=true mapped=true ended_excluded=true local_unknown=true");
     const mapReplay = await page.request.post(origin+"/api/musicbrainz/bound-track-confirm",{headers,data:mapPayload});
     assert.equal(mapReplay.status(),200);
     assert.deepEqual(await mapReplay.json(),mapReceipt);
