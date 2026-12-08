@@ -331,7 +331,7 @@ async function run() {
     const bindingRetry = page.waitForRequest(req => req.url().endsWith("/musicbrainz/binding-confirm") && req.method() === "POST");
     await button(binding, "重试同一身份绑定请求").click();
     assert.deepEqual((await bindingRetry).postDataJSON(), bindingPayload);
-    await binding.getByText(/当前活动绑定 #/).waitFor();
+    await binding.getByText(/当前活动绑定：/).waitFor();
     await button(binding, "查询并比较外部字段").waitFor();
     assert.equal((await get(existingPath + "/musicbrainz-binding")).active.id, bindingReceipt.id);
     await mb.getByLabel("应用公开联系 HTTPS 地址").fill("https://example.org/contact");
