@@ -2,6 +2,7 @@ package archive
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/sunxu/discavium/internal/musicbrainz"
@@ -66,7 +67,48 @@ func TestMusicBrainzRecordingReview(t *testing.T) {
 	if next.Token == p.Token || next.Candidates[0].State != "local_recording_conflict" || next.Candidates[0].Selectable || next.Candidates[1].State != "new_recording" {
 		t.Fatal("同名人工录音被自动匹配", next)
 	}
+	input := ReviewedMusicBrainzRecordings{RequestKey: "recording-review-confirm", ReleaseMBID: source.Value.ID, Token: p.Token, TrackIDs: []int64{a.ID, b.ID}}
+	if _, err = s.ConfirmMusicBrainzRecordings(ctx, r.ID, input, &source); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("陈旧审核通过", err)
+	}
+	input.Token = next.Token
+	if _, err = s.ConfirmMusicBrainzRecordings(ctx, r.ID, input, &source); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("已有人工关系的批次通过", err)
+	}
+	bLinks, err := s.TrackRecordingLinks(ctx, b.ID, 0, 10)
+	check(t, err)
+	if len(bLinks) != 0 {
+		t.Fatal("冲突批次部分写入", bLinks)
+	}
 	check(t, s.EndTrackRecording(ctx, link))
+	p, err = s.PreviewMusicBrainzRecordings(ctx, r.ID, source)
+	check(t, err)
+	input.Token = p.Token
+	confirmed, err := s.ConfirmMusicBrainzRecordings(ctx, r.ID, input, &source)
+	check(t, err)
+	if len(confirmed.Applied) != 2 || !confirmed.Applied[0].Created || confirmed.Applied[1].Created ||
+		confirmed.Applied[0].RecordingID != confirmed.Applied[1].RecordingID || confirmed.Applied[0].RecordingID == manual.ID {
+		t.Fatal("相同精确录音未一次创建后复用", confirmed)
+	}
+	for _, item := range confirmed.Applied {
+		rows, err := s.TrackRecordingLinks(ctx, item.TrackID, 0, 10)
+		check(t, err)
+		last := rows[len(rows)-1]
+		if last.ID != item.LinkID || last.ExternalRequestKey == nil || *last.ExternalRequestKey != input.RequestKey || last.EndedAt != nil {
+			t.Fatal("录音关系来源错误", rows)
+		}
+		check(t, s.EndTrackRecording(ctx, item.LinkID))
+	}
+	replay := input
+	replay.TrackIDs = []int64{b.ID, a.ID}
+	replayed, err := s.ConfirmMusicBrainzRecordings(ctx, r.ID, replay, nil)
+	check(t, err)
+	if !reflect.DeepEqual(replayed, confirmed) {
+		t.Fatal("录音确认重放不一致")
+	}
+	if _, err = s.db.ExecContext(ctx, "UPDATE track_recording_link SET ended_at=NULL WHERE id=?", confirmed.Applied[0].LinkID); err == nil {
+		t.Fatal("历史录音关系可被复活")
+	}
 	artist := musicbrainz.Credit{Artist: musicbrainz.Artist{ID: "55555555-5555-4555-8555-555555555555", Name: "Artist"}, Name: mbTestPtr("Artist"), JoinPhrase: mbTestPtr("")}
 	fixture := musicbrainz.SourceResult[musicbrainz.Release]{FetchedAt: source.FetchedAt, Value: musicbrainz.Release{
 		ID: "66666666-6666-4666-8666-666666666666", Title: "Different edition", ArtistCredit: []musicbrainz.Credit{artist},
@@ -99,7 +141,52 @@ func TestMusicBrainzRecordingReview(t *testing.T) {
 	if _, err = s.PreviewMusicBrainzRecordings(ctx, imported.Release.ID, source); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("跨发行审核通过", err)
 	}
+	reuse := ReviewedMusicBrainzRecordings{RequestKey: "recording-review-reuse", ReleaseMBID: source.Value.ID, Token: known.Token, TrackIDs: []int64{a.ID}}
+	adopted, err := s.ConfirmMusicBrainzRecordings(ctx, r.ID, reuse, &source)
+	check(t, err)
+	if len(adopted.Applied) != 1 || adopted.Applied[0].Created || adopted.Applied[0].RecordingID != confirmed.Applied[0].RecordingID {
+		t.Fatal("已知录音复用错误", adopted)
+	}
+	if _, err = s.db.ExecContext(ctx, "INSERT INTO track_recording_link(track_id,recording_id,position,confirmed_at,external_request_key) VALUES(?,?,1,'now',?)", b.ID, adopted.Applied[0].RecordingID, reuse.RequestKey); err == nil {
+		t.Fatal("未选曲目可引用录音凭据")
+	}
+	for _, table := range []string{"track_asset_link", "archive_release_link"} {
+		var count int
+		check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count))
+		if count != 0 {
+			t.Fatal("录音确认推导音频或归属", table)
+		}
+	}
 	check(t, s.EndMusicBrainzBinding(ctx, r.ID, bind.ID))
+	rows, err := s.TrackRecordingLinks(ctx, a.ID, 0, 10)
+	check(t, err)
+	if rows[len(rows)-1].EndedAt != nil {
+		t.Fatal("解除发行对应删除独立确认关系", rows)
+	}
+	check(t, s.EndTrackRecording(ctx, adopted.Applied[0].LinkID))
+	saved, err := s.ConfirmMusicBrainzRecordings(ctx, r.ID, reuse, nil)
+	check(t, err)
+	if !reflect.DeepEqual(saved, adopted) {
+		t.Fatal("解除后的离线重放错误")
+	}
+	rows, err = s.TrackRecordingLinks(ctx, a.ID, 0, 10)
+	check(t, err)
+	if rows[len(rows)-1].EndedAt == nil {
+		t.Fatal("重放复活已结束录音关系")
+	}
+	backup, _, err := s.CreateBackup(ctx)
+	check(t, err)
+	dir, err := RestoreBackup(ctx, backup, t.TempDir())
+	check(t, err)
+	restored, err := Open(ctx, dir)
+	check(t, err)
+	defer restored.Close()
+	saved, err = restored.MusicBrainzRecordingReceipt(ctx, r.ID, reuse.RequestKey)
+	check(t, err)
+	if !reflect.DeepEqual(saved, adopted) {
+		t.Fatal("备份丢失录音凭据")
+	}
+	t.Log("V050_MB_RECORDING_CONFIRM_PASS explicit=true atomic=true shared=true stale=true conflict=true provenance=true ended_replay=true backup=true no_audio_link=true")
 	if _, err = s.PreviewMusicBrainzRecordings(ctx, r.ID, source); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("解除后的对应仍可审核", err)
 	}
