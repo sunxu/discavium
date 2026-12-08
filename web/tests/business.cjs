@@ -1525,27 +1525,53 @@ async function run() {
   await button(mb, "明确启用本次会话").click();
   await mb.getByText(/当前：已启用/).waitFor();
   const syntheticID = "11111111-1111-4111-8111-111111111111";
+  const sameTitleID = "33333333-3333-4333-8333-333333333333";
   let externalRequests = 0;
+  const lookedUpIDs = [];
   await page.route("**/api/musicbrainz/search", async route => {
     externalRequests++;
     assert.deepEqual(route.request().postDataJSON(), { title: "Synthetic Album", artist: "", catalog: "", barcode: "", offset: 0 });
-    await route.fulfill({ json: { value: { count: 1, offset: 0, releases: [{ id: syntheticID, title: "Synthetic Album", date: "2020", country: "JP", "artist-credit": [], "label-info": [] }] }, fetched_at: "2026-01-01T00:00:00Z", cached: false } });
+    await route.fulfill({ json: { value: { count: 2, offset: 0, releases: [{ id: syntheticID, title: "Synthetic Album", date: "2020", country: "JP", "artist-credit": [], "label-info": [] }, { id: sameTitleID, title: "Synthetic Album", date: "2021", country: "DE", "artist-credit": [], "label-info": [] }] }, fetched_at: "2026-01-01T00:00:00Z", cached: false } });
   });
   await page.route("**/api/musicbrainz/lookup", async route => {
     externalRequests++;
-    assert.deepEqual(route.request().postDataJSON(), { id: syntheticID });
+    const request = route.request().postDataJSON();
+    if (request.id === sameTitleID) {
+      assert.deepEqual(request, { id: sameTitleID });
+      lookedUpIDs.push(request.id);
+      return route.fulfill({ json: { value: { id: sameTitleID, title: "Synthetic Album", date: "2021", country: "DE", media: [] }, fetched_at: "2026-01-01T00:00:00Z", cached: true } });
+    }
+    assert.deepEqual(request, { id: syntheticID });
+    lookedUpIDs.push(request.id);
     await route.fulfill({ json: { value: { id: syntheticID, title: "Synthetic Album", media: [{ position: 1, "track-count": 2, tracks: [{ id: "77777777-7777-4777-8777-777777777777", position: 1, number: "A1", title: "Synthetic Track", recording: { id: "22222222-2222-4222-8222-222222222222" } }] }] }, fetched_at: "2026-01-01T00:00:00Z", cached: true } });
   });
   assert.equal(externalRequests, 0);
   await mb.getByLabel("外部专辑标题").fill("Synthetic Album");
   await button(mb, "搜索 MusicBrainz").click();
-  const sourceRowMB=mb.getByRole("row").filter({has:page.getByRole("cell",{name:"Synthetic Album",exact:true})});
+  const sourceRowsMB=mb.getByRole("row").filter({has:page.getByRole("cell",{name:"Synthetic Album",exact:true})});
+  await sourceRowsMB.last().waitFor();
+  assert.equal(await sourceRowsMB.count(),2);
+  const otherRowMB=sourceRowsMB.filter({has:page.getByRole("cell",{name:"2021 / DE",exact:true})});
+  const otherTechMB=otherRowMB.locator("details");
+  assert.equal(await otherTechMB.evaluate(el=>el.open),false);
+  await otherTechMB.getByText("技术标识",{exact:true}).click();
+  await otherTechMB.getByText(sameTitleID,{exact:true}).waitFor();
+  await otherTechMB.getByText("技术标识",{exact:true}).click();
+  const otherLookup=page.waitForResponse(res=>res.url().endsWith("/musicbrainz/lookup")&&res.request().method()==="POST");
+  await button(otherRowMB,"查看外部详情：Synthetic Album").click();
+  assert.deepEqual((await otherLookup).request().postDataJSON(),{id:sameTitleID});
+  const detailIDRow=mb.getByRole("row").filter({has:page.getByRole("cell",{name:"发行 MBID",exact:true})});
+  await detailIDRow.locator("details").getByText("技术标识",{exact:true}).click();
+  await detailIDRow.getByText(sameTitleID,{exact:true}).waitFor();
+  const sourceRowMB=sourceRowsMB.filter({has:page.getByRole("cell",{name:"2020 / JP",exact:true})});
   const sourceTechMB=sourceRowMB.locator("details");
   await sourceTechMB.waitFor();assert.equal(await sourceTechMB.evaluate(el=>el.open),false);
   await sourceTechMB.getByText("技术标识",{exact:true}).click();
   await sourceTechMB.getByText(syntheticID,{exact:true}).waitFor();
   await sourceTechMB.getByText("技术标识",{exact:true}).click();
-  await button(mb, "查看外部详情：Synthetic Album").click();
+  const originalLookup=page.waitForResponse(res=>res.url().endsWith("/musicbrainz/lookup")&&res.request().method()==="POST");
+  await button(sourceRowMB, "查看外部详情：Synthetic Album").click();
+  assert.deepEqual((await originalLookup).request().postDataJSON(),{id:syntheticID});
   await mb.getByText("外部发行详情：Synthetic Album", { exact: true }).waitFor();
   await mb.getByText(/仅证据，未采用/).waitFor();
   const trackTech=mb.getByRole("row").filter({has:page.getByRole("cell",{name:"Synthetic Track",exact:true})}).locator("details");
@@ -1554,6 +1580,11 @@ async function run() {
   await trackTech.getByText("Track MBID：77777777-7777-4777-8777-777777777777",{exact:true}).waitFor();
   await trackTech.getByText("Recording MBID：22222222-2222-4222-8222-222222222222",{exact:true}).waitFor();
   console.log("V050_EXTERNAL_TECHNICAL_DISCLOSURE_BROWSER_PASS title_primary=true ids_collapsed=true exact_expand=true");
+  assert.deepEqual(lookedUpIDs,[sameTitleID,syntheticID]);
+  const currentDetailTech=detailIDRow.locator("details");
+  if (!(await currentDetailTech.evaluate(el=>el.open))) await currentDetailTech.getByText("技术标识",{exact:true}).click();
+  await currentDetailTech.getByText(syntheticID,{exact:true}).waitFor();
+  assert.equal(await currentDetailTech.getByText(sameTitleID,{exact:true}).count(),0);
   // 浏览器拦截的外部响应不在服务端缓存中，不能被冒充为可信导入证据。
   const rejectedImport = page.waitForResponse(res => res.url().endsWith("/musicbrainz/import-preview") && res.request().method() === "POST");
   await button(mb, "预览新发行资料导入").click();
@@ -1561,8 +1592,9 @@ async function run() {
   assert.equal(await button(mb, "确认导入新发行版").count(), 0);
   assert.equal((await api("/releases")).length, 1);
   console.log("N03_IMPORT_BROWSER_BOUNDARY_PASS untrusted_response_rejected=true no_import=true");
-  assert.equal(externalRequests, 2);
+  assert.equal(externalRequests, 3);
   assert.equal((await api("/releases")).length, 1);
+  console.log("V050_SAME_TITLE_EXTERNAL_ID_BROWSER_PASS same_title=true exact_row_lookup=true distinct_identity=true stale_detail_replaced=true no_import=true");
   await button(mb, "禁用并清除临时缓存").click();
   await mb.getByText(/当前：已禁用/).waitFor();
   assert.equal((await api("/musicbrainz/status")).cache_entries, 0);
