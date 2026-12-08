@@ -115,6 +115,21 @@ func TestRealMountCapacity(t *testing.T) {
 	store, err = archive.Open(ctx, data)
 	must(err)
 	ids, sources := capacityMountFixture(t, ctx, store, root, original, count)
+	// 仅有限 smoke 增加一首没有音频关系的登记曲目；不增加原件、发行目录或挂载次数。
+	var issueTrack archive.ReleaseTrack
+	expectedIssues := 0
+	issueTitle := "C3 未输出曲目"
+	if mode == "smoke" {
+		discs, err := store.Discs(ctx, ids[0], 0, 2)
+		must(err)
+		if len(discs) != 1 {
+			t.Fatal("问题项夹具需要唯一碟片", discs)
+		}
+		number := int64(2)
+		issueTrack, err = store.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: discs[0].ID, Number: &number, Title: &issueTitle})
+		must(err)
+		expectedIssues = 1
+	}
 	manager = virtualmount.NewManager(store)
 	t.Logf("C3_FIXTURE tracks=%d releases=%d independent_files=%d source_bytes=%d setup_ms=%d", count, len(ids), len(sources), int64(count)*int64(len(original)), time.Since(setup).Milliseconds())
 
@@ -177,7 +192,7 @@ func TestRealMountCapacity(t *testing.T) {
 	var published virtualmount.Status
 	request("POST", mountAPI+"/mount", map[string]any{"release_ids": selected, "path": point}, 200, &published)
 	mountMS := time.Since(start).Milliseconds()
-	if published.State != "mounted" || published.ReleaseCount != count || published.FileCount != count || published.IssueCount != 0 || published.Published == "" {
+	if published.State != "mounted" || published.ReleaseCount != count || published.FileCount != count || published.IssueCount != expectedIssues || published.Published == "" {
 		t.Fatal("挂载摘要不完整", published)
 	}
 	t.Logf("C3_MOUNT tracks=%d mount_ms=%d", count, mountMS)
@@ -185,11 +200,33 @@ func TestRealMountCapacity(t *testing.T) {
 	var unchanged virtualmount.Status
 	request("POST", mountAPI+"/refresh", struct{}{}, 200, &unchanged)
 	unchangedMS := time.Since(start).Milliseconds()
-	if unchanged.State != "mounted" || unchanged.Published != published.Published || unchanged.Pending || unchanged.FileCount != count {
+	if unchanged.State != "mounted" || unchanged.Published != published.Published || unchanged.Pending || unchanged.FileCount != count || unchanged.IssueCount != expectedIssues {
 		t.Fatal("无变化刷新错误", unchanged)
 	}
 	t.Logf("PROJECTION_HTTP_UNCHANGED_PASS tracks=%d refresh_ms=%d same_id=true generation_guard=true", count, unchangedMS)
 
+	readIssues := func(v virtualmount.Status) []archive.VirtualIssueDisplay {
+		t.Helper()
+		var issues []archive.VirtualIssueDisplay
+		request("GET", mountAPI+"/published/"+v.Published+"/issues?limit=1", nil, 200, &issues)
+		if len(issues) != expectedIssues {
+			t.Fatal("已发布问题数不符", issues)
+		}
+		if expectedIssues == 1 {
+			current, err := store.Release(ctx, ids[0])
+			must(err)
+			item := issues[0]
+			if item.TrackID != issueTrack.ID || item.Reason != "missing_asset_link" || item.Current == nil || item.Current.ReleaseTitle != current.Title || item.Current.TrackNumber == nil || *item.Current.TrackNumber != 2 || item.Current.TrackTitle == nil || *item.Current.TrackTitle != issueTitle {
+				t.Fatal("已发布问题的当前身份或冻结原因不符", item)
+			}
+			var end []archive.VirtualIssueDisplay
+			request("GET", fmt.Sprintf("%s/published/%s/issues?after=%d&limit=1", mountAPI, v.Published, item.TrackID), nil, 200, &end)
+			if len(end) != 0 {
+				t.Fatal("已发布问题分页重复", end)
+			}
+		}
+		return issues
+	}
 	manifest := func(v virtualmount.Status) []archive.VirtualFile {
 		t.Helper()
 		var all []archive.VirtualFile
@@ -213,9 +250,8 @@ func TestRealMountCapacity(t *testing.T) {
 				break
 			}
 		}
-		var issues []archive.VirtualIssue
-		request("GET", mountAPI+"/published/"+v.Published+"/issues?limit=1", nil, 200, &issues)
-		if len(all) != count || len(issues) != 0 {
+		issues := readIssues(v)
+		if len(all) != count || len(issues) != expectedIssues {
 			t.Fatal("实际发布清单不完整", len(all), len(issues))
 		}
 		return all
@@ -340,6 +376,10 @@ func TestRealMountCapacity(t *testing.T) {
 	if v := getStatus(); v.State != "mounted" || v.Published != published.Published || !v.Pending {
 		t.Fatal("忙碌刷新破坏旧会话", v)
 	}
+	if expectedIssues == 1 {
+		// 正式刷新尚被旧句柄阻止：问题原因仍为冻结事实，但身份读取当前登记。
+		readIssues(published)
+	}
 	buf, err := io.ReadAll(held)
 	must(err)
 	if !bytes.Equal(buf, oldBytes) || !bytes.Equal(read(first, false), oldBytes) {
@@ -353,11 +393,15 @@ func TestRealMountCapacity(t *testing.T) {
 	var refreshed virtualmount.Status
 	request("POST", mountAPI+"/refresh", struct{}{}, 200, &refreshed)
 	refreshMS := time.Since(start).Milliseconds()
-	if refreshed.State != "mounted" || refreshed.Published == published.Published || refreshed.FileCount != count || refreshed.IssueCount != 0 || refreshed.Pending {
+	if refreshed.State != "mounted" || refreshed.Published == published.Published || refreshed.FileCount != count || refreshed.IssueCount != expectedIssues || refreshed.Pending {
 		t.Fatal("刷新摘要不符", refreshed)
 	}
 	request("GET", mountAPI+"/published/"+published.Published+"/files", nil, 409, nil)
+	request("GET", mountAPI+"/published/"+published.Published+"/issues", nil, 409, nil)
 	next := manifest(refreshed)
+	if expectedIssues == 1 {
+		t.Log("V060_PUBLISHED_ISSUE_HTTP_PASS actual_mount=true current_identity=true frozen_reason=true pagination=true old_id_rejected=true")
+	}
 	if next[0].TrackID != first.TrackID || next[0].Path == first.Path || bytes.Equal(read(next[0], true), oldBytes) {
 		t.Fatal("局部修改未发布")
 	}
