@@ -30,6 +30,23 @@ func registerVerificationRoutes(mux *http.ServeMux, s *archive.Store, serviceCtx
 			return s.ListFileReview(ctx, q.Get("state"), after, limit)
 		}, func(err error) { managementError(w, err) })
 	})
+	mux.HandleFunc("GET /api/files/copy-candidates", func(w http.ResponseWriter, r *http.Request) {
+		q, err := url.ParseQuery(r.URL.RawQuery)
+		id, idErr := strconv.ParseInt(q.Get("verification_id"), 10, 64)
+		if err != nil || idErr != nil || id <= 0 || len(q["verification_id"]) != 1 {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		for key, values := range q {
+			if (key != "verification_id" && key != "after" && key != "limit") || len(values) != 1 || values[0] == "" {
+				managementError(w, archive.ErrInvalidReleaseData)
+				return
+			}
+		}
+		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.VerifiedCopyCandidate, error) {
+			return s.ListVerifiedCopyCandidates(ctx, id, after, limit)
+		}, func(err error) { managementError(w, err) })
+	})
 	mux.HandleFunc("GET /api/files/copy-comparison", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		left, le := strconv.ParseInt(q.Get("left"), 10, 64)

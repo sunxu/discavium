@@ -34,6 +34,30 @@ func TestVerifiedCopyComparison(t *testing.T) {
 		ids[file.Path], locations[file.Path] = v.ID, file.ID
 	}
 	before := readProjectionTestEpoch(t, s.db, 0)
+	// 一次明确查询仅返回当前同字节位置，不重复列出同一位置的历史。
+	latest, err := s.VerifyFile(ctx, locations["c.log"])
+	check(t, err)
+	firstPage, err := s.ListVerifiedCopyCandidates(ctx, ids["a.log"], 0, 1)
+	check(t, err)
+	if len(firstPage) != 1 || firstPage[0].RelativePath != "b.log" || !firstPage[0].SameObservedKey {
+		t.Fatal("硬链接证据未正确区分", firstPage)
+	}
+	secondPage, err := s.ListVerifiedCopyCandidates(ctx, ids["a.log"], firstPage[0].LocationID, 1)
+	check(t, err)
+	if len(secondPage) != 1 || secondPage[0].RelativePath != "c.log" || secondPage[0].SameObservedKey || secondPage[0].ID != latest.ID {
+		t.Fatal("不同文件及最新证据未正确返回", secondPage)
+	}
+	lastPage, err := s.ListVerifiedCopyCandidates(ctx, ids["a.log"], secondPage[0].LocationID, 1)
+	check(t, err)
+	if len(lastPage) != 0 {
+		t.Fatal("同位置、不同字节或历史重复", lastPage)
+	}
+	if readProjectionTestEpoch(t, s.db, 0) != before {
+		t.Fatal("只读候选查询影响投影")
+	}
+	if _, err := s.ListVerifiedCopyCandidates(ctx, ids["a.log"], 0, 501); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("超限未拒绝", err)
+	}
 	for _, tc := range []struct {
 		left, right, bytes, identity string
 	}{
@@ -128,6 +152,15 @@ func TestVerifiedCopyComparison(t *testing.T) {
 	if !errors.Is(err, ErrContentConflict) {
 		t.Fatal("未观察到字节冲突", err)
 	}
+	remaining, err := s.ListVerifiedCopyCandidates(ctx, ids["a.log"], 0, 10)
+	check(t, err)
+	if len(remaining) != 1 || remaining[0].RelativePath != "b.log" {
+		t.Fatal("冲突证据仍列为当前候选", remaining)
+	}
+	if _, err := s.ListVerifiedCopyCandidates(ctx, ids["c.log"], 0, 10); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("陈旧起点未拒绝", err)
+	}
+	t.Log("V050_COPY_CANDIDATES_PASS equal_bytes=true paged=true alias_distinct=true latest_only=true conflict_excluded=true read_only=true")
 	p, err := s.CompareVerifiedCopies(ctx, ids["a.log"], conflict.ID)
 	check(t, err)
 	if p.Bytes != "unknown" || p.Right.CurrentRegistration || p.IdentityObservation != "unknown" || p.CurrentHealth != "not_verified" {

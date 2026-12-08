@@ -166,6 +166,18 @@ func TestVerifiedCopyComparisonHTTP(t *testing.T) {
 		}
 		return w.Body.Bytes()
 	}
+	path := fmt.Sprintf("/api/files/copy-candidates?verification_id=%d", ids[0])
+	var candidates []archive.VerifiedCopyCandidate
+	if err := json.Unmarshal(request("GET", path+"&limit=1", "", "", "", 200), &candidates); err != nil || len(candidates) != 1 || candidates[0].ID != ids[1] || candidates[0].RelativePath != "b.log" || candidates[0].SameObservedKey {
+		t.Fatal(candidates, err)
+	}
+	if err := json.Unmarshal(request("GET", path+"&after="+fmt.Sprint(candidates[0].LocationID), "", "", "", 200), &candidates); err != nil || len(candidates) != 0 {
+		t.Fatal(candidates, err)
+	}
+	for _, invalid := range []string{path+"&path=/tmp", path+"&verification_id=1", path+"&after=-1", path+"&limit=501", "/api/files/copy-candidates?verification_id=0"} {
+		request("GET", invalid, "", "", "", 400)
+	}
+	t.Log("V050_COPY_CANDIDATES_HTTP_PASS explicit=true paged=true no_path=true no_write=true")
 	if !result.Confirmable || result.DomainDeclarationAllowed {
 		t.Fatal("同设备确认资格", result)
 	}

@@ -2788,13 +2788,21 @@ async function run() {
     cp.once("dialog",d=>d.accept());
     await button(verify,"确认校验所选文件").click();
     await verify.getByText(/本次校验取得 2\/2 项字节证据/).waitFor();
-    for(const f of files){
-      const v=(await api("/files/"+f.location_id+"/verifications"))[0];
-      await locateFile(f.location_id);
-      await button(verify,"查看校验历史 #"+f.location_id).click();
-      await button(history,"选择证据 #"+v.id).click();
-      await button(history,"关闭校验历史").click();
-    }
+    const leftEvidence=(await api("/files/"+files[0].location_id+"/verifications"))[0];
+    const rightEvidence=(await api("/files/"+files[1].location_id+"/verifications"))[0];
+    await locateFile(files[0].location_id);
+    await button(verify,"查看校验历史 #"+files[0].location_id).click();
+    await button(history,"选择证据 #"+leftEvidence.id).click();
+    await button(history,"关闭校验历史").click();
+    const beforeCandidates=await api("/copy-confirmations");
+    await button(comparisons,"查找同字节候选").click();
+    const candidateRow=comparisons.getByRole("row").filter({has:cp.getByRole("button",{name:"选择候选证据 #"+rightEvidence.id,exact:true})});
+    await candidateRow.getByRole("cell",{name:files[1].relative_path,exact:true}).waitFor();
+    await candidateRow.getByText("不同（故障域未知）",{exact:true}).waitFor();
+    assert.equal(await button(comparisons,"对照所选校验证据").isEnabled(),false);
+    await button(candidateRow,"选择候选证据 #"+rightEvidence.id).click();
+    assert.deepEqual(await api("/copy-confirmations"),beforeCandidates);
+    assert.deepEqual(await api("/files/"+files[1].location_id+"/verifications"),[rightEvidence]);
     await button(comparisons,"对照所选校验证据").click();
     await comparisons.getByText("校验时字节一致",{exact:true}).waitFor();
     await comparisons.getByText("同设备观察：不能声明独立故障域。",{exact:true}).waitFor();
