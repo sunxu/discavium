@@ -35,7 +35,7 @@ jobs:
       tested_sha: ${{ steps.identity.outputs.sha }}
       tested_tree: ${{ steps.identity.outputs.tree }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
       - name: 核对实际 checkout、合并父提交及受测树
@@ -165,8 +165,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.26.11'
           cache: ${{ github.event_name != 'workflow_dispatch' }}
@@ -184,9 +184,10 @@ jobs:
           go mod verify
           unformatted="$(gofmt -l cmd internal)"
           if [ -n "$unformatted" ]; then printf '%s\n' "$unformatted"; exit 1; fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
+          package-manager-cache: false
           cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
           cache-dependency-path: web/package-lock.json
       - name: Common 无前端产物的源码构建回归
@@ -303,8 +304,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.26.11'
           cache: ${{ github.event_name != 'workflow_dispatch' }}
@@ -367,8 +368,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.26.11'
           # 日常 CI 复用按平台、Go 版本及模块锁隔离的依赖和编译缓存。
@@ -383,10 +384,11 @@ jobs:
           go mod verify
           go mod tidy
           git diff --exit-code -- go.mod go.sum
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
-          cache: npm
+          package-manager-cache: false
+          cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
           cache-dependency-path: web/package-lock.json
       - name: 无前端产物的源码构建回归
         if: matrix.role == 'full' && (needs.scope.outputs.full_native != 'false' || github.event_name == 'workflow_dispatch')
@@ -432,7 +434,7 @@ jobs:
         run: bash scripts/ci-linux-tools.sh flac
       - name: 缓存已固定版本的 Windows 原始安装包
         if: matrix.role == 'mount' && github.event_name != 'workflow_dispatch'
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ${{ runner.temp }}/discavium-native-tools/winfsp-2.2.26323.msi
@@ -440,7 +442,7 @@ jobs:
           key: windows-native-tools-v1-winfsp-2.2.26323-flac-1.3.4-${{ hashFiles('scripts/ci-windows-tools.ps1') }}
       - name: Native 只读恢复已固定版本的 Windows 原始安装包
         if: (matrix.role == 'native' || matrix.role == 'delivery') && github.event_name != 'workflow_dispatch'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ${{ runner.temp }}/discavium-native-tools/winfsp-2.2.26323.msi
@@ -535,7 +537,7 @@ jobs:
           echo "DELIVERY_GO_VULN_SCAN_PASS $(go env GOOS) $(go env GOARCH) $(go env GOVERSION)"
       - name: 保存手动交付候选产物（不发布 Release）
         if: (matrix.role == 'full' || matrix.role == 'delivery') && github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ${{ env.candidate_name }}
           path: ${{ runner.temp }}/discavium-candidate/
@@ -567,8 +569,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.26.11'
           cache: ${{ github.event_name != 'workflow_dispatch' }}
@@ -610,8 +612,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.26.11'
           cache: ${{ github.event_name != 'workflow_dispatch' }}
@@ -626,7 +628,7 @@ jobs:
           git diff --exit-code -- go.mod go.sum
       - name: 只读恢复现有固定 Windows 工具包缓存
         if: github.event_name != 'workflow_dispatch'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ${{ runner.temp }}/discavium-native-tools/winfsp-2.2.26323.msi
@@ -663,8 +665,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.26.11'
           cache: ${{ github.event_name != 'workflow_dispatch' }}
@@ -679,7 +681,7 @@ jobs:
           git diff --exit-code -- go.mod go.sum
       - name: 只读恢复现有固定 Windows 工具包缓存
         if: github.event_name != 'workflow_dispatch'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ${{ runner.temp }}/discavium-native-tools/winfsp-2.2.26323.msi
