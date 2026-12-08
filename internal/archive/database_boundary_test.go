@@ -156,7 +156,6 @@ func TestFreshDatabaseRejectsOrphanJournal(t *testing.T) {
 	}
 }
 
-
 // 在隔离合成库中复现 v0.5 同 Schema、旧 application_id；不修改任何真实旧库或夹具。
 func TestV060RejectV050SameSchema(t *testing.T) {
 	ctx := t.Context()
