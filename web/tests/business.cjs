@@ -783,7 +783,7 @@ async function run() {
   await archiveLinks.getByLabel("人工声明覆盖范围").selectOption("partial");
   await button(archiveLinks, "确认档案归属").click();
   const link = await eventually(async () => (await api("/releases/" + firstID + "/archive-links")).find(v => !v.ended_at), "档案归属确认");
-  await archiveLinks.getByText("部分归属", { exact: true }).waitFor();
+  await archiveLinks.getByRole("cell", { name: "部分归属", exact: true }).waitFor();
   {
     const list=card(page,"发行版");
     await list.getByLabel("发行收藏条件").selectOption("held");
