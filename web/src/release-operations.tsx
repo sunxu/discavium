@@ -2,7 +2,8 @@ import type { LocalMatchReceipt } from "./local-candidates";
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { api } from "./api";
-import type { Archive, ArchiveLink, ArtistCredit, AssetLink, Disc, FileEntry, Member, RecordingLink, Release, TagReceipt, Track } from "./api";
+import type { Archive, ArchiveLink, ArtistCredit, AssetLink, Disc, FileEntry, Member, MemberEvidence, RecordingLink, Release, TagReceipt, Track } from "./api";
+import { memberEvidenceCells, memberEvidenceHeaders } from "./member-evidence";
 import { Field, Paged, Status, Table, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
 import { Button, Card, Disclosure, Input } from "./ui";
 import { MetadataPanel } from "./metadata-panel";
@@ -232,7 +233,7 @@ function TrackLinks({ trackID, releaseID, onChange }: { trackID: number; release
       <Paged<ArchiveLink> key={"archives:" + assetRev} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["档案关联 ID", "档案 ID", "状态"]} cells={v => [v.ended_at ? v.id : <Button variant="outline" disabled={assetMutation.busy || !Number.isSafeInteger(v.id) || !Number.isSafeInteger(v.archive_id)} onClick={() => selectLink(v)}>选择档案关联 #{v.id}</Button>, v.archive_id, v.ended_at ? "历史" : v.coverage]} />
       {archiveLink && <div className="space-y-2">
         <h4 className="font-medium">档案 #{archiveLink.archive_id} 的成员</h4>
-        <Paged<Member> key={archiveLink.id} path={"/archives/" + archiveLink.archive_id + "/members"} id={v => v.id} headers={["成员", "原始文件", "状态", "操作"]} cells={v => [v.id, v.original_file_id, v.ended_at ? "已解除" : "已确认", <Button variant="outline" disabled={assetMutation.busy || !!v.ended_at || !Number.isSafeInteger(v.id) || !Number.isSafeInteger(v.original_file_id)} onClick={() => selectMember(v)}>选择音频成员 #{v.id}</Button>]} />
+        <Paged<MemberEvidence> key={archiveLink.id} path={"/archives/" + archiveLink.archive_id + "/member-evidence"} id={v => v.id} headers={[...memberEvidenceHeaders, "操作"]} cells={v => [...memberEvidenceCells(v), <Button variant="outline" disabled={assetMutation.busy || !!v.ended_at || !Number.isSafeInteger(v.id) || !Number.isSafeInteger(v.original_file_id)} onClick={() => selectMember(v)}>选择音频成员 #{v.id}</Button>]} />
       </div>}
       {originalFile !== null && <div className="space-y-2">
         <h4 className="font-medium">原始文件 #{originalFile} 的登记版本</h4>

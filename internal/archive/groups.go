@@ -127,3 +127,51 @@ func (s *Store) Members(ctx context.Context, groupID, after int64, limit int) ([
 	}
 	return out, rows.Err()
 }
+
+// MemberEvidence presents only registered evidence. A representative location is
+// not a selected source; multiple locations remain explicitly ambiguous.
+type MemberEvidence struct {
+	Member
+	LocationCount    int64  `json:"location_count"`
+	RelativePath     string `json:"relative_path"`
+	Format           string `json:"format"`
+	Size             int64  `json:"size"`
+	ObservationState string `json:"observation_state"`
+}
+
+func (s *Store) MemberEvidencePage(ctx context.Context, groupID, after int64, limit int) ([]MemberEvidence, error) {
+	if groupID <= 0 || after < 0 || limit < 1 || limit > 500 {
+		return nil, errors.New("参数无效")
+	}
+	// Resolve only the requested page. The content-version and binding indexes
+	// bound the location lookup to the member's registered identity.
+	rows, err := s.db.QueryContext(ctx, `WITH page AS (
+		SELECT id, original_file_id, confirmed_at, ended_at FROM archive_member
+		WHERE archive_id=? AND id>? ORDER BY id LIMIT ?
+	), locations AS (
+		SELECT p.id AS member_id, l.relative_path, v.format, v.byte_length, b.observation_state,
+			COUNT(*) OVER (PARTITION BY p.id) AS location_count,
+			ROW_NUMBER() OVER (PARTITION BY p.id ORDER BY l.id) AS rn
+		FROM page p
+		JOIN content_version v ON v.original_file_id=p.original_file_id
+		JOIN location_binding b ON b.version_id=v.id AND b.ended_at IS NULL
+		JOIN file_location l ON l.id=b.location_id AND l.retired_at IS NULL
+	)
+	SELECT p.id,p.original_file_id,p.confirmed_at,p.ended_at,
+		COALESCE(l.location_count,0),COALESCE(l.relative_path,''),COALESCE(l.format,''),
+		COALESCE(l.byte_length,0),COALESCE(l.observation_state,'')
+	FROM page p LEFT JOIN locations l ON l.member_id=p.id AND l.rn=1 ORDER BY p.id`, groupID, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]MemberEvidence, 0)
+	for rows.Next() {
+		var m MemberEvidence
+		if err = rows.Scan(&m.ID, &m.OriginalFileID, &m.ConfirmedAt, &m.EndedAt, &m.LocationCount, &m.RelativePath, &m.Format, &m.Size, &m.ObservationState); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
