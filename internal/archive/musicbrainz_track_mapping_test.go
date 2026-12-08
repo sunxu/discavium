@@ -49,8 +49,8 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 		check(t, s.db.QueryRowContext(ctx, query, operation).Scan(&n))
 		return n
 	}
-	if count("map", false) != 0 {
-		t.Fatal("只读审核创建对应")
+	if count("map", false) != 0 || len(p.Candidates) != 2 {
+		t.Fatal("只读审核创建对应或遗漏候选", p.Candidates)
 	}
 	bad := input
 	bad.Pairs = nil
@@ -98,6 +98,11 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 			t.Fatal("对应自动建立其他关系", table, n)
 		}
 	}
+	history, err := s.MusicBrainzTrackMappingHistory(ctx, local.ID, 0, 10)
+	check(t, err)
+	if len(history) != 1 || history[0].TrackID != first.ID || history[0].EndedAt != nil {
+		t.Fatal("活动对应历史错误", history)
+	}
 	bad = input
 	bad.RequestKey = "duplicate-map"
 	if _, err = s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, bad, &source); !errors.Is(err, ErrReleaseConflict) {
@@ -106,6 +111,11 @@ func TestReviewedMusicBrainzTrackMapping(t *testing.T) {
 	check(t, s.EndMusicBrainzBinding(ctx, local.ID, binding.ID))
 	if count("map", true) != 0 || count("map", false) != 1 {
 		t.Fatal("解除未保留并终止对应历史")
+	}
+	history, err = s.MusicBrainzTrackMappingHistory(ctx, local.ID, 0, 10)
+	check(t, err)
+	if len(history) != 1 || history[0].EndedAt == nil {
+		t.Fatal("已终止对应历史错误", history)
 	}
 	replayed, err := s.ConfirmMusicBrainzTrackMapping(ctx, local.ID, input, nil)
 	check(t, err)

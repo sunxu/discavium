@@ -107,7 +107,7 @@ function BoundTrackReview({ releaseID, binding }: { releaseID: number; binding: 
       <Table headers={["本地位置 / ID", "本地标题", "外部标题 / Track MBID", "明确选择"]} rows={(preview.candidates ?? []).map(v => [v.disc_number + " / " + v.track_number + " · #" + v.track_id, v.local_title ?? "未知", (v.source_title ?? "未知") + " · " + v.mbid, <input type="checkbox" aria-label={"确认曲目对应 #" + v.track_id} checked={selected.includes(v.track_id)} disabled={busy || !!pending || (!selected.includes(v.track_id) && selected.length >= 32)} onChange={e => setSelected(old => e.target.checked ? [...old, v.track_id] : old.filter(id => id !== v.track_id))}/>])} />
       <Button disabled={busy || !!pending || selected.length === 0} onClick={confirm}>确认所选曲目对应</Button>
     </>}
-    <details><summary>曲目对应历史</summary><Paged<MapHistory> key={revision} path={"/releases/" + releaseID + "/musicbrainz-track-mappings"} id={v => v.id} headers={["ID", "发行绑定", "本地曲目", "Track MBID", "确认时间", "解除时间"]} cells={v => [v.id,v.binding_id,v.track_id,v.mbid,v.confirmed_at,v.ended_at ?? "活动"]}/></details>
+    <details><summary>当前及历史曲目对应</summary><Paged<MapHistory> key={revision} path={"/releases/" + releaseID + "/musicbrainz-track-mappings"} id={v => v.id} headers={["ID", "发行绑定", "本地曲目", "Track MBID", "确认时间", "解除时间"]} cells={v => [v.id,v.binding_id,v.track_id,v.mbid,v.confirmed_at,v.ended_at ?? "活动"]}/></details>
   </div>;
 }
 function readPending(key: string, releaseID: number): Request | null {
@@ -195,6 +195,7 @@ export function MusicBrainzBindingPanel({ releaseID, candidate, onChange }: { re
       {!pending && <BoundTrackReview key={'tracks:' + state.data.active.id} releaseID={releaseID} binding={state.data.active} />}
       {!pending && <MusicBrainzFieldReview key={state.data.active.id} releaseID={releaseID} mbid={state.data.active.preview.source.id} onChange={onChange} />}
     </div>}
+    {!state.data?.active && <details><summary>历史曲目对应</summary><Paged<MapHistory> key={revision} path={"/releases/" + releaseID + "/musicbrainz-track-mappings"} id={v => v.id} headers={["ID", "发行绑定", "本地曲目", "Track MBID", "确认时间", "解除时间"]} cells={v => [v.id,v.binding_id,v.track_id,v.mbid,v.confirmed_at,v.ended_at ?? "活动"]}/></details>}
     <Button variant="outline" disabled={busy} onClick={state.reload}>刷新身份状态</Button>
     <details><summary>身份绑定历史</summary><Paged<History> key={revision} path={path + "s"} id={v => v.id} headers={["ID", "MBID", "确认时间", "解除时间", "证据"]} cells={v => [v.id, v.mbid, v.confirmed_at, v.ended_at ?? "活动", <Button variant="outline" disabled={busy} onClick={() => void perform(async signal => { setEvidence(await api<Record>(path + "s/" + v.id, "GET", undefined, signal)); })}>查看身份凭据 #{v.id}</Button>]} />{evidence && <><p>历史凭据 #{evidence.receipt.id} · {evidence.receipt.license} · {evidence.ended_at ? "已解除" : "读取时活动"}</p><Comparison preview={evidence.receipt.preview} /></>}</details>
   </Card>;
