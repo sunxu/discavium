@@ -18,7 +18,8 @@ async function run() {
     page.setDefaultTimeout(15000);
     const errors = [];
     page.on("pageerror", error => errors.push(String(error)));
-    let external = 0;
+    let external = 0, sourceRequests = 0;
+    page.on("request", req => { if (req.method() === "POST" && /\/api\/musicbrainz\/(search|lookup)$/.test(req.url())) sourceRequests++; });
     await page.route("**/*", route => {
       if (new URL(route.request().url()).origin !== origin) { external++; return route.abort(); }
       return route.continue();
@@ -32,14 +33,26 @@ async function run() {
     await button(page, "发行版").click();
     const mb = card(page, "MusicBrainz 外部文字查询");
     await mb.getByText(/当前：可用/).waitFor();
-    await mb.getByText(/当前：可用/).waitFor();
+    assert.equal(sourceRequests, 0);
+    assert.equal(await mb.getByLabel("应用公开联系 HTTPS 地址").count(), 0);
+    assert.equal(await button(mb,"明确启用本次会话").count(), 0);
     await mb.getByLabel("外部专辑标题").fill("Browser External Fixture");
+    assert.equal(sourceRequests, 0);
+    await page.route("**/api/musicbrainz/search", route => route.fulfill({status:503,body:"模拟外部查询不可用"}), {times:1});
+    await button(mb,"搜索 MusicBrainz").click();
+    await mb.getByRole("alert").filter({hasText:"模拟外部查询不可用"}).waitFor();
+    assert.equal(await mb.getByLabel("外部专辑标题").inputValue(),"Browser External Fixture");
+    assert.equal(sourceRequests,1);
+    assert.deepEqual(await get("/releases"),[]);
+
     const refreshedMBStatus = () => page.waitForResponse(res => res.url().endsWith("/api/musicbrainz/status") && res.request().method() === "GET" && res.status() === 200);
     const searchResponse = page.waitForResponse(res => res.url().endsWith("/musicbrainz/search") && res.request().method() === "POST");
     const searchRefresh = refreshedMBStatus();
     await button(mb, "搜索 MusicBrainz").click();
     assert.equal((await searchResponse).status(), 200);
     await searchRefresh;
+    assert.equal(sourceRequests,2);
+    console.log("V060_MB_DEFAULT_QUERY_PASS default_available=true passive_no_query=true failed_query_retained=true explicit_retry=true no_write=true");
     const siblingID = "77777777-7777-4777-8777-777777777777";
     const rowByEdition = edition => mb.getByRole("row").filter({ has: page.getByRole("cell", { name: "Browser External Fixture", exact: true }) }).filter({ has: page.getByRole("cell", { name: edition, exact: true }) });
     const siblingRow = rowByEdition("2021 / DE");
@@ -95,8 +108,9 @@ async function run() {
     assert.ok(!receipt.identities.some(v => v.external_id === siblingID));
     console.log("WCI02_SAME_TITLE_IMPORT_BROWSER_PASS same_title=true cancelled_no_write=true exact_confirmation=true exact_receipt=true");
     assert.equal((await get("/releases")).length, 1);
-    const disable = await page.request.post(origin + "/api/test/musicbrainz-clear-cache", { headers: { "X-Discavium-Write": "1" }, data: {} });
-    assert.equal(disable.status(), 204);
+    const clearCache = await page.request.post(origin + "/api/test/musicbrainz-clear-cache", { headers: { "X-Discavium-Write": "1" }, data: {} });
+    assert.equal(clearCache.status(), 204);
+    const beforeReplayQueries = sourceRequests;
     await page.reload();
     await button(page, "发行版").click();
     await mb.getByText(/当前：可用/).waitFor();
@@ -104,6 +118,7 @@ async function run() {
     await button(mb, "重试同一导入请求").click();
     assert.deepEqual((await retry).postDataJSON(), payload);
     await mb.getByRole("status").filter({ hasText: /已导入发行版/ }).waitFor();
+    assert.equal(sourceRequests,beforeReplayQueries);
     assert.equal((await get("/releases")).length, 1);
     assert.deepEqual(await get("/releases/" + receipt.release.id + "/musicbrainz-import"), receipt);
     assert.deepEqual(await get("/releases/" + receipt.release.id + "/archive-links"), []);

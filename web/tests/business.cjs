@@ -1656,6 +1656,7 @@ async function run() {
   assert.equal((await api("/releases")).length, 1);
   console.log("V050_SAME_TITLE_EXTERNAL_ID_BROWSER_PASS same_title=true exact_row_lookup=true distinct_identity=true stale_detail_replaced=true no_import=true");
   await button(mb, "清除当前查询结果").click();
+  assert.equal(externalRequests,3);
   await mb.getByText(/当前：可用/).waitFor();
   assert.equal((await api("/musicbrainz/status")).cache_entries, 0);
   assert.equal(await mb.getByText("外部发行详情：Synthetic Album", { exact: true }).count(), 0);
