@@ -138,3 +138,5 @@ func TestReleaseCollectionQuery(t *testing.T) {
 	}
 	t.Log("V040_COLLECTION_QUERY_PASS held=true unassociated=true unknown_overlap=true former_lost=true ended_excluded=true distinct=true and=true pagination=true query_neutral=true")
 }
+
+// CI45 隔离探针：验证现有 L1 NONE 路径，不进入 main。
