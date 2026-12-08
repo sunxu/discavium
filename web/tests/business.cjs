@@ -3100,3 +3100,5 @@ run().catch(error => { console.error(error); process.exitCode = 1; }).finally(as
 });
 
 // CI38–44 隔离探针：只触发现有 L3-Web 路径，不改变测试断言或进入 main。
+
+// CI43 缓存验证：依赖锁、镜像 digest 和测试全集不变，核实前轮真实缓存能否恢复。
