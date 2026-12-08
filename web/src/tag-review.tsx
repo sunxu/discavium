@@ -91,7 +91,7 @@ function ReviewForm({ preview, paths, audit, submit, busy, error }: { preview: T
       submit({ request_key: crypto.randomUUID(), release: { title, group_id: null, edition: optionalText(edition), release_date: optionalText(date), label: optionalText(label), catalog_number: optionalText(catalog) }, credits: creditPayload(credits), discs: payloadDiscs });
     } catch (e) { setLocalError(String(e)); }
   }
-  return <form className="space-y-4" onSubmit={confirm}>
+  return <form aria-label="普通分轨录入审核" className="space-y-4" onSubmit={confirm}>
     <fieldset disabled={busy} className="space-y-4">
       <Card title="录入覆盖范围"><p>拟录入 {included.length} / {paths.length} 首已选音频；{audit ? "未纳入或待处理的音频/未知成员：" + uncovered!.length : "尚未核查全部档案成员，整体覆盖未知"}。</p><p className="text-sm text-muted-foreground">登记范围不证明发行版完整。录入只创建所选碟轨，不自动关联档案或音频。</p>{partial && <label className="flex items-start gap-2"><input type="checkbox" checked={partialAck} onChange={e => { setPartialAck(e.target.checked); setAck(false); }} />我确认来源覆盖不完整或未知，仅录入所选曲目</label>}</Card>
       <Card title="发行资料审核">
