@@ -233,13 +233,13 @@ jobs:
       - name: 全量原生复核模式
         if: needs.scope.outputs.full_native != 'false'
         run: echo "CI_COMMON_LOGIC mode=full-native-delegated"
+      - name: Linux 工具安装回退契约
+        run: bash scripts/test-ci-linux-tools.sh
       - name: Common 独立 FLAC 工具
         run: |
           set -euxo pipefail
           start=$SECONDS
-          if ! command -v flac; then sudo apt-get update && sudo apt-get install -y flac; fi
-          command -v flac
-          flac --version
+          bash scripts/ci-linux-tools.sh flac
           echo "CI_PHASE phase=common_flac elapsed_seconds=$((SECONDS-start)) exit=0"
       - name: Web 固定 HTTP 契约及内嵌资源测试
         if: needs.scope.outputs.full_native == 'false'
@@ -429,7 +429,7 @@ jobs:
           test -f ../cmd/discavium/web/dist/index.html
       - name: 独立 FLAC 工具
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y flac
+        run: bash scripts/ci-linux-tools.sh flac
       - name: 缓存已固定版本的 Windows 原始安装包
         if: matrix.role == 'mount' && github.event_name != 'workflow_dispatch'
         uses: actions/cache@v4
@@ -501,7 +501,7 @@ jobs:
           fi
       - name: Linux FUSE 实际挂载依赖
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y fuse3
+        run: bash scripts/ci-linux-tools.sh fuse3
       - name: Windows Mount 独立 WinFsp 安装
         if: matrix.role == 'mount'
         shell: powershell
