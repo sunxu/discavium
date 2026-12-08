@@ -13,12 +13,14 @@ import (
 )
 
 type MusicBrainzBindingPreview struct {
-	Release   Release             `json:"release"`
-	Credits   []ArtistCredit      `json:"credits"`
-	Discs     []localDiscEvidence `json:"discs"`
-	Source    musicbrainz.Release `json:"source"`
-	FetchedAt string              `json:"fetched_at"`
-	Token     string              `json:"token"`
+	Release    Release                     `json:"release"`
+	Credits    []ArtistCredit              `json:"credits"`
+	Discs      []localDiscEvidence         `json:"discs"`
+	Source     musicbrainz.Release         `json:"source"`
+	FetchedAt  string                      `json:"fetched_at"`
+	Token      string                      `json:"token"`
+	BindingID  int64                       `json:"binding_id,omitempty"`
+	Candidates []MusicBrainzTrackCandidate `json:"candidates,omitempty"`
 }
 
 type ReviewedMusicBrainzBinding struct {
@@ -65,6 +67,12 @@ func readMusicBrainzBindingPreview(ctx context.Context, tx *sql.Tx, releaseID in
 	if err := checkMusicBrainzBindingAvailable(ctx, tx, releaseID, source.Value.ID); err != nil {
 		return out, err
 	}
+	return readMusicBrainzBindingEvidence(ctx, tx, releaseID, source, 0)
+}
+
+// 活动绑定复核复用同一结构证据，不改写历史绑定凭据。
+func readMusicBrainzBindingEvidence(ctx context.Context, tx *sql.Tx, releaseID int64, source musicbrainz.SourceResult[musicbrainz.Release], activeID int64) (MusicBrainzBindingPreview, error) {
+	var out MusicBrainzBindingPreview
 	r, err := readRelease(ctx, tx, releaseID)
 	if err != nil {
 		return out, err
@@ -80,7 +88,7 @@ func readMusicBrainzBindingPreview(ctx context.Context, tx *sql.Tx, releaseID in
 	if len(discs) > 50 {
 		return out, ErrInvalidReleaseData
 	}
-	out = MusicBrainzBindingPreview{Release: r, Credits: credits, Discs: []localDiscEvidence{}, Source: source.Value, FetchedAt: source.FetchedAt}
+	out = MusicBrainzBindingPreview{Release: r, Credits: credits, Discs: []localDiscEvidence{}, Source: source.Value, FetchedAt: source.FetchedAt, BindingID: activeID}
 	total := 0
 	for _, disc := range discs {
 		tracks, err := readReleaseTracks(ctx, tx, disc.ID, 0, 101)
@@ -94,18 +102,34 @@ func readMusicBrainzBindingPreview(ctx context.Context, tx *sql.Tx, releaseID in
 		out.Discs = append(out.Discs, localDiscEvidence{Disc: disc, Tracks: tracks})
 	}
 	// 绑定令牌同时保护已有关系的解除/重建与人工字段往返修改。
-	var revision, bindingRevision int64
+	if activeID != 0 {
+		out.Candidates, err = readMusicBrainzTrackCandidates(ctx, tx, out)
+		if err != nil {
+			return MusicBrainzBindingPreview{}, err
+		}
+	}
+	var revision, bindingRevision, trackRevision, mappingRevision int64
 	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM metadata_change WHERE release_id=?", releaseID).Scan(&revision); err != nil {
 		return MusicBrainzBindingPreview{}, err
 	}
 	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM external_confirmation WHERE namespace='musicbrainz' AND operation='bind' AND (release_id=? OR external_release_id=?)", releaseID, source.Value.ID).Scan(&bindingRevision); err != nil {
 		return MusicBrainzBindingPreview{}, err
 	}
+	if activeID != 0 {
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(m.id),0) FROM metadata_change m WHERE m.track_id IN (SELECT t.id FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE d.release_id=?) OR m.disc_id IN (SELECT id FROM disc WHERE release_id=?)", releaseID, releaseID).Scan(&trackRevision); err != nil {
+			return MusicBrainzBindingPreview{}, err
+		}
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM external_confirmation WHERE operation='map' AND parent_binding_id=?", activeID).Scan(&mappingRevision); err != nil {
+			return MusicBrainzBindingPreview{}, err
+		}
+	}
 	raw, err := json.Marshal(struct {
 		Preview         MusicBrainzBindingPreview
 		Revision        int64
 		BindingRevision int64
-	}{out, revision, bindingRevision})
+		TrackRevision   int64
+		MappingRevision int64
+	}{out, revision, bindingRevision, trackRevision, mappingRevision})
 	if err != nil || len(raw) > maxMusicBrainzImportBytes {
 		return MusicBrainzBindingPreview{}, ErrInvalidReleaseData
 	}
@@ -125,6 +149,47 @@ func (s *Store) PreviewMusicBrainzBinding(ctx context.Context, releaseID int64, 
 		return MusicBrainzBindingPreview{}, err
 	}
 	return out, tx.Commit()
+}
+
+// 当前活动发行绑定的只读复核。必须使用新鲜可信缓存，不能以旧绑定
+// 收据代替当前本地结构或当前返回的外部 Track MBID。
+func (s *Store) PreviewMusicBrainzBoundTracks(ctx context.Context, releaseID, bindingID int64, source musicbrainz.SourceResult[musicbrainz.Release]) (MusicBrainzBindingPreview, error) {
+	var out MusicBrainzBindingPreview
+	if releaseID <= 0 || bindingID <= 0 || !source.Value.ValidCore() || source.Value.StructureState() != "returned_positions_complete" {
+		return out, ErrInvalidReleaseData
+	}
+	if _, err := time.Parse(time.RFC3339Nano, source.FetchedAt); err != nil {
+		return out, ErrInvalidReleaseData
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	out, err = readMusicBrainzBoundTrackPreview(ctx, tx, releaseID, bindingID, source)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func readMusicBrainzBoundTrackPreview(ctx context.Context, tx *sql.Tx, releaseID, bindingID int64, source musicbrainz.SourceResult[musicbrainz.Release]) (MusicBrainzBindingPreview, error) {
+	var out MusicBrainzBindingPreview
+	if releaseID <= 0 || bindingID <= 0 || !source.Value.ValidCore() || source.Value.StructureState() != "returned_positions_complete" {
+		return out, ErrInvalidReleaseData
+	}
+	if _, err := time.Parse(time.RFC3339Nano, source.FetchedAt); err != nil {
+		return out, ErrInvalidReleaseData
+	}
+	var active bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM external_confirmation c JOIN external_identity i ON i.request_key=c.request_key WHERE c.id=? AND c.namespace='musicbrainz' AND c.operation='bind' AND c.release_id=? AND c.external_release_id=? AND i.object_type='release' AND i.release_id=c.release_id AND i.external_id=c.external_release_id AND i.ended_at IS NULL)", bindingID, releaseID, source.Value.ID).Scan(&active)
+	if err != nil {
+		return out, err
+	}
+	if !active {
+		return out, ErrReleaseConflict
+	}
+	return readMusicBrainzBindingEvidence(ctx, tx, releaseID, source, bindingID)
 }
 
 func (s *Store) ConfirmMusicBrainzBinding(ctx context.Context, releaseID int64, input ReviewedMusicBrainzBinding, source *musicbrainz.SourceResult[musicbrainz.Release]) (MusicBrainzBindingReceipt, error) {

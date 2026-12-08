@@ -4,12 +4,14 @@ CREATE TABLE external_confirmation (
     request_key TEXT NOT NULL UNIQUE,
     request_hash TEXT NOT NULL CHECK(length(request_hash)=64),
     namespace TEXT NOT NULL CHECK(namespace IN ('musicbrainz','discogs')),
-    operation TEXT NOT NULL CHECK(operation IN ('import','bind','adopt')),
+    operation TEXT NOT NULL CHECK(operation IN ('import','bind','adopt','map')),
     external_release_id TEXT NOT NULL CHECK(((namespace='musicbrainz' AND length(external_release_id)=36 AND substr(external_release_id,9,1)='-' AND substr(external_release_id,14,1)='-' AND substr(external_release_id,19,1)='-' AND substr(external_release_id,24,1)='-' AND length(replace(external_release_id,'-',''))=32 AND replace(external_release_id,'-','') NOT GLOB '*[^0-9a-f]*' AND external_release_id<>'00000000-0000-0000-0000-000000000000') OR (namespace='discogs' AND CAST(external_release_id AS INTEGER)>0 AND CAST(CAST(external_release_id AS INTEGER) AS TEXT)=external_release_id))),
     release_id INTEGER NOT NULL REFERENCES release(id),
     license TEXT NOT NULL CHECK(license='CC0-1.0'),
+    parent_binding_id INTEGER REFERENCES external_confirmation(id),
     receipt_json TEXT NOT NULL,
     confirmed_at TEXT NOT NULL,
+    CHECK((operation='map' AND namespace='musicbrainz' AND parent_binding_id IS NOT NULL) OR (operation<>'map' AND parent_binding_id IS NULL)),
     UNIQUE(request_key,namespace,operation),
     UNIQUE(request_key,release_id,external_release_id)
 );
@@ -28,7 +30,7 @@ CREATE TABLE external_identity (
     track_id INTEGER REFERENCES release_track(id),
     recording_id INTEGER REFERENCES recording(id),
     request_key TEXT NOT NULL,
-    operation TEXT NOT NULL CHECK(operation IN ('import','bind')),
+    operation TEXT NOT NULL CHECK(operation IN ('import','bind','map')),
     ended_at TEXT,
     FOREIGN KEY(request_key,namespace,operation) REFERENCES external_confirmation(request_key,namespace,operation),
     FOREIGN KEY(request_key,release_id,external_id) REFERENCES external_confirmation(request_key,release_id,external_release_id),
@@ -39,9 +41,65 @@ CREATE TABLE external_identity (
           (object_type='track' AND track_id IS NOT NULL) OR
           (object_type='recording' AND recording_id IS NOT NULL)),
     CHECK(namespace='musicbrainz' OR object_type IN ('artist','release')),
-    CHECK(operation='import' OR object_type='release'),
-    CHECK(ended_at IS NULL OR operation='bind')
+    CHECK(operation='import' OR (operation='bind' AND object_type='release') OR (operation='map' AND namespace='musicbrainz' AND object_type='track')),
+    CHECK(ended_at IS NULL OR operation IN ('bind','map'))
 );
 CREATE UNIQUE INDEX external_identity_active_source ON external_identity(namespace,object_type,external_id) WHERE ended_at IS NULL;
 CREATE UNIQUE INDEX external_identity_active_release ON external_identity(namespace,release_id) WHERE object_type='release' AND ended_at IS NULL;
 CREATE UNIQUE INDEX external_identity_binding_receipt ON external_identity(request_key) WHERE operation='bind';
+
+-- 同一本地曲目最多一个活动的手工外部 Track 对应；导入身份仍沿用原边界。
+CREATE UNIQUE INDEX external_identity_active_mapped_track ON external_identity(namespace,track_id) WHERE operation='map' AND ended_at IS NULL;
+CREATE INDEX external_confirmation_parent_binding ON external_confirmation(parent_binding_id,id) WHERE operation='map';
+
+-- 对应凭据必须归属活动的同一发行绑定。跨发行与已解除绑定不产生新凭据。
+CREATE TRIGGER external_track_map_confirmation_scope BEFORE INSERT ON external_confirmation
+WHEN NEW.operation='map' AND NOT EXISTS (
+    SELECT 1 FROM external_confirmation p JOIN external_identity i ON i.request_key=p.request_key
+    WHERE p.id=NEW.parent_binding_id AND p.operation='bind' AND p.namespace=NEW.namespace
+    AND p.release_id=NEW.release_id AND p.external_release_id=NEW.external_release_id
+    AND i.object_type='release' AND i.release_id=p.release_id AND i.ended_at IS NULL
+)
+BEGIN
+    SELECT RAISE(ABORT,'track mapping parent mismatch');
+END;
+CREATE TRIGGER external_track_map_confirmation_fixed BEFORE UPDATE OF namespace,operation,request_key,request_hash,release_id,external_release_id,parent_binding_id ON external_confirmation
+WHEN OLD.operation='map' OR NEW.operation='map'
+BEGIN
+    SELECT RAISE(ABORT,'track mapping confirmation immutable');
+END;
+CREATE TRIGGER external_track_map_identity_scope BEFORE INSERT ON external_identity
+WHEN NEW.operation='map' AND (
+    NEW.ended_at IS NOT NULL OR NOT EXISTS (
+        SELECT 1 FROM external_confirmation c
+        JOIN external_confirmation p ON p.id=c.parent_binding_id
+        JOIN external_identity i ON i.request_key=p.request_key
+        JOIN release_track t ON t.id=NEW.track_id JOIN disc d ON d.id=t.disc_id
+        WHERE c.request_key=NEW.request_key AND c.operation='map' AND c.namespace=NEW.namespace
+        AND p.operation='bind' AND p.release_id=c.release_id AND p.external_release_id=c.external_release_id
+        AND i.object_type='release' AND i.release_id=p.release_id AND i.ended_at IS NULL
+        AND d.release_id=c.release_id
+        AND NOT EXISTS (SELECT 1 FROM external_identity old WHERE old.namespace=NEW.namespace AND old.object_type='track' AND old.track_id=NEW.track_id AND old.ended_at IS NULL)
+    )
+)
+BEGIN
+    SELECT RAISE(ABORT,'track mapping identity scope mismatch');
+END;
+CREATE TRIGGER external_track_map_identity_fixed BEFORE UPDATE OF namespace,object_type,external_id,artist_id,group_id,release_id,track_id,recording_id,request_key,operation ON external_identity
+WHEN OLD.operation='map' OR NEW.operation='map'
+BEGIN
+    SELECT RAISE(ABORT,'track mapping identity immutable');
+END;
+CREATE TRIGGER external_track_map_no_reactivate BEFORE UPDATE OF ended_at ON external_identity
+WHEN OLD.operation='map' AND OLD.ended_at IS NOT NULL AND NEW.ended_at IS NOT OLD.ended_at
+BEGIN
+    SELECT RAISE(ABORT,'track mapping history immutable');
+END;
+-- 与发行解除同一事务结束派生的活动对应；不删除资料、来源或历史。
+CREATE TRIGGER external_track_map_end_with_binding AFTER UPDATE OF ended_at ON external_identity
+WHEN OLD.operation='bind' AND OLD.object_type='release' AND OLD.ended_at IS NULL AND NEW.ended_at IS NOT NULL
+BEGIN
+    UPDATE external_identity SET ended_at=NEW.ended_at WHERE operation='map' AND ended_at IS NULL
+    AND request_key IN (SELECT c.request_key FROM external_confirmation c JOIN external_confirmation p ON p.id=c.parent_binding_id
+        WHERE c.operation='map' AND p.request_key=OLD.request_key);
+END;

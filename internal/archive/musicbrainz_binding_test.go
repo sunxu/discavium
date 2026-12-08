@@ -88,7 +88,29 @@ func TestReviewedMusicBrainzBinding(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, "UPDATE metadata_change SET external_request_key=? WHERE id=?", input.RequestKey, adopted.Adopted[0].ValueHistoryID); err == nil {
 		t.Fatal("字段历史接受非采用凭据")
 	}
+	// 绑定后登记新碟轨，当前复核必须读取实际结构，且不改写绑定历史。
+	disc, err := s.CreateDisc(ctx, Disc{ReleaseID: local.ID, Number: mbTestPtr(int64(1))})
+	check(t, err)
+	track, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: mbTestPtr(int64(1)), Title: mbTestPtr("Manual track")})
+	check(t, err)
+	currentReview, err := s.PreviewMusicBrainzBoundTracks(ctx, local.ID, bound.ID, source)
+	check(t, err)
+	if currentReview.BindingID != bound.ID || len(currentReview.Discs) != 1 || len(currentReview.Discs[0].Tracks) != 1 || currentReview.Discs[0].Tracks[0].ID != track.ID || len(bound.Preview.Discs) != 0 {
+		t.Fatal("当前结构复核与历史混淆", currentReview, bound)
+	}
+	var trackIdentities int
+	check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM external_identity WHERE object_type='track'").Scan(&trackIdentities))
+	if trackIdentities != 0 {
+		t.Fatal("只读复核自动绑定曲目")
+	}
+	if _, err = s.PreviewMusicBrainzBoundTracks(ctx, other.ID, bound.ID, source); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("跨发行复核未拒绝", err)
+	}
 	check(t, s.EndMusicBrainzBinding(ctx, local.ID, bound.ID))
+	if _, err = s.PreviewMusicBrainzBoundTracks(ctx, local.ID, bound.ID, source); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("已解除绑定仍可复核", err)
+	}
+	t.Log("V050_MB_BOUND_TRACK_REVIEW_PASS current_structure=true historical_unchanged=true no_automatic_mapping=true cross_release_rejected=true ended_rejected=true")
 	replay, err := s.ConfirmMusicBrainzBinding(ctx, local.ID, input, nil)
 	check(t, err)
 	if !reflect.DeepEqual(replay, bound) {
@@ -108,6 +130,9 @@ func TestReviewedMusicBrainzBinding(t *testing.T) {
 	input.Token = p.Token
 	second, err := s.ConfirmMusicBrainzBinding(ctx, local.ID, input, &source)
 	check(t, err)
+	if _, err = s.PreviewMusicBrainzBoundTracks(ctx, local.ID, bound.ID, source); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("重新绑定复活旧复核", err)
+	}
 	if second.ID == bound.ID {
 		t.Fatal("复活旧绑定")
 	}
