@@ -2529,6 +2529,8 @@ async function run() {
     await button(mp,"移除 FLAC 来源 #" + bFile.location_id).click();
     await mp.getByRole("status").filter({hasText:/已选 1 个 FLAC 来源。 FILE 引用及匹配数量：未知/}).waitFor();
     await button(mp,"读取 CUE 原始资料").click();
+    await mp.getByRole("status").filter({hasText:/CUE 声明 2 个 FILE；已绑定候选 2；待绑定 0；无可用精确候选 0/}).waitFor();
+    await button(mp,"移除 FLAC 来源 #" + bFile.location_id).click();
     await mp.getByRole("status").filter({hasText:/CUE 声明 2 个 FILE；已绑定候选 1；待绑定 1；无可用精确候选 0/}).waitFor();
     await button(mp,"审核 CUE 来源成员 #" + mm.find(v => v.original_file_id === bFile.original_file_id).id).click();
     await button(mp,"选择 CUE 固定来源 #" + bFile.location_id).click();

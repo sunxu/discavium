@@ -35,7 +35,7 @@ func TestMusicBrainzLocalAuthorization(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	request("search", `{"title":"Fixture"}`, "1", "", 403)
+	request("search", `{}`, "1", "", 400)
 	request("search", `{"title":"Fixture"}`, "", "", 403)
 	request("search", `{"title":"Fixture"}`, "1", "https://example.org", 403)
 	request("search", `{"title":"Fixture","path":"/private"}`, "1", "", 400)
