@@ -9,8 +9,11 @@ import (
 // 不读取原件、不推断现场可用性、PCM 一致性或收藏事实。
 type DiscTrackEvidence struct {
 	ReleaseTrack
-	Credits     []ArtistCredit `json:"credits"`
-	SourceState string         `json:"source_state"`
+	Credits       []ArtistCredit `json:"credits"`
+	SourceState   string         `json:"source_state"`
+	DurationState string         `json:"duration_state"`
+	Samples       *int64         `json:"samples"`
+	Rate          *int64         `json:"rate"`
 }
 
 func (s *Store) DiscTrackEvidencePage(ctx context.Context, discID, after int64, limit int) ([]DiscTrackEvidence, error) {
@@ -29,12 +32,27 @@ func (s *Store) DiscTrackEvidencePage(ctx context.Context, discID, after int64, 
 	const page = `SELECT id,disc_id,number,raw_number,title FROM release_track WHERE disc_id=? AND id>? ORDER BY id LIMIT ?`
 	query := `WITH page AS (` + page + `), valid_links AS (` + registeredValidLinks() + `
  AND l.track_id IN (SELECT id FROM page)
- ), covered_links AS (` + collectionCoveredLinks + `)
+ ), covered_links AS (` + collectionCoveredLinks + `), logical_duration AS (
+ SELECT c.track_id,
+ CASE WHEN ct.confirmation_id IS NULL THEN a.end_frame-a.start_frame
+ ELSE (SELECT json_extract(j.value,'$.samples') FROM json_each(cf.receipt_json,'$.preview.tracks') j
+ WHERE json_extract(j.value,'$.number')=ct.cue_track_number AND json_extract(j.value,'$.confirmable')=1) END AS samples,
+ CASE WHEN ct.confirmation_id IS NULL THEN json_extract(v.metadata_json,'$.sample_rate')
+ ELSE json_extract(cf.receipt_json,'$.preview.rate') END AS rate
+ FROM covered_links c JOIN track_asset_link l ON l.id=c.id
+ JOIN audio_asset a ON a.id=l.asset_id JOIN content_version v ON v.id=a.content_version_id
+ LEFT JOIN cue_confirmation_track ct ON ct.track_asset_link_id=l.id
+ LEFT JOIN cue_confirmation cf ON cf.id=ct.confirmation_id
+ WHERE ct.confirmation_id IS NULL OR ct.physical_position=0
+ ), duration AS (
+ SELECT track_id,count(*) AS candidates,min(samples) AS samples,min(rate) AS rate
+ FROM logical_duration GROUP BY track_id
+ )
  SELECT p.id,p.disc_id,p.number,p.raw_number,p.title,
  CASE WHEN EXISTS(SELECT 1 FROM covered_links c WHERE c.track_id=p.id) THEN 'registered_covered'
  WHEN EXISTS(SELECT 1 FROM track_asset_link l JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
  WHERE l.track_id=p.id AND ar.release_id=? AND ar.ended_at IS NULL AND l.ended_at IS NULL) THEN 'needs_review'
- ELSE 'unassociated' END FROM page p ORDER BY p.id`
+ ELSE 'unassociated' END,coalesce(d.candidates,0),d.samples,d.rate FROM page p LEFT JOIN duration d ON d.track_id=p.id ORDER BY p.id`
 	rows, err := tx.QueryContext(ctx, query, discID, after, limit, releaseID, releaseID)
 	if err != nil {
 		return nil, err
@@ -44,8 +62,17 @@ func (s *Store) DiscTrackEvidencePage(ctx context.Context, discID, after int64, 
 	index := make(map[int64]int, limit)
 	for rows.Next() {
 		var v DiscTrackEvidence
-		if err = rows.Scan(&v.ID, &v.DiscID, &v.Number, &v.RawNumber, &v.Title, &v.SourceState); err != nil {
+		var candidates int64
+		var samples, rate *int64
+		if err = rows.Scan(&v.ID, &v.DiscID, &v.Number, &v.RawNumber, &v.Title, &v.SourceState, &candidates, &samples, &rate); err != nil {
 			return nil, err
+		}
+		// 多个完整逻辑来源不选边，不用物理片段总数代替收据内的完整采样数。
+		v.DurationState = "unknown"
+		if candidates > 1 {
+			v.DurationState = "ambiguous"
+		} else if candidates == 1 && samples != nil && *samples > 0 && *samples < 1<<36 && rate != nil && *rate > 0 && *rate <= 655350 {
+			v.DurationState, v.Samples, v.Rate = "fixed", samples, rate
 		}
 		v.Credits = make([]ArtistCredit, 0)
 		index[v.ID] = len(out)
