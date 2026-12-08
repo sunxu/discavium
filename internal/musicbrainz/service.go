@@ -58,6 +58,15 @@ func NewService() *Service {
 	return &Service{entries: make(map[string]cacheEntry), now: time.Now}
 }
 
+// NewDefaultService 创建默认可用的应用客户端；构造不发送 HTTP 请求。
+func NewDefaultService(version string) (*Service, error) {
+	s := NewService()
+	if err := s.Enable(version, "https://github.com/sunxu/discavium/issues"); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
 func (s *Service) Status() ServiceStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()

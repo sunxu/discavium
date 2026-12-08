@@ -91,7 +91,7 @@ function ReviewForm({ preview, paths, audit, submit, busy, error }: { preview: T
       submit({ request_key: crypto.randomUUID(), release: { title, group_id: null, edition: optionalText(edition), release_date: optionalText(date), label: optionalText(label), catalog_number: optionalText(catalog) }, credits: creditPayload(credits), discs: payloadDiscs });
     } catch (e) { setLocalError(String(e)); }
   }
-  return <form className="space-y-4" onSubmit={confirm}>
+  return <form aria-label="普通分轨录入审核" className="space-y-4" onSubmit={confirm}>
     <fieldset disabled={busy} className="space-y-4">
       <Card title="录入覆盖范围"><p>拟录入 {included.length} / {paths.length} 首已选音频；{audit ? "未纳入或待处理的音频/未知成员：" + uncovered!.length : "尚未核查全部档案成员，整体覆盖未知"}。</p><p className="text-sm text-muted-foreground">登记范围不证明发行版完整。录入只创建所选碟轨，不自动关联档案或音频。</p>{partial && <label className="flex items-start gap-2"><input type="checkbox" checked={partialAck} onChange={e => { setPartialAck(e.target.checked); setAck(false); }} />我确认来源覆盖不完整或未知，仅录入所选曲目</label>}</Card>
       <Card title="发行资料审核">
@@ -182,20 +182,27 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState<TagReceipt>();
   const storageKey = "discavium:tag-confirm:" + archiveID;
-  const [pending, setPending] = useState<ReviewedTagRelease | null>(() => {
+  function readTagPending(): ReviewedTagRelease | null {
     try { const raw = sessionStorage.getItem(storageKey); return raw ? JSON.parse(raw) as ReviewedTagRelease : null; } catch { return null; }
-  });
+  }
+  const [pending, setPending] = useState<ReviewedTagRelease | null>(readTagPending);
   const [localPending, setLocalPending] = useState<ReviewedLocalMatch | null>(() => readLocalMatch(archiveID));
   const [localReceipt, setLocalReceipt] = useState<LocalMatchReceipt>();
   const localLocked = !!localPending || !!localReceipt;
   async function sendLocal(payload: ReviewedLocalMatch) {
     if (inFlight.current || pending || receipt || localReceipt) return;
+    const tagRequest = readTagPending();
+    if (tagRequest) { setPending(tagRequest); setError("存在未决录入请求，请先重试原请求"); return; }
+    const original = readLocalMatch(archiveID) ?? localPending;
+    if (original && JSON.stringify(original) !== JSON.stringify(payload)) {
+      setLocalPending(original); setError("存在未决归属请求，请重试原请求"); return;
+    }
     inFlight.current = true; setBusy(true); setError("");
-    const retrying = localPending !== null;
+    const retrying = original !== null;
     let received = false;
     const key = localMatchStorageKey(archiveID);
     try {
-      sessionStorage.setItem(key, JSON.stringify(payload));
+      if (!retrying) sessionStorage.setItem(key, JSON.stringify(payload));
       setLocalPending(payload);
       const value = await api<LocalMatchReceipt>("/archives/" + archiveID + "/local-match-confirm", "POST", payload);
       received = true;
@@ -282,12 +289,18 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
   }
   async function send(payload: ReviewedTagRelease) {
     if (inFlight.current || receipt || localLocked) return;
+    const localRequest = readLocalMatch(archiveID);
+    if (localRequest) { setLocalPending(localRequest); setError("存在未决归属请求，请先重试原请求"); return; }
+    const original = readTagPending() ?? pending;
+    if (original && JSON.stringify(original) !== JSON.stringify(payload)) {
+      setPending(original); setError("存在未决录入请求，请重试原请求"); return;
+    }
     inFlight.current = true; setBusy(true); setError("");
     let confirmed = false;
-    const retrying = pending !== null;
+    const retrying = original !== null;
     try {
       // 发送前固化请求；网络/服务端结果不确定时只能重试同一份内容。
-      sessionStorage.setItem(storageKey, JSON.stringify(payload));
+      if (!retrying) sessionStorage.setItem(storageKey, JSON.stringify(payload));
       setPending(payload);
       const result = await api<{ release_id: number }>("/archives/" + archiveID + "/tag-confirm", "POST", payload);
       confirmed = true;
@@ -334,6 +347,7 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
     {localPending && !localReceipt && <Card title="已冻结归属请求">
       <p>请求键：{localPending.request_key}；发行版 #{localPending.release_id}；拟新增 {localPending.additions?.length ?? 0} 首；固定关系 {localPending.mappings.length + (localPending.additions?.length ?? 0)} 条。</p>
       <p className="text-sm text-muted-foreground">结果未知时只重试同一请求；同标签页刷新可恢复。已解除的关系不会被原请求重新激活。</p>
+      <details><summary>查看原冻结归属请求</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(localPending, null, 2)}</pre></details>
       <Button disabled={busy} onClick={() => void sendLocal(localPending)}>重试同一归属请求</Button>
       <Status error={error} loading={busy} />
     </Card>}
@@ -346,6 +360,7 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
     {pending && !receipt && <Card title="已冻结录入请求">
       <p>请求键：{pending.request_key}</p><p>发行标题：{pending.release.title}；曲目：{pending.discs.reduce((n, d) => n + d.tracks.length, 0)} 条。</p>
       <p className="my-2 text-sm text-muted-foreground">请求已保存在当前浏览器标签页会话。结果未知时不得改变内容或另建请求；可安全重试。关闭标签页可能丢失待重试记录。</p>
+      <details><summary>查看原冻结录入请求</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(pending, null, 2)}</pre></details>
       <Button disabled={busy} onClick={() => void send(pending)}>重试同一请求</Button>
       <Status error={error} loading={busy} />
     </Card>}

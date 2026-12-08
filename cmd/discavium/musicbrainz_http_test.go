@@ -10,8 +10,14 @@ import (
 )
 
 func TestMusicBrainzLocalAuthorization(t *testing.T) {
-	s := musicbrainz.NewService()
+	s, err := musicbrainz.NewDefaultService("test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer s.Disable()
+	if !s.Status().Enabled || s.Status().CacheEntries != 0 {
+		t.Fatal("默认客户端状态不符")
+	}
 	mux := http.NewServeMux()
 	registerMusicBrainzRoutes(mux, s)
 	h := localAPIHandler(mux, "localhost:18590", "localhost:18590")
@@ -29,21 +35,15 @@ func TestMusicBrainzLocalAuthorization(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	request("search", `{"title":"Fixture"}`, "1", "", 403)
-	request("enable", `{"authorized":true,"contact":"https://example.org/contact"}`, "", "", 403)
-	request("enable", `{"authorized":true,"contact":"https://example.org/contact"}`, "1", "https://example.org", 403)
-	request("enable", `{"authorized":false,"contact":"https://example.org/contact"}`, "1", "", 403)
-	request("enable", `{"authorized":true,"contact":"http://example.org"}`, "1", "", 400)
+	request("search", `{}`, "1", "", 400)
+	request("search", `{"title":"Fixture"}`, "", "", 403)
+	request("search", `{"title":"Fixture"}`, "1", "https://example.org", 403)
 	request("search", `{"title":"Fixture","path":"/private"}`, "1", "", 400)
-	request("enable", `{"authorized":true,"contact":"https://example.org/contact"}`, "1", "", 200)
-	if !s.Status().Enabled {
-		t.Fatal("授权未生效")
-	}
 	request("lookup", `{"id":"../private"}`, "1", "", 400)
-	request("disable", `{}`, "1", "", 200)
-	request("search", `{"title":"Fixture"}`, "1", "", 403)
-	if s.Status().Enabled {
-		t.Fatal("禁用未生效")
+	request("enable", `{}`, "1", "", 404)
+	request("disable", `{}`, "1", "", 404)
+	if !s.Status().Enabled || s.Status().CacheEntries != 0 {
+		t.Fatal("非法请求改变外部来源状态")
 	}
-	t.Log("N03_LOCAL_AUTHORIZATION_PASS opt_in=true cross_site_rejected=true unknown_fields_rejected=true disabled=true no_network=true")
+	t.Log("N03_LOCAL_AUTHORIZATION_PASS default_available=true cross_site_rejected=true unknown_fields_rejected=true legacy_controls_removed=true no_network=true")
 }

@@ -62,13 +62,14 @@ function credits(r: Release) {
 
 export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding, cueContext }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void; cueContext?: { title: string; artist: string; preview?: CUEComparisonPreview; selectImported: (release: LocalRelease) => void; disabled: boolean } }) {
   const status = useLoad<SourceStatus>("/musicbrainz/status");
-  const [contact, setContact] = useState("");
   const [query, setQuery] = useState<Query>({ title: "", artist: "", catalog: "", barcode: "", offset: 0 });
   const [lastQuery, setLastQuery] = useState<Query>();
   const [search, setSearch] = useState<SourceResult<SearchResult>>();
   const [detail, setDetail] = useState<SourceResult<Release>>();
   const [retained, setRetained] = useState<RetainedComparison[]>([]);
   const comparisonToken = cueContext?.preview?.token;
+  const latestCUEContext = useRef({cueContext, selectedReleaseID, comparisonToken});
+  latestCUEContext.current = {cueContext, selectedReleaseID, comparisonToken};
   const canImport = !cueContext || (!!comparisonToken && selectedReleaseID === null && !cueContext.disabled);
   const currentRetained = retained.filter(v => v.result.preview_token === comparisonToken);
   useEffect(() => {setRetained([]);}, [comparisonToken]);
@@ -102,16 +103,26 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
   }
   async function sendImport(payload: ImportRequest) {
     if (controller.current || cueContext?.disabled) return;
+    const original = readPendingImport() ?? pending;
+    const contextAtSubmit = latestCUEContext.current;
+    if (original && JSON.stringify(original) !== JSON.stringify(payload)) {
+      setPending(original); setError("存在未决导入请求，请重试原请求"); return;
+    }
     const c = new AbortController();
     controller.current = c; setBusy(true); setError("");
     try {
-      sessionStorage.setItem(importKey, JSON.stringify(payload));
+      if (!original) sessionStorage.setItem(importKey, JSON.stringify(payload));
       setPending(payload);
       const value = await api<ImportReceipt>("/musicbrainz/import-confirm", "POST", payload, c.signal);
       if (value.request_key !== payload.request_key || value.preview.source.id !== payload.release_mbid || value.preview.evidence_key !== payload.evidence_key || !Number.isSafeInteger(value.release.id) || value.release.id <= 0) throw new Error("导入凭据不匹配，保留原请求重试");
       setReceipt(value); setPreview(undefined);
       sessionStorage.removeItem(importKey); setPending(null);
       if (!cueContext) openRelease(value.release.id);
+      else {
+        const current = latestCUEContext.current;
+        // 重放或已改变目标/预览时只显示原回执，不覆盖当前草稿。
+        if (!original && !c.signal.aborted && contextAtSubmit.comparisonToken && current.comparisonToken === contextAtSubmit.comparisonToken && current.selectedReleaseID === null && !current.cueContext?.disabled) current.cueContext?.selectImported(value.release);
+      }
     } catch (e) {
       // 明确拒绝只发生在未提交该键时；已提交的同键请求先返回历史凭据。
       if (e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) {
@@ -133,10 +144,6 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     setQuery(old => ({ ...old, [key]: value }));
     setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined);
   }
-  function enable() {
-    if (!window.confirm("启用本次服务会话的 MusicBrainz 查询？仅发送明确填写的文字字段、选择的公开 MBID 和应用联系入口，不读取本地文件或自动关联。")) return;
-    void perform<SourceStatus>("enable", { authorized: true, contact: contact.trim() }, () => {});
-  }
   const canPrefill = !!cueContext && [cueContext.title,cueContext.artist].every(v => v.length <= 256) && !!(cueContext.title.trim() || cueContext.artist.trim());
   function prefillCUE() {
     if (!cueContext || !canPrefill || busy || pending) return;
@@ -144,15 +151,11 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     setSearch(undefined);setDetail(undefined);setLastQuery(undefined);setPreview(undefined);
   }
   return <Card title={cueContext ? "MusicBrainz CUE 外部候选比较" : "MusicBrainz 外部文字查询"}>
-    <p className="text-sm text-muted-foreground">本地发行优先。外部查询默认禁用，启用仅在本次服务进程有效；无自动搜索、无封面下载。{cueContext ? "比较本身只读；固定预览后可明确进入新发行采用审核，或将候选交给所选本地发行的身份审核。只有明确操作才查询或提交；不自动建档或关联。" : "仅明确确认后导入新发行资料。"}请只填写可公开的专辑/艺术家/目录号/条码。</p>
+    <p className="text-sm text-muted-foreground">本地发行优先。MusicBrainz 默认可用，仅明确查询或查看外部详情时联网；无自动搜索、无封面下载。{cueContext ? "比较本身只读；固定预览后可明确进入新发行采用审核，或将候选交给所选本地发行的身份审核。只有明确操作才查询或提交；不自动建档或关联。" : "仅明确确认后导入新发行资料。"}请只填写可公开的专辑/艺术家/目录号/条码。</p>
     <Status error={status.error || error} loading={!status.data || busy} />
-    {status.data && <p>当前：{status.data.enabled ? "已启用" : "已禁用"}；临时缓存 {status.data.cache_entries} 项 / {status.data.cache_bytes} B。<Button type="button" variant="outline" disabled={busy} onClick={status.reload}>刷新外部状态</Button></p>}
-    {status.data && !status.data.enabled && <div className="space-y-2">
-      <Field label="应用公开联系 HTTPS 地址"><Input value={contact} disabled={busy} onChange={e => setContact(e.target.value)} placeholder="由操作者填写有效联系入口" /></Field>
-      <Button type="button" disabled={busy || !!pending || !contact.trim()} onClick={enable}>明确启用本次会话</Button>
-    </div>}
+    {status.data && <p>当前：{status.data.enabled ? "可用" : "暂不可用"}；临时缓存 {status.data.cache_entries} 项 / {status.data.cache_bytes} B。<Button type="button" variant="outline" disabled={busy} onClick={status.reload}>刷新外部状态</Button></p>}
     {status.data?.enabled && <>
-      <Button type="button" variant="outline" disabled={busy} onClick={() => void perform<SourceStatus>("disable", {}, () => { setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined); setRetained([]); })}>禁用并清除临时缓存</Button>
+      <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined); setRetained([]); setError(""); }}>清除当前查询结果</Button>
       {cueContext && <Button type="button" variant="outline" disabled={busy || !!pending || !canPrefill} onClick={prefillCUE}>填入 CUE 外部查询条件（不发送）</Button>}
       <form className="my-3 grid gap-2 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); find({ ...query, offset: 0 }); }}>
         <Field label="外部专辑标题"><Input maxLength={256} value={query.title} disabled={busy} onChange={e => change("title", e.target.value)} /></Field>

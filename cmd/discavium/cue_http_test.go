@@ -170,7 +170,7 @@ func TestCUEHTTP(t *testing.T) {
 	if snap.Stats().Ready != 0 {
 		t.Fatal("预览产生了关联")
 	}
-	input := archive.ReviewedCUE{RequestKey: "cue-http-test-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: mappings}
+	input := archive.ReviewedCUE{RequestKey: "cue-http-test-0001", Preview: req, Token: p.Token, Coverage: "whole", Mappings: mappings}
 	request(confirm, encode(input), "", "", 403)
 	request(confirm, "null", "1", "", 400)
 	bad := input
@@ -182,7 +182,7 @@ func TestCUEHTTP(t *testing.T) {
 	var receipt, retry archive.CUEConfirmationReceipt
 	must(json.Unmarshal(request(confirm, encode(input), "1", "", 200), &receipt))
 	must(json.Unmarshal(request(confirm, encode(input), "1", "", 200), &retry))
-	if len(receipt.Mappings) != 2 || !reflect.DeepEqual(receipt, retry) {
+	if receipt.Coverage != "whole" || len(receipt.Mappings) != 2 || !reflect.DeepEqual(receipt, retry) {
 		t.Fatal("确认凭据不符")
 	}
 	snap, err = s.PrepareVirtualSnapshot(ctx, []int64{r.ID})

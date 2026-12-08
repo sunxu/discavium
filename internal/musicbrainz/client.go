@@ -82,7 +82,7 @@ type Client struct {
 	pause func(context.Context, time.Duration) error
 }
 
-// NewClient 仅在操作人主动启用时构建；联系入口须为明确 HTTPS URL。
+// NewClient 构造客户端不发起请求；联系入口须为明确 HTTPS URL。
 // 当前增量不注册后台任务或自动读取原始档案。
 func NewClient(enabled bool, version, contact string) (*Client, error) {
 	if !enabled {
