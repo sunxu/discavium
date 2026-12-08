@@ -27,6 +27,9 @@ Owner 已接受技术验证边界：本代十万首容量、实际 macOS FSKit�
 - 采用依据（实际样本，非长期 SLA）：宿主 L3-Web 48114442116 暖114s；初代容器 48131443667 冷172s/48132427976 暖113s；新版 48133332236 冷143s/48133964314 暖101s，三 Common 实际缓存恢复，Core58/Business88/MB49，zstd 首次保存4s（旧 gzip 19–44s）。Full 48131103272 157s/48132963994 153s（13/13，后者冷容器项目缓存），旧 Full 样本137–205s，不能宣称稳定整体提速；采用理由为暖 Web 实际缩短、独立 PCM Linux 降低 macOS Job 数及冷缓存开销修复，继续记录自然混合负载。L0 48131437481 仅 Scope 9s；完整 15 SQLite、25 HTTP、83+19 marker、独立两 PCM、三平台/六 Windows 均保留。
 - 反例 [48133097942](https://github.com/sunxu/discavium/actions/runs/48133097942)：错误 tree、缺 Go、失败命令、损坏模块缓存、marker 缺失/重复/空日志正确阻断；不存在镜像 digest 在初始化失败（故意整体红）。首轮容器所有权失败 48130243725 及后续非 root 修复均保留历史；UID/GID1001:1001、socket 不可写及缓存实际恢复/保存验证通过。CI44 最终固定树 Full、冷 L4、独立候选包与合并后 main 验收为启用门槛，未取得不得视为正式启用。未改变发布、产品源码、Schema、历史容量资产，未启动 v0.7.0。
 
+- v1.6 最终 [#394](https://github.com/sunxu/discavium/pull/394) 固定候选 `9284dcc2df524f6f7ce63dea2688ed1c5bab313b`，tree `0e99a92b6fa00c22276702f754063e43a3befa15`；PR Full 48135125291 118s、冷 L4 48135726452 414s（macOS 排队约305s、实际96s）及 main 48137751384 135s 均13/13 SUCCESS，三平台唯一候选及120份许可摘要独立验证通过。合并 `578ec0ad8a68d16fffc2fcfe0ebe2fe758bd6946`，CI38–45 收口；未发布产品。
+- CI46（Owner 单独批准）：Common 三类缓存解耦及 Go 编译缓存代际更新；Native/Dev 原有 setup-go/setup-node 已独立，保持不变。以 v1.6 main 为基线，保留固定镜像、四 Common、所有现行测试、真实冷 L4 和独立 main 回归。未授权 Business/CUE 拆分及 v0.7.0 建设；验收证据见对应 PR，未通过不启用。
+
 以下为本版施工过程历史记录（当时的待验收状态不代表当前状态）。
 
 **2026-12-08 — v0.6.0 S1–S3 验收通过，S4 集中验收中；Linux CI 安装优化已收口。**
