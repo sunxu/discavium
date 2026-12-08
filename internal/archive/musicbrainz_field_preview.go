@@ -14,20 +14,21 @@ import (
 )
 
 type MusicBrainzFieldDifference struct {
-	Field          string            `json:"field"`
-	TrackID        int64             `json:"track_id,omitempty"`
-	DiscNumber     *int64            `json:"disc_number,omitempty"`
-	TrackNumber    *int64            `json:"track_number,omitempty"`
-	ExternalTrack  string            `json:"external_track,omitempty"`
-	Managed        *string           `json:"managed"`
-	SourceValue    *string           `json:"source_value"`
-	Mode           string            `json:"mode"`
-	State          string            `json:"state"`
-	Selectable     bool              `json:"selectable"`
-	ValueHistoryID *int64            `json:"value_history_id"`
-	ModeHistoryID  *int64            `json:"mode_history_id"`
-	CreditState    *BatchCreditState `json:"credit_state,omitempty"`
-	SourceCredits  []ArtistCredit    `json:"source_credits,omitempty"`
+	Field             string            `json:"field"`
+	TrackID           int64             `json:"track_id,omitempty"`
+	DiscNumber        *int64            `json:"disc_number,omitempty"`
+	TrackNumber       *int64            `json:"track_number,omitempty"`
+	ExternalTrack     string            `json:"external_track,omitempty"`
+	MappingIdentityID int64             `json:"mapping_identity_id,omitempty"`
+	Managed           *string           `json:"managed"`
+	SourceValue       *string           `json:"source_value"`
+	Mode              string            `json:"mode"`
+	State             string            `json:"state"`
+	Selectable        bool              `json:"selectable"`
+	ValueHistoryID    *int64            `json:"value_history_id"`
+	ModeHistoryID     *int64            `json:"mode_history_id"`
+	CreditState       *BatchCreditState `json:"credit_state,omitempty"`
+	SourceCredits     []ArtistCredit    `json:"source_credits,omitempty"`
 }
 
 type MusicBrainzFieldPreview struct {
@@ -69,7 +70,7 @@ func musicBrainzDifference(field string, local, source *string, unavailable stri
 	return row
 }
 
-// 发行级标量，以及已通过同一导入凭据固定精确身份的曲目标题。
+// 发行级标量及已明确对应的曲目资料；导入和手工对应均使用精确身份。
 // 绑定ID参与令牌，解除或重新绑定不能复用旧审核。
 func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int64, snapshot musicbrainz.SourceResult[musicbrainz.Release]) (MusicBrainzFieldPreview, error) {
 	var out MusicBrainzFieldPreview
@@ -118,27 +119,34 @@ func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int6
 			musicBrainzDifference("catalog_number", r.CatalogNumber, catalog, unavailable),
 		},
 	}
-	if mapped {
-		// 只读取同一发行导入凭据创建的精确曲目身份；不按顺序或同名推断。
-		rows, err := tx.QueryContext(ctx, `SELECT i.external_id,t.id,t.title,d.number,t.number FROM external_identity i
+	{
+		// 只读同一导入或当前活动发行绑定下已明确确认的曲目身份。
+		rows, err := tx.QueryContext(ctx, `SELECT i.external_id,t.id,t.title,d.number,t.number,
+ CASE WHEN i.operation='map' THEN i.id ELSE 0 END,
+ (SELECT count(*) FROM release_track t2 JOIN disc d2 ON d2.id=t2.disc_id WHERE d2.release_id=d.release_id AND d2.number=d.number AND t2.number=t.number)
+ FROM external_identity i
  JOIN external_confirmation c ON c.request_key=i.request_key
  JOIN release_track t ON t.id=i.track_id JOIN disc d ON d.id=t.disc_id
- WHERE i.namespace='musicbrainz' AND i.object_type='track' AND i.operation='import' AND i.ended_at IS NULL
- AND c.namespace='musicbrainz' AND c.operation='import' AND c.release_id=? AND c.external_release_id=? AND d.release_id=c.release_id
- ORDER BY d.id,t.id LIMIT 501`, releaseID, source.ID)
+ WHERE i.namespace='musicbrainz' AND i.object_type='track' AND i.ended_at IS NULL
+ AND c.namespace='musicbrainz' AND c.release_id=? AND c.external_release_id=? AND d.release_id=c.release_id
+ AND ((?=0 AND i.operation='import' AND c.operation='import') OR
+      (?>0 AND i.operation='map' AND c.operation='map' AND c.parent_binding_id=?))
+ ORDER BY d.id,t.id LIMIT 501`, releaseID, source.ID, bindingID, bindingID, bindingID)
 		if err != nil {
 			return MusicBrainzFieldPreview{}, err
 		}
 		type mappedTrack struct {
-			id           int64
-			title        *string
-			disc, number *int64
+			id            int64
+			title         *string
+			disc, number  *int64
+			mappingID     int64
+			positionCount int
 		}
 		mappedTracks := map[string]mappedTrack{}
 		for rows.Next() {
 			var mbid string
 			var t mappedTrack
-			if err = rows.Scan(&mbid, &t.id, &t.title, &t.disc, &t.number); err != nil {
+			if err = rows.Scan(&mbid, &t.id, &t.title, &t.disc, &t.number, &t.mappingID, &t.positionCount); err != nil {
 				rows.Close()
 				return MusicBrainzFieldPreview{}, err
 			}
@@ -163,11 +171,15 @@ func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int6
 					continue
 				}
 				unavailable := ""
+				if local.mappingID != 0 && (source.StructureState() != "returned_positions_complete" || local.positionCount != 1) {
+					unavailable = "position_conflict"
+				}
 				if medium.Position == nil || track.Position == nil || local.disc == nil || local.number == nil || int64(*medium.Position) != *local.disc || int64(*track.Position) != *local.number {
 					unavailable = "position_conflict"
 				}
 				row := musicBrainzDifference("track_title:"+strconv.FormatInt(local.id, 10), local.title, track.Title, unavailable)
 				row.TrackID, row.DiscNumber, row.TrackNumber, row.ExternalTrack = local.id, local.disc, local.number, track.ID
+				row.MappingIdentityID = local.mappingID
 				out.Fields = append(out.Fields, row)
 				if len(track.ArtistCredit) > 0 {
 					credits, err := previewMusicBrainzCredits(ctx, tx, "track", local.id, track.ArtistCredit)
@@ -175,6 +187,7 @@ func readMusicBrainzFieldPreview(ctx context.Context, tx *sql.Tx, releaseID int6
 						return MusicBrainzFieldPreview{}, err
 					}
 					credits.DiscNumber, credits.TrackNumber, credits.ExternalTrack = local.disc, local.number, track.ID
+					credits.MappingIdentityID = local.mappingID
 					if unavailable != "" {
 						credits.State, credits.Selectable = unavailable, false
 					}

@@ -119,15 +119,24 @@ func (s *Store) ConfirmMusicBrainzFields(ctx context.Context, releaseID int64, i
 		}
 	}
 	stamp := associationStamp()
-	// 先写外键目标；事务未提交时占位凭据对外不可见。
-	_, err = insertExternalConfirmation(ctx, tx, "musicbrainz", "adopt", input.RequestKey, hash, input.ReleaseMBID, releaseID, "{}", stamp)
-	if err != nil {
-		return out, err
-	}
+	// 事务内先固定选中字段和对应身份，供来源范围触发器校验。
+	// 占位历史ID随后替换；事务未提交时凭据对外不可见。
 	out = MusicBrainzFieldAdoptionReceipt{
 		ReleaseID: releaseID, RequestKey: input.RequestKey, Namespace: "musicbrainz", License: "CC0-1.0",
 		ConfirmedAt: stamp, Preview: preview, Adopted: make([]MusicBrainzFieldAdopted, 0, len(input.Fields)),
 	}
+	for _, field := range input.Fields {
+		out.Adopted = append(out.Adopted, MusicBrainzFieldAdopted{Field: field})
+	}
+	provisional, err := json.Marshal(out)
+	if err != nil || len(provisional) > maxMusicBrainzImportBytes {
+		return MusicBrainzFieldAdoptionReceipt{}, ErrInvalidReleaseData
+	}
+	_, err = insertExternalConfirmation(ctx, tx, "musicbrainz", "adopt", input.RequestKey, hash, input.ReleaseMBID, releaseID, string(provisional), stamp)
+	if err != nil {
+		return MusicBrainzFieldAdoptionReceipt{}, err
+	}
+	out.Adopted = out.Adopted[:0]
 	for _, field := range input.Fields {
 		row := rows[field]
 		if row.CreditState != nil {
