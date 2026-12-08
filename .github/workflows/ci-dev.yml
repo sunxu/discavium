@@ -1,4 +1,4 @@
-name: L3-Web Linux isolation (not main acceptance)
+name: L3-Web same-title Store isolation (not main acceptance)
 on:
   pull_request:
     branches: ['integration/l3-web-linux-isolation']
@@ -26,7 +26,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD^1)" = "$PR_BASE"
           test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
-          test "$(git diff --no-renames --name-only "$PR_BASE" HEAD | sort)" = "$(printf '%s\n' .github/workflows/ci-dev.yml scripts/l3-web-linux-probe.py)"
+          test "$(git diff --no-renames --name-only "$PR_BASE" HEAD | sort)" = "$(printf '%s\n' .github/workflows/ci-dev.yml cmd/discavium/musicbrainz_browser_test.go scripts/l3-web-linux-probe.py web/tests/musicbrainz-import.cjs)"
           tree="$(git rev-parse HEAD^{tree})"
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
           echo "WCI_ISOLATION_TREE base=$PR_BASE head=$PR_HEAD checkout=$GITHUB_SHA tree=$tree trust=NOT_PROVEN"
