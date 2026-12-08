@@ -221,7 +221,7 @@ func registeredValidLinks() string {
  AND NOT ` + versionConflicted("v.id")
 }
 
-const collectionCoveredLinks = `SELECT l.track_id,l.archive_release_link_id FROM valid_links l
+const collectionCoveredLinks = `SELECT l.id,l.track_id,l.archive_release_link_id FROM valid_links l
  WHERE NOT EXISTS (
  SELECT 1 FROM cue_confirmation_track anchor
  JOIN cue_confirmation_track part ON part.confirmation_id=anchor.confirmation_id

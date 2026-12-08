@@ -800,6 +800,13 @@ async function run() {
   assert.equal(evidenceRows.length,1);
   assert.equal(evidenceRows[0].id,track.id);
   assert.equal(evidenceRows[0].source_state,"registered_covered");
+  assert.equal(evidenceRows[0].duration_state,"fixed");
+  assert.equal(evidenceRows[0].rate,44100);
+  assert.ok(evidenceRows[0].samples>0);
+  const durationMS=Math.round(evidenceRows[0].samples*1000/evidenceRows[0].rate);
+  const durationText=Math.floor(durationMS/60000)+":"+String(Math.floor(durationMS/1000)%60).padStart(2,"0")+"."+String(durationMS%1000).padStart(3,"0");
+  await evidenceRow.getByRole("cell",{name:durationText,exact:true}).waitFor();
+  console.log("V050_TRACK_DURATION_BROWSER_PASS fixed_samples=true rounded_display=true");
   assert.deepEqual(evidenceRows[0].credits,await api("/release-tracks/"+track.id+"/credits"));
   console.log("V050_TRACK_EVIDENCE_BROWSER_PASS scoped=true registered_source=true credits=true paged=true");
   const trackCoverPath = "/release-tracks/" + track.id + "/cover";
