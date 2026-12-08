@@ -129,11 +129,7 @@ func (s *Store) CreditHistory(ctx context.Context, kind string, id, after int64,
 }
 
 func queryCreditHistory(ctx context.Context, db metadataQuerier, table, key, suffix string, args ...any) ([]CreditHistory, error) {
-	externalColumn := "NULL"
-	if table == "release_artist_credit" {
-		externalColumn = "external_request_key"
-	}
-	rows, err := db.QueryContext(ctx, "SELECT id,position,artist_id,credited_name,role,join_phrase,confirmed_at,ended_at,source_track_id,source_member_id,source_version_id,source_selections_json,restored_from_id,cue_request_key,cue_source_json,"+externalColumn+" FROM "+table+" WHERE "+key+"=?"+suffix, args...)
+	rows, err := db.QueryContext(ctx, "SELECT id,position,artist_id,credited_name,role,join_phrase,confirmed_at,ended_at,source_track_id,source_member_id,source_version_id,source_selections_json,restored_from_id,cue_request_key,cue_source_json,external_request_key FROM "+table+" WHERE "+key+"=?"+suffix, args...)
 	if err != nil {
 		return nil, err
 	}
