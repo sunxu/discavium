@@ -49,6 +49,11 @@ function CandidateConfirmation({ candidate, disabled, submit }: { candidate: Can
   return <div className="mt-3 space-y-2 border-t border-border pt-3">
     <p className="text-sm text-muted-foreground">归属声明和每条固定音频关系均需明确选择。默认不选任何曲目；候选位置/标题相同不证明音频相同。已有关联冲突会拒绝，不会自动切换。未知或冲突可不关联。</p>
     {!candidate.evidence_key || !current ? <p>证据超限、来源非当前或存在冲突；请重新审核，不能在此确认。</p> : <>
+      <div className="rounded-md border border-border p-2 text-sm" aria-label="普通分轨归属范围依据">
+        <p>本次已选来源 {mapped.length + adding.length} / {candidate.tracks.length} 首（已审核来源范围）；已登记目标 {candidate.known_tracks} 首，其中本次明确选择 {new Set(mapped.map(v => selected[v.source.archive_member_id])).size} 首，拟补齐 {adding.length} 首。</p>
+        <p>{mapped.length + adding.length > 0 && (mapped.length + adding.length < candidate.tracks.length || new Set(mapped.map(v => selected[v.source.archive_member_id])).size < candidate.known_tracks) ? "建议核查「部分」：本次选择未覆盖全部已审核来源或已登记目标；不代表其他来源缺失。" : "建议核查「未知」：所选来源与已登记曲目相符也不能证明完整发行。"}</p>
+        <p className="text-muted-foreground">已登记数量不是完整发行参考；「整版」须有独立的人工归属证据，不由匹配、计数或补齐自动推定。</p>
+      </div>
       <Field label="声明归属范围"><select className="rounded-md border border-border p-2" value={coverage} disabled={disabled} onChange={e => setCoverage(e.target.value)}><option value="">请选择</option><option value="unknown">未知</option><option value="partial">部分</option><option value="whole">整版（人工声明）</option></select></Field>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" disabled={disabled || !!mapped.length || !!adding.length || (!uniqueMatches.length && !proposals.length)} onClick={chooseClear}>批量选择明确匹配及缺失曲目</Button>
