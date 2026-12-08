@@ -151,11 +151,13 @@ jobs:
           node --check web/tests/business.cjs
           node --check web/tests/musicbrainz-import.cjs
           node --check scripts/package-candidate.cjs
-  # 公共逻辑和真实浏览器与三个原生 Job 并行，不传输构建产物。
-  common-test:
+  # 固定镜像，独立并行；无跨 Job 项目产物传输。
+  common-core:
     needs: scope
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
     timeout-minutes: 15
     env:
       CGO_ENABLED: '0'
@@ -166,30 +168,40 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: '1.26.11'
-          cache: ${{ github.event_name != 'workflow_dispatch' }}
-          cache-dependency-path: |
-            go.mod
-            go.sum
-      - name: 公共环境及格式检查
+          persist-credentials: false
+      - name: 镜像工具及固定受测树预检
+        id: paths
+        env:
+          CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
+          CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
+        run: |
+          bash scripts/ci-common-image.sh sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+      - name: 日常源码依赖及构建缓存
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ${{ steps.paths.outputs.gomod }}
+            ${{ steps.paths.outputs.gocache }}
+            ${{ steps.paths.outputs.npm }}
+          key: discavium-ci-image-6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum', 'web/package-lock.json') }}
+      - name: 冷 L4 不恢复项目缓存
+        if: github.event_name == 'workflow_dispatch'
         run: |
           set -euxo pipefail
-          git rev-parse HEAD
-          go env GOOS GOARCH CGO_ENABLED
-          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)" = linux/amd64/0/go1.26.11
-          test "$(git rev-parse HEAD)" = "${{ needs.scope.outputs.tested_sha }}"
-          test "$(git rev-parse HEAD^{tree})" = "${{ needs.scope.outputs.tested_tree }}"
-          go mod verify
+          test -z "$(ls -A "$GOMODCACHE")"
+          test -z "$(ls -A "$GOCACHE")"
+          test -z "$(ls -A "$npm_config_cache")"
+          echo 'CI_IMAGE_COLD_PROJECT_CACHE_PASS'
+      - name: 核对 Go 模块
+        run: go mod verify
+      - name: Go 格式检查及浏览器校验器正反例
+        run: |
+          set -euxo pipefail
           unformatted="$(gofmt -l cmd internal)"
           if [ -n "$unformatted" ]; then printf '%s\n' "$unformatted"; exit 1; fi
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: '22'
-          package-manager-cache: false
-          cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
-          cache-dependency-path: web/package-lock.json
+          python3 scripts/ci-web-test.py browser-selftest
       - name: Common 无前端产物的源码构建回归
         if: needs.scope.outputs.full_native == 'false' && github.event_name != 'workflow_dispatch'
         env:
@@ -236,12 +248,12 @@ jobs:
         run: echo "CI_COMMON_LOGIC mode=full-native-delegated"
       - name: Linux 工具安装回退契约
         run: bash scripts/test-ci-linux-tools.sh
-      - name: Common 独立 FLAC 工具
+      - name: Common 独立 FLAC 预装工具确认
         run: |
           set -euxo pipefail
-          start=$SECONDS
-          bash scripts/ci-linux-tools.sh flac
-          echo "CI_PHASE phase=common_flac elapsed_seconds=$((SECONDS-start)) exit=0"
+          command -v flac
+          flac --version
+          echo 'CI_LINUX_TOOL_PASS package=flac mode=preinstalled'
       - name: Web 固定 HTTP 契约及内嵌资源测试
         if: needs.scope.outputs.full_native == 'false'
         env:
@@ -251,6 +263,62 @@ jobs:
           go test -mod=readonly -count=1 -json ./cmd/discavium -run "$(python3 scripts/ci-web-test.py regex)" | tee "$RUNNER_TEMP/wci-http.json"
           python3 scripts/ci-web-test.py http "$RUNNER_TEMP/wci-http.json"
           go vet -mod=readonly ./cmd/discavium
+      - name: Common Core 完成
+        run: echo "CI_COMMON_CORE_PASS checkout=$GITHUB_SHA"
+  common-business:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_WEB: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: 镜像工具及固定受测树预检
+        id: paths
+        env:
+          CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
+          CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
+        run: |
+          bash scripts/ci-common-image.sh sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+      - name: 日常源码依赖及构建缓存
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ${{ steps.paths.outputs.gomod }}
+            ${{ steps.paths.outputs.gocache }}
+            ${{ steps.paths.outputs.npm }}
+          key: discavium-ci-image-6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum', 'web/package-lock.json') }}
+      - name: 冷 L4 不恢复项目缓存
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euxo pipefail
+          test -z "$(ls -A "$GOMODCACHE")"
+          test -z "$(ls -A "$GOCACHE")"
+          test -z "$(ls -A "$npm_config_cache")"
+          echo 'CI_IMAGE_COLD_PROJECT_CACHE_PASS'
+      - name: 核对 Go 模块
+        run: go mod verify
+      - name: 公共前端锁定依赖与构建
+        working-directory: web
+        run: |
+          set -euxo pipefail
+          start=$SECONDS
+          npm ci
+          git diff --exit-code -- package-lock.json
+          npm run build
+          test -f ../cmd/discavium/web/dist/index.html
+          echo "CI_PHASE phase=common_web elapsed_seconds=$((SECONDS-start)) exit=0"
       - name: Common 原生测试程序
         run: |
           set -euxo pipefail
@@ -261,40 +329,88 @@ jobs:
           go version -m discavium.exe | grep -F "vcs.revision=$GITHUB_SHA"
           go version -m discavium.exe | grep -F "vcs.modified=false"
           echo "CI_PHASE phase=common_build elapsed_seconds=$((SECONDS-start)) exit=0"
-      - name: Common 固定 Chromium 准备
+      - name: 冷 L4 实际完整 Chromium 和独立 FLAC 启动
+        if: github.event_name == 'workflow_dispatch'
+        run: discavium-ci-smoke
+      - name: 独立 Business Chromium 验收
         run: |
           set -euxo pipefail
           start=$SECONDS
-          npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install --with-deps chromium
-            echo "CI_CHROMIUM_INSTALL mode=full cold_candidate=true"
-          else
-            node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install --with-deps chromium --only-shell
-            echo "CI_CHROMIUM_INSTALL mode=only-shell cold_candidate=false"
-          fi
-          echo "CI_PHASE phase=common_chromium elapsed_seconds=$((SECONDS-start)) exit=0"
-      - name: Common 真实浏览器业务及 MusicBrainz 回归
-        run: |
-          set -euxo pipefail
-          start=$SECONDS
-          NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" node web/tests/business.cjs ./discavium.exe | tee "$RUNNER_TEMP/discavium-common-business.log"
+          node web/tests/business.cjs ./discavium.exe | tee "$RUNNER_TEMP/discavium-common-business.log"
           grep -q "^CUE_BROWSER_ACCEPTANCE_PASS " "$RUNNER_TEMP/discavium-common-business.log"
           grep -q "^CUE_MULTI_FILE_BROWSER_PASS " "$RUNNER_TEMP/discavium-common-business.log"
           grep -q "^CUE_SILENCE_BROWSER_PASS " "$RUNNER_TEMP/discavium-common-business.log"
           grep -q "^CUE_HTOA_BROWSER_PASS " "$RUNNER_TEMP/discavium-common-business.log"
-          NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules" DISCAVIUM_TEST_MB_BROWSER=1 go test -mod=readonly -count=1 -v -timeout 3m ./cmd/discavium -run '^TestMusicBrainzPositiveBrowser$' | tee "$RUNNER_TEMP/discavium-common-mb.log"
-          grep -qE '^--- PASS: TestMusicBrainzPositiveBrowser \(' "$RUNNER_TEMP/discavium-common-mb.log"
-          python3 scripts/ci-web-test.py browser "$RUNNER_TEMP/discavium-common-business.log" "$RUNNER_TEMP/discavium-common-mb.log"
-          if [ "${{ needs.scope.outputs.full_native }}" = false ]; then
-            echo "CI_L3_WEB_PASS checkout=$GITHUB_SHA macos_jobs=0 deferred=native,pcm,mount,delivery"
-          fi
-          echo "CI_COMMON_BROWSER_PASS business=true musicbrainz=true cue=true"
-          echo "CI_PHASE phase=common_browser elapsed_seconds=$((SECONDS-start)) exit=0"
+          python3 scripts/ci-web-test.py business "$RUNNER_TEMP/discavium-common-business.log"
+          echo "CI_PHASE phase=common_business elapsed_seconds=$((SECONDS-start)) exit=0"
+  common-musicbrainz:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_WEB: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: 镜像工具及固定受测树预检
+        id: paths
+        env:
+          CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
+          CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
+        run: |
+          bash scripts/ci-common-image.sh sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+      - name: 日常源码依赖及构建缓存
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ${{ steps.paths.outputs.gomod }}
+            ${{ steps.paths.outputs.gocache }}
+            ${{ steps.paths.outputs.npm }}
+          key: discavium-ci-image-6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum', 'web/package-lock.json') }}
+      - name: 冷 L4 不恢复项目缓存
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euxo pipefail
+          test -z "$(ls -A "$GOMODCACHE")"
+          test -z "$(ls -A "$GOCACHE")"
+          test -z "$(ls -A "$npm_config_cache")"
+          echo 'CI_IMAGE_COLD_PROJECT_CACHE_PASS'
+      - name: 核对 Go 模块
+        run: go mod verify
+      - name: 公共前端锁定依赖与构建
+        working-directory: web
+        run: |
+          set -euxo pipefail
+          start=$SECONDS
+          npm ci
+          git diff --exit-code -- package-lock.json
+          npm run build
+          test -f ../cmd/discavium/web/dist/index.html
+          echo "CI_PHASE phase=common_web elapsed_seconds=$((SECONDS-start)) exit=0"
+      - name: 独立 MusicBrainz Chromium 及 Store 验收
+        run: |
+          set -euxo pipefail
+          start=$SECONDS
+          test -z "$(git status --porcelain --untracked-files=all)"
+          DISCAVIUM_TEST_MB_BROWSER=1 go test -mod=readonly -count=1 -v -timeout 3m ./cmd/discavium -run '^TestMusicBrainzPositiveBrowser$' | tee "$RUNNER_TEMP/discavium-common-mb.log"
+          python3 scripts/ci-web-test.py musicbrainz "$RUNNER_TEMP/discavium-common-mb.log"
+          echo "CI_PHASE phase=common_musicbrainz elapsed_seconds=$((SECONDS-start)) exit=0"
   common-pcm:
     needs: scope
     if: needs.scope.outputs.full_native == 'true'
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
     timeout-minutes: 15
     env:
       CGO_ENABLED: '0'
@@ -305,33 +421,33 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: '1.26.11'
-          cache: ${{ github.event_name != 'workflow_dispatch' }}
-          cache-dependency-path: |
-            go.mod
-            go.sum
-      - name: Common PCM 固定受测树
+          persist-credentials: false
+      - name: 镜像工具及固定受测树预检
+        id: paths
         env:
           CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
           CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
         run: |
-          set -euxo pipefail
-          test "$(git rev-parse HEAD)" = "$CI_TESTED_SHA"
-          test "$GITHUB_SHA" = "$CI_TESTED_SHA"
-          test "$(git rev-parse HEAD^{tree})" = "$CI_TESTED_TREE"
-          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)/$(go env GOTOOLCHAIN)" = darwin/arm64/0/go1.26.11/local
-          test -z "$(git status --porcelain --untracked-files=all)"
-          echo "CI_COMMON_PCM_PLAN checkout=$CI_TESTED_SHA tree=$CI_TESTED_TREE run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT"
-      - name: Common 独立 FLAC 工具
+          bash scripts/ci-common-image.sh sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+      - name: 日常源码依赖及构建缓存
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ${{ steps.paths.outputs.gomod }}
+            ${{ steps.paths.outputs.gocache }}
+          key: discavium-ci-image-6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}
+      - name: 冷 L4 不恢复项目缓存
+        if: github.event_name == 'workflow_dispatch'
         run: |
           set -euxo pipefail
-          start=$SECONDS
-          if ! command -v flac; then HOMEBREW_NO_AUTO_UPDATE=1 brew install flac; fi
-          command -v flac
-          flac --version
-          echo "CI_PHASE phase=common_flac elapsed_seconds=$((SECONDS-start)) exit=0"
+          test -z "$(ls -A "$GOMODCACHE")"
+          test -z "$(ls -A "$GOCACHE")"
+          test -z "$(ls -A "$npm_config_cache")"
+          echo 'CI_IMAGE_COLD_PROJECT_CACHE_PASS'
+      - name: 核对 Go 模块
+        run: go mod verify
       - name: Common 声明静音独立 PCM 验收
         env:
           DISCAVIUM_REQUIRE_FLAC: '1'
@@ -340,6 +456,11 @@ jobs:
           go test -mod=readonly -count=1 -v ./internal/archive -run '^(TestCUEDeclaredSilence|TestCUEMultiplePhysicalFiles)$' | tee "$RUNNER_TEMP/discavium-cue-silence.log"
           grep -q 'CUE_DECLARED_SILENCE_PCM_PASS physical_samples=588 silent_samples=588 output_samples=1176 independent_decode=true' "$RUNNER_TEMP/discavium-cue-silence.log"
           grep -q 'CUE_COMPOSITE_SNAPSHOT_PCM_PASS sources=2 samples=2352 independent_decode=true' "$RUNNER_TEMP/discavium-cue-silence.log"
+          for name in TestCUEDeclaredSilence TestCUEMultiplePhysicalFiles; do
+            test "$(grep -cE "^--- PASS: ${name} \\(" "$RUNNER_TEMP/discavium-cue-silence.log")" = 1
+          done
+          if grep -Eq '^[[:space:]]*--- (SKIP|FAIL):' "$RUNNER_TEMP/discavium-cue-silence.log"; then exit 1; fi
+          echo "CI_COMMON_PCM_PASS checkout=$GITHUB_SHA tree=$(git rev-parse HEAD^{tree}) run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT"
   test:
     name: ${{ matrix.role == 'native' && 'windows-native' || matrix.role == 'delivery' && 'windows-delivery' || matrix.role == 'mount' && 'windows-mount' || format('test ({0})', matrix.os) }}
     needs: scope
