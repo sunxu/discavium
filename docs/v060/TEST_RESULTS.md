@@ -74,3 +74,54 @@
 - `preview-frozen-lock.png`：冻结后的只读目标/映射/归属与原请求重试入口。
 
 UI Design Freeze PASS（仅设计与原型门槛）；正式业务测试仍按 FLOW-01 执行。
+
+## S4 生产验收证据索引（2026-12-08，候选冻结前）
+
+以下是已取得的生产代码实测证据，不改写上文 S0 原型的边界。S2 主线 [48110933118](https://github.com/sunxu/discavium/actions/runs/48110933118)、S3 [48111632205](https://github.com/sunxu/discavium/actions/runs/48111632205) 和 main [48112251675 attempt 2](https://github.com/sunxu/discavium/actions/runs/48112251675/attempts/2) 均 11/11；S4 Web [48114442116](https://github.com/sunxu/discavium/actions/runs/48114442116) 实际 checkout `128c70f0bb90d86d4fe6b0c4f9e4cc7b19ab8da6`、tree `68c0f5c069ac43039bda089e2231d293f57a9000`，Scope/Common PASS、83+19 Chromium 标记；L3-Web 范围外原生不计 PASS。下表为冻结前证据定位，不以阶段历史绿标替代最终冷 L4。
+
+| OBS | 证据及剩余核查 |
+| --- | --- |
+| 01 | V040_CUE_FORMAT_BOUNDARY_BROWSER_PASS、V040_CUE_SOURCE_CANDIDATES_PASS、V050_STORAGE_CHECK_BROWSER_PASS；真实 WAV 不支持、WAVE 引用 FLAC、缺失及弱匹配不绑定、错误不推断为丢失。 |
+| 02 | V040_CUE_EVIDENCE_PRESENTATION_BROWSER_PASS、CUE_MULTI_FILE_BROWSER_PASS、V040_CUE_SOURCE_AMBIGUITY_PASS；唯一来源预填、移除与重新选择、歧义待审核。 |
+| 03 | V040_CUE_INSPECT_BROWSER_PASS、V060_NARROW_BROWSER_PASS；无目标独立预览、窄屏确认入口可达。 |
+| 04 | V060_MB_DEFAULT_QUERY_PASS、N03_LOCAL_AUTHORIZATION_PASS、N03_POSITIVE_IMPORT_BROWSER_PASS、N03_FIELD_BROWSER_PASS；默认可用、受控失败/重试、明确采用、离线重放；非公网查询 PASS。 |
+| 05 | BETA2_ARCHIVE_NAV_BROWSER_PASS、V050_REVIEW_RECOVERY_NAV_BROWSER_PASS、BETA2_SOURCE_REVIEW_BROWSER_PASS；普通分轨和 CUE 独立工作区，历史冻结请求恢复。 |
+| 06 | V040_CUE_EVIDENCE_PRESENTATION_BROWSER_PASS、V050_TRACK_EVIDENCE_BROWSER_PASS、V060_VIRTUAL_ISSUE_BROWSER_PASS；中文业务状态及未知分离；技术原值保留，最终浏览器回归仍须执行。 |
+| 07 | V060_CUE_IMPORT_CONTEXT_BROWSER_PASS、N03_POSITIVE_BROWSER_STORE_PASS；受控导入回执预填单碟、相同令牌新代次保护、独立真实 Store 导入与无自动归属。 |
+| 08 | V060_CUE_MATCH_SCOPE_BROWSER_PASS、V040_CUE_REGISTRATION_AMBIGUITY_PASS、CUE_CONFIRM_RANGES_PASS、CUE_BROWSER_ACCEPTANCE_PASS；局部单轨证据、结构门控、目标时长缺失未比对；现有目标 Track 无时长字段，不宣称实际目标时长矛盾比较已运行。 |
+| 09 | V060_CUE_EXPLICIT_COVERAGE_PASS；三值、非法值拒绝、无自动 whole、完整原抓未知、同键重放及源不变。 |
+| 10 | N02_REVIEWED_LOCAL_MATCH_BROWSER_PASS、CUE_BROWSER_ACCEPTANCE_PASS、V050_REVIEW_RECOVERY_NAV_BROWSER_PASS；各自固定请求及独立确认链路。 |
+| 11 | V050_RELEASE_SUMMARY_BROWSER_PASS；business.cjs 发行资料摘要后的显式编辑、409 草稿保留、取消回读断言（同一真实 Chromium 全部通过）。 |
+| 12 | V060_CUE_EXPLICIT_COVERAGE_PASS、V040_CUE_NEW_REGISTRATION_BROWSER_PASS；保留原枚举、人工声明；中文标签在同一业务浏览器内验证。 |
+| 13 | V060_VIRTUAL_ISSUE_DISPLAY_PASS、V060_VIRTUAL_ISSUE_BROWSER_PASS；候选非空问题页、编号和未知、分页、冻结原因及当前登记区分。已发布非空问题页新增 C3 smoke 断言 V060_PUBLISHED_ISSUE_HTTP_PASS，当前 NOT_RUN，必须实测。 |
+| 14 | DEFER：沿用冻结条件决定，无现成本机偏好机制，不新增存储。 |
+| 15 | V050_PENDING_EVIDENCE_BROWSER_PASS、V050_FILE_REVIEW_BROWSER_PASS、V060_PENDING_UNKNOWN_NAV_BROWSER_PASS、V050_PENDING_UNASSOCIATED_TRACK_BROWSER_PASS、V050_PENDING_CONFLICT_BROWSER_PASS、V050_COLLECTION_REFERENCE_PASS、V050_INDIVIDUAL_COLLECTION_PASS；七类实际筛选及返回、收藏参考与覆盖分离、按需历史。 |
+| 16 | DEFER：时间戳契约。 |
+| 17 | DEFER：虚拟路径命名。 |
+| 18 | DEFER：单碟目录布局。 |
+
+### A–E 与版本隔离
+
+A：V08_BROWSER_ROOT_PASS、V08_BROWSER_ARCHIVE_PASS、V060_NARROW_BROWSER_PASS、V050_FRESH_DATABASE_PASS、V060_OLD_GENERATION_REJECT_PASS；B：B04_BROWSER_ACCEPTANCE_PASS、N02_REVIEWED_LOCAL_MATCH_BROWSER_PASS；C：CUE_HTTP_ACCEPTANCE_PASS、CUE_MULTI_FILE_BROWSER_PASS、CUE_SILENCE_BROWSER_PASS、CUE_HTOA_BROWSER_PASS；D：见 OBS-15；E：PROJECTION_HTTP_UNCHANGED_PASS、CUE_REAL_MOUNT_ACCEPTANCE_PASS、CUE_COMPOSITE_REAL_MOUNT_PASS，另见新增非空已发布问题页门槛。上述旧名标记为历史机器契约名称，当前实测均采用 v0.6 实现；不把测试专用外部响应当作公网证据。安装与回退见 INSTALL_UPGRADE.md 的 v0.6 独立空库条款。旧库保持原样，不进行跨代恢复或真实生产切换。
+
+### 容量资产及技术条件
+
+- [48010880453](https://github.com/sunxu/discavium/actions/runs/48010880453) 生成源码 `09d7339a0915adfad436c55f605b0dc4aa139656`；[48013765796](https://github.com/sunxu/discavium/actions/runs/48013765796) 生成源码 `f41f8a2d1b2e6dbb9c32fbf78b4342414a9d7b35`。两者 database_boundary.go 的 currentDatabaseApplicationID 为 0x44535635；当前 v0.6 为 0x44535636。历史原件预检与新库构建日志、普通/混合十万首实际枚举、每种 32 首独立 PCM、暖投影零写入、旧会话及局部刷新实际 PASS；不能直接复用旧管理库。不将生成源码核查冒充附件内部 SQLite Header 读取。
+- 四份保留附件 16146670301、16147101243、16148146176、16149106379 未过期，期限 2027-01-07；附件 API digest 分别为 `be5c4af54be4cb2b168fc7fa8882e5e1acfdc4c09717c2f79b7602a56064bcaa`、`1892650eb672018f3cb446668ecdd9b143b15656dc59501a5bc3850cb6acdebc`、`1b70b1c75fb3307cd70726d6b70a5aa3374ef43125de43d63a3959ac32255051`、`7ed7b3f827963f7c2a893d9df163848f2b70833c26c5dd966e0c274b83f3e789`。内部 manifest/header NOT_RUN；不修改旧标识或重建原件。
+- 当前 32 首小型容量回归实际 PASS；本代十万首端到端容量 NOT_RUN，原因是历史库代际不同；现行输出规则未修改，保留历史证据，不将规模外推为本代 PASS。若后续确定必须获得本代完整规模证据，先评估复用可验证物理夹具、独立新库的最小方案及授权，不重建原件。
+- 当前真实公网 MusicBrainz、实际 macOS FSKit、特定物理介质/故障域及真实播放器技术场景没有本代现场证据；受控外部服务、Linux/Windows 实挂、独立解码及隔离库技术回归为有限证据，最终按适用门槛如实记录。真人使用/效率不是本版验收范围。
+
+### CI24 已完成运行的观测记录
+
+墙钟按 run_started_at 至最后完成 Job，首 Job 排队按同一时间差，Job 秒为已结束非 skipped Job 执行区间总和，非计费分钟。重跑列表时间异常不计算伪排队；不推断反事实节省。
+
+| Run / attempt | 结果 | 墙钟秒 | 首 Job 排队秒 | Job 秒 |
+| --- | --- | ---: | ---: | ---: |
+| 48108820008 / 1 | 11/11 | 548 | 3 | 1442 |
+| 48110933118 / 1 | main 11/11 | 142 | 3 | 919 |
+| 48111632205 / 1 | 11/11 | 148 | 2 | 895 |
+| 48112251675 / 1 | Common 取消、10 PASS | 743 | 3 | 1447 |
+| 48112251675 / 2 | main 11/11 | 114 | 未知（API 时间倒挂） | 831（原始列表求和） |
+| 48114442116 / 1 | Web 2 PASS、5 范围外跳过 | 112 | 2 | 108 |
+
+S3 main 自首次启动至最终通过约 872s；记录实际取消和重跑，不将单 Job 请求视为已证实只使用一个 Runner。#389 已合并 `ab4ec31990d94529d0f00f41ee88c4a6efa5aa2d`；main [48115346476](https://github.com/sunxu/discavium/actions/runs/48115346476) 与最后的实际挂载补充、最终冷 L4、候选 ZIP 校验待完成。未发布、未部署。
