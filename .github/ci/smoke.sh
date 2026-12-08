@@ -4,6 +4,7 @@ test "$(go env GOOS GOARCH CGO_ENABLED GOVERSION GOTOOLCHAIN | paste -sd/ -)" = 
 test "$(node --version)" = v22.23.5
 test "$(flac --version)" = 'flac 1.4.3'
 git --version
+zstd --version
 python3 --version
 test "$(node -p "require('playwright/package.json').version")" = 1.58.2
 node -e 'const b=require("/opt/discavium-browser/node_modules/playwright-core/browsers.json"); for (const name of ["chromium","chromium-headless-shell"]) {if(b.browsers.find(x=>x.name===name)?.revision!=="1208") process.exit(1)}'

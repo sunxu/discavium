@@ -24,6 +24,7 @@ node -e 'const fs=require("node:fs"),b=require("/opt/discavium-browser/node_modu
 test -d "$PLAYWRIGHT_BROWSERS_PATH/ffmpeg-1011"
 [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]]
 git --version
+zstd --version
 python3 --version
 test -w "$GITHUB_WORKSPACE"
 test -w "$RUNNER_TEMP"

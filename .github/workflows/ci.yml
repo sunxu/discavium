@@ -157,7 +157,7 @@ jobs:
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/sunxu/discavium-ci-linux@sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
       options: --user 1001:1001
     timeout-minutes: 15
     env:
@@ -177,16 +177,16 @@ jobs:
           CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
           CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
         run: |
-          bash scripts/ci-common-image.sh sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
-      - name: 日常源码依赖及构建缓存
+          bash scripts/ci-common-image.sh sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
+      - name: 只读恢复公共源码缓存
         if: github.event_name != 'workflow_dispatch'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ${{ steps.paths.outputs.gomod }}
             ${{ steps.paths.outputs.gocache }}
             ${{ steps.paths.outputs.npm }}
-          key: discavium-ci-image-6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum', 'web/package-lock.json') }}
+          key: discavium-ci-image-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-shared-${{ hashFiles('go.mod', 'go.sum', 'web/package-lock.json') }}
       - name: 冷 L4 不恢复项目缓存
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -271,7 +271,7 @@ jobs:
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/sunxu/discavium-ci-linux@sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
       options: --user 1001:1001
     timeout-minutes: 15
     env:
@@ -291,8 +291,8 @@ jobs:
           CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
           CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
         run: |
-          bash scripts/ci-common-image.sh sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
-      - name: 日常源码依赖及构建缓存
+          bash scripts/ci-common-image.sh sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
+      - name: 公共缓存恢复及唯一保存
         if: github.event_name != 'workflow_dispatch'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
@@ -300,7 +300,7 @@ jobs:
             ${{ steps.paths.outputs.gomod }}
             ${{ steps.paths.outputs.gocache }}
             ${{ steps.paths.outputs.npm }}
-          key: discavium-ci-image-6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum', 'web/package-lock.json') }}
+          key: discavium-ci-image-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-shared-${{ hashFiles('go.mod', 'go.sum', 'web/package-lock.json') }}
       - name: 冷 L4 不恢复项目缓存
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -350,7 +350,7 @@ jobs:
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/sunxu/discavium-ci-linux@sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
       options: --user 1001:1001
     timeout-minutes: 15
     env:
@@ -370,16 +370,16 @@ jobs:
           CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
           CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
         run: |
-          bash scripts/ci-common-image.sh sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
-      - name: 日常源码依赖及构建缓存
+          bash scripts/ci-common-image.sh sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
+      - name: 只读恢复公共源码缓存
         if: github.event_name != 'workflow_dispatch'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ${{ steps.paths.outputs.gomod }}
             ${{ steps.paths.outputs.gocache }}
             ${{ steps.paths.outputs.npm }}
-          key: discavium-ci-image-6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum', 'web/package-lock.json') }}
+          key: discavium-ci-image-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-shared-${{ hashFiles('go.mod', 'go.sum', 'web/package-lock.json') }}
       - name: 冷 L4 不恢复项目缓存
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -413,7 +413,7 @@ jobs:
     if: needs.scope.outputs.full_native == 'true'
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/sunxu/discavium-ci-linux@sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
       options: --user 1001:1001
     timeout-minutes: 15
     env:
@@ -433,15 +433,16 @@ jobs:
           CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
           CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
         run: |
-          bash scripts/ci-common-image.sh sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
-      - name: 日常源码依赖及构建缓存
+          bash scripts/ci-common-image.sh sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
+      - name: 只读恢复公共源码缓存
         if: github.event_name != 'workflow_dispatch'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ${{ steps.paths.outputs.gomod }}
             ${{ steps.paths.outputs.gocache }}
-          key: discavium-ci-image-6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}
+            ${{ steps.paths.outputs.npm }}
+          key: discavium-ci-image-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-shared-${{ hashFiles('go.mod', 'go.sum', 'web/package-lock.json') }}
       - name: 冷 L4 不恢复项目缓存
         if: github.event_name == 'workflow_dispatch'
         run: |
