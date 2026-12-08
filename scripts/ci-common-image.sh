@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # 公共镜像预检：实际受测树、版本、可写路径及隔离缓存。
 set -euxo pipefail
+# GitHub-hosted Runner 自动挂载 Docker socket；项目不添加、不使用该挂载。
+# 使用无附加组的 Runner UID，并拒绝 root 或可写 Docker socket。
+id
+test "$(id -u)" = 1001
+test ! -w /var/run/docker.sock
+if test -e /var/run/docker.sock; then stat -c "CI_DOCKER_SOCKET uid=%u gid=%g mode=%a" /var/run/docker.sock; fi
+stat -c "CI_WORKSPACE_OWNER uid=%u gid=%g mode=%a" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$HOME"
 # checkout 在临时 HOME 写入安全目录；后续容器步骤使用实际 HOME。
 workspace="$(realpath "$GITHUB_WORKSPACE")"
 test "$(pwd -P)" = "$workspace"

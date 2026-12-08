@@ -158,6 +158,7 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/sunxu/discavium-ci-linux@sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+      options: --user 1001:1001
     timeout-minutes: 15
     env:
       CGO_ENABLED: '0'
@@ -271,6 +272,7 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/sunxu/discavium-ci-linux@sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+      options: --user 1001:1001
     timeout-minutes: 15
     env:
       CGO_ENABLED: '0'
@@ -349,6 +351,7 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/sunxu/discavium-ci-linux@sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+      options: --user 1001:1001
     timeout-minutes: 15
     env:
       CGO_ENABLED: '0'
@@ -411,6 +414,7 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/sunxu/discavium-ci-linux@sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033
+      options: --user 1001:1001
     timeout-minutes: 15
     env:
       CGO_ENABLED: '0'
