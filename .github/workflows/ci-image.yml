@@ -1,0 +1,59 @@
+name: CI Linux image candidate
+on:
+  push:
+    branches: [experiment/ci-linux-image-v16]
+    paths: ['.github/ci/**', '.github/workflows/ci-image.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'sunxu/discavium' && (github.ref == 'refs/heads/experiment/ci-linux-image-v16' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: 构建固定工具候选
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sha256sum .github/ci/Dockerfile .github/ci/package*.json .github/ci/smoke.sh
+          docker build --pull --platform linux/amd64 -t ghcr.io/sunxu/discavium-ci-linux:candidate-${GITHUB_SHA} .github/ci
+          docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Size}}' ghcr.io/sunxu/discavium-ci-linux:candidate-${GITHUB_SHA}
+          docker run --rm ghcr.io/sunxu/discavium-ci-linux:candidate-${GITHUB_SHA} dpkg-query -W
+      - name: 发布隔离候选镜像
+        id: publish
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image=ghcr.io/sunxu/discavium-ci-linux:candidate-${GITHUB_SHA}
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          docker push "$image" | tee "$RUNNER_TEMP/image-push.log"
+          digest=$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$RUNNER_TEMP/image-push.log" | tail -1)
+          test -n "$digest"
+          echo "image=ghcr.io/sunxu/discavium-ci-linux@$digest" >> "$GITHUB_OUTPUT"
+          echo "CI_IMAGE_PUBLISHED run=$GITHUB_RUN_ID commit=$GITHUB_SHA digest=$digest"
+  clean-pull:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 独立匿名冷拉取及实际工具检查
+        shell: bash
+        env:
+          IMAGE: ${{ needs.build.outputs.image }}
+        run: |
+          set -euxo pipefail
+          test -n "$IMAGE"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          time docker pull --platform linux/amd64 "$IMAGE"
+          docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Size}}' "$IMAGE"
+          docker run --rm --user 1000:1000 -e HOME=/tmp "$IMAGE" discavium-ci-smoke
