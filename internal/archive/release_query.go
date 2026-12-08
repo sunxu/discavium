@@ -34,17 +34,18 @@ func init() {
 
 // ReleaseQuery 是明确的 AND 条件，不改变原有普通搜索与挂载范围契约。
 type ReleaseQuery struct {
-	Text           string `json:"text"`
-	Title          string `json:"title"`
-	Artist         string `json:"artist"`
-	Label          string `json:"label"`
-	CatalogNumber  string `json:"catalog_number"`
-	ID             int64  `json:"id"`
-	ArtistID       int64  `json:"artist_id"`
-	GroupID        int64  `json:"group_id"`
-	Ungrouped      bool   `json:"ungrouped"`
-	Holding        string `json:"holding,omitempty"`
-	SourceConflict bool   `json:"source_conflict,omitempty"`
+	Text              string `json:"text"`
+	Title             string `json:"title"`
+	Artist            string `json:"artist"`
+	Label             string `json:"label"`
+	CatalogNumber     string `json:"catalog_number"`
+	ID                int64  `json:"id"`
+	ArtistID          int64  `json:"artist_id"`
+	GroupID           int64  `json:"group_id"`
+	Ungrouped         bool   `json:"ungrouped"`
+	Holding           string `json:"holding,omitempty"`
+	SourceConflict    bool   `json:"source_conflict,omitempty"`
+	UnassociatedTrack bool   `json:"unassociated_track,omitempty"`
 }
 
 func (s *Store) QueryReleases(ctx context.Context, query ReleaseQuery, after int64, limit int) ([]Release, error) {
@@ -95,6 +96,12 @@ func readQueryReleases(ctx context.Context, db metadataQuerier, q ReleaseQuery, 
  JOIN release_track t ON t.id=l.track_id JOIN disc d ON d.id=t.disc_id AND d.release_id=ar.release_id
  WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND l.ended_at IS NULL AND m.ended_at IS NULL
  AND ` + versionConflicted("v.id") + ")"
+	}
+	// 缺活动音频关联与已登记曲目来源证据的 unassociated 一致，不判断现场缺失或完整性。
+	if q.UnassociatedTrack {
+		query += ` AND EXISTS(SELECT 1 FROM disc d JOIN release_track t ON t.disc_id=d.id
+ WHERE d.release_id=r.id AND NOT EXISTS(SELECT 1 FROM track_asset_link l JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
+ WHERE l.track_id=t.id AND ar.release_id=r.id AND l.ended_at IS NULL AND ar.ended_at IS NULL))`
 	}
 	if q.CatalogNumber != "" {
 		query += " AND r.catalog_number=?"

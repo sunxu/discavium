@@ -485,6 +485,10 @@ async function run() {
     await button(list,"Fixture Reviewed").waitFor();
     await button(page,"概览").click();
     const pending = card(page,"待核查业务证据");
+    await button(pending,"含无活动音频关联曲目的发行版").click();
+    await button(pending,"核查发行版 #"+firstID).waitFor();
+    assert.equal(await pending.locator("tbody tr").count(),1);
+    assert.deepEqual((await api("/releases/query?unassociated_track=true")).map(v=>v.id),[firstID]);
     await button(pending,"无活动档案归属的发行版").click();
     await button(pending,"核查发行版 #"+firstID).waitFor();
     assert.equal(await pending.locator("tbody tr").count(),1);
@@ -794,6 +798,8 @@ async function run() {
     await button(page, "Track One").click();
   }
   await openTrack();
+  assert.deepEqual(await api("/releases/query?id="+firstID+"&unassociated_track=true"),[]);
+  console.log("V050_PENDING_UNASSOCIATED_TRACK_BROWSER_PASS before_link=true complete_link_excluded=true");
   const evidenceRow=card(page,"曲目").getByRole("row").filter({has:button(page,"Track One")});
   await evidenceRow.getByRole("cell",{name:"有完整逻辑来源登记",exact:true}).waitFor();
   const evidenceRows=await api("/discs/"+track.disc_id+"/track-evidence?limit=1");
