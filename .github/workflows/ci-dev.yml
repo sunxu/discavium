@@ -1,119 +1,121 @@
-name: Go Dev CI
+name: L3-Web Linux isolation (not main acceptance)
 on:
-  push:
-    branches: ['dev/**']
   pull_request:
-    branches: ['integration/**']
+    branches: ['integration/l3-web-linux-isolation']
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
 jobs:
-  macos-dev:
-    runs-on: macos-15
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tree: ${{ steps.identity.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 固定隔离基线及受测树
+        id: identity
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euxo pipefail
+          test "$GITHUB_BASE_REF" = integration/l3-web-linux-isolation
+          test "$PR_BASE" = a7dc04fd6a5fd909484d7716150305f63d18b4a4
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$PR_BASE"
+          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+          test "$(git diff --no-renames --name-only "$PR_BASE" HEAD | sort)" = "$(printf '%s\n' .github/workflows/ci-dev.yml scripts/l3-web-linux-probe.py)"
+          tree="$(git rev-parse HEAD^{tree})"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          echo "WCI_ISOLATION_TREE base=$PR_BASE head=$PR_HEAD checkout=$GITHUB_SHA tree=$tree trust=NOT_PROVEN"
+          python3 scripts/ci-dev.py selftest
+          node --check web/tests/business.cjs
+          node --check web/tests/musicbrainz-import.cjs
+  web-linux:
+    needs: scope
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_WEB: '1'
       DISCAVIUM_REQUIRE_FLAC: '1'
+      EXPECTED_TREE: ${{ needs.scope.outputs.tree }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: 固定开发范围及失败关闭
-        id: plan
-        run: |
-          set -euo pipefail
-          python3 scripts/ci-dev.py selftest
-          python3 scripts/ci-dev.py plan
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.11'
           cache-dependency-path: |
             go.mod
             go.sum
-      - name: 实际 Go 漏测与失败反例
-        run: python3 scripts/ci-dev.py fixture
-      - name: 环境及源码检查
-        run: |
-          set -euxo pipefail
-          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)" = darwin/arm64/0
-          test "$(go env GOVERSION)" = go1.26.11
-          test -z "$(gofmt -l cmd internal)"
-          go mod verify
-          go mod tidy
-          git diff --exit-code -- go.mod go.sum
-          if ! command -v flac; then HOMEBREW_NO_AUTO_UPDATE=1 brew install flac; fi
-          flac --version
       - uses: actions/setup-node@v4
-        if: steps.plan.outputs.build_web == 'true'
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: 真实前端产物
-        if: steps.plan.outputs.build_web == 'true'
+      - name: 固定环境及 FLAC
+        run: |
+          set -euxo pipefail
+          start=$SECONDS
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)" = linux/amd64/0
+          test "$(go env GOVERSION)" = go1.26.11
+          test -z "$(gofmt -l cmd internal)"
+          go mod verify
+          if ! command -v flac; then sudo apt-get update && sudo apt-get install -y flac; fi
+          flac --version
+          echo "WCI_PHASE phase=environment seconds=$((SECONDS-start))"
+      - name: 锁定依赖与实际 TypeScript Vite 构建
         working-directory: web
         run: |
           set -euxo pipefail
+          start=$SECONDS
           npm ci
           git diff --exit-code -- package-lock.json
           npm run build
           test -f ../cmd/discavium/web/dist/index.html
-      - name: 相关包完整测试及实际测试事件
-        env:
-          PACKAGES: ${{ steps.plan.outputs.packages }}
-          WEB: ${{ steps.plan.outputs.build_web }}
+          echo "WCI_PHASE phase=web seconds=$((SECONDS-start))"
+      - name: 固定 HTTP 契约及内嵌资源测试
         run: |
           set -euxo pipefail
-          read -r -a packages <<< "$PACKAGES"
-          test "${#packages[@]}" -gt 0
-          if [ "$WEB" = true ]; then
-            export DISCAVIUM_REQUIRE_WEB=1
-            test -f cmd/discavium/web/dist/index.html
-          else
-            export DISCAVIUM_REQUIRE_WEB=0
-            test ! -f cmd/discavium/web/dist/index.html
-          fi
-          go test -mod=readonly -count=1 -json "${packages[@]}" | tee "$RUNNER_TEMP/dev-go.json"
-          python3 scripts/ci-dev.py verify "$RUNNER_TEMP/dev-go.json" "$RUNNER_TEMP/ci-dev-expected.json" "${packages[@]}"
-          go vet -mod=readonly "${packages[@]}"
+          start=$SECONDS
+          go test -mod=readonly -count=1 -json ./cmd/discavium -run "$(python3 scripts/l3-web-linux-probe.py regex)" | tee "$RUNNER_TEMP/wci-http.json"
+          python3 scripts/l3-web-linux-probe.py http "$RUNNER_TEMP/wci-http.json"
+          go vet -mod=readonly ./cmd/discavium
+          echo "WCI_PHASE phase=http_vet seconds=$((SECONDS-start))"
+      - name: 原生内嵌服务构建
+        run: |
+          set -euxo pipefail
+          start=$SECONDS
           test -z "$(git status --porcelain --untracked-files=all)"
-          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium-dev" ./cmd/discavium
-          go version -m "$RUNNER_TEMP/discavium-dev"
-      - name: 固定 Chromium Headless Shell 准备
-        if: steps.plan.outputs.browser == 'FULL'
+          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium-web" ./cmd/discavium
+          go version -m "$RUNNER_TEMP/discavium-web" | tee "$RUNNER_TEMP/wci-build.txt"
+          grep -F "vcs.revision=$GITHUB_SHA" "$RUNNER_TEMP/wci-build.txt"
+          grep -F "vcs.modified=false" "$RUNNER_TEMP/wci-build.txt"
+          echo "WCI_PHASE phase=embedded seconds=$((SECONDS-start))"
+      - name: 固定 Chromium 及 Linux 系统依赖
         run: |
           set -euxo pipefail
           start=$SECONDS
           npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-package-lock --no-save playwright@1.58.2
-          node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install chromium --only-shell
-          echo "CI_CHROMIUM_INSTALL mode=only-shell cold_candidate=false"
-          echo "CI_PHASE phase=dev_chromium elapsed_seconds=$((SECONDS-start)) exit=0"
-      - name: 实际 Chromium 业务及外部资料回归
-        if: steps.plan.outputs.browser == 'FULL'
-        env:
-          DISCAVIUM_REQUIRE_WEB: '1'
+          node "$RUNNER_TEMP/discavium-browser/node_modules/playwright/cli.js" install --with-deps chromium --only-shell
+          echo "WCI_PHASE phase=chromium seconds=$((SECONDS-start))"
+      - name: 完整业务及 MusicBrainz 真实 Chromium
         run: |
           set -euxo pipefail
           export NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules"
-          node web/tests/business.cjs "$RUNNER_TEMP/discavium-dev" | tee "$RUNNER_TEMP/dev-business.log"
-          DISCAVIUM_TEST_MB_BROWSER=1 go test -mod=readonly -count=1 -v -timeout 3m ./cmd/discavium -run '^TestMusicBrainzPositiveBrowser$' | tee "$RUNNER_TEMP/dev-mb.log"
-          python3 scripts/ci-dev.py verify-browser "$RUNNER_TEMP/dev-business.log" "$RUNNER_TEMP/dev-mb.log" "$RUNNER_TEMP/ci-dev-browser.json"
-          echo 'CI_DEV_BROWSER_PASS business=true musicbrainz=true cue=true'
-      - name: 记录有限验收结果
-        env:
-          WEB: ${{ steps.plan.outputs.build_web }}
-          BROWSER: ${{ steps.plan.outputs.browser }}
-        run: |
-          set -euo pipefail
-          case "$WEB:$BROWSER" in
-            false:NONE|true:NONE) echo "CI_DEV_BROWSER_NOT_RUN reason=out-of-scope" ;;
-            true:FULL) test -s "$RUNNER_TEMP/dev-business.log"; test -s "$RUNNER_TEMP/dev-mb.log" ;;
-            *) exit 1 ;;
-          esac
-          echo "CI_DEV_PASS web=$WEB platform=$RUNNER_OS checkout=$GITHUB_SHA not_main_acceptance=true browser=$BROWSER"
+          start=$SECONDS
+          node web/tests/business.cjs "$RUNNER_TEMP/discavium-web" | tee "$RUNNER_TEMP/wci-business.log"
+          echo "WCI_PHASE phase=business seconds=$((SECONDS-start))"
+          start=$SECONDS
+          DISCAVIUM_TEST_MB_BROWSER=1 go test -mod=readonly -count=1 -v -timeout 3m ./cmd/discavium -run '^TestMusicBrainzPositiveBrowser$' | tee "$RUNNER_TEMP/wci-mb.log"
+          echo "WCI_PHASE phase=musicbrainz seconds=$((SECONDS-start))"
+          python3 scripts/l3-web-linux-probe.py browser "$RUNNER_TEMP/wci-business.log" "$RUNNER_TEMP/wci-mb.log"
+          echo "WCI_LINUX_MINIMUM_PASS checkout=$GITHUB_SHA tree=$EXPECTED_TREE macos_jobs=0 formal_acceptance=false routing=HOLD"
