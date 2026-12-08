@@ -60,10 +60,39 @@ func normalizeMusicBrainzTrackMapping(in ReviewedMusicBrainzTrackMapping) (Revie
 
 // 明确确认的有限一对一对应；本切片不修改元数据、录音或音频来源。
 // 只有预览中同一数字碟轨位置的候选可确认；同名或同位置本身从不触发写入。
-func validateMusicBrainzTrackPairs(ctx context.Context, tx *sql.Tx, p MusicBrainzBindingPreview, pairs []MusicBrainzTrackPair) error {
+type MusicBrainzTrackCandidate struct {
+	MusicBrainzTrackPair
+	DiscNumber  int64   `json:"disc_number"`
+	TrackNumber int64   `json:"track_number"`
+	LocalTitle  *string `json:"local_title"`
+	SourceTitle *string `json:"source_title"`
+}
+
+func readMusicBrainzTrackCandidates(ctx context.Context, tx *sql.Tx, p MusicBrainzBindingPreview) ([]MusicBrainzTrackCandidate, error) {
 	type position struct{ disc, track int64 }
-	local := map[int64]position{}
+	remote := map[position]musicbrainz.Track{}
+	for _, d := range p.Source.Media {
+		if d.Position == nil {
+			continue
+		}
+		for _, t := range d.Tracks {
+			if t.Position != nil {
+				remote[position{int64(*d.Position), int64(*t.Position)}] = t
+			}
+		}
+	}
 	positions := map[position]int{}
+	for _, d := range p.Discs {
+		if d.Disc.Number == nil {
+			continue
+		}
+		for _, t := range d.Tracks {
+			if t.Number != nil {
+				positions[position{*d.Disc.Number, *t.Number}]++
+			}
+		}
+	}
+	out := []MusicBrainzTrackCandidate{}
 	for _, d := range p.Discs {
 		if d.Disc.Number == nil {
 			continue
@@ -73,36 +102,63 @@ func validateMusicBrainzTrackPairs(ctx context.Context, tx *sql.Tx, p MusicBrain
 				continue
 			}
 			pos := position{*d.Disc.Number, *t.Number}
-			local[t.ID] = pos
-			positions[pos]++
-		}
-	}
-	remote := map[string]position{}
-	for _, d := range p.Source.Media {
-		if d.Position == nil {
-			continue
-		}
-		for _, t := range d.Tracks {
-			if t.Position != nil {
-				remote[t.ID] = position{int64(*d.Position), int64(*t.Position)}
+			r, ok := remote[pos]
+			if !ok || pos.disc <= 0 || pos.track <= 0 || positions[pos] != 1 || !externalid.ValidMusicBrainzID(r.ID) {
+				continue
+			}
+			var exists bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM external_identity WHERE namespace='musicbrainz' AND object_type='track' AND ended_at IS NULL AND (track_id=? OR external_id=?))", t.ID, r.ID).Scan(&exists); err != nil {
+				return nil, err
+			}
+			if !exists {
+				out = append(out, MusicBrainzTrackCandidate{MusicBrainzTrackPair: MusicBrainzTrackPair{TrackID: t.ID, MBID: r.ID}, DiscNumber: pos.disc, TrackNumber: pos.track, LocalTitle: t.Title, SourceTitle: r.Title})
 			}
 		}
 	}
+	return out, nil
+}
+
+func validateMusicBrainzTrackPairs(p MusicBrainzBindingPreview, pairs []MusicBrainzTrackPair) error {
+	allowed := map[MusicBrainzTrackPair]bool{}
+	for _, candidate := range p.Candidates {
+		allowed[candidate.MusicBrainzTrackPair] = true
+	}
 	for _, pair := range pairs {
-		l, lok := local[pair.TrackID]
-		r, rok := remote[pair.MBID]
-		if !lok || !rok || l.disc <= 0 || l.track <= 0 || l != r || positions[l] != 1 {
-			return ErrReleaseConflict
-		}
-		var exists bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM external_identity WHERE namespace='musicbrainz' AND object_type='track' AND ended_at IS NULL AND (track_id=? OR external_id=?))", pair.TrackID, pair.MBID).Scan(&exists); err != nil {
-			return err
-		}
-		if exists {
+		if !allowed[pair] {
 			return ErrReleaseConflict
 		}
 	}
 	return nil
+}
+
+type MusicBrainzTrackMappingHistoryItem struct {
+	ID          int64   `json:"id"`
+	BindingID   int64   `json:"binding_id"`
+	TrackID     int64   `json:"track_id"`
+	MBID        string  `json:"mbid"`
+	ConfirmedAt string  `json:"confirmed_at"`
+	EndedAt     *string `json:"ended_at"`
+}
+
+// 只读历史，分页返回活动或已结束关系；不展开完整快照。
+func (s *Store) MusicBrainzTrackMappingHistory(ctx context.Context, releaseID, after int64, limit int) ([]MusicBrainzTrackMappingHistoryItem, error) {
+	if releaseID <= 0 || after < 0 || limit <= 0 || limit > 100 {
+		return nil, ErrInvalidReleaseData
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT i.id,c.parent_binding_id,i.track_id,i.external_id,c.confirmed_at,i.ended_at FROM external_identity i JOIN external_confirmation c ON c.request_key=i.request_key WHERE c.namespace='musicbrainz' AND c.operation='map' AND c.release_id=? AND i.id>? ORDER BY i.id LIMIT ?", releaseID, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MusicBrainzTrackMappingHistoryItem{}
+	for rows.Next() {
+		var v MusicBrainzTrackMappingHistoryItem
+		if err = rows.Scan(&v.ID, &v.BindingID, &v.TrackID, &v.MBID, &v.ConfirmedAt, &v.EndedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) ConfirmMusicBrainzTrackMapping(ctx context.Context, releaseID int64, input ReviewedMusicBrainzTrackMapping, source *musicbrainz.SourceResult[musicbrainz.Release]) (MusicBrainzTrackMappingReceipt, error) {
@@ -148,7 +204,7 @@ func (s *Store) ConfirmMusicBrainzTrackMapping(ctx context.Context, releaseID in
 	if p.Token != input.Token {
 		return out, ErrReleaseConflict
 	}
-	if err = validateMusicBrainzTrackPairs(ctx, tx, p, input.Pairs); err != nil {
+	if err = validateMusicBrainzTrackPairs(p, input.Pairs); err != nil {
 		return out, err
 	}
 	out = MusicBrainzTrackMappingReceipt{RequestKey: input.RequestKey, ConfirmedAt: associationStamp(), Preview: p, Pairs: input.Pairs}

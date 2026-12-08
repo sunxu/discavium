@@ -13,13 +13,14 @@ import (
 )
 
 type MusicBrainzBindingPreview struct {
-	Release   Release             `json:"release"`
-	Credits   []ArtistCredit      `json:"credits"`
-	Discs     []localDiscEvidence `json:"discs"`
-	Source    musicbrainz.Release `json:"source"`
-	FetchedAt string              `json:"fetched_at"`
-	Token     string              `json:"token"`
-	BindingID int64               `json:"binding_id,omitempty"`
+	Release    Release                     `json:"release"`
+	Credits    []ArtistCredit              `json:"credits"`
+	Discs      []localDiscEvidence         `json:"discs"`
+	Source     musicbrainz.Release         `json:"source"`
+	FetchedAt  string                      `json:"fetched_at"`
+	Token      string                      `json:"token"`
+	BindingID  int64                       `json:"binding_id,omitempty"`
+	Candidates []MusicBrainzTrackCandidate `json:"candidates,omitempty"`
 }
 
 type ReviewedMusicBrainzBinding struct {
@@ -101,18 +102,34 @@ func readMusicBrainzBindingEvidence(ctx context.Context, tx *sql.Tx, releaseID i
 		out.Discs = append(out.Discs, localDiscEvidence{Disc: disc, Tracks: tracks})
 	}
 	// 绑定令牌同时保护已有关系的解除/重建与人工字段往返修改。
-	var revision, bindingRevision int64
+	if activeID != 0 {
+		out.Candidates, err = readMusicBrainzTrackCandidates(ctx, tx, out)
+		if err != nil {
+			return MusicBrainzBindingPreview{}, err
+		}
+	}
+	var revision, bindingRevision, trackRevision, mappingRevision int64
 	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM metadata_change WHERE release_id=?", releaseID).Scan(&revision); err != nil {
 		return MusicBrainzBindingPreview{}, err
 	}
 	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM external_confirmation WHERE namespace='musicbrainz' AND operation='bind' AND (release_id=? OR external_release_id=?)", releaseID, source.Value.ID).Scan(&bindingRevision); err != nil {
 		return MusicBrainzBindingPreview{}, err
 	}
+	if activeID != 0 {
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(m.id),0) FROM metadata_change m WHERE m.track_id IN (SELECT t.id FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE d.release_id=?) OR m.disc_id IN (SELECT id FROM disc WHERE release_id=?)", releaseID, releaseID).Scan(&trackRevision); err != nil {
+			return MusicBrainzBindingPreview{}, err
+		}
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM external_confirmation WHERE operation='map' AND parent_binding_id=?", activeID).Scan(&mappingRevision); err != nil {
+			return MusicBrainzBindingPreview{}, err
+		}
+	}
 	raw, err := json.Marshal(struct {
 		Preview         MusicBrainzBindingPreview
 		Revision        int64
 		BindingRevision int64
-	}{out, revision, bindingRevision})
+		TrackRevision   int64
+		MappingRevision int64
+	}{out, revision, bindingRevision, trackRevision, mappingRevision})
 	if err != nil || len(raw) > maxMusicBrainzImportBytes {
 		return MusicBrainzBindingPreview{}, ErrInvalidReleaseData
 	}
