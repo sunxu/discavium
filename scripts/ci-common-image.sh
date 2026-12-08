@@ -14,7 +14,9 @@ test -d "$PLAYWRIGHT_BROWSERS_PATH/ffmpeg-1011"
 [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]]
 git --version
 python3 --version
-test -w "$GITHUB_WORKSPACE" && test -w "$RUNNER_TEMP" && test -w "$HOME"
+test -w "$GITHUB_WORKSPACE"
+test -w "$RUNNER_TEMP"
+test -w "$HOME"
 sha256sum go.mod go.sum web/package-lock.json
 echo "CI_COMMON_IMAGE_PLAN job=$GITHUB_JOB checkout=$CI_TESTED_SHA tree=$CI_TESTED_TREE run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT image=$1"
 for dir in go-mod go-build npm-cache; do mkdir -p "$RUNNER_TEMP/discavium-$dir"; done
