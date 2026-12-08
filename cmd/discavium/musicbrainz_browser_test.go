@@ -20,6 +20,7 @@ type browserMusicBrainzSource struct {
 	seen    map[string]bool
 	detail  musicbrainz.SourceResult[musicbrainz.Release]
 	second  musicbrainz.SourceResult[musicbrainz.Release]
+	third   musicbrainz.SourceResult[musicbrainz.Release]
 }
 
 func (s *browserMusicBrainzSource) Status() musicbrainz.ServiceStatus {
@@ -60,6 +61,10 @@ func (s *browserMusicBrainzSource) Search(_ context.Context, q musicbrainz.Searc
 	}
 	count, offset := 1, 0
 	result.Value = musicbrainz.SearchResult{Count: &count, Offset: &offset, Releases: []musicbrainz.SearchRelease{{Release: detail.Value}}}
+	if q.Title == s.detail.Value.Title {
+		count = 2
+		result.Value.Releases = append(result.Value.Releases, musicbrainz.SearchRelease{Release: s.third.Value})
+	}
 	result.FetchedAt = detail.FetchedAt
 	return result, nil
 }
@@ -73,6 +78,8 @@ func (s *browserMusicBrainzSource) Lookup(_ context.Context, id string) (musicbr
 	detail := s.detail
 	if id == s.second.Value.ID {
 		detail = s.second
+	} else if id == s.third.Value.ID {
+		detail = s.third
 	}
 	if id != detail.Value.ID {
 		return musicbrainz.SourceResult[musicbrainz.Release]{}, &musicbrainz.Error{Kind: musicbrainz.Review}
@@ -95,6 +102,9 @@ func (s *browserMusicBrainzSource) WithCachedDetail(_ context.Context, id string
 	}
 	if id == s.second.Value.ID {
 		return use(s.second)
+	}
+	if id == s.third.Value.ID {
+		return use(s.third)
 	}
 	return use(s.detail)
 }
@@ -130,6 +140,14 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	source.second.Value.Media = append([]musicbrainz.Medium(nil), source.detail.Value.Media...)
 	source.second.Value.Media[0].Tracks = append([]musicbrainz.Track(nil), source.detail.Value.Media[0].Tracks...)
 	source.second.Value.Media[0].Tracks[0].ID = "66666666-6666-4666-8666-666666666666"
+	firstDate, firstCountry, thirdDate, thirdCountry := "2020", "JP", "2021", "DE"
+	source.detail.Value.Date, source.detail.Value.Country = &firstDate, &firstCountry
+	source.third = source.detail
+	source.third.Value.ID = "77777777-7777-4777-8777-777777777777"
+	source.third.Value.Date, source.third.Value.Country = &thirdDate, &thirdCountry
+	source.third.Value.Media = append([]musicbrainz.Medium(nil), source.detail.Value.Media...)
+	source.third.Value.Media[0].Tracks = append([]musicbrainz.Track(nil), source.detail.Value.Media[0].Tracks...)
+	source.third.Value.Media[0].Tracks[0].ID = "88888888-8888-4888-8888-888888888888"
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
 	registerReleaseRoutes(mux, s)
@@ -158,6 +176,15 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	if err != nil || len(links) != 0 {
 		t.Fatal(links, err)
 	}
+	if receipt.Preview.Source.ID != source.detail.Value.ID {
+		t.Fatal("同名发行采用错误身份", receipt.Preview.Source.ID)
+	}
+	for _, identity := range receipt.Identities {
+		if identity.ExternalID == source.third.Value.ID || identity.ExternalID == source.third.Value.Media[0].Tracks[0].ID {
+			t.Fatal("取消的同名发行进入确认凭据", identity)
+		}
+	}
+	t.Log("WCI02_SAME_TITLE_IMPORT_STORE_PASS exact_receipt=true cancelled_identity_excluded=true")
 	t.Log("N03_POSITIVE_BROWSER_STORE_PASS one_imported_release=true receipt=true unauthorized_archive_links=0")
 	bindings, err := s.MusicBrainzBindingHistory(ctx, releases[1].ID, 0, 10)
 	if err != nil || len(bindings) != 1 || bindings[0].EndedAt == nil || releases[1].Title != "Existing Edition External" {
