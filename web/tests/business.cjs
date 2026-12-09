@@ -3935,6 +3935,67 @@ async function run() {
     assert.equal(await rp.getByRole("list",{name:"导入步骤"}).locator("[aria-current=step]").innerText(),"4. 查看结果");
     console.log("V070_IMPORT_CONFIRM_RESULT_PASS explicit_two=true cancel_no_write=true lost_response_replay=true unsubmitted_preserved=true real_receipts=true originals_unchanged=true");
 
+    // 普通分轨已有发行：先选择目标与明确对应，最终原子登记、持有、归属及固定音源。
+    const adoptRoot=path.join(tmp,"atomic-local-import-flow");fs.mkdirSync(adoptRoot,{recursive:true});
+    fixture("01",["ALBUM=Alpha","TITLE=Track Alpha","DISCNUMBER=1","TRACKNUMBER=1"],17,undefined,adoptRoot);
+    const adoptBytes=createHash("sha256").update(fs.readFileSync(path.join(adoptRoot,"01.flac"))).digest("hex");
+    const adoptedRelease=productEditions[0];
+    const adoptedDisc=await write("POST","/discs",{release_id:adoptedRelease.id,number:1});
+    const adoptedTrack=await write("POST","/release-tracks",{disc_id:adoptedDisc.id,number:1,title:"Track Alpha"});
+    await button(result,"继续选择并分析目录").click();
+    await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+    await productStorage.getByLabel("授权根绝对路径").fill(adoptRoot);
+    rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+    await productStorage.getByText(/扫描完成：观察 1，未变化 0，新观察 1/).waitFor();
+    const adoptStorage=(await api("/storages?limit=500")).find(v=>v.root_path===adoptRoot).id;
+    const adoptBefore=await api("/archives?limit=500");
+    const linksPath="/releases/"+adoptedRelease.id+"/archive-links";
+    const audioPath="/release-tracks/"+adoptedTrack.id+"/asset-links";
+    await button(rp,"导入音乐").click();
+    await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(adoptStorage));
+    await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
+    await button(workspace,"审核候选 #1").click();
+    await localReview.getByLabel("本地候选搜索").fill("Alpha");
+    await button(localReview,"比较本地发行").click();
+    await localReview.getByRole("checkbox",{name:"比较发行版 #"+adoptedRelease.id}).check();
+    await button(localReview,"使用发行版 #"+adoptedRelease.id).click();
+    const mapping=workspace.getByRole("region",{name:"未登记曲目对应"});
+    assert.equal(await mapping.getByRole("combobox").inputValue(),"");
+    await button(mapping,"批量选择明确对应").click();
+    assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
+    await button(mapping,"确认版本与曲目对应").click();
+    await button(workspace,"将已审核发行加入确认").click();
+    await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
+    await confirmation.getByLabel("发行归属范围",{exact:true}).selectOption("partial");
+    assert.deepEqual(await api("/archives?limit=500"),adoptBefore);
+    assert.deepEqual(await api(linksPath),[]);assert.deepEqual(await api(audioPath),[]);
+    rp.once("dialog",d=>d.dismiss());await button(confirmation,"确认导入 1 项").click();
+    assert.deepEqual(await api("/archives?limit=500"),adoptBefore);
+    let adoptPayload;
+    await rp.route("**/api/archives/ungrouped-confirm",async route=>{
+      adoptPayload=route.request().postDataJSON();
+      const response=await route.fetch();assert.equal(response.status(),200);
+      const receipt=await response.json();assert.equal(receipt.local_match.release_id,adoptedRelease.id);assert.equal(receipt.local_match.mappings.length,1);
+      await route.abort();
+    },{times:1});
+    rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
+    await confirmation.getByRole("cell",{name:"结果未知",exact:true}).waitFor();
+    assert.equal(adoptPayload.holding,"held");assert.equal(adoptPayload.local_match.coverage,"partial");
+    assert.equal((await api("/archives?limit=500")).length,adoptBefore.length+1);
+    assert.equal((await api(linksPath)).length,1);assert.equal((await api(audioPath)).length,1);
+    await rp.reload();await button(rp,"导入音乐").click();
+    const adoptReplay=rp.waitForRequest(req=>req.url().endsWith("/archives/ungrouped-confirm")&&req.method()==="POST");
+    await button(confirmation,"继续同一建档批次").click();
+    assert.deepEqual((await adoptReplay).postDataJSON(),adoptPayload);
+    await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).waitFor();
+    const adoptedArchives=await api("/archives?limit=500");
+    assert.equal(adoptedArchives.length,adoptBefore.length+1);
+    const actualLinks=await api(linksPath);assert.equal(actualLinks.length,1);assert.equal(actualLinks[0].coverage,"partial");
+    assert.equal(adoptedArchives.find(v=>v.id===actualLinks[0].archive_id).collection_state,"held");
+    assert.equal((await api(audioPath)).length,1);
+    assert.equal(createHash("sha256").update(fs.readFileSync(path.join(adoptRoot,"01.flac"))).digest("hex"),adoptBytes);
+    console.log("V070_ATOMIC_LOCAL_IMPORT_BROWSER_PASS pre_registration=true explicit_mapping=true cancel_no_write=true holding=true coverage=true actual_receipt=true lost_response_replay=true originals_unchanged=true");
+
   }
 
 }
