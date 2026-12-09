@@ -3,6 +3,7 @@ package archive
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -139,6 +140,17 @@ func TestReviewedLocalMatchExistingSourceGuard(t *testing.T) {
 	a, first := makeInput(files[0], "active-source-first-0001")
 	receipt, err := s.ConfirmLocalMatch(ctx, a, first)
 	check(t, err)
+	before, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	check(t, err)
+	beforeFiles := before.Files()
+	if len(beforeFiles) != 1 || len(before.Issues()) != 0 {
+		t.Fatal("初始固定输出不可用", beforeFiles, before.Issues())
+	}
+	old, err := before.Open(ctx, beforeFiles[0].Path)
+	check(t, err)
+	defer old.Close()
+	body, err := io.ReadAll(io.NewSectionReader(old, 0, old.Size()))
+	check(t, err)
 	b, second := makeInput(files[1], "active-source-second-0001")
 	epoch := readProjectionTestEpoch(t, s.db, r.ID)
 	if _, err := s.ConfirmLocalMatch(ctx, b, second); !errors.Is(err, ErrReleaseConflict) {
@@ -174,6 +186,22 @@ func TestReviewedLocalMatchExistingSourceGuard(t *testing.T) {
 	if id != receipt.Mappings[0].LinkID {
 		t.Fatal("既有固定来源改变", id)
 	}
+	after, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	check(t, err)
+	afterFiles := after.Files()
+	if len(afterFiles) != 1 || len(after.Issues()) != 0 || afterFiles[0].Path != beforeFiles[0].Path || afterFiles[0].Size != beforeFiles[0].Size || afterFiles[0].Source.LinkID != receipt.Mappings[0].LinkID {
+		t.Fatal("附加档案使重新准备输出退化", afterFiles, after.Issues())
+	}
+	current, err := after.Open(ctx, afterFiles[0].Path)
+	check(t, err)
+	defer current.Close()
+	afterBody, err := io.ReadAll(io.NewSectionReader(current, 0, current.Size()))
+	check(t, err)
+	oldBody, err := io.ReadAll(io.NewSectionReader(old, 0, old.Size()))
+	check(t, err)
+	if !bytes.Equal(body, afterBody) || !bytes.Equal(body, oldBody) {
+		t.Fatal("附加档案改变新旧输出字节")
+	}
 	for name, want := range map[string][]byte{"first.flac": firstRaw, "second.flac": secondRaw} {
 		got, err := os.ReadFile(filepath.Join(root, name))
 		check(t, err)
@@ -181,5 +209,5 @@ func TestReviewedLocalMatchExistingSourceGuard(t *testing.T) {
 			t.Fatal("原件变化", name)
 		}
 	}
-	t.Log("V070_LOCAL_ADDITIONAL_SOURCE_GUARD_PASS independent_archive=true rollback=true attach_only=true replay=true changed_payload_rejected=true active_source_unchanged=true original_unchanged=true")
+	t.Log("V070_LOCAL_ADDITIONAL_SOURCE_GUARD_PASS independent_archive=true rollback=true attach_only=true replay=true changed_payload_rejected=true active_source_unchanged=true reprepare=true path_size_bytes_unchanged=true old_handle=true original_unchanged=true")
 }
