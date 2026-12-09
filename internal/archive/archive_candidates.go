@@ -100,6 +100,22 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 		return ""
 	}
 	positions := make(map[int]map[[2]int64]bool)
+	type pendingTrack struct {
+		key           key
+		entry         Entry
+		position      [2]int64
+		positionKnown bool
+	}
+	type coreKey struct{ directory, album, artist string }
+	type compatibility struct {
+		date, label, catalog string
+		positions            map[[2]int64]bool
+		ambiguous            bool
+		incomplete           bool
+	}
+	core := func(k key) coreKey { return coreKey{k.directory, k.album, k.artist} }
+	compatible := make(map[coreKey]*compatibility)
+	var pending []pendingTrack
 	var attachments []Entry
 	for _, f := range entries {
 		k := key{directory: path.Dir(f.Path), kind: "unresolved"}
@@ -122,25 +138,70 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 				album, artist := single(fields, "ALBUM"), single(fields, "ALBUMARTIST")
 				if album != "" && artist != "" && fields["DATE"].State != "multiple" && fields["LABEL"].State != "multiple" && fields["CATALOGNUMBER"].State != "multiple" {
 					k.album, k.artist, k.date, k.label, k.catalog, k.kind = album, artist, single(fields, "DATE"), single(fields, "LABEL"), single(fields, "CATALOGNUMBER"), "tagged"
-					i := add(k, f, "directory_and_tags")
 					disc, track := suggestTagNumber(fields["DISCNUMBER"]), suggestTagNumber(fields["TRACKNUMBER"])
-					if disc.Number == nil || track.Number == nil {
-						addReason(i, "position_unknown")
-					} else {
-						pos := [2]int64{*disc.Number, *track.Number}
-						if positions[i] == nil {
-							positions[i] = make(map[[2]int64]bool)
+					p := pendingTrack{key: k, entry: f}
+					if disc.Number != nil && track.Number != nil {
+						p.position, p.positionKnown = [2]int64{*disc.Number, *track.Number}, true
+					}
+					pending = append(pending, p)
+					g := compatible[core(k)]
+					if g == nil {
+						g = &compatibility{positions: make(map[[2]int64]bool)}
+						compatible[core(k)] = g
+					}
+					// 缺失字段不是冲突；不同非空值不能通过缺失值间接连接。
+					for _, pair := range []struct {
+						value string
+						known *string
+					}{
+						{k.date, &g.date}, {k.label, &g.label}, {k.catalog, &g.catalog},
+					} {
+						if pair.value == "" {
+							g.incomplete = true
+						} else if *pair.known == "" {
+							*pair.known = pair.value
+						} else if *pair.known != pair.value {
+							g.ambiguous = true
 						}
-						if positions[i][pos] {
-							addReason(i, "duplicate_position")
-						}
-						positions[i][pos] = true
+					}
+					if !p.positionKnown || g.positions[p.position] || identityCount[f.OriginalFileID] > 1 || f.ObservationState != "observed_unverified" {
+						g.ambiguous = true
+					}
+					if p.positionKnown {
+						g.positions[p.position] = true
 					}
 					continue
 				}
 			}
 		}
 		add(k, f, "unresolved_metadata")
+	}
+	// 先观察整个核心标签集合，再决定是否收敛，避免扫描顺序决定归属。
+	// 仅当所有非空可选字段相容、曲位唯一且观察无明显风险时补齐分组键。
+	// 不修改原始标签；有冲突的集合仍按原精确键独立审核。
+	for _, p := range pending {
+		k := p.key
+		g := compatible[core(k)]
+		if !g.ambiguous {
+			k.date, k.label, k.catalog = g.date, g.label, g.catalog
+		}
+		i := add(k, p.entry, "directory_and_tags")
+		if g.ambiguous {
+			addReason(i, "grouping_requires_review")
+		} else if g.incomplete && (g.date != "" || g.label != "" || g.catalog != "") {
+			addReason(i, "optional_tags_require_review")
+		}
+		if !p.positionKnown {
+			addReason(i, "position_unknown")
+		} else {
+			if positions[i] == nil {
+				positions[i] = make(map[[2]int64]bool)
+			}
+			if positions[i][p.position] {
+				addReason(i, "duplicate_position")
+			}
+			positions[i][p.position] = true
+		}
 	}
 	for _, f := range attachments {
 		dir := path.Dir(f.Path)
