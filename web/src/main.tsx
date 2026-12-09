@@ -35,6 +35,23 @@ function Overview({ initialPendingCategory, openArchive, openRelease, openPendin
   const storages = useLoad<{ id: number }[]>("/storages?limit=1");
   return <div className="space-y-4"><Card title="管理服务"><Status error={health.error} loading={!health.data} />{health.data && <p>服务状态：{health.data.status}</p>}<p className="mt-3 text-sm text-muted-foreground">原始档案与发行资料独立管理。关联和标签录入必须由用户确认；登记观察不保证现场可播放。</p></Card>{storages.data?.length === 0 && <Card title="首次建档"><p className="mb-3 text-sm text-muted-foreground">当前尚未登记存储目录。请选择已有音乐目录并主动扫描；不会自动扫描或移动原件。</p><Button onClick={openStorage}>选择目录并主动扫描</Button></Card>}<ReviewRecovery openArchive={openArchive} openRelease={openRelease} openVerification={openVerification} /><PendingEvidence initialCategory={initialPendingCategory} openRelease={openPendingRelease} openUngrouped={openUngrouped} openVerification={openVerification} /><CollectionOverview /></div>;
 }
+function ArchiveReviewWorkspaces({ archiveID, openRelease }: { archiveID: number; openRelease: (id: number) => void }) {
+  const [mode, setMode] = useState<"ordinary" | "cue">(() => readCUEPending(archiveID) ? "cue" : "ordinary");
+  const [visited, setVisited] = useState(() => ({ ordinary: mode === "ordinary", cue: mode === "cue" }));
+  function open(next: "ordinary" | "cue") {
+    setVisited(old => ({ ...old, [next]: true }));
+    setMode(next);
+  }
+  return <section aria-label="档案审核工作区" className="space-y-3">
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant={mode === "ordinary" ? "default" : "outline"} aria-pressed={mode === "ordinary"} onClick={() => open("ordinary")}>普通分轨审核</Button>
+      <Button type="button" variant={mode === "cue" ? "default" : "outline"} aria-pressed={mode === "cue"} onClick={() => open("cue")}>CUE 整轨分轨</Button>
+    </div>
+    <p className="text-sm text-muted-foreground">两条审核流程独立；切换不提交、清除或覆盖已冻结的请求。</p>
+    {visited.ordinary && <div hidden={mode !== "ordinary"}><TagReviewWorkflow archiveID={archiveID} openRelease={openRelease} /></div>}
+    {visited.cue && <div hidden={mode !== "cue"}><CUEReview archiveID={archiveID} openRelease={openRelease} /></div>}
+  </section>;
+}
 function ArchivePage({ openRelease, selected, setSelected, openImport, initialReview }: { openRelease: (id: number) => void; selected: number | null; setSelected: (id: number | null) => void; openImport: () => void; initialReview: FileReviewFilter }) {
   const [revision, setRevision] = useState(0);
   const [name, setName] = useState("");
