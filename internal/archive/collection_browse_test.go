@@ -194,3 +194,49 @@ func TestCollectionArtistSort(t *testing.T) {
 	}
 	t.Log("V070_ARTIST_SORT_PASS name=true count=true pagination=true same_name=true")
 }
+
+func TestCollectionArtistHoldingSummary(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	a, err := s.CreateArtist(ctx, Artist{Name: "Artist"})
+	check(t, err)
+	g, err := s.CreateReleaseGroup(ctx, ReleaseGroup{Title: "Two editions"})
+	check(t, err)
+	first, err := s.CreateRelease(ctx, Release{Title: "CD", GroupID: &g.ID})
+	check(t, err)
+	second, err := s.CreateRelease(ctx, Release{Title: "Digital", GroupID: &g.ID})
+	check(t, err)
+	third, err := s.CreateRelease(ctx, Release{Title: "Standalone"})
+	check(t, err)
+	for _, r := range []Release{first, second, third} {
+		check(t, s.SetReleaseCredits(ctx, r.ID, []ArtistCredit{{ArtistID: a.ID, CreditedName: a.Name}}))
+	}
+	held, err := s.CreateGroup(ctx, "Held archive")
+	check(t, err)
+	zero := int64(0)
+	_, err = s.SetArchiveCollection(ctx, held.ID, CollectionUpdate{SourceKind: "rip", CollectionState: "held", ExpectedRevision: &zero})
+	check(t, err)
+	for _, r := range []Release{first, second} {
+		_, err = s.ConfirmArchiveRelease(ctx, held.ID, r.ID, "partial")
+		check(t, err)
+	}
+	unknown, err := s.CreateGroup(ctx, "Unknown archive")
+	check(t, err)
+	_, err = s.ConfirmArchiveRelease(ctx, unknown.ID, third.ID, "partial")
+	check(t, err)
+	summary, err := s.CollectionArtistSummary(ctx, a.ID)
+	check(t, err)
+	if summary.HeldAlbums != 1 || summary.RegisteredReleases != 3 || summary.RelatedArchives != 2 {
+		t.Fatal("按明确发行组、资源与持有去重错误", summary)
+	}
+	yes, err := s.QueryReleases(ctx, ReleaseQuery{ArtistID: a.ID, Holding: "held"}, 0, 10)
+	check(t, err)
+	no, err := s.QueryReleases(ctx, ReleaseQuery{ArtistID: a.ID, Holding: "not_held"}, 0, 10)
+	check(t, err)
+	if len(yes) != 2 || len(no) != 1 || no[0].ID != third.ID {
+		t.Fatal("持有筛选错误", yes, no)
+	}
+	t.Log("V070_ARTIST_HOLDING_PASS held_album_distinct=true archive_distinct=true unknown_not_held=true")
+}

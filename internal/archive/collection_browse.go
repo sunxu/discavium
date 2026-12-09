@@ -110,6 +110,33 @@ func (s *Store) CollectionArtists(ctx context.Context, query, sort string, after
 	return out, rows.Err()
 }
 
+type CollectionArtistSummary struct {
+	Artist
+	HeldAlbums         int64 `json:"held_albums"`
+	RegisteredReleases int64 `json:"registered_releases"`
+	RelatedArchives    int64 `json:"related_archives"`
+}
+
+// CollectionArtistSummary 只使用当前明确署名、活动归属和人工持有事实。
+func (s *Store) CollectionArtistSummary(ctx context.Context, id int64) (CollectionArtistSummary, error) {
+	var out CollectionArtistSummary
+	if id <= 0 {
+		return out, ErrInvalidReleaseData
+	}
+	err := s.db.QueryRowContext(ctx, `WITH related AS (
+ SELECT DISTINCT r.id,r.group_id FROM release r JOIN release_artist_credit c ON c.release_id=r.id
+ WHERE c.artist_id=? AND c.ended_at IS NULL),
+ held AS (SELECT r.id,r.group_id FROM related r WHERE EXISTS(
+ SELECT 1 FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id
+ WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state='held'))
+ SELECT a.id,a.name,
+ (SELECT count(DISTINCT group_id) FROM held)+(SELECT count(*) FROM held WHERE group_id IS NULL),
+ (SELECT count(*) FROM related),
+ (SELECT count(DISTINCT ar.archive_id) FROM related r JOIN archive_release_link ar ON ar.release_id=r.id AND ar.ended_at IS NULL)
+ FROM artist a WHERE a.id=?`, id, id).Scan(&out.ID, &out.Name, &out.HeldAlbums, &out.RegisteredReleases, &out.RelatedArchives)
+	return out, err
+}
+
 // CollectionTrack 按独立发行轨位浏览，不把同名曲目、录音或音源合并。
 type CollectionTrack struct {
 	ReleaseTrack
