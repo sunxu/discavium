@@ -76,7 +76,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
       setInspection(v);
       const single=(key:string)=>{const values=[...new Set(v.document.fields.filter(f=>f.key===key).map(f=>f.value))];return values.length===1&&values[0].trim()?values[0]:undefined;};
       onInspection?.({source:req.cue,state:v.document.issues.length?"document_requires_review":"parsed",encoding:v.decoded_encoding,title:single("TITLE"),artist:single("PERFORMER"),declared_tracks:v.document.tracks.length||undefined,reference_states:v.files.map(f=>f.state)});
-      setBindings(Object.fromEntries(v.files.flatMap((f,i)=>{const opts=candidates(f);const prior=bindings[i];return prior&&opts.some(c=>String(c.source.location_id)===prior)?[[i,prior]]:f.state==="exact"&&opts.length===1?[[i,String(opts[0].source.location_id)]]:[];})));
+      setBindings(Object.fromEntries(v.files.flatMap((f,i)=>{const opts=candidates(f);const prior=bindings[i];return prior===""?[[i,""]]:prior&&opts.some(c=>String(c.source.location_id)===prior)?[[i,prior]]:f.state==="exact"&&opts.length===1?[[i,String(opts[0].source.location_id)]]:[];})));
       const titles=[...new Set(v.document.fields.filter(f=>f.key==="TITLE").map(f=>f.value))];setQuery(titles.length===1?titles[0]:"");
     }catch(e){setError(String(e));}finally{running.current=false;setBusy(false);}
   }

@@ -82,6 +82,7 @@ type CUEConfirmationReceipt struct {
 	Coverage             string                 `json:"coverage"`
 	ConfirmedAt          string                 `json:"confirmed_at"`
 	Registration         *CUERegistrationResult `json:"registration,omitempty"`
+	ReleaseTrackCount    *int                  `json:"release_track_count,omitempty"`
 }
 
 func readCUEReceipt(ctx context.Context, db metadataReader, key, digest string) (CUEConfirmationReceipt, bool, error) {
@@ -210,7 +211,12 @@ func (s *Store) applyReviewedCUETx(ctx context.Context, tx *sql.Tx, input Review
 	if err != nil {
 		return CUEConfirmationReceipt{}, err
 	}
-	receipt := CUEConfirmationReceipt{RequestKey: input.RequestKey, ArchiveReleaseLinkID: link, Preview: p, Coverage: input.Coverage, ConfirmedAt: associationStamp(), Registration: registration}
+	// 以同一确认事务内的全部登记曲位为分母；目标碟仍由实际目标结构提供。
+	var releaseTrackCount int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE d.release_id=?", work.Target.Release.ID).Scan(&releaseTrackCount); err != nil {
+		return CUEConfirmationReceipt{}, err
+	}
+	receipt := CUEConfirmationReceipt{RequestKey: input.RequestKey, ArchiveReleaseLinkID: link, Preview: p, Coverage: input.Coverage, ConfirmedAt: associationStamp(), Registration: registration, ReleaseTrackCount: &releaseTrackCount}
 	for _, mapping := range mappings {
 		var target *CUETargetTrack
 		for i := range work.Target.Tracks {

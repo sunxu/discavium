@@ -181,8 +181,8 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
         const target=receipt.cue?receiptTarget(receipt.cue):undefined;
         const targetDiscTracks=target?.tracks?.length;
         const targetDiscNumber=target?.disc.number??undefined;
-        // 外部发行回执完整列出各碟；本地 CUE 仅返回目标碟，不能冒充整版。
-        const targetTracks=receipt.cue?(receipt.musicbrainz?.discs.reduce((n,d)=>n+d.tracks.length,0)??(receipt.cue.registration?.created_release?targetDiscTracks:undefined)):typeof count==="number"&&Number.isSafeInteger(count)&&count>=0&&receipt.local_match?.evidence.structure_state!=="over_limit"?count:undefined;
+        // 新回执在确认事务内核验整版总数；旧回执仅在确有完整结构时推导，不以单碟冒充整版。
+        const targetTracks=receipt.cue?(receipt.cue.release_track_count??receipt.musicbrainz?.discs.reduce((n,d)=>n+d.tracks.length,0)??(receipt.cue.registration?.created_release?targetDiscTracks:undefined)):typeof count==="number"&&Number.isSafeInteger(count)&&count>=0&&receipt.local_match?.evidence.structure_state!=="over_limit"?count:undefined;
         update({ ...item, state: "success", archiveID: receipt.archive.id, result:{releaseID:receipt.local_match?.release_id??(receipt.cue?receiptTarget(receipt.cue)?.release.id:undefined),mappedTracks:receipt.local_match?.mappings.length??receipt.cue?.mappings?.length??0,reviewedTracks:receipt.local_match?.evidence.tracks.length??receipt.cue?.preview.tracks.filter(t=>t.number>0).length??0,targetTracks,targetDiscTracks,targetDiscNumber,holding:receipt.archive.collection_state,coverage:receipt.local_match?.coverage??receipt.cue?.coverage,links}, error: undefined });
       }
     } catch (e) { setError(String(e) + "；已保存的请求不得重新生成，请核查后继续同一批次。"); }

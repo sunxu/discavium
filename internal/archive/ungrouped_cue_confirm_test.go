@@ -67,7 +67,7 @@ func TestUngroupedCUEAtomicImport(t *testing.T) {
 	draft.Additions[1] = *p.Tracks[1].Draft
 	receipt, err := s.ConfirmUngroupedArchive(ctx, input)
 	check(t, err)
-	if receipt.CUE == nil || receipt.CUE.Registration == nil || len(receipt.CUE.Mappings) != 2 || receipt.Archive.CollectionState != "held" || receipt.CUE.Coverage != "whole" {
+	if receipt.CUE == nil || receipt.CUE.Registration == nil || len(receipt.CUE.Mappings) != 2 || receipt.Archive.CollectionState != "held" || receipt.CUE.Coverage != "whole" || receipt.CUE.ReleaseTrackCount == nil || *receipt.CUE.ReleaseTrackCount != 2 {
 		t.Fatal(receipt)
 	}
 	actual := receipt.CUE.Preview.Request
@@ -113,6 +113,14 @@ func TestUngroupedCUEAdoptExistingEdition(t *testing.T) {
 	first, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: &one, Title: &firstTitle})
 	check(t, err)
 	second, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: &two, Title: &secondTitle})
+	check(t, err)
+	// 同一目标碟保留一个本地 CUE 未覆盖曲位，另有独立第二碟。
+	three := int64(3)
+	_, err = s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: &three})
+	check(t, err)
+	other, err := s.CreateDisc(ctx, Disc{ReleaseID: release.ID, Number: &two})
+	check(t, err)
+	_, err = s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: other.ID, Number: &one})
 	check(t, err)
 	registered.TargetDiscID = disc.ID
 	p, err := s.PreviewCUE(ctx, registered)
@@ -160,7 +168,7 @@ func TestUngroupedCUEAdoptExistingEdition(t *testing.T) {
 	input.CUE.Mappings = []CUETrackMapping{{Number: 2, TrackID: second.ID}}
 	receipt, err := s.ConfirmUngroupedArchive(ctx, input)
 	check(t, err)
-	if receipt.CUE == nil || len(receipt.CUE.Mappings) != 1 || receipt.CUE.Mappings[0].TrackID != second.ID || receipt.CUE.Preview.Target.Release.ID != release.ID {
+	if receipt.CUE == nil || len(receipt.CUE.Mappings) != 1 || receipt.CUE.Mappings[0].TrackID != second.ID || receipt.CUE.Preview.Target.Release.ID != release.ID || len(receipt.CUE.Preview.Target.Tracks) != 3 || receipt.CUE.ReleaseTrackCount == nil || *receipt.CUE.ReleaseTrackCount != 4 {
 		t.Fatal(receipt)
 	}
 	req = observe()
@@ -187,5 +195,6 @@ func TestUngroupedCUEAdoptExistingEdition(t *testing.T) {
 	if !active {
 		t.Fatal("既有音源被替换")
 	}
+	t.Log("V070_CUE_EXISTING_COVERAGE_PASS mapped=1 target_disc=3 target_release=4")
 	t.Log("V070_ATOMIC_CUE_EXISTING_PASS occupied_rejected=true independent_track=true affiliation_only=true original_relation_preserved=true")
 }
