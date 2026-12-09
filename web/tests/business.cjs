@@ -3415,7 +3415,23 @@ async function run() {
     await button(partialResult,"继续整理剩余候选").waitFor();
     assert.equal((await api("/archives?limit=500")).length,beforeNew.length+2);
     assert.equal((await api("/archives/ungrouped-candidates?storage_id="+storage.id+"&dir=.")).length,98);
-    await finishImportResult(cp,true);
+    await button(partialResult,"继续整理剩余候选").click();
+    await button(candidateList(work),"candidate-000").click();
+    const done=work.getByRole("region",{name:"已登记候选资料"});
+    const readonlyTabs=work.getByRole("group",{name:"候选审核内容"});
+    assert.equal(await readonlyTabs.getByRole("button").count(),4);
+    const afterPartial=await api("/archives?limit=500");
+    for(const tab of ["基本资料","档案成员","发行识别","曲目对应"]){
+      await button(readonlyTabs,tab).click();
+      await done.waitFor();
+      assert.equal(await done.getByRole("textbox").count(),0);
+      assert.equal(await done.getByRole("button").count(),0);
+      assert.equal(await candidateList(work).locator('tr[data-current="true"]').getByRole("checkbox").isDisabled(),true);
+    }
+    assert.deepEqual(await api("/archives?limit=500"),afterPartial);
+    await shot(cp,"import-completed-readonly",true);
+    console.log("V070_COMPLETED_READONLY_TABS_PASS four_tabs=true no_edit=true no_write=true");
+    cp.once("dialog",d=>d.accept());await button(work,"返回选择范围").click();
     const remainingWork=await beginImport(cp,storage.id);
     await candidateList(remainingWork).getByRole("heading",{name:/收藏候选 98\/98 项/}).waitFor();
     cp.once("dialog",d=>d.accept());await button(remainingWork,"返回选择范围").click();
