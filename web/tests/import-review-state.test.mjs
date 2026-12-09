@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable} from "../src/import-review-state.ts";
+import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,reviewStatusText} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -98,4 +98,26 @@ test("member change re-evaluates automatic names but preserves manual names",()=
   assert.equal(acceptEvidence(next,next.revision,[ev]).name,"New album");
   const manual=changeMembers({...r,name:"User name",nameEdited:true},[f]);
   assert.equal(acceptEvidence(manual,manual.revision,[ev]).name,"User name");
+});
+
+test("known title does not require known artist and corrected conflicts disappear",()=>{
+  const a=file(1),b={...file(2),original_file_id:1};
+  const r={...rows()[0],name:"未命名档案",members:[a,b],reasons:["duplicate_identity","duplicate_position","grouping_requires_review"]};
+  const first={...evidence(a),duplicate_position:true};
+  const second={...evidence(b),duplicate_position:true};
+  const blocked=approveChoice({...r,evidence:[first,second]},{local_match:{release_id:1,review_key:"test",coverage:"unknown",mappings:[]}});
+  assert.equal(reviewStatusText(blocked),"需解决成员冲突");
+  assert.equal(confirmable(blocked),false);
+  const corrected=changeMembers(blocked,[a],[b]);
+  const ev={...evidence(a),fields:{ALBUM:{state:"single",values:["Known title"]}}};
+  const next=acceptEvidence(corrected,corrected.revision,[ev]);
+  assert.equal(next.name,"Known title");
+  assert.equal(next.reasons.includes("duplicate_position"),false);
+  assert.equal(next.reasons.includes("duplicate_identity"),false);
+  assert.equal(next.reasons.includes("grouping_requires_review"),false);
+  assert.ok(next.reasons.includes("manual_members"));
+  assert.ok(next.reasons.includes("core_tags_require_review"));
+  const ready=approveChoice(next,{local_match:{release_id:1,review_key:"test",coverage:"unknown",mappings:[]}});
+  assert.equal(confirmable(ready),true);
+  assert.equal(reviewStatusText(ready),"可确认");
 });
