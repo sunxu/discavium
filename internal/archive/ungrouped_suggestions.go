@@ -6,6 +6,9 @@ import (
 	"errors"
 )
 
+// 单档案审核及原子建档共用有界成员预算，不将大档案拆为独立收藏。
+const maxReviewedArchiveMembers = 200
+
 type UngroupedSource struct {
 	LocationID     int64 `json:"location_id"`
 	OriginalFileID int64 `json:"original_file_id"`
@@ -38,7 +41,7 @@ AND NOT EXISTS (SELECT 1 FROM archive_member m WHERE m.original_file_id=b.origin
 // UngroupedSuggestions 仅比较明确选择的登记位置、身份及版本，复用原标签规则。
 // 一致标签、位置编号和目录均不能证明档案身份；不分配成员或发行版。
 func (s *Store) UngroupedSuggestions(ctx context.Context, sources []UngroupedSource) ([]UngroupedEvidence, error) {
-	if len(sources) < 1 || len(sources) > 50 {
+	if len(sources) < 1 || len(sources) > maxReviewedArchiveMembers {
 		return nil, ErrInvalidReleaseData
 	}
 	seen := make(map[int64]bool)

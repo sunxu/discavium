@@ -1487,8 +1487,10 @@ async function run() {
   fs.mkdirSync(path.join(directoryRoot, "album", "disc2"), { recursive: true });
   fs.mkdirSync(path.join(directoryRoot, "album-other"));
   fs.mkdirSync(path.join(directoryRoot, "oversized"));
+  fs.mkdirSync(path.join(directoryRoot, "large"));
+  for (let i = 0; i < 51; i++) fs.writeFileSync(path.join(directoryRoot, "large", i + ".log"), "large-" + i);
   for (const name of ["album/a.log", "album/disc2/b.log", "album-other/c.log"]) fs.writeFileSync(path.join(directoryRoot, name), name);
-  for (let i = 0; i < 51; i++) fs.writeFileSync(path.join(directoryRoot, "oversized", i + ".log"), String(i));
+  for (let i = 0; i < 201; i++) fs.writeFileSync(path.join(directoryRoot, "oversized", i + ".log"), String(i));
   const directorySnapshot = () => {
     const collect = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(v => v.isDirectory() ? collect(path.join(dir, v.name)) : [[path.relative(directoryRoot, path.join(dir, v.name)), createHash("sha256").update(fs.readFileSync(path.join(dir, v.name))).digest("hex")]]);
     return collect(directoryRoot).sort((a, b) => a[0].localeCompare(b[0]));
@@ -1498,7 +1500,7 @@ async function run() {
   await directoryStoragePanel.getByLabel("授权根绝对路径").fill(directoryRoot);
   page.once("dialog", dialog => dialog.accept());
   await button(directoryStoragePanel, "授权登记并扫描").click();
-  await directoryStoragePanel.getByText(/扫描完成：观察 54，未变化 0，新观察 54/).waitFor();
+  await directoryStoragePanel.getByText(/扫描完成：观察 255，未变化 0，新观察 255/).waitFor();
   const directoryStorage = (await api("/storages")).find(v => v.root_path === directoryRoot);
   assert.ok(directoryStorage);
   await button(page, "原始档案").click();
@@ -1508,13 +1510,19 @@ async function run() {
   await directoryPanel.getByLabel("候选相对目录").fill("oversized");
   await button(directoryPanel, "预览未归组文件").click();
   await button(directoryPanel, "选择已预览目录并比较标签").click();
-  await directoryPanel.getByText(/目录超过50个登记位置/).waitFor();
-  await directoryPanel.getByRole("heading", { name: "待审核候选成员（0/50）" }).waitFor();
+  await directoryPanel.getByText(/目录超过200个登记位置/).waitFor();
+  await directoryPanel.getByRole("heading", { name: "待审核候选成员（0/200）" }).waitFor();
+  await directoryPanel.getByLabel("候选相对目录").fill("large");
+  await button(directoryPanel, "预览未归组文件").click();
+  await button(directoryPanel, "选择已预览目录并比较标签").click();
+  await directoryPanel.getByRole("heading", { name: "待审核候选成员（51/200）" }).waitFor();
+  await directoryPanel.getByRole("heading", { name: "候选证据（仅登记版本）" }).waitFor();
+  await button(directoryPanel, "清空候选").click();
   await directoryPanel.getByLabel("候选相对目录").fill("album");
   await button(directoryPanel, "预览未归组文件").click();
   const beforeDirectoryGroups = (await api("/archives")).length;
   await button(directoryPanel, "选择已预览目录并比较标签").click();
-  await directoryPanel.getByRole("heading", { name: "待审核候选成员（2/50）" }).waitFor();
+  await directoryPanel.getByRole("heading", { name: "待审核候选成员（2/200）" }).waitFor();
   await directoryPanel.getByRole("heading", { name: "候选证据（仅登记版本）" }).waitFor();
   assert.equal(await directoryPanel.getByRole("row").filter({ hasText: "album-other/c.log" }).count(), 0);
   assert.equal((await api("/archives")).length, beforeDirectoryGroups);
@@ -1896,7 +1904,7 @@ async function run() {
   await tenArchivePanel.getByLabel("候选存储").selectOption(String(tenStorage.id));
   await button(tenArchivePanel, "预览未归组文件").click();
   await button(tenArchivePanel, "选择已预览目录并比较标签").click();
-  await tenArchivePanel.getByRole("heading", { name: "待审核候选成员（12/50）", exact: true }).waitFor();
+  await tenArchivePanel.getByRole("heading", { name: "待审核候选成员（12/200）", exact: true }).waitFor();
   await tenArchivePanel.getByLabel("审核后档案名称").fill("Beta2 Ten Track Archive");
   cross.once("dialog", dialog => dialog.accept());
   await button(tenArchivePanel, "确认原子建档").click();

@@ -33,7 +33,7 @@ type ArchiveCreationReceipt struct {
 func (s *Store) ConfirmUngroupedArchive(ctx context.Context, input ReviewedArchive) (ArchiveCreationReceipt, error) {
 	var out ArchiveCreationReceipt
 	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey ||
-		strings.TrimSpace(input.Name) == "" || len(strings.TrimSpace(input.Name)) > 4096 || len(input.Sources) < 1 || len(input.Sources) > 50 {
+		strings.TrimSpace(input.Name) == "" || len(strings.TrimSpace(input.Name)) > 4096 || len(input.Sources) < 1 || len(input.Sources) > maxReviewedArchiveMembers {
 		return out, ErrInvalidReleaseData
 	}
 	seen := make(map[int64]bool)
