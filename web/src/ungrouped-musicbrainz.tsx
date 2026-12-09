@@ -2,7 +2,7 @@ import type { ReviewDisplay } from "./import-review-state";
 import { useState } from "react";
 import type { FileEntry, TagField, TagNumber } from "./api";
 import type { ArchiveSource, ReviewedUngroupedMusicBrainz } from "./archive-batch";
-import { MusicBrainzQuery } from "./musicbrainz-query";
+import { MusicBrainzQuery, externalEditionLabel } from "./musicbrainz-query";
 import type { UngroupedMBPreview } from "./musicbrainz-query";
 import { Button } from "./ui";
 import { Table } from "./common";
@@ -28,7 +28,7 @@ export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment
     {section==="tracks"&&<section aria-label="外部发行曲目对应" className="space-y-2">
       <Button variant="outline" disabled={disabled} onClick={onShowEdition}>返回外部版本比较</Button>
       {!preview||preview.existing_release_id?<p>先明确审核外部发行版本。</p>:<>
-      <h3 className="font-medium">{preview.import.source.title} · {preview.import.source.date??"未知日期"} · {preview.import.source.country??"未知地区"}</h3>
+      <h3 className="font-medium">{externalEditionLabel(preview.import.source)}</h3>
       <p className="text-sm text-muted-foreground">仅采用已审核的外部发行资料；以下对应默认不选择。Track MBID 表示发行轨位，不证明相同录音。未选择的音源不会关联。</p>
       <Table headers={["待采用字段","值"]} rows={[["标题",preview.import.release.title],["日期",preview.import.release.release_date??"未知"],["厂牌",preview.import.release.label??"未知"],["目录号",preview.import.release.catalog_number??"未知"]]}/>
       {preview.import.warnings.map((v,i)=><p className="text-sm" key={i}>{v}</p>)}
@@ -36,7 +36,7 @@ export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment
       <Table scrollClassName="max-h-[55vh] overflow-auto" headers={["原始来源","本地碟 / 轨","外部目标轨位"]} rows={preview.sources.map(v=>[<div>{v.title.values.join("；")||"未知"}<div className="text-xs text-muted-foreground">{evidence.find(e=>e.file.location_id===v.source.location_id)?.file.relative_path}</div></div>,(v.disc??"未知")+" / "+(v.track??"未知"),<select aria-label={"外部目标曲目，来源 #"+v.source.location_id} className="max-w-full rounded-md border border-border p-2" disabled={disabled||!current} value={mappings[v.source.location_id]??""} onChange={e=>{setMappings(old=>({...old,[v.source.location_id]:e.target.value}));setApproved(false);onDraft(undefined);}}><option value="">不关联</option>{options.map(({disc,track})=><option key={track.id} value={track.id} disabled={Object.entries(mappings).some(([id,val])=>Number(id)!==v.source.location_id&&val===track.id)}>碟 {disc??"未知"} / 轨 {track.number??track.position??"未知"} · {track.title??"未知"}</option>)}</select>])}/>
       <p role="status">明确选择 {selected.length} / {preview.sources.length} 首来源；外部声明轨数不代表本地持有。</p>
       {!current&&<p role="alert">来源证据不足，暂不能确认。</p>}
-      <Button disabled={disabled||!current||approved} onClick={()=>{onDraft({release_mbid:preview.import.source.id,evidence_key:preview.import.evidence_key,review_key:preview.review_key,coverage:"unknown",mappings:selected},[preview.import.source.title,preview.import.source.date??"未知日期",preview.import.source.country??"未知地区"].join(" · "),{fields:[["发行名称",preview.import.source.title],["日期",preview.import.source.date??"未知"],["地区",preview.import.source.country??"未知"],["厂牌",preview.import.release.label??"未知"],["目录号",preview.import.release.catalog_number??"未知"],["条码",preview.import.source.barcode??"未知"],["介质",preview.import.source.media?.map(m=>m.format??"未知").join("；")||"未知"]],tracks:preview.sources.map(v=>{const opt=options.find(o=>o.track.id===mappings[v.source.location_id]);return {source:evidence.find(e=>e.file.location_id===v.source.location_id)?.file.relative_path??"未知",target:opt?"碟 "+(opt.disc??"未知")+" / 轨 "+(opt.track.number??opt.track.position??"未知")+" · "+(opt.track.title??"未知"):"未选择",selected:!!opt};})});setApproved(true);}}>确认外部发行与曲目对应</Button>
+      <Button disabled={disabled||!current||approved} onClick={()=>{onDraft({release_mbid:preview.import.source.id,evidence_key:preview.import.evidence_key,review_key:preview.review_key,coverage:"unknown",mappings:selected},externalEditionLabel(preview.import.source),{fields:[["发行名称",preview.import.source.title],["日期",preview.import.source.date??"未知"],["地区",preview.import.source.country??"未知"],["厂牌",preview.import.release.label??"未知"],["目录号",preview.import.release.catalog_number??"未知"],["条码",preview.import.source.barcode??"未知"],["介质",preview.import.source.media?.map(m=>m.format??"未知").join("；")||"未知"]],tracks:preview.sources.map(v=>{const opt=options.find(o=>o.track.id===mappings[v.source.location_id]);return {source:evidence.find(e=>e.file.location_id===v.source.location_id)?.file.relative_path??"未知",target:opt?"碟 "+(opt.disc??"未知")+" / 轨 "+(opt.track.number??opt.track.position??"未知")+" · "+(opt.track.title??"未知"):"未选择",selected:!!opt};})});setApproved(true);}}>确认外部发行与曲目对应</Button>
       {approved&&<p role="status">外部资料及所选对应已审核，尚未提交。</p>}
       </>}
     </section>}
