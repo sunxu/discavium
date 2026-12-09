@@ -147,7 +147,31 @@ function TrackComparison({values,localTracks,differences}:{values:SourceResult<R
   </section>;
 }
 
-function VersionComparison({ values, current, local, localArtist, localTracks, disabled, choose, remove, product=false }: { values: SourceResult<Release>[]; current?: string; local?: Partial<LocalRelease>; localArtist?: string; localTracks?: LocalEvidenceTrack[]; disabled: boolean; choose: (v: SourceResult<Release>) => void; remove: (id: string) => void; product?:boolean }) {
+// CUE 全局轨号没有隐含碟号。按用户明确选定的各候选碟内位置并列，不能作为确认映射。
+function CUEVersionTrackComparison({values,localTracks,differences,disabled}:{values:SourceResult<Release>[];localTracks:LocalEvidenceTrack[];differences:boolean;disabled:boolean}){
+  const [chosen,setChosen]=useState<Record<string,number>>({});
+  const media=values.map(v=>(v.value.media??[]).filter(m=>m.position!==null&&Number.isSafeInteger(m.position)&&m.position>0&&(v.value.media??[]).filter(x=>x.position===m.position).length===1));
+  const selected=values.map((v,i)=>media[i].find(m=>m.position===chosen[v.value.id]));
+  const columns=selected.map(m=>m?.tracks??[]);
+  const known=localTracks.filter(t=>knownPosition(t.track));
+  const numbers=[...new Set([...known.map(t=>t.track!),...columns.flatMap(ts=>ts.filter(t=>knownPosition(t.position)).map(t=>t.position!))])].sort((a,b)=>a-b);
+  const title=(text:string|undefined|null)=>text?.trim().normalize("NFC")||"";
+  const rows=numbers.map(n=>{
+    const local=known.filter(t=>t.track===n);
+    const targets=columns.map(ts=>ts.filter(t=>t.position===n));
+    const equal=local.length===1&&!!title(local[0].title)&&targets.every((ts,i)=>!!selected[i]&&ts.length===1&&title(ts[0].title)===title(local[0].title));
+    return {n,local,targets,equal};
+  });
+  return <section aria-label="CUE 多版本曲目对照" className="space-y-2">
+    <div className="product-local-toolbar"><h3>曲序与曲名比较</h3><span>CUE 全局轨号 / 目标碟内轨位</span></div>
+    <p className="product-local-note">明确选择每个版本的目标碟后才比较位置；不推断 CUE 碟号、不确认音频关系。时长及采样对应以随后服务端审核为准。</p>
+    <div className="product-local-scroll product-local-tracks"><table className="product-local-compare"><thead><tr><th scope="col">CUE 轨号</th><th scope="col">原始曲目</th>{values.map((v,i)=><th key={v.value.id} scope="col"><span className="product-local-column-name">{v.value.date??"未知日期"} · {v.value.country??"未知地区"}</span><select aria-label={"比较 CUE 目标碟 "+v.value.id} disabled={disabled} value={selected[i]?.position??""} onChange={e=>setChosen(old=>({...old,[v.value.id]:Number(e.target.value)}))}><option value="">选择目标碟</option>{media[i].map(m=><option key={m.position} value={m.position!}>碟 {m.position} · {m["track-count"]??"未知"} 轨</option>)}</select></th>)}</tr></thead>
+    <tbody>{rows.filter(r=>!differences||!r.equal).map(r=><tr key={r.n}><th scope="row">{r.n}</th><td>{r.local.length===1?r.local[0].title||"未知":r.local.length?"重复轨号":"无此声明轨号"}<span className="product-local-note">{r.local.length===1?r.local[0].duration??"未知时长":""}</span></td>{r.targets.map((ts,i)=><td key={values[i].value.id} className={r.local.length===1&&ts.length===1&&title(r.local[0].title)&&title(ts[0].title)?title(r.local[0].title)===title(ts[0].title)?"text-emerald-700":"text-amber-800":"text-muted-foreground"}>{!selected[i]?"尚未选择目标碟":ts.length===1?ts[0].title||"未知":ts.length?"重复位置":"未返回此轨位"}{ts.length===1&&<span className="product-local-note">{ts[0].length==null?"未知时长":readableComparisonMS(ts[0].length)}</span>}</td>)}</tr>)}
+    {rows.every(r=>differences&&r.equal)&&<tr><td colSpan={2+values.length}>当前已展示轨号未见标题差异；时长仍需独立审核。</td></tr>}</tbody></table></div>
+  </section>;
+}
+
+function VersionComparison({ values, current, local, localArtist, localTracks, disabled, choose, remove, product=false, cueProduct=false }: { values: SourceResult<Release>[]; current?: string; local?: Partial<LocalRelease>; localArtist?: string; localTracks?: LocalEvidenceTrack[]; disabled: boolean; choose: (v: SourceResult<Release>) => void; remove: (id: string) => void; product?:boolean; cueProduct?:boolean }) {
   const [differences, setDifferences] = useState(true);
   const fields: VersionField[] = [
     {label:"标题", read:r=>r.title, local:local?.title},
@@ -184,7 +208,7 @@ function VersionComparison({ values, current, local, localArtist, localTracks, d
         <Button type="button" variant="outline" disabled={disabled} onClick={()=>remove(v.value.id)}>移除此版本 {v.value.date??v.value.id}</Button>
         <TechnicalEvidence>{v.value.id}</TechnicalEvidence>
       </th>)}</tr></thead><tbody>{visible.length?visible.map(r=><tr key={r.row[0]}><th scope="row">{r.row[0]}</th><td>{r.row[1]}</td>{r.row.slice(2,-1).map((v,i)=><td key={values[i].value.id} className={cellState(r.row[1],v,r.row[0])}>{v}{r.row[0]==="日期"&&compatibleDate(r.row[1],v)&&<span className="product-local-note">精度相容</span>}</td>)}</tr>):<tr><td colSpan={2+values.length}>没有已知字段差异，可切换全部字段核查未知值。</td></tr>}</tbody></table></div>
-      <div className="product-external-track-comparison"><TrackComparison values={values} localTracks={localTracks} differences={differences}/></div>
+      <div className="product-external-track-comparison">{cueProduct&&localTracks?<CUEVersionTrackComparison values={values} localTracks={localTracks} differences={differences} disabled={disabled}/>:<TrackComparison values={values} localTracks={localTracks} differences={differences}/>}</div>
     </section>;
   }
   return <Card title="发行版本比较">
@@ -336,7 +360,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       <div className="flex gap-2"><Button type="button" variant="outline" disabled={busy || !lastQuery || lastQuery.offset < 20} onClick={() => lastQuery && find({ ...lastQuery, offset: Math.max(0, lastQuery.offset - 20) })}>外部上一页</Button><Button type="button" variant="outline" disabled={busy || !lastQuery || search.value.releases.length < 20 || search.value.offset + search.value.releases.length >= search.value.count || search.value.offset >= 1000} onClick={() => lastQuery && find({ ...lastQuery, offset: lastQuery.offset + search.value.releases.length })}>外部下一页</Button></div>
     </>}
     {status.data?.enabled && cueContext?.preview && currentRetained.length > 0 && <RetainedCUEComparisons values={currentRetained} remove={key=>setRetained(old=>old.filter(v=>comparisonKey(v.result)!==key))} clear={()=>setRetained([])}/>}
-    {status.data?.enabled && versions.length >= 2 && (selectedReleaseID !== null ? <LocalVersionComparison key={selectedReleaseID} {...comparisonProps} releaseID={selectedReleaseID} /> : <VersionComparison {...comparisonProps} product={!!ungroupedContext} {...(ungroupedContext ? {local:ungroupedContext.local,localArtist:ungroupedContext.localArtist,localTracks:ungroupedContext.localTracks} : tagContext ? tagEvidence(tagContext.preview) : {local:{title:cueContext?.title},localArtist:cueContext?.artist})} />)}
+    {status.data?.enabled && versions.length >= 2 && (selectedReleaseID !== null ? <LocalVersionComparison key={selectedReleaseID} {...comparisonProps} releaseID={selectedReleaseID} /> : <VersionComparison {...comparisonProps} product={!!ungroupedContext} cueProduct={!!ungroupedContext?.cuePlan} {...(ungroupedContext ? {local:ungroupedContext.local,localArtist:ungroupedContext.localArtist,localTracks:ungroupedContext.localTracks} : tagContext ? tagEvidence(tagContext.preview) : {local:{title:cueContext?.title},localArtist:cueContext?.artist})} />)}
     {status.data?.enabled && detail && <div className="mt-4 space-y-2 border-t border-border pt-3">
       <h3 className="font-medium">外部发行详情：{detail.value.title}</h3>
       <Button type="button" variant="outline" disabled={busy || !!pending || !!cueContext?.disabled || versions.some(v=>v.value.id===detail.value.id) || versions.length>=3} onClick={()=>setVersions(old=>old.length<3 && !old.some(v=>v.value.id===detail.value.id) ? [...old,detail] : old)}>加入版本比较（{versions.length}/3）</Button>
