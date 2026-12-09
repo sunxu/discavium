@@ -1,0 +1,53 @@
+/* 集中审核：候选选择与单一当前对象纵向排列，独立滚动，不堆叠业务工具。 */
+.product-review { display:grid; gap:16px; min-width:0; }
+.product-review > .product-import-stats { margin:0; }
+.product-review-picker,.product-review-detail,.product-review-batch {
+  min-width:0; background:var(--color-card); border:1px solid var(--color-border); border-radius:8px;
+}
+.product-review-picker { padding:14px 18px; }
+.product-review-detail { padding:20px; display:grid; gap:12px; }
+.product-review-toolbar { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; }
+.product-review-toolbar h2 { font-size:18px; font-weight:600; }
+.product-review-toolbar h2 span,.product-review-toolbar > span,.product-review-muted { color:var(--color-muted-foreground); font-size:13px; font-weight:400; }
+.product-review-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+.product-review-controls input { flex:1; min-width:120px; width:auto; }
+.product-review-controls select { border:1px solid var(--color-border); border-radius:6px; padding:8px; }
+.product-review-scroll { overflow:auto; max-height:210px; min-width:0; }
+.product-review-scroll table { border-collapse:collapse; width:100%; text-align:left; font-size:13px; table-layout:fixed; }
+.product-review-scroll th,.product-review-scroll td { padding:5px 8px; border-bottom:1px solid var(--color-border); vertical-align:middle; overflow-wrap:anywhere; }
+.product-review-scroll th { position:sticky; top:0; background:#f4f7fa; color:var(--color-muted-foreground); z-index:1; }
+.product-review-scroll th:first-child { width:52px; }
+.product-review-scroll th:nth-child(3) { width:24%; }
+.product-review-scroll th:last-child { width:18%; }
+.product-review-scroll tr[data-current="true"] { background:#eaf1f6; }
+.product-review-scroll td span { display:block; font-size:12px; color:var(--color-muted-foreground); }
+.product-review-link { text-align:left; color:var(--color-primary); font-weight:600; cursor:pointer; overflow-wrap:anywhere; }
+.product-review-link:hover { text-decoration:underline; }
+.product-review-object h2 { font-size:18px; font-weight:600; margin:8px 0 4px; overflow-wrap:anywhere; }
+.product-review-object p { margin-top:4px; overflow-wrap:anywhere; }
+.product-review-path { background:#f3f6f8; border-radius:6px; padding:12px; font-family:monospace; font-size:12px; }
+.product-review-tabs { display:flex; flex-wrap:wrap; gap:8px; border-bottom:1px solid var(--color-border); padding-bottom:10px; }
+.product-review-tabs button { white-space:nowrap; }
+.product-review-basic { display:grid; gap:12px; }
+.product-review-basic dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; font-size:14px; }
+.product-review-basic dt { color:var(--color-muted-foreground); font-size:13px; }
+.product-review-actions,.product-review-object-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.product-review-object-actions { border-top:1px solid var(--color-border); padding-top:12px; }
+.product-review-batch { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding:14px; }
+.product-review-empty { text-align:center; padding:14px; color:var(--color-muted-foreground); }
+.product-review-warning { color:#92400e!important; }
+.product-review-success { color:#15803d!important; }
+.product-review [hidden] { display:none!important; }
+@media(max-width:760px) {
+  .product-review { gap:12px; }
+  .product-review-picker,.product-review-detail { padding:14px; }
+  .product-review-scroll { max-height:170px; }
+  .product-review-scroll th,.product-review-scroll td { padding:5px 4px; }
+  .product-review-scroll th:first-child { width:42px; }
+  .product-review-scroll th:nth-child(3) { width:25%; }
+  .product-review-scroll th:last-child { width:21%; }
+  .product-review-controls input { flex-basis:100%; }
+  .product-review-tabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; }
+  .product-review-tabs button { font-size:12px; padding:8px 2px; min-width:0; }
+  .product-review-basic dl { grid-template-columns:1fr; }
+}
