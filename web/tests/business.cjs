@@ -4139,6 +4139,7 @@ async function run() {
     assert.equal(tabBounds.length,4);assert.equal(new Set(tabBounds.map(n=>n.top)).size,1);assert.equal(new Set(tabBounds.map(n=>n.height)).size,1);assert.ok(tabBounds.every(n=>n.fullyVisible),"窄屏四个审核标签均完整可见");
     await rp.setViewportSize(reviewViewport);
     const localReview=workspace.getByRole("region",{name:"未登记普通分轨发行比较"});
+    await button(workspace,"使用本地资料").click();
     await localReview.getByLabel("本地候选搜索").fill("Alpha");
     await button(localReview,"比较本地发行").click();
     await localReview.getByRole("status").filter({hasText:"找到 2 个明确发行身份"}).waitFor();
@@ -4205,6 +4206,7 @@ async function run() {
     await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
     await focusCandidate(workspace,0);
     await button(workspace,"发行识别").click();
+    await button(workspace,"使用本地资料").click();
     await localReview.getByLabel("本地候选搜索").fill("Alpha");
     await button(localReview,"比较本地发行").click();
     await localReview.getByRole("checkbox",{name:"比较发行版 #"+adoptedRelease.id}).check();
@@ -4264,6 +4266,7 @@ async function run() {
     await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
     await focusCandidate(workspace,0);
     await button(workspace,"发行识别").click();
+    await button(workspace,"使用本地资料").click();
     rp.once("dialog",d=>d.accept());await button(workspace,"审核新发行资料").click();
     const newReview=workspace.getByRole("region",{name:"未登记新发行审核"});
     await newReview.getByLabel("发行版标题",{exact:true}).fill("Reviewed new local album");
