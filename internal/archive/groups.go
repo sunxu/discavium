@@ -108,6 +108,44 @@ func (s *Store) Groups(ctx context.Context, after int64, limit int) ([]Group, er
 	return out, rows.Err()
 }
 
+// PendingGroups 按当前登记事实分页；不扫描、不判断现场可用性，不把未知持有等同于未识别。
+func (s *Store) PendingGroups(ctx context.Context, kind string, after int64, limit int) ([]Group, error) {
+	if after < 0 || limit < 1 || limit > 500 {
+		return nil, errors.New("分页参数无效")
+	}
+	var condition string
+	switch kind {
+	case "unidentified":
+		condition = `NOT EXISTS(SELECT 1 FROM archive_release_link ar WHERE ar.archive_id=a.id AND ar.ended_at IS NULL)`
+	case "additional_source":
+		condition = `EXISTS(SELECT 1 FROM archive_member m JOIN content_version v ON v.original_file_id=m.original_file_id
+			WHERE m.archive_id=a.id AND m.ended_at IS NULL AND v.format='flac')
+		AND EXISTS(SELECT 1 FROM archive_release_link ar WHERE ar.archive_id=a.id AND ar.ended_at IS NULL
+			AND NOT EXISTS(SELECT 1 FROM track_asset_link l JOIN archive_member m ON m.id=l.archive_member_id
+				WHERE l.archive_release_link_id=ar.id AND l.ended_at IS NULL AND m.ended_at IS NULL AND m.archive_id=a.id)
+			AND EXISTS(SELECT 1 FROM archive_release_link other JOIN track_asset_link l ON l.archive_release_link_id=other.id
+				JOIN archive_member m ON m.id=l.archive_member_id AND m.archive_id=other.archive_id
+				WHERE other.release_id=ar.release_id AND other.archive_id<>a.id AND other.ended_at IS NULL
+					AND l.ended_at IS NULL AND m.ended_at IS NULL))`
+	default:
+		return nil, ErrInvalidReleaseData
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT a.id,a.name,a.source_kind,a.collection_state FROM archive a WHERE a.id>? AND "+condition+" ORDER BY a.id LIMIT ?", after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Group, 0)
+	for rows.Next() {
+		var g Group
+		if err = rows.Scan(&g.ID, &g.Name, &g.SourceKind, &g.CollectionState); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) Members(ctx context.Context, groupID, after int64, limit int) ([]Member, error) {
 	if groupID <= 0 || after < 0 || limit < 1 || limit > 500 {
 		return nil, errors.New("参数无效")

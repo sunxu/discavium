@@ -1,7 +1,8 @@
 import { useState } from "react";
-import type { FileEntry, Release } from "./api";
+import type { Archive, FileEntry, Release } from "./api";
 import { Button, Card } from "./ui";
-import { Paged } from "./common";
+import { Paged, Status, useLoad } from "./common";
+import { holdingLabel, sourceLabel } from "./collection";
 import type { FileReviewFilter } from "./verification-panel";
 
 const categories = [
@@ -34,4 +35,23 @@ export function PendingEvidence({ initialCategory, openRelease, openUngrouped, o
       </> : <Paged<Release> key={current.key} path={current.path} id={v => v.id} headers={["发行版", "版本", "日期", "厂牌", "操作"]} cells={v => [v.title, v.edition ?? "未知", v.release_date ?? "未知", v.label ?? "未知", <Button variant="outline" onClick={() => openRelease(v.id, current.key)}>核查发行版 #{v.id}</Button>]} />}
     </div>}
   </Card>;
+}
+
+// 每页五项，保持与原型相同的紧凑任务列表；游标由服务端登记身份决定。
+function ResourceTaskList({kind,title,description,action,openArchive}:{kind:"unidentified"|"additional_source";title:string;description:string;action:string;openArchive:(id:number)=>void}){
+  const [history,setHistory]=useState([0]);
+  const after=history[history.length-1];
+  const page=useLoad<Archive[]>("/archives/pending?kind="+kind+"&after="+after+"&limit=5");
+  return <Card title={title}>
+    <p className="mb-2 text-sm text-muted-foreground">{description}</p>
+    <Status error={page.error} loading={!page.data}/>
+    {page.data&&<><div className="divide-y divide-border">{page.data.map(v=><div key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><div className="min-w-0 flex-1"><p className="font-medium break-words">{v.name}</p><p className="text-xs text-muted-foreground">{sourceLabel(v.source_kind)} · {holdingLabel(v.collection_state)}</p></div><Button variant="outline" onClick={()=>openArchive(v.id)}>{action+" #"+v.id}</Button></div>)}</div>{!page.data.length&&<p className="py-2 text-sm text-muted-foreground">{history.length===1?"暂无此类事项。":"暂无更多事项。"}</p>}
+    {(history.length>1||page.data.length===5)&&<div className="mt-2 flex gap-2"><Button variant="outline" disabled={history.length===1} onClick={()=>setHistory(v=>v.slice(0,-1))}>上一页</Button><Button variant="outline" disabled={page.data.length<5} onClick={()=>{const last=page.data?.at(-1);if(last)setHistory(v=>[...v,last.id]);}}>下一页</Button></div>}</>}
+  </Card>;
+}
+export function PendingResourceTasks({openArchive}:{openArchive:(id:number)=>void}){
+  return <section aria-label="已登记资源整理任务" className="space-y-3">
+    <ResourceTaskList kind="unidentified" title="尚未识别发行的原始资源" description="已登记档案尚无活动发行归属。" action="识别发行资料" openArchive={openArchive}/>
+    <ResourceTaskList kind="additional_source" title="附加音源待确认" description="已归属且有登记 FLAC 成员，本档案对应归属尚无活动固定音源，而同发行另有活动固定关系。仅核查，不自动替换固定来源。" action="查看原始资源" openArchive={openArchive}/>
+  </section>;
 }

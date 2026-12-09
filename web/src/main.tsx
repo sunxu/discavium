@@ -20,20 +20,19 @@ import { NamedPicker } from "./named-picker";
 import { BatchPanel } from "./batch-panel";
 import { ReleaseBatchPanel } from "./release-batch-panel";
 import { VirtualMountPage } from "./virtual-mount";
-import { CollectionOverview, CollectionPanel, ReleaseCollectionPanel, sourceLabel, holdingLabel } from "./collection";
+import { CollectionPanel, ReleaseCollectionPanel, sourceLabel, holdingLabel } from "./collection";
 import { SystemDiagnostics } from "./system-diagnostics";
 import { StoragePage } from "./storage-page";
 import { VerificationPanel } from "./verification-panel";
 import type { FileReviewFilter } from "./verification-panel";
 import { ReviewRecovery } from "./review-recovery";
-import { PendingEvidence } from "./pending-evidence";
+import { PendingEvidence, PendingResourceTasks } from "./pending-evidence";
 import type { PendingCategory, PendingReleaseFilter } from "./pending-evidence";
 import "./index.css";
 
 function Overview({ initialPendingCategory, openArchive, openRelease, openPendingRelease, openUngrouped, openVerification, openStorage, openCandidate }: { openCandidate:(rowID?:string)=>void; initialPendingCategory?: PendingCategory; openPendingRelease: (id: number, filter: PendingReleaseFilter) => void; openStorage: () => void; openArchive: (id: number) => void; openRelease: (id: number) => void; openUngrouped: () => void; openVerification: (filter?: FileReviewFilter) => void }) {
-  const health = useLoad<{ status: string }>("/health");
   const storages = useLoad<{ id: number }[]>("/storages?limit=1");
-  return <div className="space-y-4"><header><h2 className="text-xl font-semibold">待办事项</h2><p className="text-sm text-muted-foreground">继续现有整理任务，不新增任务分级。</p></header><PendingImportTasks openImport={openCandidate}/><ReviewRecovery openArchive={openArchive} openRelease={openRelease} openVerification={openVerification} /><PendingEvidence initialCategory={initialPendingCategory} openRelease={openPendingRelease} openUngrouped={openUngrouped} openVerification={openVerification} /><Card title="管理服务"><Status error={health.error} loading={!health.data} />{health.data && <p>服务状态：{health.data.status}</p>}<p className="mt-3 text-sm text-muted-foreground">原始档案与发行资料独立管理。关联和标签录入必须由用户确认；登记观察不保证现场可播放。</p></Card>{storages.data?.length === 0 && <Card title="首次建档"><p className="mb-3 text-sm text-muted-foreground">当前尚未登记存储目录。请选择已有音乐目录并主动扫描；不会自动扫描或移动原件。</p><Button onClick={openStorage}>选择目录并主动扫描</Button></Card>}<CollectionOverview /></div>;
+  return <div className="space-y-4"><header><h2 className="text-xl font-semibold">待办事项</h2><p className="text-sm text-muted-foreground">继续现有整理任务，不新增任务分级。</p></header><PendingImportTasks openImport={openCandidate}/><PendingResourceTasks openArchive={openArchive}/><ReviewRecovery openArchive={openArchive} openRelease={openRelease} openVerification={openVerification} /><PendingEvidence initialCategory={initialPendingCategory} openRelease={openPendingRelease} openUngrouped={openUngrouped} openVerification={openVerification} />{storages.data?.length === 0 && <Card title="首次建档"><p className="mb-3 text-sm text-muted-foreground">当前尚未登记存储目录。请选择已有音乐目录并主动扫描；不会自动扫描或移动原件。</p><Button onClick={openStorage}>选择目录并主动扫描</Button></Card>}</div>;
 }
 function ArchiveReviewWorkspaces({ archiveID, openRelease }: { archiveID: number; openRelease: (id: number) => void }) {
   const [mode, setMode] = useState<"ordinary" | "cue">(() => readCUEPending(archiveID) ? "cue" : "ordinary");

@@ -2,6 +2,7 @@ package archive
 
 import (
 	"context"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"testing"
@@ -129,5 +130,87 @@ func TestAbandonedScanFence(t *testing.T) {
 	check(t, err)
 	if len(tasks) != 3 || tasks[1].State != "abandoned" || tasks[2].State != "complete" {
 		t.Fatal(tasks)
+	}
+}
+
+func TestPendingGroups(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	var stream [34]byte
+	binary.BigEndian.PutUint64(stream[10:18], uint64(44100)<<44|1<<41|15<<36|44100)
+	original := append([]byte("fLaC"), 0x80, 0, 0, 34)
+	original = append(original, stream[:]...)
+	original = append(original, 0xff, 0xf8, 0)
+	for _, name := range []string{"a.flac", "b.flac", "c.flac"} {
+		check(t, os.WriteFile(filepath.Join(root, name), original, 0600))
+	}
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	_, err = s.Scan(ctx, root, false)
+	check(t, err)
+	files, err := s.List(ctx, 0, 50)
+	check(t, err)
+	if len(files) != 3 {
+		t.Fatal(files)
+	}
+	groups := make([]Group, 0, 3)
+	for i, name := range []string{"active", "additional", "unidentified"} {
+		g, err := s.CreateGroup(ctx, name)
+		check(t, err)
+		check(t, s.AddMember(ctx, g.ID, files[i].OriginalFileID))
+		groups = append(groups, g)
+	}
+	read := func(kind string, after int64, limit int, ids ...int64) {
+		t.Helper()
+		rows, err := s.PendingGroups(ctx, kind, after, limit)
+		check(t, err)
+		if len(rows) != len(ids) {
+			t.Fatalf("%s: %v != %v", kind, rows, ids)
+		}
+		for i, id := range ids {
+			if rows[i].ID != id {
+				t.Fatalf("%s: %v != %v", kind, rows, ids)
+			}
+		}
+	}
+	read("unidentified", 0, 1, groups[0].ID)
+	read("unidentified", groups[0].ID, 50, groups[1].ID, groups[2].ID)
+	read("additional_source", 0, 50)
+	release, err := s.CreateRelease(ctx, Release{Title: "Album"})
+	check(t, err)
+	disc, err := s.CreateDisc(ctx, Disc{ReleaseID: release.ID})
+	check(t, err)
+	track, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID})
+	check(t, err)
+	active, err := s.ConfirmArchiveRelease(ctx, groups[0].ID, release.ID, "partial")
+	check(t, err)
+	additional, err := s.ConfirmArchiveRelease(ctx, groups[1].ID, release.ID, "partial")
+	check(t, err)
+	read("unidentified", 0, 50, groups[2].ID)
+	read("additional_source", 0, 50)
+	members, err := s.Members(ctx, groups[0].ID, 0, 50)
+	check(t, err)
+	link, err := s.ConfirmTrackAsset(ctx, track.ID, active, members[0].ID, files[0].VersionID)
+	check(t, err)
+	read("additional_source", 0, 50, groups[1].ID)
+	read("additional_source", groups[1].ID, 50)
+	check(t, s.EndArchiveRelease(ctx, additional))
+	read("unidentified", 0, 50, groups[1].ID, groups[2].ID)
+	read("additional_source", 0, 50)
+	_, err = s.ConfirmArchiveRelease(ctx, groups[1].ID, release.ID, "partial")
+	check(t, err)
+	read("additional_source", 0, 50, groups[1].ID)
+	check(t, s.EndTrackAsset(ctx, link))
+	read("additional_source", 0, 50)
+	if _, err := s.PendingGroups(ctx, "invalid", 0, 50); err == nil {
+		t.Fatal("接受未知分类")
+	}
+	for _, name := range []string{"a.flac", "b.flac", "c.flac"} {
+		got, err := os.ReadFile(filepath.Join(root, name))
+		check(t, err)
+		if string(got) != string(original) {
+			t.Fatal("原件变化")
+		}
 	}
 }
