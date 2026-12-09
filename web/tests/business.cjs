@@ -226,6 +226,7 @@ async function run() {
   assert.equal(files.length, 2);
   assert.ok(coverFile);
   await button(page, "原始资源").click();
+  await button(page,"文件校验与副本").click();
   const verificationPanel = card(page, "登记文件");
   const availabilityPanel=card(page,"文件现场检查");
   const observedPath="/files/"+coverFile.location_id+"/availability";
@@ -377,6 +378,7 @@ async function run() {
   console.log("N01_CANDIDATE_EVIDENCE_BROWSER_PASS selected_versions=true raw_tags=true unknown=true attachment=true read_only=true");
   await button(page,"原始资源").click();
   const archivePanel = card(page, "原始档案");
+  await button(page,"手动新建独立档案").click();
   await archivePanel.getByLabel("新档案名称").fill("Browser Fixture");
   await button(archivePanel, "创建独立档案").click();
   const group = await eventually(async () => (await api("/archives")).find(v => v.name === "Browser Fixture"), "Web创建档案");
@@ -392,6 +394,8 @@ async function run() {
   const memberPath = "/archives/" + group.id + "/members";
   const firstMembers = await eventually(async () => { const rows = await api(memberPath); return rows.length === 3 && rows; }, "Web批量确认");
   assert.equal((await api("/archives/ungrouped-files")).length, 0);
+  assert.equal(await archivePanel.count(),0);
+  await button(page,"返回档案列表").click();
   await button(page,"整理未归组文件").click();
   const emptyScope=card(page,"选择要整理的音乐目录");
   await emptyScope.getByLabel("音乐目录",{exact:true}).selectOption(String(allFiles[0].storage_id));
@@ -495,8 +499,11 @@ async function run() {
   await card(page, "当前档案 #" + group.id).getByRole("heading", { name: "当前档案 #" + group.id }).waitFor();
   await button(page, "待办事项").click();
   await button(page, "原始资源").click();
+  await card(page,"原始档案").waitFor();
+  assert.equal(await card(page,"当前档案 #" + group.id).count(),0);
+  await button(page,"Browser Fixture").click();
   await card(page, "当前档案 #" + group.id).getByRole("heading", { name: "当前档案 #" + group.id }).waitFor();
-  assert.equal(await button(page, "Browser Fixture").getAttribute("aria-pressed"), "true");
+  assert.equal(await card(page,"原始档案").count(),0);
   const beforeWorkspaceSwitch = await api("/releases");
   await button(page, "CUE 整轨分轨").click();
   await card(page, "CUE 整轨分轨审核").waitFor();
@@ -3238,6 +3245,7 @@ async function run() {
     assert.equal(files.length,2);
     await cp.reload();
     await button(cp, "原始资源").click();
+    await button(cp,"文件校验与副本").click();
     const verify=card(cp,"登记文件");
     const comparisons=card(cp,"副本证据对照");
     const history=card(cp,"文件校验历史");
@@ -3987,9 +3995,21 @@ async function run() {
     console.log("V070_COLLECTION_CONTEXT_BROWSER_PASS detail_separate=true return_query=true default_album=true batch_context=true");
     await button(card(rp,"档案归属（人工确认）"),"打开原始资源 #" + heldResource.id).click();
     await card(rp,"当前档案 #" + heldResource.id).waitFor();
-    await shot(rp,"resources-detail",true);
+    assert.equal(await card(rp,"原始档案").count(),0);
+    await shot(rp,"resources-detail",true);await shot(rp,"resources-detail",true,evidence.narrow);
     await button(rp,"返回所属发行版").click();
     await card(rp,"发行版 #" + editionB.id).waitFor();
+    await button(rp,"原始资源").click();
+    await card(rp,"原始档案").waitFor();
+    assert.equal(await card(rp,"登记文件").count(),0);
+    assert.equal(await card(rp,"当前档案 #"+heldResource.id).count(),0);
+    await button(card(rp,"原始档案"),heldResource.name).waitFor();
+    await shot(rp,"resources",true);await shot(rp,"resources",true,evidence.narrow);
+    await button(rp,"文件校验与副本").click();
+    await card(rp,"登记文件").waitFor();
+    assert.equal(await card(rp,"原始档案").count(),0);
+    await button(rp,"返回档案列表").click();
+    await card(rp,"原始档案").waitFor();
     await button(rp,"系统设置").click();
     await button(rp,"存储管理").click();
     await card(rp,"存储状态").waitFor();

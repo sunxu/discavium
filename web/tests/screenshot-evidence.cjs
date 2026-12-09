@@ -63,7 +63,7 @@ async function prototype(browser) {
     }
     await page.locator('[data-view="albums"]').click();await shot("collection-albums",narrow,true);
     for(const [n,name] of [["待处理","pending"],["原始资源","resources"],["虚拟曲库","virtual"],["设置","settings"]]){
-      await nav(n).click();await shot(name,desktop,true);
+      await nav(n).click();await shot(name,desktop,true);await shot(name,narrow,true);
     }
   } finally {await page.close();}
 }
