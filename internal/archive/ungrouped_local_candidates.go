@@ -107,6 +107,9 @@ func (s *Store) UngroupedLocalCandidates(ctx context.Context, sources []Ungroupe
 	return out, tx.Commit()
 }
 
+// 导入场景支持完整多碟专辑；沿用目标结构上限及现有证据字节预算。
+const maxUngroupedLocalTracks = 100
+
 type ungroupedLocalInput struct {
 	fields    map[string]TagField
 	positions []localPositionSource
@@ -144,7 +147,7 @@ func readUngroupedLocalInput(ctx context.Context, tx *sql.Tx, sources []Ungroupe
 		positions = append(positions, localPositionSource{Disc: row.Disc.Number, Track: row.Track.Number, Duplicate: row.Duplicate, Title: row.Fields["TITLE"], Observation: row.File.ObservationState})
 		compared = append(compared, sources[i])
 	}
-	if len(positions) == 0 || len(positions) > 50 {
+	if len(positions) == 0 || len(positions) > maxUngroupedLocalTracks {
 		return input, ErrInvalidReleaseData
 	}
 	for _, key := range albumTagKeys {
