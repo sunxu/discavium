@@ -4,6 +4,10 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 S2 管理实例恢复域安全基础通过。**
+
+- [#409](https://github.com/sunxu/discavium/pull/409) PR [48270035371](https://github.com/sunxu/discavium/actions/runs/48270035371)、main [48270580859](https://github.com/sunxu/discavium/actions/runs/48270580859) 均 13/13 SUCCESS，main `30c5a8f9bc63c5f720b3011f0474b00b8eb28927`、tree `4352bcc396cc38513d0aeae2c020d520d00b70cc`。管理目录恢复标识、同库重启、独立备份恢复、坏标识拒绝、同端口旧页面读写拒绝、真实 Chromium 丢失确认响应后切库并返回原库重放、不重复建档、原件不变通过；90 项业务 marker。Schema37 不变；跨浏览器进程持久冻结和完整 E02 仍待验收。
+
 **2026-12-09 — v0.7.0 S2 普通分轨活动音源保护通过。**
 
 - [#408](https://github.com/sunxu/discavium/pull/408) PR [48267226025](https://github.com/sunxu/discavium/actions/runs/48267226025)、main [48267730615](https://github.com/sunxu/discavium/actions/runs/48267730615) 均 13/13 SUCCESS，main `b414bffd4b36b7abeccd993995a21e8f01466fc4`、tree `8ab865a1b397adde1c9b2d5daa07ac92b41ee5d5`。实际三平台 Store：跨档案第二活动来源拒绝、仅归属、回滚、同键重放/异内容、重新准备输出路径大小字节及旧句柄保持、原件不变；Chromium 占用提示与批量排除、附加档案仅归属通过。E01 四类组合、独立 PCM、并发与 E02 跨进程恢复仍 NOT_RUN，S2 不提前收口。
