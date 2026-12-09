@@ -45,3 +45,13 @@
   .product-local-results table { min-width: 460px; }
   .product-local-toolbar { align-items: start; }
 }
+
+/* 导入时优先展示版本对照；独立资料维护页面保持既有行为。 */
+.product-external-review { border:0; padding:0; min-width:0; }
+.product-external-review > p { margin-bottom:8px; }
+.product-external-details { border-top:1px solid var(--color-border); padding:8px 0; }
+.product-external-details summary { cursor:pointer; color:var(--color-muted-foreground); font-size:13px; }
+.product-external-track-comparison { min-width:0; }
+.product-external-track-comparison [aria-label="逐轨证据比较"] { min-width:0; }
+.product-external-track-comparison [aria-label="逐轨证据比较"] > div { max-height:280px; overflow:auto; }
+.product-external-track-comparison table { min-width:630px; }
