@@ -94,7 +94,7 @@ test("member change re-evaluates automatic names but preserves manual names",()=
   const f=file(8);
   const next=changeMembers(r,[f]);
   assert.equal(next.name,"dir");
-  const ev={...evidence(f),fields:{ALBUM:{state:"single",values:["New album"]}}};
+  const ev={...evidence(f),fields:{ALBUM:{state:"single",values:["New album"]},ALBUMARTIST:{state:"single",values:["Artist"]}}};
   assert.equal(acceptEvidence(next,next.revision,[ev]).name,"New album");
   const manual=changeMembers({...r,name:"User name",nameEdited:true},[f]);
   assert.equal(acceptEvidence(manual,manual.revision,[ev]).name,"User name");
