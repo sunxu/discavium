@@ -16,11 +16,11 @@ function Submit({ busy, error, children }: { busy: boolean; error: string; child
 }
 
 type NamedIdentity = { id: number; name?: string; title?: string };
-function IdentityEditor({ path, label, field }: { path: string; label: string; field: "name" | "title" }) {
+function IdentityEditor({ path, label, field, onChange }: { path: string; label: string; field: "name" | "title"; onChange?: () => void }) {
   const [selected, setSelected] = useState<NamedIdentity | null>(null);
   const [text, setText] = useState("");
   const [revision, setRevision] = useState(0);
-  const mutation = useMutation(() => { setSelected(null); setText(""); setRevision(v => v + 1); });
+  const mutation = useMutation(() => { setSelected(null); setText(""); setRevision(v => v + 1); onChange?.(); });
   function submit(e: FormEvent) {
     e.preventDefault();
     void mutation.run(() => api(path + (selected ? "/" + selected.id : ""), selected ? "PUT" : "POST", { [field]: text }));
@@ -33,11 +33,11 @@ function IdentityEditor({ path, label, field }: { path: string; label: string; f
     </form>
   </Card>;
 }
-export function IdentityManagement() {
+export function IdentityManagement({ onChange }: { onChange?: () => void } = {}) {
   const [open, setOpen] = useState(false);
   return <section><Button variant="outline" onClick={() => setOpen(v => !v)}>{open ? "收起独立身份管理" : "艺术家、发行组、录音管理"}</Button>{open && <div className="mt-3 grid gap-3 lg:grid-cols-3">
-    <IdentityEditor path="/artists" field="name" label="艺术家" />
-    <IdentityEditor path="/release-groups" field="title" label="发行组" />
+    <IdentityEditor path="/artists" field="name" label="艺术家" onChange={onChange} />
+    <IdentityEditor path="/release-groups" field="title" label="发行组" onChange={onChange} />
     <IdentityEditor path="/recordings" field="title" label="录音" />
   </div>}</section>;
 }
@@ -259,7 +259,7 @@ function TrackLinks({ trackID, releaseID, onChange }: { trackID: number; release
   </div>;
 }
 
-function TrackDetail({ discID, releaseID, trackID, done }: { discID: number; releaseID: number; trackID: number; done: () => void }) {
+export function TrackDetail({ discID, releaseID, trackID, done }: { discID: number; releaseID: number; trackID: number; done: () => void }) {
   const result = useLoad<Track>("/release-tracks/" + trackID);
   const [creditRev, setCreditRev] = useState(0);
   return <div className="space-y-3">

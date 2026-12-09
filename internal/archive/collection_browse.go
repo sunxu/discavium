@@ -1,0 +1,134 @@
+package archive
+
+import (
+	"context"
+	"database/sql"
+	"strings"
+	"unicode/utf8"
+)
+
+// CollectionAlbum 保留显式发行组与未归组发行各自的身份；不同类型 ID 不可互换。
+type CollectionAlbum struct {
+	Kind               string `json:"kind"`
+	ID                 int64  `json:"id"`
+	Title              string `json:"title"`
+	RegisteredReleases int64  `json:"registered_releases"`
+}
+
+// CollectionAlbums 按类型、ID 稳定分页，显示已登记组（包括空组）及独立未归组发行。
+// 查询组名或其明确所属发行标题，不按同名猜测组关系；无写入。
+func (s *Store) CollectionAlbums(ctx context.Context, query, afterKind string, after int64, limit int) ([]CollectionAlbum, error) {
+	if !validReleasePage(after, limit) || len(query) > 4096 || !utf8.ValidString(query) || strings.ContainsRune(query, 0) ||
+		(afterKind == "" && after != 0) || (afterKind != "" && (after <= 0 || afterKind != "group" && afterKind != "release")) {
+		return nil, ErrInvalidReleaseData
+	}
+	q := releaseComparisonText(strings.TrimSpace(query))
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	out := make([]CollectionAlbum, 0, limit)
+	read := func(kind, statement string, args ...any) error {
+		rows, err := tx.QueryContext(ctx, statement, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			v := CollectionAlbum{Kind: kind}
+			if err = rows.Scan(&v.ID, &v.Title, &v.RegisteredReleases); err != nil {
+				return err
+			}
+			out = append(out, v)
+		}
+		return rows.Err()
+	}
+	if afterKind != "release" {
+		if err = read("group", `SELECT g.id,g.title,(SELECT count(*) FROM release r WHERE r.group_id=g.id)
+ FROM release_group g WHERE g.id>? AND (?='' OR instr(discavium_release_text(g.title),?)>0
+ OR EXISTS(SELECT 1 FROM release r WHERE r.group_id=g.id AND instr(discavium_release_text(r.title),?)>0))
+ ORDER BY g.id LIMIT ?`, after, q, q, q, limit); err != nil {
+			return nil, err
+		}
+	}
+	if len(out) < limit {
+		cursor := int64(0)
+		if afterKind == "release" {
+			cursor = after
+		}
+		if err = read("release", `SELECT id,title,1 FROM release WHERE group_id IS NULL AND id>?
+ AND (?='' OR instr(discavium_release_text(title),?)>0) ORDER BY id LIMIT ?`, cursor, q, q, limit-len(out)); err != nil {
+			return nil, err
+		}
+	}
+	return out, tx.Commit()
+}
+
+// CollectionArtist 汇总明确的发行署名身份，不将同名或历史署名视为同一对象。
+type CollectionArtist struct {
+	Artist
+	RegisteredReleases int64 `json:"registered_releases"`
+}
+
+func (s *Store) CollectionArtists(ctx context.Context, query string, after int64, limit int) ([]CollectionArtist, error) {
+	if !validReleasePage(after, limit) || len(query) > 4096 || !utf8.ValidString(query) || strings.ContainsRune(query, 0) {
+		return nil, ErrInvalidReleaseData
+	}
+	q := releaseComparisonText(strings.TrimSpace(query))
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id,a.name,
+ (SELECT count(DISTINCT c.release_id) FROM release_artist_credit c WHERE c.artist_id=a.id AND c.ended_at IS NULL)
+ FROM artist a WHERE a.id>? AND (?='' OR instr(discavium_release_text(a.name),?)>0
+ OR EXISTS(SELECT 1 FROM release_artist_credit c WHERE c.artist_id=a.id AND c.ended_at IS NULL AND instr(discavium_release_text(c.credited_name),?)>0))
+ ORDER BY a.id LIMIT ?`, after, q, q, q, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]CollectionArtist, 0, limit)
+	for rows.Next() {
+		var v CollectionArtist
+		if err = rows.Scan(&v.ID, &v.Name, &v.RegisteredReleases); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// CollectionTrack 按独立发行轨位浏览，不把同名曲目、录音或音源合并。
+type CollectionTrack struct {
+	ReleaseTrack
+	ReleaseID    int64   `json:"release_id"`
+	ReleaseTitle string  `json:"release_title"`
+	DiscNumber   *int64  `json:"disc_number"`
+	DiscRaw      *string `json:"disc_raw_number"`
+}
+
+func (s *Store) CollectionTracks(ctx context.Context, query string, after int64, limit int) ([]CollectionTrack, error) {
+	if !validReleasePage(after, limit) || len(query) > 4096 || !utf8.ValidString(query) || strings.ContainsRune(query, 0) {
+		return nil, ErrInvalidReleaseData
+	}
+	q := releaseComparisonText(strings.TrimSpace(query))
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id,t.disc_id,t.number,t.raw_number,t.title,r.id,r.title,d.number,d.raw_number
+ FROM release_track t JOIN disc d ON d.id=t.disc_id JOIN release r ON r.id=d.release_id
+ WHERE t.id>? AND (?='' OR instr(discavium_release_text(t.title),?)>0 OR instr(discavium_release_text(r.title),?)>0
+ OR EXISTS(SELECT 1 FROM track_artist_credit c JOIN artist a ON a.id=c.artist_id WHERE c.track_id=t.id AND c.ended_at IS NULL
+ AND (instr(discavium_release_text(a.name),?)>0 OR instr(discavium_release_text(c.credited_name),?)>0))
+ OR EXISTS(SELECT 1 FROM release_artist_credit c JOIN artist a ON a.id=c.artist_id WHERE c.release_id=r.id AND c.ended_at IS NULL
+ AND (instr(discavium_release_text(a.name),?)>0 OR instr(discavium_release_text(c.credited_name),?)>0)))
+ ORDER BY t.id LIMIT ?`, after, q, q, q, q, q, q, q, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]CollectionTrack, 0, limit)
+	for rows.Next() {
+		var v CollectionTrack
+		if err = rows.Scan(&v.ID, &v.DiscID, &v.Number, &v.RawNumber, &v.Title, &v.ReleaseID, &v.ReleaseTitle, &v.DiscNumber, &v.DiscRaw); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
