@@ -4,6 +4,10 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 S1 自动候选发现切片通过。**
+
+- [#404](https://github.com/sunxu/discavium/pull/404) PR [48259347956](https://github.com/sunxu/discavium/actions/runs/48259347956)、main [48259739025](https://github.com/sunxu/discavium/actions/runs/48259739025) 均 13/13 SUCCESS，main `13899124fb753b2b5473d491f8482facd96a38be`、tree `87101636ca69e4897196ff810e7ff6f808ce2ce6`。Store 100 独立目录、600 轨跨页及混合目录正反例、HTTP 范围与成员排除、Chromium 100 候选确认 2 项剩余 98 项及原件不变通过；队列上限扩展至 100，但整批百项实际确认仍 NOT_RUN。完整 CUE 证据及草稿纠错、跨进程恢复尚未通过，不视为 S1 整体完成。
+
 **2026-12-09 — v0.7.0 S1 大档案有界审核切片通过。**
 
 - [#403](https://github.com/sunxu/discavium/pull/403) PR [48257892644](https://github.com/sunxu/discavium/actions/runs/48257892644)、main [48258341791](https://github.com/sunxu/discavium/actions/runs/48258341791) 均 13/13 SUCCESS，main `09525135ae284be305894ec5e3b8240eb96e34a9`、tree `7f321055b76666dbe9509c891131e1d511e99ec8`。Store 200 成员确认、201 拒绝、陈旧及重放、HTTP 51 成员与 Chromium 正反例实际通过。自动归组、百级集中审核与后续识别尚未完成；不视为 S1 整体验收。
