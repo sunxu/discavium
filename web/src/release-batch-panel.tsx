@@ -77,8 +77,9 @@ export function ReleaseBatchPanel({ selected, remove, openRelease, onChange }: {
       if (restore) refresh(v); else setReceipt(v);
     });
   }
+  if (!open) return <div className="mt-3 flex flex-wrap gap-2">{selected.length > 0 && <Button onClick={()=>setOpen(true)}>编辑所选（{selected.length}）</Button>}<Button variant="outline" onClick={()=>setOpen(true)}>批量编辑历史</Button></div>;
   return <Card title="跨发行版批量元数据">
-    <Button variant="outline" onClick={() => setOpen(v => !v)}>{open ? "收起跨发行批量编辑" : "展开跨发行批量编辑"}</Button>
+    <Button variant="outline" disabled={locked} onClick={() => setOpen(false)}>收起跨发行批量编辑</Button>
     {open && <div className="space-y-3">
       <p>在上方发行列表明确勾选，跨页及搜索保留选择。最多 20 个发行版、500 个影响对象；单发行的既有上限仍生效。不改变身份、关联或原件。</p>
       <h3>已选发行版（{selected.length}/20）</h3>
