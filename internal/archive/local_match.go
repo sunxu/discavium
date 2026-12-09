@@ -59,9 +59,13 @@ func (s *Store) ConfirmLocalMatch(ctx context.Context, archiveID int64, input Re
 }
 
 func confirmLocalMatchTx(ctx context.Context, tx *sql.Tx, archiveID int64, input ReviewedLocalMatch) (LocalMatchReceipt, error) {
+	return confirmLocalMatchTxBounded(ctx, tx, archiveID, input, 50)
+}
+
+func confirmLocalMatchTxBounded(ctx context.Context, tx *sql.Tx, archiveID int64, input ReviewedLocalMatch, limit int) (LocalMatchReceipt, error) {
 	var out LocalMatchReceipt
 	if archiveID <= 0 || input.ReleaseID <= 0 || len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey ||
-		len(input.EvidenceKey) != 64 || len(input.Sources) == 0 || len(input.Sources) > 50 || len(input.Mappings)+len(input.Additions) > len(input.Sources) ||
+		len(input.EvidenceKey) != 64 || len(input.Sources) == 0 || len(input.Sources) > limit || len(input.Mappings)+len(input.Additions) > len(input.Sources) ||
 		(len(input.Additions) > 0 && len(input.AdditionKey) != 64) || (len(input.Additions) == 0 && input.AdditionKey != "") ||
 		(input.Coverage != "unknown" && input.Coverage != "partial" && input.Coverage != "whole") {
 		return out, ErrInvalidReleaseData
@@ -109,7 +113,7 @@ func confirmLocalMatchTx(ctx context.Context, tx *sql.Tx, archiveID int64, input
 	case !errors.Is(err, sql.ErrNoRows):
 		return out, err
 	}
-	preview, err := readArchiveTagSuggestions(ctx, tx, archiveID, input.Sources)
+	preview, err := readArchiveTagSuggestionsBounded(ctx, tx, archiveID, input.Sources, limit)
 	if err != nil {
 		return out, err
 	}
