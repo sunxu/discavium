@@ -26,6 +26,10 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   const titles=new Set(evidence.flatMap(v=>v.fields?.ALBUM?.state==="single"?v.fields.ALBUM.values.map(s=>s.trim().normalize("NFC")).filter(Boolean):[]));
   const multi=evidence.some(v=>v.fields?.ALBUM?.state==="multiple");
   const [query,setQuery]=useState(!multi&&titles.size===1?[...titles][0]:"");
+  const catalogValues=[...new Set(evidence.flatMap(v=>v.fields?.CATALOGNUMBER?.values??[]).map(v=>v.trim()).filter(Boolean))];
+  const catalog=catalogValues.length===1?catalogValues[0]:"";
+  const [queryBasis,setQueryBasis]=useState("");
+
   const [result,setResult]=useState<Result>();
   const [selected,setSelected]=useState<number[]>([]);
   const [differences,setDifferences]=useState(true);
@@ -41,17 +45,25 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   const running=useRef(false);
   const cue=!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path));
   const eligible=evidence.filter(v=>v.tag_state==="parsed").length;
-  async function search() {
-    if(running.current||disabled||!query.trim()||cue||eligible===0||eligible>100)return;
+  async function search(automatic=false) {
+    if(running.current||disabled||(!query.trim()&&!(automatic&&catalog))||cue||eligible===0||eligible>100)return;
     running.current=true;setBusy(true);setError("");setResult(undefined);setSelected([]);clearTarget();
     try {
-      setResult(await api<Result>("/archives/ungrouped-local-candidates","POST",{conditions:{text:query.trim()},sources:evidence.map(v=>({location_id:v.file.location_id,original_file_id:v.file.original_file_id,version_id:v.file.version_id}))}));
+      const sources=evidence.map(v=>({location_id:v.file.location_id,original_file_id:v.file.original_file_id,version_id:v.file.version_id}));
+      let found=query.trim()?await api<Result>("/archives/ungrouped-local-candidates","POST",{conditions:{text:query.trim()},sources}):undefined;
+      setQueryBasis("名称查询");
+      // 仅在名称没有候选时，使用唯一明确的目录号补充只读查询，不自动选择或采用。
+      if(automatic&&catalog&&(!found||!found.candidates.length)){
+        found=await api<Result>("/archives/ungrouped-local-candidates","POST",{conditions:{catalog_number:catalog},sources});
+        setQueryBasis("名称无匹配，按原始目录号补充查询："+catalog);
+      }
+      setResult(found);
     }catch(e){setError(String(e));}
     finally{running.current=false;setBusy(false);}
   }
   const suggested=useRef(false);
   useEffect(()=>{
-    if(!active||disabled||cue||eligible===0||eligible>100||suggested.current||(!resume&&!query.trim()))return;
+    if(!active||disabled||cue||eligible===0||eligible>100||suggested.current||(!resume&&!query.trim()&&!catalog))return;
     suggested.current=true;
     if(resume){
       running.current=true;setBusy(true);setError("");
@@ -68,7 +80,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
       return;
     }
     // 仅查询已登记的本地发行资料，不联网、不采用发行、不预选确认。
-    void search();
+    void search(true);
   },[active,disabled,cue,eligible]);
   if(cue)return <p className="text-sm text-muted-foreground">该候选包含 CUE。整轨标签不能作为分轨对应证据，请在档案成员中核查 CUE 原始资料。</p>;
   if(!eligible||eligible>100)return <p className="text-sm text-muted-foreground">当前普通分轨标签证据不足或超过 100 首本地比较上限，不能推定发行身份。</p>;
@@ -145,6 +157,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
     </form>
     <Status error={error} loading={busy}/>{resumeNotice&&<p role="status">{resumeNotice}</p>}
     {result&&<>
+      {queryBasis&&<p className="product-local-note">{queryBasis}</p>}
       <p role="status" className="product-local-note">比较 {result.compared_sources} 首；{result.ignored_members} 个成员未参与标签比较。找到 {result.candidates.length} 个明确发行身份。</p>
       {!result.candidates.length?<p className="product-local-empty">没有本地发行候选。可以使用本地资料新建发行、主动查询外部资料或仅登记资源。</p>:<>
         <div className="product-local-results">
