@@ -78,7 +78,7 @@ func testAdditionalArchiveSourceCombination(t *testing.T, primary, additional st
 		if len(selected) == 0 {
 			t.Fatal("缺少明确扫描来源", dir, files)
 		}
-		receipt, err := s.ConfirmUngroupedArchive(ctx, ReviewedArchive{RequestKey: "v070-combination-"+dir+"-archive", Name: dir, Sources: selected})
+		receipt, err := s.ConfirmUngroupedArchive(ctx, ReviewedArchive{RequestKey: "v070-combination-" + dir + "-archive", Name: dir, Sources: selected})
 		check(t, err)
 		result := sourceSet{archive: receipt.Archive.ID, bind: map[string]CUEBinding{}}
 		for _, v := range receipt.Sources {
