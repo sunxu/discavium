@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import type { FileEntry } from "./api";
+import type { FileEntry, TagField } from "./api";
 import { Button, Input } from "./ui";
 import { Field, Status, Table } from "./common";
 import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
@@ -14,6 +14,13 @@ type Props={rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>vo
 const tabs: [ReviewTab,string][]=[["basic","基本资料"],["members","档案成员"],["edition","发行识别"],["tracks","曲目对应"]];
 const sourceType=(r:ReviewRow)=>r.members.some(f=>/\.cue$/i.test(f.relative_path))?"整轨 CUE":"普通资源";
 const artist=(r:ReviewRow)=>[...new Set((r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[]))].join("；");
+function rawField(field:TagField|undefined){
+  if(!field||field.values.length===0)return "未知";
+  return (field.values.length===1?"单值 ":"多值 ")+JSON.stringify(field.values);
+}
+function EvidenceTable({rows,tracks=false}:{rows:ReviewEvidence[];tracks?:boolean}){
+  return <Table scrollClassName="max-h-[340px] overflow-auto" headers={tracks?["成员","原始碟号","原始轨号","标题","位置状态"]:["成员","专辑","专辑艺术家","标题","提示"]} rows={rows.map(v=>tracks?[v.file.relative_path,rawField(v.fields?.DISCNUMBER),rawField(v.fields?.TRACKNUMBER),rawField(v.fields?.TITLE),v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"]:[v.file.relative_path,rawField(v.fields?.ALBUM),rawField(v.fields?.ALBUMARTIST),rawField(v.fields?.TITLE),v.tag_state!=="parsed"?"无可用 FLAC 标签":v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"])}/>;
+}
 function MemberTable({row,disabled,onChange,onSplit,others,onMerge}:{row:ReviewRow;disabled:boolean;onChange:(members:FileEntry[],excluded:FileEntry[])=>void;onSplit:(ids:Set<number>,name:string)=>void;others:ReviewRow[];onMerge:(id:string)=>void}){
   const [splitIDs,setSplitIDs]=useState<Set<number>>(new Set());
   const [splitName,setSplitName]=useState("");
@@ -93,7 +100,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked}:Prop
     try{const next=changeMembers(r,members,excluded);update(r.id,()=>next);setError("");}catch(e){setError(String(e));}
   }
   return <section aria-label="集中审核" className="space-y-3">
-    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3" aria-label="候选统计">{[["发现的资源候选",rows.length],["可集中确认",rows.filter(confirmable).length],["需要人工处理",rows.filter(r=>r.status==="review").length]].map(([label,n])=><div key={label} className="rounded-lg border border-border bg-card p-3"><strong className="block text-2xl tabular-nums">{n}</strong><span className="text-sm text-muted-foreground">{label}</span></div>)}</div>
+    <div className="grid grid-cols-3 gap-2 sm:gap-3" aria-label="候选统计">{[["发现的资源候选",rows.length],["可集中确认",rows.filter(confirmable).length],["需要人工处理",rows.filter(r=>r.status==="review").length]].map(([label,n])=><div key={label} className="min-w-0 rounded-lg border border-border bg-card p-2 sm:p-3"><strong className="block text-xl sm:text-2xl tabular-nums">{n}</strong><span className="break-words text-xs sm:text-sm text-muted-foreground">{label}</span></div>)}</div>
     <section aria-label="收藏候选" className="space-y-3 rounded-[9px] border border-border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">收藏候选 <span className="text-sm font-normal text-muted-foreground">{visible.length}/{rows.length} 项 · 已选 {selected.length} 项</span></h2><Button variant="outline" aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?"展开候选":"收起候选"}</Button></div>
       <div hidden={collapsed} className="space-y-2">
@@ -104,10 +111,11 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked}:Prop
     </section>
     <section aria-label="候选审核工作区" className="space-y-3 rounded-[9px] border border-border bg-card p-4">
       {current?<><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-muted-foreground">候选审核 · {index+1} / {visible.length}</span><div className="flex gap-2"><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div></div>
-        <div><p className="text-sm text-muted-foreground">{statusLabel[current.status]} · {sourceType(current)}</p><h2 className="text-xl font-semibold">{current.name}</h2>{artist(current)&&<p>{artist(current)}</p>}<p className="break-all text-sm text-muted-foreground">{current.directory} · {current.members.length} 个成员</p></div>
-        <div role="group" aria-label="候选审核内容" className="flex gap-2 overflow-x-auto">{tabs.map(([k,label])=><Button key={k} aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
+        <div><p className="text-sm text-muted-foreground">{statusLabel[current.status]} · {sourceType(current)}</p><h2 className="text-xl font-semibold">{current.name}</h2>{artist(current)&&<p>{artist(current)}</p>}<p className="mt-2 break-all rounded-md bg-muted px-3 py-2 text-sm">{current.directory} · {current.members.length} 个成员</p></div>
+        <div role="group" aria-label="候选审核内容" className="flex gap-2 overflow-x-auto">{tabs.map(([k,label])=><Button key={k} className="shrink-0 whitespace-nowrap px-2 sm:px-3" aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
         {current.status==="done"?<p>已登记 · 不重复导入。</p>:<>
-          {current.tab==="basic"&&<div className="space-y-3"><Field label="档案名称"><Input value={current.name} disabled={locked} onChange={e=>update(current.id,r=>({...r,name:e.target.value,selected:e.target.value.trim()?r.selected:false}))}/></Field><dl className="grid gap-2 sm:grid-cols-2 text-sm"><div><dt className="text-muted-foreground">原始署名</dt><dd>{artist(current)||"未知"}</dd></div><div><dt className="text-muted-foreground">资源类型</dt><dd>{sourceType(current)}</dd></div><div><dt className="text-muted-foreground">实际成员</dt><dd>{current.members.length} 个</dd></div><div><dt className="text-muted-foreground">发行审核</dt><dd>{current.targetLabel??statusLabel[current.status]}</dd></div></dl>{current.evidence&&<details><summary>查看原始字段证据</summary><Table scrollClassName="max-h-64 overflow-auto" headers={["成员","原始字段","值"]} rows={current.evidence.flatMap(v=>Object.entries(v.fields??{}).map(([k,f])=>[v.file.relative_path,k,f.values.join("；")||"未知"]))}/></details>}</div>}
+          {current.tab==="basic"&&<div className="space-y-3"><Field label="档案名称"><Input value={current.name} disabled={locked} onChange={e=>update(current.id,r=>({...r,name:e.target.value,selected:e.target.value.trim()?r.selected:false}))}/></Field><dl className="grid gap-2 sm:grid-cols-2 text-sm"><div><dt className="text-muted-foreground">原始署名</dt><dd>{artist(current)||"未知"}</dd></div><div><dt className="text-muted-foreground">资源类型</dt><dd>{sourceType(current)}</dd></div><div><dt className="text-muted-foreground">实际成员</dt><dd>{current.members.length} 个</dd></div><div><dt className="text-muted-foreground">发行审核</dt><dd>{current.targetLabel??statusLabel[current.status]}</dd></div></dl>{current.evidence&&<><details><summary>原始标签摘要</summary><EvidenceTable rows={current.evidence}/></details><details><summary>查看原始字段证据</summary><Table scrollClassName="max-h-64 overflow-auto" headers={["成员","原始字段","值"]} rows={current.evidence.flatMap(v=>Object.entries(v.fields??{}).map(([k,f])=>[v.file.relative_path,k,rawField(f)]))}/></details></>}</div>}
+          {current.tab==="tracks"&&current.evidence&&<details><summary>原始碟轨证据</summary><EvidenceTable rows={current.evidence} tracks/></details>}
           {current.tab==="members"&&<MemberTable key={current.id+":"+current.revision} row={current} disabled={locked} onChange={(members,excluded)=>memberChange(current,members,excluded)} others={rows.filter(r=>r.id!==current.id&&r.status!=="done")} onMerge={sourceID=>regroup(()=>mergeRows(rows,current.id,sourceID))} onSplit={(ids,name)=>regroup(()=>splitRow(rows,current.id,ids,crypto.randomUUID(),name))}/>}
 
         </>}

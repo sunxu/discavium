@@ -14,9 +14,9 @@ type Draft={storage:string;dir:string;rows:ReviewRow[]|null};
 const key="discavium:import-workspace";
 const legacyKey="discavium:ungrouped-confirm";
 const oldDraftKey="discavium:import-draft";
-let memory:Draft|undefined;
+let memory:{scope:string;draft:Draft}|undefined;
 function readWorkspace():Draft {
-  if(memory)return memory;
+  if(memory&&memory.scope===document.documentElement.dataset.recoveryScope)return memory.draft;
   try{
     const raw=reviewStorage.getItem(key);
     if(raw){const v=JSON.parse(raw) as Draft;if(typeof v.storage==="string"&&typeof v.dir==="string"&&(v.rows===null||Array.isArray(v.rows)))return v;}
@@ -61,7 +61,7 @@ export function ImportPage({openStorage,openArchive,openPending,openCollection}:
   const [confirmation,setConfirmation]=useState(batch.hasDrafts);
   const locked=busy||batch.locked||!!frozen;
   useEffect(()=>{
-    const next={storage,dir,rows};memory=next;
+    const next={storage,dir,rows};memory={scope:document.documentElement.dataset.recoveryScope??"",draft:next};
     try{
       if(rows===null)reviewStorage.removeItem(key);
       else{
@@ -115,6 +115,7 @@ export function ImportPage({openStorage,openArchive,openPending,openCollection}:
     })??null);resetFacts();
   }
   function newScan(){
+    if(batch.batch&&rows?.some(r=>r.status!=="done"&&!batch.batch?.items.some(v=>v.state==="success"&&sameSources(r,v.payload)))&&!window.confirm("更换目录将放弃尚未提交的候选审核草稿，是否继续？"))return;
     if(batch.batch&&!batch.resetCompleted())return;
     setRows(null);resetFacts();
   }
