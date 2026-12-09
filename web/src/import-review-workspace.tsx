@@ -10,7 +10,7 @@ import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
 import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
-import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, selectRows, statusLabel, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
+import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
 import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
@@ -195,7 +195,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
     if(locked||busyAdding.current||r.status==="done")return;
     try{const next=changeMembers(r,members,excluded);update(r.id,()=>next);setError("");}catch(e){setError(String(e));}
   }
-  const pending=rows.filter(r=>r.status==="review"||r.status==="deferred").length;
+  const pending=rows.filter(r=>effectiveReviewStatus(r)==="review"||r.status==="deferred").length;
   const currentTracks=current?.cueSummary?.declared_tracks??(current?.evidence?.some(v=>v.tag_state==="parsed")?current.evidence.filter(v=>v.tag_state==="parsed").length:undefined);
   const reasons:Record<string,string>={members_need_evidence:"成员已调整，待重新读取证据",grouping_requires_review:"同目录存在独立收藏或曲位歧义，需核查成员",optional_tags_require_review:"发行资料存在差异或缺失，在发行识别中核查",core_tags_require_review:"原始标签存在差异、缺失或未知曲位，不代表独立收藏",duplicate_position:"存在重复碟轨位置",duplicate_identity:"存在重复原始身份",observation_requires_review:"来源观察需复核",attachment_unresolved:"附属资料归属待审核",unresolved_metadata:"原始资料不足",position_unknown:"存在未知曲位",member_budget_requires_review:"成员超出单次审核范围"};
   return <section aria-label="集中审核" className="product-review">
@@ -220,7 +220,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
             <td><input type="checkbox" aria-label={"选择 "+r.name+" "+r.id} checked={r.selected} disabled={locked||!confirmable(r)} onChange={e=>select(r,e.target.checked)}/></td>
             <td><button type="button" className="product-review-link" aria-current={r.id===id?"true":undefined} onClick={()=>setFocus(r.id)}>{r.name}</button><span>{artist(r)||"署名未知"}</span></td>
             <td>{sourceType(r)}<span>{r.members.length} 个成员</span></td>
-            <td className={confirmable(r)&&r.status==="ready"||r.status==="done"?"product-review-success":r.status==="review"?"product-review-warning":""}>{reviewStatusText(r)}</td>
+            <td className={confirmable(r)&&r.status==="ready"||r.status==="done"?"product-review-success":effectiveReviewStatus(r)==="review"?"product-review-warning":""}>{reviewStatusText(r)}</td>
           </tr>)}</tbody></table>
           {!visible.length&&<p className="product-review-empty">没有符合条件的候选。</p>}
         </div>
@@ -232,11 +232,11 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
         <div className="product-review-actions"><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div>
       </header>
       <div className="product-review-object">
-        <div className="product-review-toolbar"><span className={current.status==="review"?"product-review-warning":confirmable(current)&&current.status==="ready"||current.status==="done"?"product-review-success":""}>{reviewStatusText(current)}</span><span>{sourceType(current)}</span></div>
+        <div className="product-review-toolbar"><span className={effectiveReviewStatus(current)==="review"?"product-review-warning":confirmable(current)&&current.status==="ready"||current.status==="done"?"product-review-success":""}>{reviewStatusText(current)}</span><span>{sourceType(current)}</span></div>
         <h2>{current.name}</h2><p>{artist(current)||"署名未知"}</p>
         <p className="product-review-muted">{current.members.length} 个成员 · {currentTracks===undefined?"曲目数未知":current.cueSummary?.declared_tracks!==undefined?"声明 "+currentTracks+" 轨":"已读取 "+currentTracks+" 个 FLAC 标签"}</p>
         <p className="product-review-path">{current.directory}</p>
-        {current.reasons.filter(v=>reasons[v]).length>0&&current.status==="review"&&<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>}
+        {current.reasons.filter(v=>reasons[v]).length>0&&effectiveReviewStatus(current)==="review"&&<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>}
         {cueSummaryText(current)&&<p className="product-review-muted">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}
       </div>
       <div role="group" aria-label="候选审核内容" className="product-review-tabs">{tabs.map(([k,label])=><Button key={k} aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>

@@ -587,7 +587,12 @@ async function run() {
     await scopeCard.getByLabel("音乐目录",{exact:true}).selectOption(String(storages[0].id));
     await button(scopeCard,"分析目录").click();
     const workspace=page.getByRole("region",{name:"集中审核",exact:true});
-    await workspace.getByRole("region",{name:"收藏候选",exact:true}).getByRole("row").nth(1).getByRole("button").click();
+    const candidate=workspace.getByRole("region",{name:"收藏候选",exact:true}).getByRole("row").filter({has:page.getByRole("button",{name:"Browser External Fixture",exact:true})});
+    await candidate.getByRole("button",{name:"Browser External Fixture",exact:true}).waitFor();
+    assert.match(await candidate.innerText(),/署名未知/);
+    await candidate.getByRole("button",{name:"Browser External Fixture",exact:true}).click();
+    await workspace.getByRole("region",{name:"候选审核工作区",exact:true}).getByRole("heading",{name:"Browser External Fixture",exact:true}).waitFor();
+    console.log("V070_TITLE_ONLY_CANDIDATE_BROWSER_PASS title=true artist_unknown=true");
     await button(workspace,"发行识别").click();
     await button(workspace,"MusicBrainz 发行识别").click();
     const review=workspace.getByRole("region",{name:"未登记 MusicBrainz 审核"});

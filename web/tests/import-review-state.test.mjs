@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,reviewStatusText} from "../src/import-review-state.ts";
+import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -132,4 +132,24 @@ test("member correction recomputes CUE evidence from the current locations",()=>
   const removed=changeMembers(reviewed,[r.members[0],nonCue],[cue]);
   const again=acceptEvidence(removed,removed.revision,removed.members.map(evidence));
   assert.equal(again.reasons.includes("cue_review_required"),false);
+});
+
+test("review filters and counts share the effective submission eligibility",()=>{
+  const a=file(1),b={...file(2),original_file_id:1};
+  const initial={...rows()[0],members:[a,b],evidence:[evidence(a),evidence(b)]};
+  const blocked=approveChoice(initial,{local_match:{release_id:1,review_key:"test",coverage:"unknown",mappings:[]}});
+  const resource={...initial,id:"resource-blocked",status:"resource"};
+  const good={...rows()[1],evidence:[evidence(file(2))],status:"resource"};
+  const deferred={...rows()[2],status:"deferred"};
+  const all=[blocked,resource,good,deferred];
+  assert.equal(blocked.status,"ready");
+  assert.equal(effectiveReviewStatus(blocked),"review");
+  assert.equal(reviewStatusText(blocked),"需解决成员冲突");
+  assert.equal(reviewStatusText(resource),"需解决成员冲突");
+  assert.deepEqual(visibleRows(all,"","review"),[blocked,resource]);
+  assert.deepEqual(visibleRows(all,"","ready"),[]);
+  assert.deepEqual(visibleRows(all,"","resource"),[good]);
+  assert.equal(all.filter(r=>effectiveReviewStatus(r)==="review"||r.status==="deferred").length,3);
+  assert.equal(all.filter(confirmable).length,1);
+  assert.equal(selectRows(all,new Set(all.map(r=>r.id)),true).filter(r=>r.selected).length,1);
 });
