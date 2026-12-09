@@ -3514,6 +3514,12 @@ async function run() {
     const heldResource = await write("POST", "/archives", { name: "Held Resource" });
     await write("PUT", "/archives/" + heldResource.id + "/collection", { source_kind: "rip", collection_state: "held", expected_revision: 0 }, 200);
     await write("POST", "/releases/" + editionB.id + "/archive-links", { archive_id: heldResource.id, coverage: "partial" }, 200);
+    const upload = async (id, png) => {
+      const res = await fetch(origin + "/api/releases/" + id + "/cover/upload", {method: "POST", headers: {"Content-Type":"application/octet-stream","X-Discavium-Write":"1"}, body:png});
+      assert.equal(res.status, 200, await res.text().catch(() => ""));
+    };
+    await upload(editionA.id, originalPNG);
+    await upload(editionB.id, localPNG);
     const truth = await api("/collections/summary");
     await rp.reload();
     await button(rp, "发行版").click();
@@ -3547,6 +3553,12 @@ async function run() {
     await tab("专辑").click();
     const albums = card(rp, "专辑浏览");
     await button(albums, "打开发行组 #" + group.id).waitFor();
+    const groupRow = albums.getByRole("row").filter({has: button(rp, "打开发行组 #" + group.id)});
+    const representative = groupRow.getByRole("img", {name:"发行版 #" + editionA.id + " 本地封面"});
+    await representative.waitFor();
+    await eventually(async () => representative.evaluate(el => el.complete && el.naturalWidth > 0), "真实本地封面读取");
+    assert.deepEqual((await groupRow.getByRole("cell").allTextContents()).slice(2,5), ["2","1","1"]);
+    await albums.getByRole("row").filter({has: button(rp, "打开独立发行 #" + standaloneB.id)}).getByText("无封面", {exact:true}).waitFor();
     await eventually(async () => button(albums, "下一页").isEnabled(), "全量专辑分页");
     await button(albums, "下一页").click();
     await albums.getByText("第 2 页", { exact: true }).waitFor();
@@ -3561,12 +3573,21 @@ async function run() {
     const groupDetail = card(rp, "发行组 #" + group.id);
     await button(groupDetail, "打开发行版 #" + editionA.id).waitFor();
     await button(groupDetail, "打开发行版 #" + editionB.id).waitFor();
+    await groupDetail.getByText("代表封面来自发行版 #" + editionA.id + "，不改变各版本封面。", {exact:true}).waitFor();
+    await groupDetail.getByText(/登记 2 版，已声明持有 1 版，关联 1 份独立原始资源/).waitFor();
     assert.equal(await button(groupDetail, "打开发行版 #" + standaloneA.id).count(), 0);
     await button(groupDetail, "打开发行版 #" + editionB.id).click();
     await card(rp, "发行版 #" + editionB.id).waitFor();
     await button(rp, "返回收藏浏览").click();
     await button(groupDetail, "返回专辑列表").click();
     assert.equal(await albums.getByLabel("搜索专辑").inputValue(), "Same Album");
+    await write("PUT", "/releases/" + editionA.id + "/cover", {mode:"cleared"}, 200);
+    await button(albums, "刷新").click();
+    await groupRow.getByRole("img", {name:"发行版 #" + editionB.id + " 本地封面"}).waitFor();
+    await albums.getByLabel("搜索专辑").fill("Alias B");
+    await button(albums, "搜索").click();
+    await eventually(async () => (await albums.getByRole("row").count()) === 3, "按明确艺术家署名查询专辑");
+    assert.equal(await button(albums, "打开独立发行 #" + standaloneB.id).count(), 0);
     await albums.getByLabel("搜索专辑").fill("No Such Album");
     await button(albums, "搜索").click();
     await albums.getByText("没有符合搜索条件的记录", { exact: true }).waitFor();
@@ -3589,7 +3610,7 @@ async function run() {
     assert.equal(await stats.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length), 2);
     assert.deepEqual(await values(), ["2","53","54","1"]);
     assert.deepEqual(await api("/collections/summary"), truth);
-    console.log("V070_COLLECTION_FOUR_DIMENSIONS_BROWSER_PASS empty=true identity=true unicode=true pagination=true group_versions=true independent_releases=true track_detail=true back_query=true no_results=true global_stats=true keyboard=true narrow=true read_only=true");
+    console.log("V070_COLLECTION_FOUR_DIMENSIONS_BROWSER_PASS empty=true identity=true unicode=true pagination=true group_versions=true independent_releases=true track_detail=true back_query=true no_results=true global_stats=true keyboard=true narrow=true read_only=true album_summary=true cover_representative=true cover_cleared_fallback=true artist_album_query=true");
     await rp.setViewportSize({ width: 1280, height: 900 });
   }
 
