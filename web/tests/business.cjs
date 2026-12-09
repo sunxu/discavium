@@ -7,6 +7,7 @@ const net = require("node:net");
 const { createHash } = require("node:crypto");
 const { execFileSync, spawn } = require("node:child_process");
 const { chromium } = require("playwright");
+const evidence = require("./screenshot-evidence.cjs");
 
 const binary = path.resolve(process.argv[2]);
 // macOS 的临时目录可能经过 /var → /private/var；与服务登记的规范绝对路径一致。
@@ -104,6 +105,7 @@ async function openSection(page, title) {
   await eventually(async () => summary.locator("..").evaluate(el => el.open), "展开 " + title);
 }
 
+const shot = (page,name,full=false,size=evidence.desktop)=>evidence.capture(page,"implementation",name,size,full);
 async function run() {
   const originalPNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFUlEQVR4nGM8IWfDwMDAwMDAxAADABUsASY0+3CFAAAAAElFTkSuQmCC", "base64");
   const localPNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFUlEQVR4nGPksjnBwMDAwMDAxAADABJ6ARJzpwwxAAAAAElFTkSuQmCC", "base64");
@@ -116,6 +118,7 @@ async function run() {
   execFileSync("go", ["test", "-mod=readonly", "-count=1", "-v", "./internal/archive", "-run", "^TestLocalBackupAcceptance$"], { env: { ...process.env, DISCAVIUM_ACCEPT_ROOT: root }, stdio: "inherit" });
   await start();
   browser = await chromium.launch({ headless: true });
+  await evidence.prototype(browser);
   const page = await browser.newPage();
   page.setDefaultTimeout(15000);
   const pageErrors = [];
@@ -242,6 +245,8 @@ async function run() {
   const beforeFileReview = await api("/files/" + coverFile.location_id + "/verifications");
   await button(page, "待办事项").click();
   const fileReviewOverview = card(page, "待核查业务证据");
+  await fileReviewOverview.waitFor();
+  await shot(page,"pending",true);
   const pendingResponse = page.waitForResponse(res => res.url().includes("/api/files/review?") && new URL(res.url()).searchParams.get("state") === "no_baseline");
   await button(fileReviewOverview, "核查待建立字节基准的文件").click();
   assert.deepEqual((await (await pendingResponse).json()).map(v=>v.location_id), files.map(v=>v.location_id));
@@ -1287,6 +1292,7 @@ async function run() {
   await button(page, "虚拟曲库").click();
   const mountPanel = card(page, "虚拟曲库挂载");
   await mountPanel.getByText(/状态：未挂载/).waitFor();
+  await shot(page,"virtual",true);
   const selection = card(page, "明确选择挂载范围");
   await button(selection, "以全部搜索结果替换选择").click();
   await selection.getByText(/已选 1\/[0-9]+ 个发行版/).waitFor();
@@ -3723,6 +3729,7 @@ async function run() {
     await tab("专辑").click();
     await card(rp, "专辑浏览").getByText("暂无已登记记录", { exact: true }).waitFor();
     assert.equal(await card(rp, "专辑浏览").getByRole("table").count(), 0);
+    await shot(rp,"collection-empty");
     const write = async (method, p, payload, want = 201) => {
       const res = await fetch(origin + "/api" + p, { method, headers: { "Content-Type": "application/json", "X-Discavium-Write": "1" }, body: JSON.stringify(payload) });
       assert.equal(res.status, want, p + ": " + res.status);
@@ -3762,6 +3769,7 @@ async function run() {
     await button(artists, "搜索").click();
     await button(artists, "打开艺术家 #" + artistA.id).waitFor();
     await button(artists, "打开艺术家 #" + artistB.id).waitFor();
+    await shot(rp,"collection-artists");
     await button(artists, "打开艺术家 #" + artistA.id).click();
     const artistDetail = card(rp, "艺术家 #" + artistA.id);
     await button(artistDetail, "打开发行版 #" + editionA.id).waitFor();
@@ -3790,6 +3798,7 @@ async function run() {
     await representative.waitFor();
     await eventually(async () => representative.evaluate(el => el.complete && el.naturalWidth > 0), "真实本地封面读取");
     assert.deepEqual((await groupRow.getByRole("cell").allTextContents()).slice(2,5), ["2","1","1"]);
+    await shot(rp,"collection-albums");
     await albums.getByRole("row").filter({has: button(rp, "打开独立发行 #" + standaloneB.id)}).getByText("无封面", {exact:true}).waitFor();
     await eventually(async () => button(albums, "下一页").isEnabled(), "全量专辑分页");
     await button(albums, "下一页").click();
@@ -3807,6 +3816,7 @@ async function run() {
     await button(groupDetail, "打开发行版 #" + editionB.id).waitFor();
     await groupDetail.getByText("代表封面来自发行版 #" + editionA.id + "，不改变各版本封面。", {exact:true}).waitFor();
     await groupDetail.getByText(/登记 2 版，已声明持有 1 版，关联 1 份独立原始资源/).waitFor();
+    await shot(rp,"album-detail",true);
     assert.equal(await button(groupDetail, "打开发行版 #" + standaloneA.id).count(), 0);
     await button(groupDetail, "打开发行版 #" + editionB.id).click();
     await card(rp, "发行版 #" + editionB.id).waitFor();
@@ -3831,6 +3841,7 @@ async function run() {
     await button(tracks, "打开曲目 #" + trackA.id).waitFor();
     await button(tracks, "打开曲目 #" + trackB.id).waitFor();
     await tracks.getByText("A1", { exact: true }).waitFor();
+    await shot(rp,"collection-tracks");
     await button(tracks, "打开曲目 #" + trackA.id).click();
     await card(rp, "曲目 #" + trackA.id).waitFor();
     await button(rp, "返回曲目列表").click();
@@ -3840,6 +3851,7 @@ async function run() {
     await rp.keyboard.press("ArrowRight");
     assert.equal(await tab("专辑").getAttribute("aria-selected"), "true");
     assert.equal(await stats.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length), 2);
+    await shot(rp,"collection-albums",true,evidence.narrow);
     assert.deepEqual(await values(), ["2","53","54","1"]);
     assert.deepEqual(await api("/collections/summary"), truth);
     console.log("V070_COLLECTION_FOUR_DIMENSIONS_BROWSER_PASS empty=true identity=true unicode=true pagination=true group_versions=true independent_releases=true track_detail=true back_query=true no_results=true global_stats=true keyboard=true narrow=true read_only=true album_summary=true cover_representative=true cover_cleared_fallback=true artist_album_query=true");
@@ -3849,23 +3861,29 @@ async function run() {
     const releaseList = card(rp,"发行版");
     await releaseList.getByLabel("搜索发行版").fill("Same Album");
     await button(releaseList,"搜索").click();
+    await releaseList.getByRole("row").filter({hasText:"Digital"}).waitFor();
+    await shot(rp,"collection-releases",true);
     await releaseList.getByRole("row").filter({hasText:"Digital"}).getByRole("button",{name:"Same Album",exact:true}).click();
     await card(rp,"发行版 #" + editionB.id).waitFor();
     assert.equal(await releaseList.count(),0);
+    await shot(rp,"release-detail",true);
     await button(rp,"返回发行版列表").click();
     assert.equal(await releaseList.getByLabel("搜索发行版").inputValue(),"Same Album");
     await releaseList.getByRole("row").filter({hasText:"Digital"}).getByRole("button",{name:"Same Album",exact:true}).click();
     console.log("V070_COLLECTION_CONTEXT_BROWSER_PASS detail_separate=true return_query=true default_album=true batch_context=true");
     await button(card(rp,"档案归属（人工确认）"),"打开原始资源 #" + heldResource.id).click();
     await card(rp,"当前档案 #" + heldResource.id).waitFor();
+    await shot(rp,"resources-detail",true);
     await button(rp,"返回所属发行版").click();
     await card(rp,"发行版 #" + editionB.id).waitFor();
     await button(rp,"系统设置").click();
     await button(rp,"存储管理").click();
     await card(rp,"存储状态").waitFor();
+    await shot(rp,"settings",true);
     await button(rp,"导入音乐").click();
     await card(rp,"选择要整理的音乐目录").waitFor();
     assert.equal(await card(rp,"存储状态").count(),0);
+    await shot(rp,"import-scope");
     assert.deepEqual(await api("/collections/summary"),truth);
     console.log("V070_COLLECTION_NAVIGATION_BROWSER_PASS six_entries=true default_collection=true unified_import=true settings_storage=true related_resource=true return_release=true no_auto_write=true");
     // 在独立测试库实际走新版导入主路径，验证两个候选、确认、丢响应与结果页。
@@ -3901,6 +3919,7 @@ async function run() {
     await localReview.getByRole("status").filter({hasText:"找到 2 个明确发行身份"}).waitFor();
     for(const v of productEditions) await localReview.getByRole("checkbox",{name:"比较发行版 #"+v.id}).check();
     await localReview.getByRole("region",{name:"候选版本并列比较"}).waitFor();
+    await shot(rp,"import-local-edition",true);
     assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
     assert.deepEqual(await api("/releases?limit=500"),releasesBefore);
     console.log("V070_UNGROUPED_LOCAL_BROWSER_PASS pre_registration=true two_editions=true no_write=true");
@@ -3909,6 +3928,7 @@ async function run() {
     await button(workspace,"仅登记并进入确认").click();
     const confirmation=card(rp,"确认导入");
     await confirmation.getByRole("heading",{name:"确认 2 份原始收藏"}).waitFor();
+    await shot(rp,"import-confirm",true);
     assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
     rp.once("dialog",d=>d.dismiss());await button(confirmation,"确认导入 2 项").click();
     assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
@@ -3921,6 +3941,7 @@ async function run() {
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 2 项").click();
     await confirmation.getByRole("cell",{name:"结果未知",exact:true}).waitFor();
     await confirmation.getByRole("cell",{name:"尚未提交",exact:true}).waitFor();
+    await shot(rp,"import-unknown",true);
     assert.equal((await api("/archives?limit=500")).length,archivesBefore.length+1);
     await rp.reload();await button(rp,"导入音乐").click();
     const replay=rp.waitForRequest(req=>req.url().endsWith("/archives/ungrouped-confirm")&&req.method()==="POST");
@@ -3928,6 +3949,7 @@ async function run() {
     assert.deepEqual((await replay).postDataJSON(),lostPayload);
     const result=card(rp,"本次导入结果");
     await result.getByRole("cell",{name:"已登记原始资源，待识别",exact:true}).nth(1).waitFor();
+    await shot(rp,"import-result",true);
     assert.equal((await api("/archives?limit=500")).length,archivesBefore.length+2);
     assert.deepEqual(await api("/releases?limit=500"),releasesBefore);
     assert.deepEqual(productSnapshot(),sourceBefore);
@@ -3961,6 +3983,7 @@ async function run() {
     await button(localReview,"使用发行版 #"+adoptedRelease.id).click();
     const mapping=workspace.getByRole("region",{name:"未登记曲目对应"});
     assert.equal(await mapping.getByRole("combobox").inputValue(),"");
+    await shot(rp,"ordinary-track-review",true);
     await button(mapping,"批量选择明确对应").click();
     assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
     await button(mapping,"确认版本与曲目对应").click();
@@ -4077,6 +4100,7 @@ async function run() {
     await button(workspace,"明确合并至正在审核的档案").click();
     await workspace.getByRole("heading",{name:"待审核候选成员（2/200）",exact:true}).waitFor();
     await workspace.getByLabel("审核后档案名称").waitFor();
+    await shot(rp,"import-members",true);
     await button(workspace,"发行识别").click();
     const review=workspace.getByRole("region",{name:"未登记 CUE 集中审核"});
     await button(review,"读取 CUE 与 FILE 来源").click();
@@ -4088,6 +4112,8 @@ async function run() {
     const planResponse=await planned;assert.equal(planResponse.status(),200);
     const plan=await planResponse.json();
     assert.equal(plan.samples[0].samples,1764);assert.equal(plan.samples[1].samples,2646);
+    await review.getByRole("checkbox",{name:"登记并固定 CUE 曲目 1",exact:true}).waitFor();
+    await shot(rp,"cue-track-review",true);
     assert.ok(plan.token);assert.ok(!JSON.stringify(plan).includes('"member_id"'));
     const first=review.getByRole("checkbox",{name:"登记并固定 CUE 曲目 1",exact:true});
     const second=review.getByRole("checkbox",{name:"登记并固定 CUE 曲目 2",exact:true});
