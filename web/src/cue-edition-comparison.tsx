@@ -37,7 +37,7 @@ export function CUEEditionComparison({document,query,onQuery,release,disc,onTarg
         const result=await Promise.all(ds.map(async d=>{const tracks=await readAll<Track>("/discs/"+d.id+"/tracks");if(tracks.some(t=>t.disc_id!==d.id))throw Error("登记曲目归属已变化");return {disc:d,tracks};}));
         return {release:r,discs:result};
       }));
-      setVersions(next);setCompared(true);
+      setVersions(next);setDiscs(old=>Object.fromEntries(next.flatMap(v=>v.discs.some(d=>d.disc.id===old[v.release.id])?[[v.release.id,old[v.release.id]]]:[])));setCompared(true);
     }catch(e){setError(String(e));}finally{setBusy(false);}
   }
   const local=(key:string)=>{const v=[...new Set(document.fields.filter(f=>f.key===key).map(f=>f.value))];return v.length?v.join("；"):"未知";};

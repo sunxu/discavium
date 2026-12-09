@@ -4218,6 +4218,8 @@ async function run() {
       const v=await write("POST","/releases",{title:"Alpha",catalog_number:catalog});
       productEditions.push(v);
     }
+    const sharedDisc=await write("POST","/discs",{release_id:productEditions[0].id,number:1});
+    const sharedTrack=await write("POST","/release-tracks",{disc_id:sharedDisc.id,number:1,title:"Track Alpha"});
     const extraDisc=await write("POST","/discs",{release_id:productEditions[1].id,number:2});
     const extraTrack=await write("POST","/release-tracks",{disc_id:extraDisc.id,number:14,title:"Only in second edition"});
     assert.ok(extraTrack.id>0);
@@ -4272,7 +4274,27 @@ async function run() {
     assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
     assert.deepEqual(await api("/releases?limit=500"),releasesBefore);
     console.log("V070_UNGROUPED_LOCAL_BROWSER_PASS pre_registration=true two_editions=true no_write=true");
+    await button(localReview,"使用发行版 #"+productEditions[0].id).click();
+    const conflictMapping=workspace.getByRole("region",{name:"未登记曲目对应"});
+    await conflictMapping.getByRole("combobox").selectOption(String(sharedTrack.id));
+    await button(conflictMapping,"确认版本与曲目对应").click();
+    await selectCurrentCandidate(workspace);
+    await focusCandidate(workspace,1);await button(workspace,"发行识别").click();
+    await localReview.getByLabel("本地候选搜索").fill("Alpha");await button(localReview,"比较本地发行").click();
+    await localReview.getByRole("checkbox",{name:"比较发行版 #"+productEditions[0].id}).check();
+    await button(localReview,"比较所选版本（1）").click();await button(localReview,"使用发行版 #"+productEditions[0].id).click();
+    await conflictMapping.getByRole("combobox").selectOption(String(sharedTrack.id));
+    await button(conflictMapping,"确认版本与曲目对应").click();await selectCurrentCandidate(workspace);
+    await workspace.getByRole("alert").filter({hasText:"批次目标竞争"}).waitFor();
+    assert.equal(await button(workspace,"审核并确认所选").isDisabled(),true);
+    assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
+    rp.once("dialog",d=>d.dismiss());await button(workspace,"仅登记原始资源").click();
+    assert.equal(await button(workspace,"审核并确认所选").isDisabled(),true);
     await registerResourceOnly(workspace);
+    assert.equal(await workspace.getByRole("alert").filter({hasText:"批次目标竞争"}).count(),0);
+    assert.equal(await button(workspace,"审核并确认所选").isEnabled(),true);
+    console.log("V070_BATCH_TARGET_CONFLICT_PASS duplicate_target=true blocked_before_freeze=true cancel_preserved=true explicit_downgrade=true no_write=true");
+    await focusCandidate(workspace,0);await registerResourceOnly(workspace);
     await selectCurrentCandidate(workspace);
     await button(rp,"退出导入").click();
     await button(rp,"导入音乐").click();
