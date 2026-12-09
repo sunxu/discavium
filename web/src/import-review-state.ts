@@ -1,30 +1,31 @@
 import type { FileEntry, TagField, TagNumber } from "./api";
 import type { ReviewedArchive } from "./archive-batch";
 
-export type CandidateSuggestion={name:string;storage_id:number;directory:string;members:FileEntry[];reasons:string[]};
+export type CandidateCUESummary={state:string;source:{location_id:number;original_file_id:number;version_id:number};title?:string;artist?:string;declared_tracks?:number;encoding?:string;reference_states?:string[]};
+export type CandidateSuggestion={name:string;storage_id:number;directory:string;members:FileEntry[];reasons:string[];cue?:CandidateCUESummary};
 export type ReviewEvidence={file:FileEntry;fields:Record<string,TagField>|null;disc:TagNumber;track:TagNumber;duplicate_position:boolean;tag_state:string};
 export type ReviewTab="basic"|"members"|"edition"|"tracks";
 export type ReviewStatus="review"|"ready"|"resource"|"deferred"|"done";
 export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"musicbrainz"|"cue">;
-export type ReviewRow={id:string;name:string;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;targetLabel?:string;revision:number};
+export type ReviewRow={id:string;name:string;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;targetLabel?:string;revision:number};
 export const sourceKey=(f:FileEntry)=>[f.location_id,f.original_file_id,f.version_id].join(":");
 export const memberKey=(files:FileEntry[])=>JSON.stringify(files.map(sourceKey));
 export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&r.members.length<=200&&memberKey(r.evidence.map(v=>v.file))===memberKey(r.members)&&(r.status==="ready"?!!r.choice:r.status==="resource"&&!r.choice);
 export const statusLabel:Record<ReviewStatus,string>={review:"需审核",ready:"可确认",resource:"仅登记资源",deferred:"稍后整理",done:"已登记"};
 export const defaultTab=(reasons:string[]):ReviewTab=>reasons.some(v=>["cue_review_required","manual_members","duplicate_position","grouping_requires_review","optional_tags_require_review"].includes(v))?"members":"edition";
 export function createReviewRows(suggestions:CandidateSuggestion[]):ReviewRow[]{
-  return suggestions.map((v,i)=>({id:"candidate-"+(i+1),name:v.name,directory:v.directory,members:v.members.slice(),excluded:[],reasons:v.reasons.slice(),tab:defaultTab(v.reasons),status:"review",selected:false,revision:0}));
+  return suggestions.map((v,i)=>({id:"candidate-"+(i+1),name:v.name,directory:v.directory,members:v.members.slice(),excluded:[],reasons:v.reasons.slice(),cueSummary:v.cue,tab:defaultTab(v.reasons),status:"review",selected:false,revision:0}));
 }
 export function visibleRows(rows:ReviewRow[],query:string,status:ReviewStatus|"all"){
   const needle=query.trim().normalize("NFKC").toLowerCase();
-  return rows.filter(r=>(status==="all"||r.status===status)&&[r.name,r.directory,...(r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[])].join(" ").normalize("NFKC").toLowerCase().includes(needle));
+  return rows.filter(r=>(status==="all"||r.status===status)&&[r.name,r.directory,r.cueSummary?.title??"",r.cueSummary?.artist??"",...(r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[])].join(" ").normalize("NFKC").toLowerCase().includes(needle));
 }
 export const visibleFocus=(rows:ReviewRow[],id:string|undefined)=>rows.find(v=>v.id===id)?.id??rows[0]?.id;
 export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.excluded):ReviewRow{
   if(row.status==="done")throw Error("已登记候选不可修改");
   const all=[...members,...excluded];
   if(members.length>200||new Set(all.map(v=>v.original_file_id)).size!==all.length)throw Error("候选成员重复或超过 200 项");
-  return {...row,members,excluded,revision:row.revision+1,evidence:undefined,choice:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
+  return {...row,members,excluded,revision:row.revision+1,cueSummary:undefined,evidence:undefined,choice:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
 }
 export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvidence[]):ReviewRow{
   if(row.revision!==revision||row.status==="done")return row;
