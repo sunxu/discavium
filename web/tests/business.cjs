@@ -4480,17 +4480,24 @@ async function run() {
     const entries=[];
     for(const [name,coverage] of [["Coverage A","whole"],["Coverage B","partial"],["Coverage C","unknown"]]){
       const dir=path.join(root,name);fs.mkdirSync(dir);
-      fixture("01",["ALBUM="+name,"ALBUMARTIST=Coverage Artist","TITLE="+name,"DISCNUMBER=1","TRACKNUMBER=1"],17,undefined,dir);
+      const count=coverage==="partial"?10:1;
+      for(let n=1;n<=count;n++){
+        fixture(String(n).padStart(2,"0"),["ALBUM="+name,"ALBUMARTIST=Coverage Artist","TITLE="+name+" "+n,"DISCNUMBER=1","TRACKNUMBER="+n],17,undefined,dir);
+      }
       const release=await write("POST","/releases",{title:name});
       const disc=await write("POST","/discs",{release_id:release.id,number:1});
-      await write("POST","/release-tracks",{disc_id:disc.id,number:1,title:name});
+      for(let n=1;n<=count;n++)await write("POST","/release-tracks",{disc_id:disc.id,number:n,title:name+" "+n});
+      if(coverage==="partial"){
+        const extra=await write("POST","/discs",{release_id:release.id,number:2});
+        for(let n=1;n<=14;n++)await write("POST","/release-tracks",{disc_id:extra.id,number:n,title:"Additional "+n});
+      }
       entries.push({name,coverage,release});
     }
     await button(result,"继续选择并分析目录").click();
     await button(rp,"系统设置").click();await button(rp,"存储管理").click();
     await productStorage.getByLabel("授权根绝对路径").fill(root);
     rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
-    await productStorage.getByText(/扫描完成：观察 3，未变化 0，新观察 3/).waitFor();
+    await productStorage.getByText(/扫描完成：观察 12，未变化 0，新观察 12/).waitFor();
     const storage=(await api("/storages?limit=500")).find(v=>v.root_path===root).id;
     const before=await api("/archives?limit=500");
     await button(rp,"导入音乐").click();
@@ -4523,7 +4530,13 @@ async function run() {
     for(const entry of entries)assert.equal(await confirmation.getByRole("combobox",{name:new RegExp("^发行归属范围："+entry.name)}).inputValue(),entry.coverage);
     assert.deepEqual(await api("/archives?limit=500"),before);
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 3 项").click();
-    await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).nth(2).waitFor();
+    await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).nth(1).waitFor();
+    const partialRow=result.getByRole("row").filter({has:result.getByRole("cell",{name:"Coverage B",exact:true})});
+    await partialRow.getByText("已固定 10 / 10 首本地审核来源",{exact:true}).waitFor();
+    await partialRow.getByText("本次关联 10 / 24 个登记曲位",{exact:true}).waitFor();
+    await partialRow.getByText("本次未关联 14 个登记曲位",{exact:true}).waitFor();
+    await partialRow.getByText("发行归属：部分",{exact:true}).waitFor();
+    console.log("V070_PARTIAL_TARGET_COVERAGE_PASS local=10 mapped=10 registered=24 unmapped_this_import=14 coverage=partial");
     for(const entry of entries){
       const links=await api("/releases/"+entry.release.id+"/archive-links");
       assert.equal(links.length,1);assert.equal(links[0].coverage,entry.coverage);
