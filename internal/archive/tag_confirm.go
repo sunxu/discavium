@@ -159,7 +159,10 @@ func (s *Store) TagImportReceipt(ctx context.Context, releaseID int64) (TagImpor
 	return readTagImportReceipt(ctx, s.db, releaseID)
 }
 
-func readTagImportReceipt(ctx context.Context, db metadataQuerier, releaseID int64) (TagImportReceipt, error) {
+func readTagImportReceipt(ctx context.Context, db interface {
+	metadataReader
+	metadataQuerier
+}, releaseID int64) (TagImportReceipt, error) {
 	var v TagImportReceipt
 	if releaseID <= 0 {
 		return v, ErrInvalidReleaseData
