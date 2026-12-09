@@ -4139,6 +4139,7 @@ async function run() {
     assert.equal(tabBounds.length,4);assert.equal(new Set(tabBounds.map(n=>n.top)).size,1);assert.equal(new Set(tabBounds.map(n=>n.height)).size,1);assert.ok(tabBounds.every(n=>n.fullyVisible),"窄屏四个审核标签均完整可见");
     await rp.setViewportSize(reviewViewport);
     const localReview=workspace.getByRole("region",{name:"未登记普通分轨发行比较"});
+    assert.equal(await localReview.count(),0,"初始识别工作区不默认展开本地查询表单");
     await button(workspace,"使用本地资料").click();
     await localReview.getByLabel("本地候选搜索").fill("Alpha");
     await button(localReview,"比较本地发行").click();
@@ -4151,6 +4152,11 @@ async function run() {
     console.log("V070_UNGROUPED_LOCAL_BROWSER_PASS pre_registration=true two_editions=true no_write=true");
     await button(workspace,"仅登记原始资源").click();
     await selectCurrentCandidate(workspace);
+    await button(rp,"退出导入").click();
+    await button(rp,"导入音乐").click();
+    await candidateList(workspace).getByRole("heading",{name:/收藏候选 2\/2 项/}).waitFor();
+    assert.equal(await candidateList(workspace).getByRole("row").nth(1).getByRole("checkbox").isChecked(),true);
+    assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
     await focusCandidate(workspace,1);
     await button(workspace,"仅登记原始资源").click();
     await confirmCurrentSelection(workspace);
