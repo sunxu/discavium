@@ -43,7 +43,8 @@ type UngroupedLocalPreview struct {
 }
 
 // 只读普通分轨比较。来源、标签、目标及活动音源在同一读取事务核查。
-// CUE 不可用整轨 FLAC 标签替代实际采样证据；明确转入独立 CUE 审核。
+// 含 CUE 的候选只在独立音频均有明确且互异的标签曲位时允许普通分轨路径；
+// CUE 仅作为档案成员保留，不采用其声明或采样证据。
 func (s *Store) UngroupedLocalCandidates(ctx context.Context, sources []UngroupedSource, conditions ReleaseQuery) (UngroupedLocalPreview, error) {
 	out := UngroupedLocalPreview{Candidates: []UngroupedLocalCandidate{}}
 	conditions.Text, conditions.Title, conditions.Artist, conditions.Label = strings.TrimSpace(conditions.Text), strings.TrimSpace(conditions.Title), strings.TrimSpace(conditions.Artist), strings.TrimSpace(conditions.Label)
@@ -127,11 +128,18 @@ func readUngroupedLocalInput(ctx context.Context, tx *sql.Tx, sources []Ungroupe
 	fields := make(map[string]TagField)
 	var positions []localPositionSource
 	var compared []UngroupedSource
+	hasCUE := false
+	independent := true
 	for i, row := range rows {
 		if strings.EqualFold(path.Ext(row.File.Path), ".cue") {
-			return input, ErrInvalidReleaseData
+			hasCUE = true
+			input.ignored++
+			continue
 		}
 		if row.TagState != "parsed" {
+			if row.File.Format == "flac" {
+				independent = false
+			}
 			input.ignored++
 			continue
 		}
@@ -144,10 +152,13 @@ func readUngroupedLocalInput(ctx context.Context, tx *sql.Tx, sources []Ungroupe
 				fields[key] = f
 			}
 		}
+		if row.Disc.Number == nil || row.Track.Number == nil || row.Duplicate || row.File.ObservationState != "observed_unverified" {
+			independent = false
+		}
 		positions = append(positions, localPositionSource{Disc: row.Disc.Number, Track: row.Track.Number, Duplicate: row.Duplicate, Title: row.Fields["TITLE"], Observation: row.File.ObservationState})
 		compared = append(compared, sources[i])
 	}
-	if len(positions) == 0 || len(positions) > maxUngroupedLocalTracks {
+	if len(positions) == 0 || len(positions) > maxUngroupedLocalTracks || (hasCUE && (!independent || len(positions) < 2)) {
 		return input, ErrInvalidReleaseData
 	}
 	for _, key := range albumTagKeys {
