@@ -24,7 +24,7 @@ export const visibleFocus=(rows:ReviewRow[],id:string|undefined)=>rows.find(v=>v
 export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.excluded):ReviewRow{
   if(row.status==="done")throw Error("已登记候选不可修改");
   const all=[...members,...excluded];
-  if(members.length>200||new Set(all.map(v=>v.original_file_id)).size!==all.length)throw Error("候选成员重复或超过 200 项");
+  if(members.length>5000||(members.length>200&&members.length>=row.members.length)||new Set(all.map(v=>v.original_file_id)).size!==all.length)throw Error("候选成员重复或超限；超限草稿只能继续缩小");
   return {...row,members,excluded,revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
 }
 export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvidence[]):ReviewRow{
@@ -38,6 +38,11 @@ export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?
   if(count>1)throw Error("同一候选只能采用一种发行确认方式");
   const ready=!!row.evidence?.length&&memberKey(row.evidence.map(v=>v.file))===memberKey(row.members)&&count===1;
   return {...row,choice:ready?choice:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready?row.selected:false};
+}
+// 外部取消审核必须使旧编辑器及异步回调失效，但不丢弃同一固定成员的只读证据。
+export function resetReview(row:ReviewRow,status:"review"|"resource"|"deferred"):ReviewRow{
+  if(row.status==="done")return row;
+  return {...row,status,choice:undefined,targetLabel:undefined,selected:false,revision:row.revision+1,tab:status==="review"?defaultTab(row.reasons):row.tab};
 }
 export function selectRows(rows:ReviewRow[],ids:Set<string>,selected:boolean):ReviewRow[]{
   return rows.map(r=>ids.has(r.id)?{...r,selected:selected&&confirmable(r)}:r);
