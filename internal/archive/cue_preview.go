@@ -260,7 +260,15 @@ func (s *Store) PreviewCUE(ctx context.Context, req CUEPreviewRequest) (CUEPrevi
 }
 
 func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply func(CUEPreview, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error) (CUEPreview, error) {
-	frozen, err := s.cuePreviewSource(ctx, req)
+	return s.previewCUEWithSource(ctx, req, func(ctx context.Context) (cuePreviewSource, error) {
+		return s.cuePreviewSource(ctx, req)
+	}, apply)
+}
+
+// 共享真实文件句柄、帧索引、采样规划及重复核查。来源授权由调用方提供；
+// 正式成员预览的请求及历史令牌算法保持不变。
+func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest, read func(context.Context) (cuePreviewSource, error), apply func(CUEPreview, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error) (CUEPreview, error) {
+	frozen, err := read(ctx)
 	if err != nil {
 		return CUEPreview{}, err
 	}
@@ -351,37 +359,46 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply fun
 	if err := ctx.Err(); err != nil {
 		return CUEPreview{}, err
 	}
-	now, err := s.cuePreviewSource(ctx, req)
+	now, err := read(ctx)
 	if err != nil {
 		return CUEPreview{}, err
 	}
 	if !reflect.DeepEqual(now, frozen) || !cueSourceStable(frozen, c, audio) {
 		return CUEPreview{}, ErrReleaseConflict
 	}
-	token, err := json.Marshal(struct {
-		Rule, FrameAlgorithm             int
-		Preview                          CUEPreview
-		CUEObservation, AudioObservation any
-		Metadata                         flac.Metadata
-	}{cuePreviewRuleVersion, flac.FrameIndexAlgorithmVersion, out, previewObservationToken(c.source), observations[0], metadata[0]})
-	if len(req.AdditionalAudio) > 0 {
-		token, err = json.Marshal(struct {
-			Rule, FrameAlgorithm int
-			Preview              CUEPreview
-			CUEObservation       any
-			AudioObservations    []any
-			Metadata             []flac.Metadata
-		}{5, flac.FrameIndexAlgorithmVersion, out, previewObservationToken(c.source), observations, metadata})
-	}
+	out.Token, err = sealCUEPreview(out, previewObservationToken(c.source), observations, metadata)
 	if err != nil {
 		return CUEPreview{}, err
 	}
-	digest := sha256.Sum256(token)
-	out.Token = hex.EncodeToString(digest[:])
 	if apply != nil {
 		if err := apply(out, frozen, c, audio); err != nil {
 			return CUEPreview{}, err
 		}
 	}
 	return out, nil
+}
+
+func sealCUEPreview(out CUEPreview, cueObservation any, observations []any, metadata []flac.Metadata) (string, error) {
+	// 令牌始终以尚未设置 Token 的预览内容计算，兼容原有历史算法。
+	out.Token = ""
+	token, err := json.Marshal(struct {
+		Rule, FrameAlgorithm             int
+		Preview                          CUEPreview
+		CUEObservation, AudioObservation any
+		Metadata                         flac.Metadata
+	}{cuePreviewRuleVersion, flac.FrameIndexAlgorithmVersion, out, cueObservation, observations[0], metadata[0]})
+	if len(out.Request.AdditionalAudio) > 0 {
+		token, err = json.Marshal(struct {
+			Rule, FrameAlgorithm int
+			Preview              CUEPreview
+			CUEObservation       any
+			AudioObservations    []any
+			Metadata             []flac.Metadata
+		}{5, flac.FrameIndexAlgorithmVersion, out, cueObservation, observations, metadata})
+	}
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(token)
+	return hex.EncodeToString(digest[:]), nil
 }
