@@ -192,3 +192,79 @@ func (s *Store) CollectionTracks(ctx context.Context, query string, after int64,
 	}
 	return out, rows.Err()
 }
+
+// CollectionRelease 是收藏浏览的只读摘要，不改变独立发行资料及搜索合同。
+// 活动音频关系只表示登记事实，不证明原件在线、健康或可播放。
+type CollectionRelease struct {
+	Release
+	CreditText      string `json:"credit_text"`
+	HeldArchives    int64  `json:"held_archives"`
+	RelatedArchives int64  `json:"related_archives"`
+	HasActiveAudio  bool   `json:"has_active_audio"`
+	CoverImageID    *int64 `json:"cover_image_id,omitempty"`
+}
+
+func (s *Store) CollectionReleases(ctx context.Context, q ReleaseQuery, after int64, limit int) ([]CollectionRelease, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	page, err := readQueryReleases(ctx, tx, q, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CollectionRelease, len(page))
+	if len(page) == 0 {
+		return out, tx.Commit()
+	}
+	args := make([]any, len(page))
+	for i, v := range page {
+		args[i] = v.ID
+		out[i].Release = v
+	}
+	// 仅汇总已分页的发行；同一读事务中读取，不逐发行发起 HTTP 请求。
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,
+ COALESCE((SELECT group_concat(name,'') FROM (
+ SELECT c.credited_name || COALESCE(c.join_phrase,'') AS name FROM release_artist_credit c
+ WHERE c.release_id=r.id AND c.ended_at IS NULL ORDER BY c.position)), ''),
+ (SELECT count(DISTINCT ar.archive_id) FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id
+ WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state='held'),
+ (SELECT count(DISTINCT ar.archive_id) FROM archive_release_link ar WHERE ar.release_id=r.id AND ar.ended_at IS NULL),
+ EXISTS(SELECT 1 FROM archive_release_link ar JOIN track_asset_link l ON l.archive_release_link_id=ar.id
+ JOIN archive_member m ON m.id=l.archive_member_id AND m.archive_id=ar.archive_id
+ JOIN release_track t ON t.id=l.track_id JOIN disc d ON d.id=t.disc_id AND d.release_id=ar.release_id
+ WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND l.ended_at IS NULL AND m.ended_at IS NULL),
+ c.image_id
+ FROM release r LEFT JOIN cover_change c ON c.id=(SELECT max(id) FROM cover_change WHERE release_id=r.id) AND c.mode='selected'
+ WHERE r.id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")+`) ORDER BY r.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	i := 0
+	for rows.Next() {
+		var id int64
+		if i >= len(out) {
+			return nil, ErrReleaseConflict
+		}
+		v := &out[i]
+		if err = rows.Scan(&id, &v.CreditText, &v.HeldArchives, &v.RelatedArchives, &v.HasActiveAudio, &v.CoverImageID); err != nil {
+			return nil, err
+		}
+		if id != v.ID {
+			return nil, ErrReleaseConflict
+		}
+		i++
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	if i != len(out) {
+		return nil, ErrReleaseConflict
+	}
+	return out, tx.Commit()
+}

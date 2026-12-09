@@ -15,6 +15,7 @@ export async function api<T>(path: string, method = "GET", body?: unknown, signa
 }
 
 export type Release = { id: number; title: string; group_id: number | null; edition: string | null; release_date: string | null; label: string | null; catalog_number: string | null };
+export type CollectionRelease = Release & { credit_text: string; held_archives: number; related_archives: number; has_active_audio: boolean; cover_image_id?: number };
 export type Disc = { id: number; release_id: number; number: number | null; raw_number: string | null };
 export type Track = { id: number; disc_id: number; number: number | null; raw_number: string | null; title: string | null };
 export type Archive = { id: number; name: string; source_kind: string; collection_state: string };
