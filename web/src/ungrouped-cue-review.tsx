@@ -31,8 +31,8 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
   const [kind,setKind]=useState<"existing"|"new"|"musicbrainz">(form?.kind??(resume?.external?"musicbrainz":resume?.registration?.new_release?"new":"existing"));
   const [query,setQuery]=useState(form?.query??"");
   const [searched,setSearched]=useState<string>();
-  const [release,setRelease]=useState<Release>(form?.release);
-  const [disc,setDisc]=useState<Disc>(form?.disc);
+  const [release,setRelease]=useState<Release|undefined>(form?.release);
+  const [disc,setDisc]=useState<Disc|undefined>(form?.disc);
   const [plan,setPlan]=useState<Plan>();
   const [mappings,setMappings]=useState<Record<number,number>>({});
   const [external,setExternal]=useState<UngroupedCUEMBPreview>();
