@@ -9,30 +9,30 @@ import { MusicBrainzQuery, MusicBrainzImportHistory } from "./musicbrainz-query"
 import { MusicBrainzBindingPanel } from "./musicbrainz-binding";
 import { NamedPicker } from "./named-picker";
 
-type Binding = { member_id: number; location_id: number; version_id: number };
+export type Binding = { member_id: number; location_id: number; version_id: number };
 type Selected = { binding: Binding; path: string; storageID: number };
 type OriginalField = { key: string; value: string; raw: string; line: number };
-type Inspection = { request: { archive_id: number; cue: Binding; encoding?: string }; decoded_encoding: string; cue_path: string; cue_sha256: string; document: { fields: OriginalField[]; tracks: { number: number; raw_number: string; kind: string; fields: OriginalField[] }[]; issues: { code: string; raw: string; line: number }[] }; files: { reference: string; state: string; candidates: { binding: Binding; path: string; format: string; parse_state: string; match: string; state: string }[] }[] };
+export type Inspection = { request: { archive_id: number; cue: Binding; encoding?: string }; decoded_encoding: string; cue_path: string; cue_sha256: string; document: { fields: OriginalField[]; tracks: { number: number; raw_number: string; kind: string; fields: OriginalField[] }[]; issues: { code: string; raw: string; line: number }[] }; files: { reference: string; state: string; candidates: { binding: Binding; path: string; format: string; parse_state: string; match: string; state: string }[] }[] };
 type SourceCandidate = Inspection["files"][number]["candidates"][number];
-type Request = { archive_id: number; target_disc_id: number; cue: Binding; audio: Binding; additional_audio?: Binding[]; mode: number; encoding: string; show_short_htoa: boolean };
-type Span = { Source: number; Start: number; End: number };
-type PreviewTrack = { number: number; spans: Span[]; samples: number; confirmable: boolean; reason?: string };
-type Target = { release: Release; disc: Disc; tracks: { track: Track; active_links: number }[] };
-type Preview = { request: Request; target?: Target; decoded_encoding: string; cue_path: string; audio_path: string; cue_sha256: string; frame_evidence_sha256: string; additional_evidence?: { path: string; frame_evidence_sha256: string }[]; rate: number; bits: number; tracks: PreviewTrack[]; hidden: Span[] | null; token: string };
-type Mapping = { number: number; track_id: number };
-type RegistrationTrack = { number: number; state: string; existing: Target["tracks"]; draft?: Track };
-type CUEInitialSelection = { track_number: number; field: string; lines: number[]; values?: string[] };
-type CUEInitialField = CUEInitialSelection & { value: string };
+export type Request = { archive_id: number; target_disc_id: number; cue: Binding; audio: Binding; additional_audio?: Binding[]; mode: number; encoding: string; show_short_htoa: boolean };
+export type Span = { Source: number; Start: number; End: number };
+export type PreviewTrack = { number: number; spans: Span[]; samples: number; confirmable: boolean; reason?: string };
+export type Target = { release: Release; disc: Disc; tracks: { track: Track; active_links: number }[] };
+export type Preview = { request: Request; target?: Target; decoded_encoding: string; cue_path: string; audio_path: string; cue_sha256: string; frame_evidence_sha256: string; additional_evidence?: { path: string; frame_evidence_sha256: string }[]; rate: number; bits: number; tracks: PreviewTrack[]; hidden: Span[] | null; token: string };
+export type Mapping = { number: number; track_id: number };
+export type RegistrationTrack = { number: number; state: string; existing: Target["tracks"]; draft?: Track };
+export type CUEInitialSelection = { track_number: number; field: string; lines: number[]; values?: string[] };
+export type CUEInitialField = CUEInitialSelection & { value: string };
 const initialKey = (v: CUEInitialSelection) => v.track_number + ":" + v.field;
 const initialLabel = (v: CUEInitialSelection) => (v.track_number ? "曲目 " + v.track_number + " " : "发行") + (v.field === "release_date" ? "日期" : v.field === "comment" ? "备注" : v.field === "genres" ? "流派" : "标题");
-type CUEPerformerCandidate = { track_number: number; value: string; lines: number[] };
+export type CUEPerformerCandidate = { track_number: number; value: string; lines: number[] };
 type CUEArtistDraft = { key: number; name: string };
 type CUEPerformerSelection = CUEPerformerCandidate & { artist_id: number; new_artist?: CUEArtistDraft };
 const performerLabel = (v: CUEPerformerCandidate) => v.track_number ? "曲目 " + v.track_number + " 署名" : "发行署名";
 type RegistrationProposal = { preview: Preview; document: Inspection["document"]; draft_release?: Release; draft_disc?: Disc; tracks: RegistrationTrack[]; initial_fields: CUEInitialField[]; initial_credits: CUEPerformerCandidate[] };
-type RegistrationInput = { new_release?: Release; new_disc?: Disc; additions: Track[]; adopted_fields?: CUEInitialSelection[]; adopted_credits?: CUEPerformerSelection[] };
-type Reviewed = { request_key: string; preview: Request; token: string; coverage: string; mappings: Mapping[]; registration?: RegistrationInput };
-type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; registration?: { created_release: boolean; target: Target; added_track_ids: number[]; document: Inspection["document"]; initial_adoptions?: (CUEInitialField & {target_id: number})[]; initial_credits?: (CUEPerformerSelection & {target_id: number})[] }; mappings: (Mapping & { track_asset_link_id: number; additional_track_asset_link_ids?: number[] })[]; coverage: string; confirmed_at: string };
+export type RegistrationInput = { new_release?: Release; new_disc?: Disc; additions: Track[]; adopted_fields?: CUEInitialSelection[]; adopted_credits?: CUEPerformerSelection[] };
+export type Reviewed = { request_key: string; preview: Request; token: string; coverage: string; mappings: Mapping[]; registration?: RegistrationInput };
+export type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; registration?: { created_release: boolean; target: Target; added_track_ids: number[]; document: Inspection["document"]; initial_adoptions?: (CUEInitialField & {target_id: number})[]; initial_credits?: (CUEPerformerSelection & {target_id: number})[] }; mappings: (Mapping & { track_asset_link_id: number; additional_track_asset_link_ids?: number[] })[]; coverage: string; confirmed_at: string };
 export const cueEncodings = ["UTF-8", "UTF-16LE", "UTF-16BE", "UTF-32LE", "UTF-32BE", "GB18030", "GBK", "Big5", "Shift_JIS", "EUC-JP", "EUC-KR", "Windows-1251", "Windows-1252"];
 const key = (id: number) => "discavium:cue-confirm:" + id;
 export function readCUEPending(id: number): Reviewed | null {
@@ -46,9 +46,9 @@ const dir = (name: string) => name.slice(0, name.lastIndexOf("/") + 1);
 const eligible = (v: FileEntry) => v.observation_state === "observed_unverified" && validID(v.location_id) && validID(v.version_id);
 const sourceState = (s: string) => ({ exact: "精确候选", candidate: "可选择候选", ambiguous: "多个候选，需审核", name_mismatch: "名称不完全相同，不能绑定", missing: "未找到授权来源", unsupported: "格式或声明不支持", unavailable: "登记版本不可用或冲突", unsafe_or_outside_directory: "不安全或超出同目录范围" } as Record<string,string>)[s] ?? "未知状态（" + s + "）";
 const issueText = (s: string) => ({ unsafe_file_reference: "不安全的 FILE 引用", unsupported_file_declaration: "不支持的 FILE 声明", unsupported_track_type: "不支持的 TRACK 类型", unsupported_postgap: "不支持 POSTGAP", invalid_index_time_or_number: "INDEX 时间或编号无效", missing_index_01: "缺少 INDEX 01", duplicate_file_reference: "重复 FILE 引用", incomplete_document: "资料结构不完整" } as Record<string,string>)[s] ?? "其他声明异常（" + s + "）";
-const registrationState = (s: string) => ({new:"可新建",missing:"可补齐",existing:"已有曲目",occupied:"已有音频关系，不覆盖",ambiguous:"轨号重复，需人工核查",unknown_existing_number:"既有曲目编号未知，不能推断缺失",unsupported:"当前采样区间不可确认"} as Record<string,string>)[s] ?? "未知状态（" + s + "）";
-const receiptTarget = (v: Receipt) => v.registration?.target ?? v.preview.target;
-function receiptMatches(value: Receipt, payload: Reviewed) {
+export const registrationState = (s: string) => ({new:"可新建",missing:"可补齐",existing:"已有曲目",occupied:"已有音频关系，不覆盖",ambiguous:"轨号重复，需人工核查",unknown_existing_number:"既有曲目编号未知，不能推断缺失",unsupported:"当前采样区间不可确认"} as Record<string,string>)[s] ?? "未知状态（" + s + "）";
+export const receiptTarget = (v: Receipt) => v.registration?.target ?? v.preview.target;
+export function receiptMatches(value: Receipt, payload: Reviewed) {
   const target = receiptTarget(value);
   if (value.request_key !== payload.request_key || value.preview.token !== payload.token || !requestEqual(value.preview.request,payload.preview) || value.coverage !== payload.coverage || !validID(value.archive_release_link_id) || !target || !validID(target.release.id) || !validID(target.disc.id) || target.disc.release_id !== target.release.id) return false;
   const reg = payload.registration, result = value.registration;
@@ -86,7 +86,7 @@ function receiptMatches(value: Receipt, payload: Reviewed) {
       return v.track_number !== q.track_number || v.value !== q.value || v.target_id !== id || v.lines.length !== q.lines.length || v.lines.some((line,j) => line !== q.lines[j]);
     })) return false;
   }
-  return value.mappings.length === expected.length && value.mappings.every((v,i) => v.number === expected[i].number && v.track_id === expected[i].track_id && validID(v.track_asset_link_id) && (v.additional_track_asset_link_ids ?? []).every(validID));
+  return (value.mappings??[]).length === expected.length && (value.mappings??[]).every((v,i) => v.number === expected[i].number && v.track_id === expected[i].track_id && validID(v.track_asset_link_id) && (v.additional_track_asset_link_ids ?? []).every(validID));
 }
 // 仅控制原始资料展示，重复 REM 与行号仍完整保留，不影响草案或确认。
 const isREM = (field: OriginalField) => field.key === "REM" || field.key.startsWith("REM ");
@@ -96,7 +96,7 @@ function originalFieldValues(fields: OriginalField[], key: string) {
   return values.length ? <div>{values.map((v,i) => <div key={v.line + ":" + i}>{v.value || "（空声明）"}</div>)}</div> : "—";
 }
 // 强匹配仅是当前预览上的单轨建议，不证明音频或 Recording 身份。
-function strongMappings(p: Preview, document: Inspection["document"] | undefined, sourcesUnique: boolean): Record<number, number> {
+export function strongMappings(p: Pick<Preview,"target"|"rate"|"tracks">, document: Inspection["document"] | undefined, sourcesUnique: boolean): Record<number, number> {
   const target = p.target;
   // REM 语法异常不参与采样或标题证据；未知异常及结构性异常保持全局阻断。
   if (!target || !document || !sourcesUnique || document.issues.some(v => v.code !== "invalid_rem") || p.rate <= 0) return {};
@@ -116,7 +116,7 @@ function strongMappings(p: Preview, document: Inspection["document"] | undefined
 const range = (span: Span, paths: string[]) => (span.Source === -1 ? "声明静音" : paths[span.Source] ?? "未知来源") + " [" + span.Start + ", " + span.End + ")";
 
 // 仅展示按实际采样计算的时长；精确采样数与范围仍保留，不参与匹配或确认。
-function sampleDuration(samples: number, rate: number) {
+export function sampleDuration(samples: number, rate: number) {
   const ms = Math.round(samples / rate * 1000);
   if (!Number.isSafeInteger(ms) || ms < 0 || rate <= 0) return "未知";
   const seconds = Math.floor(ms / 1000);

@@ -29,14 +29,15 @@ type ArchiveCreationSource struct {
 }
 
 type ArchiveCreationReceipt struct {
-	RequestKey  string                    `json:"request_key"`
-	Archive     Group                     `json:"archive"`
-	ConfirmedAt string                    `json:"confirmed_at"`
-	Sources     []ArchiveCreationSource   `json:"sources"`
-	LocalMatch  *LocalMatchReceipt        `json:"local_match,omitempty"`
-	NewRelease  *TagImportReceipt         `json:"new_release,omitempty"`
-	MusicBrainz *MusicBrainzImportReceipt `json:"musicbrainz,omitempty"`
-	CUE         *CUEConfirmationReceipt   `json:"cue,omitempty"`
+	RequestKey     string                    `json:"request_key"`
+	Archive        Group                     `json:"archive"`
+	ConfirmedAt    string                    `json:"confirmed_at"`
+	Sources        []ArchiveCreationSource   `json:"sources"`
+	LocalMatch     *LocalMatchReceipt        `json:"local_match,omitempty"`
+	NewRelease     *TagImportReceipt         `json:"new_release,omitempty"`
+	MusicBrainz    *MusicBrainzImportReceipt `json:"musicbrainz,omitempty"`
+	CUE            *CUEConfirmationReceipt   `json:"cue,omitempty"`
+	CUEReviewToken string                    `json:"cue_review_token,omitempty"`
 }
 
 // ConfirmUngroupedArchive 只接受用户明确确认的集合，不从目录或标签推断成员。
@@ -235,6 +236,7 @@ func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input Revie
 			return ArchiveCreationReceipt{}, err
 		}
 		out.CUE = &v
+		out.CUEReviewToken = input.CUE.Token
 	}
 	raw, err := json.Marshal(out)
 	if err != nil {

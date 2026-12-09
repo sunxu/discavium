@@ -97,8 +97,18 @@ func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
 			http.Error(w, "确认参数无效", http.StatusBadRequest)
 			return
 		}
-		receipt, err := s.ConfirmUngroupedArchive(r.Context(), *req)
+		ctx := r.Context()
+		if req.CUE != nil {
+			var cancel context.CancelFunc
+			ctx, cancel = mountContext(w, r)
+			defer cancel()
+		}
+		receipt, err := s.ConfirmUngroupedArchive(ctx, *req)
 		if err != nil {
+			if req.CUE != nil {
+				cueHTTPError(w, err)
+				return
+			}
 			managementError(w, err)
 			return
 		}
