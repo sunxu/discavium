@@ -3151,6 +3151,7 @@ async function run() {
     const cue = files.find(v => v.relative_path === "whole.cue");
     assert.ok(cue);
     await button(cp, "原始档案").click();
+    await button(cp, "查看未归组文件").click();
     const review = card(cp, "未归组文件预览");
     await review.getByLabel("候选存储").selectOption(String(storage.id));
     await review.getByLabel("候选相对目录").fill(".");
