@@ -576,6 +576,7 @@ async function run() {
     console.log("N03_BINDING_BROWSER_PASS explicit=true cancel_no_write=true candidate_reused=true lost_ack_replay=true cache_empty_replay=true no_derived_links=true field_adoption=true end_history=true metadata_kept=true no_network=true");
     console.log("N03_POSITIVE_IMPORT_BROWSER_PASS explicit_confirmation=true read_only_preview=true lost_ack_replay=true cache_empty_replay=true one_release=true history=true unauthorized_links=0 no_network=true");
 
+    {
     // 在统一导入内完成尚未登记的同名外部发行，原先取消的版本仅在此处明确采用。
     const beforeArchives=await get("/archives"),beforeReleases=await get("/releases");
     const beforeExternal=sourceRequests;
@@ -639,6 +640,7 @@ async function run() {
     assert.equal((await get("/releases")).length,beforeReleases.length+1);
     assert.equal(external,0);assert.deepEqual(errors,[]);
     console.log("V070_ATOMIC_MB_IMPORT_BROWSER_PASS explicit_query=true no_write_preview=true explicit_track=true cancel_no_write=true lost_response_replay=true cache_empty=true no_network=true");
+    }
   } finally { await browser.close(); }
 }
 run().catch(e => { console.error(e); process.exitCode = 1; });

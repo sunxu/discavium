@@ -58,7 +58,7 @@ export async function confirmArchive(payload: ReviewedArchive) {
 export function rejectedArchive(e: unknown) {
   return e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status);
 }
-type Draft = { payload: ReviewedArchive; paths: string[] };
+type Draft = { payload: ReviewedArchive; paths: string[];targetLabel?:string };
 type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number; result?:{releaseID?:number;mappedTracks:number;reviewedTracks:number;holding:string} };
 type Batch = { items: BatchItem[] };
 const batchKey = "discavium:ungrouped-batch";
@@ -82,14 +82,14 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
   const running = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  function stage(payload: ReviewedArchive, paths: string[]) {
+  function stage(payload: ReviewedArchive, paths: string[],targetLabel?:string) {
     if (running.current || batch || drafts.length >= maxArchives) return false;
     const seen = new Set(drafts.flatMap(v => v.payload.sources.map(s => s.original_file_id)));
     if (payload.sources.some(s => seen.has(s.original_file_id))) {
       setError("原始文件已在另一待确认档案中，请先移除重复候选。");
       return false;
     }
-    const next = [...drafts, { payload, paths }];
+    const next = [...drafts, { payload, paths,targetLabel }];
     if (next.reduce((n, v) => n + v.payload.sources.length, 0) > maxBatchMembers || new TextEncoder().encode(JSON.stringify(next)).length > maxBatchBytes) {
       setError("审核队列超过成员或数据预算，请先确认已审核批次。"); return false;
     }

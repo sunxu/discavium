@@ -215,7 +215,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   async function perform<T>(path: string, body: unknown, done: (value: T) => void) {
-    if (controller.current) return;
+    if (controller.current || ungroupedContext?.disabled) return;
     const c = new AbortController();
     controller.current = c; setBusy(true); setError("");
     try {
@@ -260,10 +260,12 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     void sendImport({ request_key: crypto.randomUUID(), release_mbid: v.source.id, evidence_key: v.evidence_key });
   }
   function find(q: Query) {
+    if(ungroupedContext?.disabled)return;
     ungroupedContext?.onInvalidate();setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined);
     void perform<SourceResult<SearchResult>>("search", q, v => { setSearch(v); setLastQuery(q); });
   }
   function change(key: keyof Omit<Query, "offset">, value: string) {
+    if(ungroupedContext?.disabled)return;
     ungroupedContext?.onInvalidate();setQuery(old => ({ ...old, [key]: value }));
     setVersions([]);
     setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined);

@@ -9,7 +9,7 @@ import { Table } from "./common";
 type Evidence={file:FileEntry;fields:Record<string,TagField>|null;tag_state:string;disc:TagNumber;track:TagNumber;duplicate_position:boolean};
 const sourceOf=(v:Evidence):ArchiveSource=>({location_id:v.file.location_id,original_file_id:v.file.original_file_id,version_id:v.file.version_id});
 
-export function UngroupedMusicBrainzReview({evidence,disabled,section,onShowTracks,onShowEdition,onDraft}:{evidence:Evidence[];disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedMusicBrainz|undefined)=>void}){
+export function UngroupedMusicBrainzReview({evidence,disabled,section,onShowTracks,onShowEdition,onDraft}:{evidence:Evidence[];disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedMusicBrainz|undefined,label?:string)=>void}){
   const [preview,setPreview]=useState<UngroupedMBPreview>();
   const [mappings,setMappings]=useState<Record<number,string>>({});
   const [approved,setApproved]=useState(false);
@@ -35,7 +35,7 @@ export function UngroupedMusicBrainzReview({evidence,disabled,section,onShowTrac
       <Table scrollClassName="max-h-[55vh] overflow-auto" headers={["原始来源","本地碟 / 轨","外部目标轨位"]} rows={preview.sources.map(v=>[<div>{v.title.values.join("；")||"未知"}<div className="text-xs text-muted-foreground">{evidence.find(e=>e.file.location_id===v.source.location_id)?.file.relative_path}</div></div>,(v.disc??"未知")+" / "+(v.track??"未知"),<select aria-label={"外部目标曲目，来源 #"+v.source.location_id} className="max-w-full rounded-md border border-border p-2" disabled={disabled||!current} value={mappings[v.source.location_id]??""} onChange={e=>{setMappings(old=>({...old,[v.source.location_id]:e.target.value}));setApproved(false);onDraft(undefined);}}><option value="">不关联</option>{options.map(({disc,track})=><option key={track.id} value={track.id} disabled={Object.entries(mappings).some(([id,val])=>Number(id)!==v.source.location_id&&val===track.id)}>碟 {disc??"未知"} / 轨 {track.number??track.position??"未知"} · {track.title??"未知"}</option>)}</select>])}/>
       <p role="status">明确选择 {selected.length} / {preview.sources.length} 首来源；外部声明轨数不代表本地持有。</p>
       {!current&&<p role="alert">来源证据不足，暂不能确认。</p>}
-      <Button disabled={disabled||!current||approved} onClick={()=>{onDraft({release_mbid:preview.import.source.id,evidence_key:preview.import.evidence_key,review_key:preview.review_key,coverage:"unknown",mappings:selected});setApproved(true);}}>确认外部发行与曲目对应</Button>
+      <Button disabled={disabled||!current||approved} onClick={()=>{onDraft({release_mbid:preview.import.source.id,evidence_key:preview.import.evidence_key,review_key:preview.review_key,coverage:"unknown",mappings:selected},[preview.import.source.title,preview.import.source.date??"未知日期",preview.import.source.country??"未知地区"].join(" · "));setApproved(true);}}>确认外部发行与曲目对应</Button>
       {approved&&<p role="status">外部资料及所选对应已审核，尚未提交。</p>}
       </>}
     </section>}
