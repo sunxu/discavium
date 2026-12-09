@@ -272,7 +272,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
     <p className="mb-3 text-sm text-muted-foreground">选择已登记存储中的范围。分析只生成候选，不修改原件，不建立正式关系。</p>
     <Status error={storages.error || error} loading={!storages.data || busy} />
     {storages.data?.length === 0 ? <><p className="mb-3">尚未登记音乐存储。先授权登记并扫描音乐目录，再返回这里整理。</p><Button onClick={openStorage}>前往存储管理</Button></> : storages.data && <form className="space-y-3" onSubmit={e=>{e.preventDefault();analyzeScope();}}>
-      <Field label="音乐目录"><select className="w-full max-w-full rounded-md border border-border p-2" value={storage} disabled={busy} onChange={e=>setStorage(e.target.value)}><option value="">请选择已登记存储</option>{storages.data.map(v=><option key={v.id} value={v.id}>{v.root_path}</option>)}</select></Field>
+      <Field label="音乐目录"><select aria-label="音乐目录" className="w-full max-w-full rounded-md border border-border p-2" value={storage} disabled={busy} onChange={e=>setStorage(e.target.value)}><option value="">请选择已登记存储</option>{storages.data.map(v=><option key={v.id} value={v.id}>{v.root_path}</option>)}</select></Field>
       <Field label="相对目录（默认整个存储）"><Input value={dir} disabled={busy || !storage} onChange={e=>setDir(e.target.value)} /></Field>
       <p className="text-sm text-muted-foreground">本地目录、标签及 CUE 信息用于形成候选。MusicBrainz 查询需主动发起。</p>
       <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy || !storage || !dir.trim()}>分析目录</Button><Button type="button" variant="outline" disabled={busy} onClick={openStorage}>管理存储目录</Button></div>
