@@ -4491,11 +4491,13 @@ async function run() {
     {
     const root=path.join(tmp,"large-local-edition");fs.mkdirSync(root);
     const release=await write("POST","/releases",{title:"Large three disc edition"});
+    // 十个重复但各自不同的长原始 ARTIST 值；保留实际 FLAC 标签，不注入虚假草稿。
+    const longCredits=Array.from({length:10},(_,n)=>"ARTIST=Original credit "+n+" "+("字".repeat(1160)));
     for(let d=1;d<=3;d++){
       const disc=await write("POST","/discs",{release_id:release.id,number:d});
       for(let t=1;t<=20;t++){
         const name=String((d-1)*20+t).padStart(2,"0"),title="Large track "+name;
-        fixture(name,["ALBUM=Large three disc edition","ALBUMARTIST=Large Artist","TITLE="+title,"DISCNUMBER="+d,"TRACKNUMBER="+t],17,undefined,root);
+        fixture(name,["ALBUM=Large three disc edition","ALBUMARTIST=Large Artist","TITLE="+title,"DISCNUMBER="+d,"TRACKNUMBER="+t,...longCredits],17,undefined,root);
         await write("POST","/release-tracks",{disc_id:disc.id,number:t,title});
       }
     }
@@ -4519,7 +4521,24 @@ async function run() {
     await button(mapping,"批量选择明确对应").click();
     await mapping.getByRole("status").filter({hasText:"明确选择 60 / 60 首来源"}).waitFor();
     await button(mapping,"确认版本与曲目对应").click();
-    await confirmCurrentSelection(workspace);
+    await selectCurrentCandidate(workspace);
+    const storageKey="discavium:scope:"+await rp.locator("html").getAttribute("data-recovery-scope")+":discavium:import-workspace";
+    const saved=await rp.evaluate(key=>sessionStorage.getItem(key),storageKey);
+    const compressed=JSON.parse(saved);
+    assert.equal(compressed.format,"discavium-workspace-v1");
+    const raw=compressed.data.replace(/"(?:\\.|[^"\\])*"|~(\d+)~/g,(m,n)=>n===undefined?m:compressed.tokens[Number(n)]);
+    assert.ok(Buffer.byteLength(raw)>2*1024*1024);assert.ok(Buffer.byteLength(saved)<=2*1024*1024);
+    const originalDraft=JSON.parse(raw);
+    assert.equal(originalDraft.rows[0].evidence.length,60);
+    assert.equal(originalDraft.rows[0].evidence[0].fields.ARTIST.values.length,10);
+    assert.equal(originalDraft.rows[0].choice.local_match.mappings.length,60);
+    await button(rp,"退出导入").click();await rp.reload();await button(rp,"导入音乐").click();
+    await workspace.getByRole("region",{name:"已审核发行与曲目"}).waitFor();
+    assert.equal(await candidateList(workspace).locator('tr[data-current="true"]').getByRole("checkbox").isChecked(),true);
+    const restored=await rp.evaluate(key=>JSON.parse(sessionStorage.getItem(key)),storageKey);
+    assert.deepEqual(JSON.parse(restored.data.replace(/"(?:\\.|[^"\\])*"|~(\d+)~/g,(m,n)=>n===undefined?m:restored.tokens[Number(n)])),originalDraft);
+    console.log("V070_LARGE_WORKSPACE_RECOVERY_PASS raw_bytes="+Buffer.byteLength(raw)+" stored_bytes="+Buffer.byteLength(saved)+" exact_restore=true selected=true");
+    await button(workspace,"审核并确认所选").click();
     assert.deepEqual(await api("/archives?limit=500"),before);
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
     await result.getByRole("cell",{name:"已识别，已固定 60 条音源",exact:true}).waitFor();
