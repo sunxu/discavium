@@ -93,6 +93,13 @@ function button(scope, name) {
   return scope.getByRole("button", { name, exact: true });
 }
 
+async function openArchiveReview(page) {
+  const entry=button(page,"整理档案与识别发行");
+  const opened=button(page,"收起档案整理与审核");
+  await eventually(async()=>await entry.isVisible()||await opened.isVisible(),"档案摘要审核入口");
+  if(await entry.isVisible())await entry.click();
+  await opened.waitFor();
+}
 async function openSection(page, title) {
   if (title === "CUE 整轨分轨") {
     await button(page, title).click();
@@ -403,7 +410,7 @@ async function run() {
   const emptyWork=importWorkspace(page);
   await emptyWork.getByText("没有符合条件的候选。",{exact:true}).waitFor();
   page.once("dialog",d=>d.accept());await button(emptyWork,"返回选择范围").click();
-  await button(page,"原始资源").click();await button(page,group.name).click();
+  await button(page,"原始资源").click();await button(page,group.name).click();await openArchiveReview(page);
   const oldCover = firstMembers.find(v => v.original_file_id === coverFile.original_file_id);
   const memberPanel = card(page, "档案成员 #" + group.id);
   const coverRow = memberPanel.locator("tbody tr").filter({ has: page.locator("td:first-child").getByText(coverFile.relative_path, { exact: true }) });
@@ -481,7 +488,7 @@ async function run() {
   const artist = await eventually(async () => (await api("/artists")).find(v => v.name === "Fixture Artist"), "创建艺术家");
 
   await button(page, "原始资源").click();
-  await button(page, "Browser Fixture").click();
+  await button(page, "Browser Fixture").click();await openArchiveReview(page);
   const collection = card(page, "档案收藏事实");
   await collection.getByLabel("档案来源分类").selectOption("rip");
   await collection.getByLabel("档案持有事实").selectOption("held");
@@ -502,7 +509,7 @@ async function run() {
   await button(page, "原始资源").click();
   await card(page,"原始档案").waitFor();
   assert.equal(await card(page,"当前档案 #" + group.id).count(),0);
-  await button(page,"Browser Fixture").click();
+  await button(page,"Browser Fixture").click();await openArchiveReview(page);
   await card(page, "当前档案 #" + group.id).getByRole("heading", { name: "当前档案 #" + group.id }).waitFor();
   assert.equal(await card(page,"原始档案").count(),0);
   const beforeWorkspaceSwitch = await api("/releases");
@@ -779,7 +786,7 @@ async function run() {
     console.log("V040_COLLECTION_QUERY_BROWSER_PASS registered_not_held=true unassociated=true clear=true read_only=true source_unchanged=true");
   }
   await button(page, "原始资源").click();
-  await button(page, "Browser Fixture").click();
+  await button(page, "Browser Fixture").click();await openArchiveReview(page);
   const localMemberCard = card(page, "档案成员 #" + group.id);
   const localSourceCard = card(page, "选择登记文件版本");
   for (const file of files) {
@@ -1489,7 +1496,7 @@ async function run() {
   await atomicResult.getByRole("cell",{name:"已登记原始资源，待识别",exact:true}).waitFor();
   await finishImportResult(page);
   await button(page,"原始资源").click();
-  await button(page,"Atomic Fixture").click();
+  await button(page,"Atomic Fixture").click();await openArchiveReview(page);
   await card(page,"档案成员 #"+atomicReceipt.archive.id).waitFor();
   const atomicGroups = (await api("/archives")).filter(v => v.name === "Atomic Fixture");
   assert.equal(atomicGroups.length, 1);
@@ -1763,7 +1770,7 @@ async function run() {
   console.log("N01_INCREMENTAL_SCAN_BROWSER_PASS observed=3 unchanged=1 new_observations=2 repeat_unchanged=3 repeat_new=0 source_unchanged=true");
   // 使用先前独立原件副本和已有发行资料，明确选择固定关系；不改写历史路径。
   await button(page, "原始资源").click();
-  await button(page, "Atomic Fixture").click();
+  await button(page, "Atomic Fixture").click();await openArchiveReview(page);
   const reviewedMemberPanel = card(page, "档案成员 #" + atomicReceipt.archive.id);
   const reviewedSourcePanel = card(page, "选择登记文件版本");
   const reviewedFile = atomicCandidates.find(v => v.format === "flac");
@@ -1812,7 +1819,7 @@ async function run() {
   assert.deepEqual(await page.evaluate(id=>JSON.parse(sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:local-match:"+id)),atomicReceipt.archive.id),reviewedPayload);
   await page.reload();
   await button(page, "原始资源").click();
-  await button(page, "Atomic Fixture").click();
+  await button(page, "Atomic Fixture").click();await openArchiveReview(page);
   const matchReplay = page.waitForRequest(req => req.url().endsWith("/local-match-confirm") && req.method() === "POST");
   await button(card(page, "已冻结归属请求"), "重试同一归属请求").click();
   assert.deepEqual((await matchReplay).postDataJSON(), reviewedPayload);
@@ -2117,7 +2124,7 @@ async function run() {
   const tenMembers = (await api("/archives/" + tenArchive.id + "/members?limit=50")).filter(v => !v.ended_at);
   assert.equal(tenMembers.length, 12);
   await finishImportResult(cross);
-  await button(cross,"原始资源").click();await button(cross,"Beta2 Ten Track Archive").click();
+  await button(cross,"原始资源").click();await button(cross,"Beta2 Ten Track Archive").click();await openArchiveReview(cross);
   const tenSource = card(cross, "选择登记文件版本");
   const queryFor = (url, file) => url.pathname === "/api/files" && url.searchParams.get("original_file_id") === String(file.original_file_id) && url.searchParams.get("limit") === "51";
   // 仅在只读响应边界模拟缺失、多位置、超限；不伪造后端成功，不提交任何模拟来源。
@@ -2192,7 +2199,7 @@ async function run() {
   const allBefore = (await api("/releases?limit=500")).length;
   await cross.reload();
   await button(cross, "原始资源").click();
-  await button(cross, "Beta2 Ten Track Archive").click();
+  await button(cross, "Beta2 Ten Track Archive").click();await openArchiveReview(cross);
   await button(tenSource, "批量选择明确音频来源").click();
   await tenSource.getByRole("heading", { name: "已选来源（10/50）", exact: true }).waitFor();
   const auditDetails = cross.locator("summary").filter({ hasText: /^查看来源审核明细（12）$/ });
@@ -2241,7 +2248,7 @@ async function run() {
   assert.equal(completionReceipt.mappings.length, 10);
   await cross.reload();
   await button(cross, "原始资源").click();
-  await button(cross, "Beta2 Ten Track Archive").click();
+  await button(cross, "Beta2 Ten Track Archive").click();await openArchiveReview(cross);
   const completionReplay = cross.waitForRequest(req => req.url().endsWith("/local-match-confirm") && req.method() === "POST");
   await button(card(cross, "已冻结归属请求"), "重试同一归属请求").click();
   assert.deepEqual((await completionReplay).postDataJSON(), completionPayload);
@@ -2299,7 +2306,7 @@ async function run() {
   await cuePost("/archives/" + ca.id + "/members", {original_file_ids:cueFiles.map(v => v.original_file_id)},204);
   const cm = await api("/archives/" + ca.id + "/members");
   await button(cp, "原始资源").click();
-  await button(cp, ca.name).click();
+  await button(cp, ca.name).click();await openArchiveReview(cp);
   await openSection(cp, "CUE 整轨分轨");
   const panel = card(cp, "CUE 整轨分轨审核");
   const releaseBefore = await api("/releases?limit=500");
@@ -2693,7 +2700,7 @@ async function run() {
   assert.equal(creditRows[0].artist_id,cueArtistB.id);
   assert.equal(creditRows[0].cue_initial.request_key,newReceipt.request_key);
   assert.equal(creditRows[0].cue_initial.fields[0].value,"Raw artist one");
-  await cp.reload();await button(cp, "原始资源").click();await button(cp,ca.name).click();
+  await cp.reload();await button(cp, "原始资源").click();await button(cp,ca.name).click();await openArchiveReview(cp);
   const newReplay=cp.waitForRequest(r=>r.url().endsWith("/cue-confirm")&&r.method()==="POST");
   await button(card(cp,"已冻结 CUE 确认请求"),"重试同一 CUE 请求").click();
   assert.deepEqual((await newReplay).postDataJSON(),newPayload);
@@ -2714,7 +2721,7 @@ async function run() {
   for (const n of [1,2]) ct.push(await cuePost("/release-tracks",{disc_id:cd.id,number:n,title:n===1?"Raw track one":"Managed 2"}));
   // 重新进入档案使发行列表读取最新正式实体；复用旧确认流程及所有回归。
   await button(cp, "原始资源").click();
-  await button(cp,ca.name).click();
+  await button(cp,ca.name).click();await openArchiveReview(cp);
   await openSection(cp,"CUE 整轨分轨");
   for (const file of cueFiles) {
     const member = cm.find(v => v.original_file_id === file.original_file_id);
@@ -2828,7 +2835,7 @@ async function run() {
   assert.equal(await cp.evaluate(id=>sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:cue-confirm:"+id),ca.id),frozenBefore);
   await cp.reload();
   await button(cp, "原始资源").click();
-  await button(cp,ca.name).click();
+  await button(cp,ca.name).click();await openArchiveReview(cp);
   const replay = cp.waitForRequest(r => r.url().endsWith("/cue-confirm") && r.method() === "POST");
   await button(card(cp,"已冻结 CUE 确认请求"),"重试同一 CUE 请求").click();
   assert.deepEqual((await replay).postDataJSON(),cuePayload);
@@ -2847,7 +2854,7 @@ async function run() {
   const pd=await cuePost("/discs",{release_id:pr.id,number:1});
   const pt=await cuePost("/release-tracks",{disc_id:pd.id,number:1,title:"Keep manual title"});
   await button(card(cp,"CUE 分轨确认成功"),"继续审核其他 CUE").click();
-  await button(cp, "原始资源").click();await button(cp,ca.name).click();await openSection(cp,"CUE 整轨分轨");
+  await button(cp, "原始资源").click();await button(cp,ca.name).click();await openArchiveReview(cp);await openSection(cp,"CUE 整轨分轨");
   for(const file of cueFiles){
     await button(panel,"审核 CUE 来源成员 #"+cm.find(v=>v.original_file_id===file.original_file_id).id).click();
     await button(panel,"选择 CUE 固定来源 #"+file.location_id).click();
@@ -2907,7 +2914,7 @@ async function run() {
     for(const n of [1,2]) mt.push(await cuePost("/release-tracks",{disc_id:md.id,number:n,title:"Multi " + n}));
     const mm = await api("/archives/" + ma.id + "/members");
     await button(cp, "原始资源").click();
-    await button(cp,ma.name).click();
+    await button(cp,ma.name).click();await openArchiveReview(cp);
     await openSection(cp,"CUE 整轨分轨");
     const mp = card(cp,"CUE 整轨分轨审核");
     for(const file of [...mf].reverse()) {
@@ -3039,7 +3046,7 @@ async function run() {
     const track = await cuePost("/release-tracks",{disc_id:disc.id,number:1,title:"Managed silence"});
     const sm = await api("/archives/" + sa.id + "/members");
     await button(cp, "原始资源").click();
-    await button(cp,sa.name).click();
+    await button(cp,sa.name).click();await openArchiveReview(cp);
     await openSection(cp,"CUE 整轨分轨");
     const sp = card(cp,"CUE 整轨分轨审核");
     for(const file of sf) {
@@ -3098,7 +3105,7 @@ async function run() {
     const track = await cuePost("/release-tracks",{disc_id:disc.id,number:1,title:"Managed first track"});
     const hm = await api("/archives/" + ha.id + "/members");
     await button(cp, "原始资源").click();
-    await button(cp,ha.name).click();
+    await button(cp,ha.name).click();await openArchiveReview(cp);
     await openSection(cp,"CUE 整轨分轨");
     const hp = card(cp,"CUE 整轨分轨审核");
     for(const file of hf) {
@@ -3182,7 +3189,7 @@ async function run() {
     const members=await api("/archives/"+a.id+"/members");
     const cueFile=files.find(v=>v.relative_path==="boundary.cue"),wav=files.find(v=>v.relative_path==="unsupported.wav");
     const previousReleases=await api("/releases?limit=500");
-    await button(cp, "原始资源").click();await button(cp,a.name).click();await openSection(cp,"CUE 整轨分轨");
+    await button(cp, "原始资源").click();await button(cp,a.name).click();await openArchiveReview(cp);await openSection(cp,"CUE 整轨分轨");
     const bp=card(cp,"CUE 整轨分轨审核");
     await button(bp,"审核 CUE 来源成员 #"+members.find(v=>v.original_file_id===cueFile.original_file_id).id).click();
     await button(bp,"选择 CUE 固定来源 #"+cueFile.location_id).click();
@@ -3944,7 +3951,7 @@ async function run() {
     await groupRow.getByText("登记 2 版",{exact:true}).waitFor();
     await groupRow.getByText("关联 1 份原始资源",{exact:true}).waitFor();
     await groupRow.getByText("已声明持有 1 版",{exact:true}).waitFor();
-    await shot(rp,"collection-albums");
+    await shot(rp,"collection-albums");await shot(rp,"collection-albums-results",true,evidence.narrow);
     await albums.getByRole("listitem").filter({has: button(rp, "打开独立发行 #" + standaloneB.id)}).getByText("无封面", {exact:true}).waitFor();
     await eventually(async () => button(albums, "下一页").isEnabled(), "全量专辑分页");
     await button(albums, "下一页").click();
@@ -4020,7 +4027,17 @@ async function run() {
     await button(card(rp,"档案归属（人工确认）"),"打开原始资源 #" + heldResource.id).click();
     await card(rp,"当前档案 #" + heldResource.id).waitFor();
     assert.equal(await card(rp,"原始档案").count(),0);
+    const resourceDetail=card(rp,"当前档案 #"+heldResource.id);
+    await resourceDetail.getByText(heldResource.name,{exact:true}).waitFor();
+    await resourceDetail.getByText("Same Album",{exact:true}).waitFor();
+    await button(resourceDetail,"查看发行资料").waitFor();
+    assert.equal(await card(rp,"档案收藏事实").count(),0);
+    assert.equal(await rp.getByRole("region",{name:"档案审核工作区"}).count(),0);
     await shot(rp,"resources-detail",true);await shot(rp,"resources-detail",true,evidence.narrow);
+    await openArchiveReview(rp);
+    await card(rp,"档案收藏事实").waitFor();
+    await button(rp,"收起档案整理与审核").click();
+    assert.equal(await card(rp,"档案收藏事实").count(),0);
     await button(rp,"返回所属发行版").click();
     await card(rp,"发行版 #" + editionB.id).waitFor();
     await button(rp,"原始资源").click();
@@ -4028,6 +4045,11 @@ async function run() {
     assert.equal(await card(rp,"登记文件").count(),0);
     assert.equal(await card(rp,"当前档案 #"+heldResource.id).count(),0);
     await button(card(rp,"原始档案"),heldResource.name).waitFor();
+    const resourceRow=card(rp,"原始档案").getByRole("listitem").filter({hasText:heldResource.name});
+    await resourceRow.getByText("Same Album",{exact:true}).waitFor();
+    await button(resourceRow,"查看发行资料").click();
+    await card(rp,"发行版 #"+editionB.id).waitFor();
+    await button(rp,"原始资源").click();await button(card(rp,"原始档案"),heldResource.name).waitFor();
     await shot(rp,"resources",true);await shot(rp,"resources",true,evidence.narrow);
     await button(rp,"文件校验与副本").click();
     await card(rp,"登记文件").waitFor();

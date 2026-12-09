@@ -12,6 +12,22 @@ import (
 )
 
 func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
+	mux.HandleFunc("GET /api/archives/browse", func(w http.ResponseWriter, r *http.Request) {
+		servePage(w, r, s.GroupBrowsePage)
+	})
+	mux.HandleFunc("GET /api/archives/{id}/browse", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		v, err := s.GroupBrowseDetail(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, v)
+	})
+	registerChildList(mux, "/api/archives/{id}/related-releases", s.GroupRelatedReleases)
 	mux.HandleFunc("GET /api/archives/pending", func(w http.ResponseWriter, r *http.Request) {
 		kind := r.URL.Query().Get("kind")
 		if kind != "unidentified" && kind != "additional_source" {

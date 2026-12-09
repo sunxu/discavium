@@ -108,6 +108,16 @@ func (s *Store) Groups(ctx context.Context, after int64, limit int) ([]Group, er
 	return out, rows.Err()
 }
 
+const additionalSourceCondition = `EXISTS(SELECT 1 FROM archive_member m JOIN content_version v ON v.original_file_id=m.original_file_id
+			WHERE m.archive_id=a.id AND m.ended_at IS NULL AND v.format='flac')
+		AND EXISTS(SELECT 1 FROM archive_release_link ar WHERE ar.archive_id=a.id AND ar.ended_at IS NULL
+			AND NOT EXISTS(SELECT 1 FROM track_asset_link l JOIN archive_member m ON m.id=l.archive_member_id
+				WHERE l.archive_release_link_id=ar.id AND l.ended_at IS NULL AND m.ended_at IS NULL AND m.archive_id=a.id)
+			AND EXISTS(SELECT 1 FROM archive_release_link other JOIN track_asset_link l ON l.archive_release_link_id=other.id
+				JOIN archive_member m ON m.id=l.archive_member_id AND m.archive_id=other.archive_id
+				WHERE other.release_id=ar.release_id AND other.archive_id<>a.id AND other.ended_at IS NULL
+					AND l.ended_at IS NULL AND m.ended_at IS NULL))`
+
 // PendingGroups 按当前登记事实分页；不扫描、不判断现场可用性，不把未知持有等同于未识别。
 func (s *Store) PendingGroups(ctx context.Context, kind string, after int64, limit int) ([]Group, error) {
 	if after < 0 || limit < 1 || limit > 500 {
@@ -118,15 +128,7 @@ func (s *Store) PendingGroups(ctx context.Context, kind string, after int64, lim
 	case "unidentified":
 		condition = `NOT EXISTS(SELECT 1 FROM archive_release_link ar WHERE ar.archive_id=a.id AND ar.ended_at IS NULL)`
 	case "additional_source":
-		condition = `EXISTS(SELECT 1 FROM archive_member m JOIN content_version v ON v.original_file_id=m.original_file_id
-			WHERE m.archive_id=a.id AND m.ended_at IS NULL AND v.format='flac')
-		AND EXISTS(SELECT 1 FROM archive_release_link ar WHERE ar.archive_id=a.id AND ar.ended_at IS NULL
-			AND NOT EXISTS(SELECT 1 FROM track_asset_link l JOIN archive_member m ON m.id=l.archive_member_id
-				WHERE l.archive_release_link_id=ar.id AND l.ended_at IS NULL AND m.ended_at IS NULL AND m.archive_id=a.id)
-			AND EXISTS(SELECT 1 FROM archive_release_link other JOIN track_asset_link l ON l.archive_release_link_id=other.id
-				JOIN archive_member m ON m.id=l.archive_member_id AND m.archive_id=other.archive_id
-				WHERE other.release_id=ar.release_id AND other.archive_id<>a.id AND other.ended_at IS NULL
-					AND l.ended_at IS NULL AND m.ended_at IS NULL))`
+		condition = additionalSourceCondition
 	default:
 		return nil, ErrInvalidReleaseData
 	}

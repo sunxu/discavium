@@ -20,7 +20,8 @@ import { NamedPicker } from "./named-picker";
 import { BatchPanel } from "./batch-panel";
 import { ReleaseBatchPanel } from "./release-batch-panel";
 import { VirtualMountPage } from "./virtual-mount";
-import { CollectionPanel, ReleaseCollectionPanel, sourceLabel, holdingLabel } from "./collection";
+import { CollectionPanel, ReleaseCollectionPanel } from "./collection";
+import { ResourceBrowse, ResourceSummary } from "./resource-browse";
 import { SystemDiagnostics } from "./system-diagnostics";
 import { StoragePage } from "./storage-page";
 import { VerificationPanel } from "./verification-panel";
@@ -51,10 +52,22 @@ function ArchiveReviewWorkspaces({ archiveID, openRelease }: { archiveID: number
     {visited.cue && <div hidden={mode !== "cue"}><CUEReview archiveID={archiveID} openRelease={openRelease} /></div>}
   </section>;
 }
-function ArchivePage({ openRelease, selected, setSelected, openImport, initialReview, verificationOpen, openFileReview, closeFileReview }: { openRelease: (id: number) => void; selected: number | null; setSelected: (id: number | null) => void; openImport: () => void; initialReview: FileReviewFilter; verificationOpen:boolean;openFileReview:()=>void;closeFileReview:()=>void }) {
+// 普通查看只展示登记事实；显式识别/恢复进入既有审核工作区。折叠保留已访问表单，不重新提交。
+function ArchiveObject({id,initialOpen,revision,onChange,back,openRelease}:{id:number;initialOpen:boolean;revision:number;onChange:()=>void;back:()=>void;openRelease:(id:number)=>void}){
+  const [open,setOpen]=useState(()=>initialOpen||["cue-confirm","tag-confirm","local-match"].some(k=>reviewStorage.getItem("discavium:"+k+":"+id)!==null));
+  const [visited,setVisited]=useState(open);
+  function toggle(){if(open){setOpen(false);onChange();}else{setVisited(true);setOpen(true);}}
+  return <><Card title={"当前档案 #"+id}><Button type="button" variant="outline" onClick={back}>返回档案列表</Button><ResourceSummary archiveID={id} revision={revision} openRelease={openRelease}/><div className="mt-3"><Button variant={open?"outline":"default"} aria-expanded={open} onClick={toggle}>{open?"收起档案整理与审核":"整理档案与识别发行"}</Button></div></Card>
+    {visited&&<div hidden={!open} className="space-y-4"><CollectionPanel archiveID={id} onChange={onChange}/><ArchiveReviewWorkspaces archiveID={id} openRelease={openRelease}/></div>}
+  </>;
+}
+function ArchivePage({ openRelease, selected, setSelected, openImport, initialReview, verificationOpen, openFileReview, closeFileReview, initialReviewArchive }: { openRelease: (id: number) => void; selected: number | null; setSelected: (id: number | null) => void; openImport: () => void; initialReview: FileReviewFilter; verificationOpen:boolean;openFileReview:()=>void;closeFileReview:()=>void;initialReviewArchive:number|null }) {
   const [revision, setRevision] = useState(0);
   const [name, setName] = useState("");
   const [newArchive,setNewArchive]=useState(false);
+  const [reviewTarget,setReviewTarget]=useState<number|null>(initialReviewArchive);
+  function selectArchive(id:number,review=false){setReviewTarget(review?id:null);setSelected(id);}
+  function backToArchives(){setReviewTarget(null);setSelected(null);}
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const creatingRef = useRef(false);
@@ -64,7 +77,7 @@ function ArchivePage({ openRelease, selected, setSelected, openImport, initialRe
     creatingRef.current = true; setCreating(true); setError("");
     try {
       const out = await api<Archive>("/archives", "POST", { name });
-      setSelected(out.id); setName("");setNewArchive(false);
+      selectArchive(out.id,true); setName("");setNewArchive(false);
     } catch (e) { setError(String(e) + "；请先检查档案列表，勿盲目重复新建。"); }
     finally { creatingRef.current = false; setCreating(false); setRevision(v => v + 1); }
   }
@@ -74,10 +87,10 @@ function ArchivePage({ openRelease, selected, setSelected, openImport, initialRe
       <div className="mb-3 flex flex-wrap gap-2"><Button onClick={openImport}>整理未归组文件</Button><Button variant="outline" onClick={openFileReview}>文件校验与副本</Button><Button variant="outline" aria-expanded={newArchive} onClick={()=>setNewArchive(v=>!v)}>{newArchive?"取消创建":"手动新建独立档案"}</Button></div>
       <Card title="原始档案">
         {newArchive&&<><form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={createArchive}><Field label="新档案名称"><Input required value={name} disabled={creating} onChange={e=>setName(e.target.value)} /></Field><Button type="submit" disabled={creating || !name.trim()}>创建独立档案</Button></form><Status error={error} loading={creating}/><p className="mb-3 text-sm text-muted-foreground">仅创建逻辑档案；来源与持有事实保持未知，不移动文件、不自动关联发行版。</p></>}
-        <Paged<Archive> refreshKey={revision} path="/archives" id={v=>v.id} headers={["名称","来源","持有事实","身份"]} cells={v=>[<button type="button" className="text-left font-medium text-primary hover:underline" disabled={creating} aria-pressed={selected===v.id} onClick={()=>setSelected(v.id)}>{v.name}</button>,sourceLabel(v.source_kind),holdingLabel(v.collection_state),"#"+v.id]} emptyContent={<div className="py-4"><p>尚未登记原始资源。</p><p className="text-sm text-muted-foreground">从导入音乐选择已登记目录，审核候选后登记。</p></div>}/>
+        <ResourceBrowse revision={revision} disabled={creating} openArchive={selectArchive} openRelease={openRelease}/>
       </Card>
     </div>
-    {verificationOpen?<><div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={closeFileReview}>返回档案列表</Button><h3 className="font-medium">文件校验与副本</h3></div><VerificationPanel key={initialReview} initialReview={initialReview}/></>:selected!==null?<><Card title={"当前档案 #" + selected}><Button type="button" variant="outline" onClick={()=>setSelected(null)}>返回档案列表</Button><p className="mt-2 text-sm text-muted-foreground">先核查收藏事实，再审核音频来源；保存后保留当前档案。</p></Card><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={()=>setRevision(v=>v+1)}/><ArchiveReviewWorkspaces key={selected} archiveID={selected} openRelease={openRelease}/></>:null}
+    {verificationOpen?<><div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={closeFileReview}>返回档案列表</Button><h3 className="font-medium">文件校验与副本</h3></div><VerificationPanel key={initialReview} initialReview={initialReview}/></>:selected!==null?<ArchiveObject key={selected} id={selected} initialOpen={reviewTarget===selected} revision={revision} onChange={()=>setRevision(v=>v+1)} back={backToArchives} openRelease={openRelease}/>:null}
   </div>;
 }
 
@@ -188,6 +201,7 @@ function App() {
   const [pendingReleaseFilter, setPendingReleaseFilter] = useState<PendingReleaseFilter>();
   const [returnCategory, setReturnCategory] = useState<PendingCategory>();
   const [archiveID, setArchiveID] = useState<number | null>(null);
+  const [reviewArchive,setReviewArchive]=useState<number|null>(null);
   const [resourceReturn, setResourceReturn] = useState<number>();
   const [storageFromImport, setStorageFromImport] = useState(false);
   const [candidateFocus,setCandidateFocus]=useState<string>();
@@ -196,8 +210,8 @@ function App() {
   const [ungroupedPreview, setUngroupedPreview] = useState(false);
   const [fileReview, setFileReview] = useState<FileReviewFilter>("");
   const [verificationOpen,setVerificationOpen]=useState(false);
-  function openArchive(id: number) { setVerificationOpen(false);setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setArchiveID(id); setTab("原始资源"); }
-  function openAssociatedArchive(id: number, from: number) { openArchive(id); setResourceReturn(from); }
+  function openArchive(id: number) { setReviewArchive(id);setVerificationOpen(false);setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setArchiveID(id); setTab("原始资源"); }
+  function openAssociatedArchive(id: number, from: number) { openArchive(id);setReviewArchive(null); setResourceReturn(from); }
   function openStorage() { setCandidateFocus(undefined); setUngroupedPreview(false); setStorageFromImport(false); setTab("导入音乐"); }
   function configureStorage() { setStorageFromImport(true); setTab("系统设置"); }
   function openCandidate(rowID?:string){openUngrouped();setCandidateFocus(rowID);}
@@ -210,13 +224,13 @@ function App() {
   return <div className="app-shell">
     <header className="app-sidebar">
       <div className="flex items-center gap-2.5"><span aria-hidden="true" className="grid h-[29px] w-[29px] shrink-0 place-items-center rounded-full border-2 border-primary"><span className="h-[9px] w-[9px] rounded-full border border-primary"/></span><h1 className="text-[21px] font-semibold tracking-tight">Discavium</h1></div>
-      <nav aria-label="管理入口" className="app-nav">{tabs.map(t => <button key={t} type="button" className="app-nav-item" onClick={() => { setCandidateFocus(undefined); setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setStorageFromImport(false); setPendingReleaseFilter(undefined); setReturnCategory(undefined); if(t==="音乐收藏") setReleaseID(null); if(t==="原始资源"){setArchiveID(null);setVerificationOpen(false);} setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</button>)}</nav>
+      <nav aria-label="管理入口" className="app-nav">{tabs.map(t => <button key={t} type="button" className="app-nav-item" onClick={() => { setCandidateFocus(undefined); setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setStorageFromImport(false); setPendingReleaseFilter(undefined); setReturnCategory(undefined); if(t==="音乐收藏") setReleaseID(null); if(t==="原始资源"){setReviewArchive(null);setArchiveID(null);setVerificationOpen(false);} setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</button>)}</nav>
     </header>
     <main className="app-main">
       {((tab === "音乐收藏" && pendingReleaseFilter) || (tab === "导入音乐" && ungroupedPreview) || (tab === "原始资源" && fileReview)) && <div className="mb-3"><Button variant="outline" onClick={returnToPending}>返回待核查业务证据</Button></div>}
       {tab === "待办事项" ? <Overview openCandidate={openCandidate} initialPendingCategory={returnCategory} openPendingRelease={openPendingRelease} openStorage={openStorage} openArchive={openArchive} openRelease={openRelease} openUngrouped={openUngrouped} openVerification={openVerification} />
-      : tab === "原始资源" ? <>{resourceReturn !== undefined && <Button className="mb-3" variant="outline" onClick={() => openRelease(resourceReturn)}>返回所属发行版</Button>}<ArchivePage verificationOpen={verificationOpen} openFileReview={()=>openVerification()} closeFileReview={()=>{setVerificationOpen(false);setFileReview("");}} openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} openImport={openUngrouped} initialReview={fileReview} /></>
-      : tab === "音乐收藏" ? <div className="space-y-4"><ReleasesPage openImport={openStorage} openResources={()=>{setVerificationOpen(false);setArchiveID(null);setFileReview("");setUngroupedPreview(false);setResourceReturn(undefined);setTab("原始资源");}} key={(pendingReleaseFilter ?? "all") + ":" + (releaseID ?? "browse")} initialID={releaseID} initialFilter={pendingReleaseFilter} openArchive={openAssociatedArchive} /></div>
+      : tab === "原始资源" ? <>{resourceReturn !== undefined && <Button className="mb-3" variant="outline" onClick={() => openRelease(resourceReturn)}>返回所属发行版</Button>}<ArchivePage initialReviewArchive={reviewArchive} verificationOpen={verificationOpen} openFileReview={()=>openVerification()} closeFileReview={()=>{setVerificationOpen(false);setFileReview("");}} openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} openImport={openUngrouped} initialReview={fileReview} /></>
+      : tab === "音乐收藏" ? <div className="space-y-4"><ReleasesPage openImport={openStorage} openResources={()=>{setReviewArchive(null);setVerificationOpen(false);setArchiveID(null);setFileReview("");setUngroupedPreview(false);setResourceReturn(undefined);setTab("原始资源");}} key={(pendingReleaseFilter ?? "all") + ":" + (releaseID ?? "browse")} initialID={releaseID} initialFilter={pendingReleaseFilter} openArchive={openAssociatedArchive} /></div>
       : tab === "导入音乐" ? <div className="space-y-4"><header><h2 className="text-xl font-semibold">导入音乐</h2><p className="text-sm text-muted-foreground">发现原始收藏，识别发行资料，集中确认。不会移动或修改原始文件。</p></header>
         {<ImportPage initialFocus={candidateFocus} openStorage={configureStorage} openArchive={openArchive} openPending={()=>setTab("待办事项")} openCollection={()=>{setReleaseID(null);setTab("音乐收藏");}} />}</div>
       : tab === "虚拟曲库" ? <div className="space-y-4"><header><h2 className="text-xl font-semibold">虚拟曲库</h2><p className="text-sm text-muted-foreground">准备、预览和挂载已确认固定来源；不改变原始文件。</p></header><VirtualMountPage /></div> : <SettingsPage initialStorage={storageFromImport} returnToImport={storageFromImport ? openStorage : undefined} />}
