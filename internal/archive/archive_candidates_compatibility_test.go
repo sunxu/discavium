@@ -49,26 +49,38 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 	// 核心标签局部缺失、Unicode 等价及缺碟号仅提出候选；不生成正式事实。
 	for n := 1; n <= 10; n++ {
 		album := "Café"
-		if n%2 == 0 { album = "Cafe\u0301" }
+		if n%2 == 0 {
+			album = "Cafe\u0301"
+		}
 		tags := []string{fmt.Sprintf("TITLE=Track %d", n), fmt.Sprintf("TRACKNUMBER=%d", n), "CATALOGNUMBER=CORE-A"}
-		if n != 9 { tags = append(tags, "ALBUM="+album) }
-		if n != 6 { tags = append(tags, "ALBUMARTIST=Artist") }
-		if n != 7 { tags = append(tags, "DISCNUMBER=1") }
-		if n != 8 { tags = append(tags, "DATE=2021") }
-		full := filepath.Join(root,"core-compatible",fmt.Sprintf("%02d.flac",n))
-		check(t,os.MkdirAll(filepath.Dir(full),0700))
-		data := tagFixture(t,tags)
-		check(t,os.WriteFile(full,data,0600))
-		hashes[full]=sha256.Sum256(data)
+		if n != 9 {
+			tags = append(tags, "ALBUM="+album)
+		}
+		if n != 6 {
+			tags = append(tags, "ALBUMARTIST=Artist")
+		}
+		if n != 7 {
+			tags = append(tags, "DISCNUMBER=1")
+		}
+		if n != 8 {
+			tags = append(tags, "DATE=2021")
+		}
+		full := filepath.Join(root, "core-compatible", fmt.Sprintf("%02d.flac", n))
+		check(t, os.MkdirAll(filepath.Dir(full), 0700))
+		data := tagFixture(t, tags)
+		check(t, os.WriteFile(full, data, 0600))
+		hashes[full] = sha256.Sum256(data)
 	}
 	// 同名不同署名的两个完整锚点不能由缺失署名的曲目连接。
-	for n, artist := range []string{"Artist","Other",""} {
-		tags := []string{"ALBUM=Same album",fmt.Sprintf("TRACKNUMBER=%d",n+1),"DISCNUMBER=1",fmt.Sprintf("TITLE=Ambiguous %d",n)}
-		if artist != "" { tags=append(tags,"ALBUMARTIST="+artist) }
-		full := filepath.Join(root,"core-conflict",fmt.Sprintf("%02d.flac",n))
-		check(t,os.MkdirAll(filepath.Dir(full),0700))
-		data := tagFixture(t,tags)
-		check(t,os.WriteFile(full,data,0600))
+	for n, artist := range []string{"Artist", "Other", ""} {
+		tags := []string{"ALBUM=Same album", fmt.Sprintf("TRACKNUMBER=%d", n+1), "DISCNUMBER=1", fmt.Sprintf("TITLE=Ambiguous %d", n)}
+		if artist != "" {
+			tags = append(tags, "ALBUMARTIST="+artist)
+		}
+		full := filepath.Join(root, "core-conflict", fmt.Sprintf("%02d.flac", n))
+		check(t, os.MkdirAll(filepath.Dir(full), 0700))
+		data := tagFixture(t, tags)
+		check(t, os.WriteFile(full, data, 0600))
 		hashes[full]=sha256.Sum256(data)
 	}
 
@@ -132,7 +144,7 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 		t.Errorf("日期精度相容或冲突归组不符：候选=%v 成员=%v", counts, members)
 	}
 	if counts["core-compatible"] != 1 || members["core-compatible"] != 10 || counts["core-conflict"] != 3 || members["core-conflict"] != 3 {
-		t.Errorf("核心标签局部缺失、Unicode 及歧义归组不符：候选=%v 成员=%v",counts,members)
+		t.Errorf("核心标签局部缺失、Unicode 及歧义归组不符：候选=%v 成员=%v", counts, members)
 	}
 	groups, err := s.Groups(ctx, 0, 100)
 	check(t, err)
