@@ -3,11 +3,11 @@ import {api} from "./api";
 import type {FileEntry} from "./api";
 import {Button,Card,Input} from "./ui";
 import {Field,Status,Table,useLoad} from "./common";
-import {confirmArchive,useArchiveBatch,cueTrackCount} from "./archive-batch";
+import {confirmArchive,useArchiveBatch,cueTrackCount,readArchiveBatch} from "./archive-batch";
 import type {ReviewedArchive} from "./archive-batch";
 import {reviewStorage} from "./recovery-storage";
 import {ImportReviewWorkspace} from "./import-review-workspace";
-import {createReviewRows} from "./import-review-state";
+import {createReviewRows,confirmable,statusLabel} from "./import-review-state";
 import type {CandidateSuggestion,ReviewRow} from "./import-review-state";
 
 type Draft={storage:string;dir:string;rows:ReviewRow[]|null};
@@ -41,11 +41,34 @@ function sameSources(row:ReviewRow,payload:ReviewedArchive) {
 function legacyRequest():ReviewedArchive|null {
   try{const raw=reviewStorage.getItem(legacyKey);return raw?JSON.parse(raw):null;}catch{return null;}
 }
+// 待办仅读取当前管理库、本会话已有审核草稿和实际回执，不扫描、不查询外部、不写入。
+export function PendingImportTasks({openImport}:{openImport:(rowID?:string)=>void}){
+  const {rows}=readWorkspace();
+  const batch=readArchiveBatch();
+  const frozen=legacyRequest();
+  const unfinished=!!batch?.items.some(v=>v.state==="waiting"||v.state==="unknown");
+  const candidates=(rows??[]).filter(r=>r.status!=="done"&&!batch?.items.some(v=>sameSources(r,v.payload)&&v.state!=="rejected")&&!(frozen&&sameSources(r,frozen)));
+  const rejected=(r:ReviewRow)=>!!batch?.items.some(v=>v.state==="rejected"&&sameSources(r,v.payload));
+  const ready=candidates.filter(r=>!rejected(r)&&confirmable(r));
+  const review=candidates.filter(r=>rejected(r)||!confirmable(r));
+  const queued=!!batch||!!frozen||!!reviewStorage.getItem("discavium:ungrouped-batch-draft");
+  function tasks(title:string,items:ReviewRow[],all=false){
+    return <Card title={title+"（"+items.length+"）"}>{all&&items.length>0&&<Button className="mb-2" variant="outline" onClick={()=>openImport()}>集中审核剩余候选</Button>}{items.length?<div className="max-h-80 overflow-auto divide-y divide-border">{items.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><div className="min-w-0 flex-1"><p className="font-medium break-words">{r.name}</p><p className="text-xs text-muted-foreground">{rejected(r)?"明确拒绝，需重新审核":statusLabel[r.status]} · {r.members.length} 个成员</p></div><Button variant="outline" onClick={()=>openImport(queued?undefined:r.id)}>{queued?"打开导入进度":"继续整理"}</Button></div>)}</div>:<p className="text-sm text-muted-foreground">暂无此类事项。</p>}</Card>;
+  }
+  return <section aria-label="导入整理任务" className="space-y-3">
+    {(unfinished||frozen)&&<Card title="有未决导入提交"><p className="mb-2 text-sm">保留同一冻结请求；不会自动提交其他候选。</p><Button onClick={()=>openImport()}>继续同一提交</Button></Card>}
+    {batch&&!unfinished&&<Card title="已结束的导入批次"><p className="mb-2 text-sm">查看实际逐项结果，再继续整理尚未完成的候选。</p><Button variant="outline" onClick={()=>openImport()}>查看导入结果</Button></Card>}
+    {tasks("尚未提交的可确认候选",ready,true)}
+    {tasks("需审核或暂缓的候选",review)}
+    <p className="text-xs text-muted-foreground">仅统计当前标签页已分析的候选，不代表整个音乐收藏的待办总数。</p>
+  </section>;
+}
+
 function ImportSteps({current}:{current:0|1|2|3}) {
   return <ol aria-label="导入步骤" className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{["选择范围","集中审核","确认导入","查看结果"].map((label,i)=><li key={label} aria-current={current===i?"step":undefined} className={current===i?"rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground":"rounded-md border border-border px-3 py-2 text-sm text-muted-foreground"}>{i+1}. {label}</li>)}</ol>;
 }
 
-export function ImportPage({openStorage,openArchive,openPending,openCollection}:{openStorage:()=>void;openArchive:(id:number)=>void;openPending:()=>void;openCollection:()=>void}){
+export function ImportPage({openStorage,openArchive,openPending,openCollection,initialFocus}:{openStorage:()=>void;openArchive:(id:number)=>void;openPending:()=>void;openCollection:()=>void;initialFocus?:string}){
   const [restored]=useState(readWorkspace);
   const [storage,setStorage]=useState(restored.storage);
   const [dir,setDir]=useState(restored.dir);
@@ -162,5 +185,5 @@ export function ImportPage({openStorage,openArchive,openPending,openCollection}:
       </Card></>;
   }
 
-  return <><ImportSteps current={1}/>{saveError&&<p role="alert">当前草稿无法保存到标签页；刷新或关闭可能丢失未提交审核，请先处理当前候选。</p>}<ImportReviewWorkspace rows={rows??[]} onRows={fn=>setRows(old=>fn(old??[]))} locked={locked} onBack={back} onConfirm={items=>{if(!locked&&batch.stageSelection(items.map(({payload,paths,targetLabel})=>({payload,paths,targetLabel}))))setConfirmation(true);}}/><Status error={batch.error||error} loading={busy}/></>;
+  return <><ImportSteps current={1}/>{saveError&&<p role="alert">当前草稿无法保存到标签页；刷新或关闭可能丢失未提交审核，请先处理当前候选。</p>}<ImportReviewWorkspace initialFocus={initialFocus} rows={rows??[]} onRows={fn=>setRows(old=>fn(old??[]))} locked={locked} onBack={back} onConfirm={items=>{if(!locked&&batch.stageSelection(items.map(({payload,paths,targetLabel})=>({payload,paths,targetLabel}))))setConfirmation(true);}}/><Status error={batch.error||error} loading={busy}/></>;
 }

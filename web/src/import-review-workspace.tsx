@@ -11,7 +11,7 @@ import { UngroupedCUEReview } from "./ungrouped-cue-review";
 import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, selectRows, statusLabel, visibleFocus, visibleRows } from "./import-review-state";
 import type { ReviewChoice, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
-type Props={rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
+type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
 const tabs: [ReviewTab,string][]=[["basic","基本资料"],["members","档案成员"],["edition","发行识别"],["tracks","曲目对应"]];
 const sourceType=(r:ReviewRow)=>r.members.some(f=>/\.cue$/i.test(f.relative_path))?"整轨 CUE":"普通资源";
 const artist=(r:ReviewRow)=>[...new Set((r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[]))].join("；");
@@ -69,10 +69,10 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
   </div>;
 }
 
-export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:externalLocked}:Props){
+export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:externalLocked,initialFocus}:Props){
   const [query,setQuery]=useState("");
   const [filter,setFilter]=useState<ReviewStatus|"all">("all");
-  const [focus,setFocus]=useState<string>();
+  const [focus,setFocus]=useState<string|undefined>(initialFocus);
   const [collapsed,setCollapsed]=useState(false);
   const list=useRef<HTMLDivElement>(null);
   const [visited,setVisited]=useState<string[]>([]);

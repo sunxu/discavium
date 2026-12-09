@@ -3569,6 +3569,17 @@ async function run() {
     await focusCandidate(review,0);await button(review,"档案成员").click();
     await button(review.getByRole("row").filter({has:cp.getByRole("checkbox",{name:"拆分 "+excluded.relative_path,exact:true})}),"排除").click();
     await button(review,"基本资料").click();await review.getByLabel("档案名称",{exact:true}).fill("Draft retained");
+    await button(cp,"待办事项").click();
+    const tasks=cp.getByRole("region",{name:"导入整理任务"});
+    await card(tasks,"尚未提交的可确认候选（1）").getByText("Draft queued",{exact:true}).waitFor();
+    const toReview=card(tasks,"需审核或暂缓的候选（1）");
+    await toReview.getByText("Draft retained",{exact:true}).waitFor();
+    await shot(cp,"pending-candidate-tasks",true);
+    await shot(cp,"pending-candidate-tasks",true,evidence.narrow);
+    await button(toReview,"继续整理").click();
+    await review.getByRole("heading",{name:"Draft retained",exact:true}).waitFor();
+    assert.equal(await candidateList(review).getByRole("checkbox",{checked:true}).count(),1);
+    assert.equal((await api("/archives?limit=500")).length,groupsBefore);
     await button(cp,"原始资源").click();await button(cp,"整理未归组文件").click();
     for(let attempt=0;attempt<2;attempt++){
       await button(candidateList(review),"Draft retained").click();await button(review,"档案成员").click();
@@ -3756,6 +3767,7 @@ async function run() {
   rp.once("dialog", d => d.accept());
   await button(scopeConfirmation,"确认导入 1 项").click();
   await scopeConfirmation.getByRole("cell",{name:"结果未知",exact:true}).waitFor();
+  await eventually(()=>Promise.resolve(scopeReceipt),"实际服务端建档回执已取得");
   assert.ok(scopeReceipt);
   const originalScope = (await api("/recovery-scope")).scope;
   const key = "discavium:scope:" + originalScope + ":discavium:ungrouped-batch";
