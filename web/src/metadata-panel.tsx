@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "./api";
 import type { MetadataKind, MetadataFields, MetadataRawSource, MetadataRaw, MetadataAdoptionSource, MetadataChange, CreditHistory, TagReceipt, EffectiveMetadata, MetadataModeChange } from "./api";
 import { Field, Paged, Status, Table, optionalNumber, optionalText, positiveID, useLoad, useMutation } from "./common";
@@ -153,23 +153,36 @@ function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id
   const fields = useLoad<MetadataFields>(path);
   const current = useLoad<MetadataChange[]>(path + "/sources");
   const restore = useMutation(() => {});
+  const managedRef = useRef<HTMLElement>(null);
+  const effectiveRef = useRef<HTMLElement>(null);
+  const rawRef = useRef<HTMLElement>(null);
+  const historyRef = useRef<HTMLElement>(null);
+  const sections = [{name:"管理值",ref:managedRef},{name:"生效值",ref:effectiveRef},{name:"原始标签",ref:rawRef},{name:"来源与历史",ref:historyRef}];
   function restoreValue(v: MetadataChange, side: "value" | "baseline") {
     const core = !["genres", "composers", "comment", "declared_total"].includes(v.field);
     if (!window.confirm("确认恢复" + (labels[v.field] ?? v.field) + "至" + (side === "baseline" ? "首次编辑前的登记值" : "历史值 " + valueText(v.value)) + "？将恢复默认投影状态，保留原有历史。其他未保存的编辑不会提交。")) return;
     void restore.run(async () => { await api(path + "/restore", "POST", { history_id: v.id, side }); done(core); });
   }
   return <div className="mt-3 space-y-4">
-    <Status error={fields.error} loading={!fields.data} />
-    {fields.data && <FieldsForm kind={kind} path={path} initial={fields.data} done={() => done(false)} />}
-    <EffectivePreview path={path} kind={kind} releaseID={releaseID} />
-    <RawSourceForm kind={kind} id={id} releaseID={releaseID} path={path} done={done} />
+    <nav aria-label="元数据审核区导航" className="flex flex-wrap gap-2 border-b border-border pb-3">{sections.map(({name,ref})=><Button key={name} type="button" variant="outline" onClick={()=>{ref.current?.scrollIntoView({block:"start"});ref.current?.focus({preventScroll:true});}}>{name}</Button>)}</nav>
+    <p className="text-sm text-muted-foreground">管理值、投影、生效值与原始资料分别核查。导航不提交编辑；来源与历史只记录实际已有证据。</p>
+    <section ref={managedRef} tabIndex={-1} aria-label="管理值编辑" className="space-y-2 rounded-md border border-border p-3 scroll-mt-3">
+      <h3 className="font-medium">管理值编辑</h3>
+      <Status error={fields.error} loading={!fields.data} />
+      {fields.data && <FieldsForm kind={kind} path={path} initial={fields.data} done={() => done(false)} />}
+    </section>
+    <section ref={effectiveRef} tabIndex={-1} aria-label="生效值与投影" className="rounded-md border border-border p-3 scroll-mt-3"><EffectivePreview path={path} kind={kind} releaseID={releaseID} /></section>
+    <section ref={rawRef} tabIndex={-1} aria-label="原始资料采用" className="rounded-md border border-border p-3 scroll-mt-3"><RawSourceForm kind={kind} id={id} releaseID={releaseID} path={path} done={done} /></section>
+    <section ref={historyRef} tabIndex={-1} aria-label="来源与历史审核" className="space-y-4 rounded-md border border-border p-3 scroll-mt-3">
     <div><h3 className="mb-2 font-medium">当前字段来源</h3><p className="text-sm text-muted-foreground">未修改的初始导入字段来源见生效预览及导入凭据；其他未列出的字段为既有登记或未知，不补造历史。</p><Status error={current.error} loading={!current.data} />{current.data && <Table headers={["字段", "当前登记值", "来源"]} rows={current.data.map(v => [labels[v.field] ?? v.field, valueText(v.value), v.external_request_key ? <MusicBrainzFieldEvidence key={v.external_request_key} releaseID={releaseID} requestKey={v.external_request_key} /> : v.musicbrainz_initial ? <MusicBrainzInitialEvidence key={v.musicbrainz_initial.request_key} source={v.musicbrainz_initial} kind={kind} id={id} field={v.field} /> : v.cue_initial ? <CUEInitialEvidence source={v.cue_initial}/> : sourceText(v.source)])} />}</div>
     <div><h3 className="mb-2 font-medium">字段修改历史</h3><Status error={restore.error} loading={false} /><Paged<MetadataChange> path={path + "/history"} id={v => v.id} headers={["ID", "字段", "原值", "新值", "来源", "时间", "恢复"]} cells={v => [v.id, labels[v.field] ?? v.field, valueText(v.previous), valueText(v.value), <div>{v.external_request_key ? <MusicBrainzFieldEvidence key={v.external_request_key} releaseID={releaseID} requestKey={v.external_request_key} /> : v.musicbrainz_initial ? <MusicBrainzInitialEvidence key={v.musicbrainz_initial.request_key} source={v.musicbrainz_initial} kind={kind} id={id} field={v.field} /> : v.cue_initial ? <CUEInitialEvidence source={v.cue_initial}/> : sourceText(v.source)}{v.restored_from_id != null && <p>恢复历史 #{v.restored_from_id}（{v.restore_side === "baseline" ? "登记基线" : "历史新值"}）</p>}</div>, v.changed_at, <div className="flex flex-wrap gap-1"><Button variant="outline" disabled={restore.busy} onClick={() => restoreValue(v, "value")}>恢复此值</Button><Button variant="outline" disabled={restore.busy} onClick={() => restoreValue(v, "baseline")}>恢复首次编辑前</Button></div>]} /></div>
     {kind !== "disc" && <CreditRestorePanel path={path} releaseID={releaseID} done={() => done(true)} />}
+    </section>
   </div>;
 }
 export function MetadataPanel({ kind, id, releaseID, onChange }: { kind: MetadataKind; id: number; releaseID: number; onChange: () => void }) {
   const [open, setOpen] = useState(false);
+  const [visited, setVisited] = useState(false);
   const [revision, setRevision] = useState(0);
-  return <Card title={title[kind]}><Button variant="outline" onClick={() => setOpen(v => !v)}>{open ? "收起" : "展开"}{title[kind]}</Button>{open && <MetadataContent key={revision} kind={kind} id={id} releaseID={releaseID} done={refreshCore => { setRevision(v => v + 1); if (refreshCore) onChange(); }} />}</Card>;
+  return <Card title={title[kind]}><Button variant="outline" aria-expanded={open} onClick={() => {setVisited(true);setOpen(v=>!v);}}>{open ? "收起" : "展开"}{title[kind]}</Button>{visited && <div hidden={!open}><MetadataContent key={kind+":"+id+":"+revision} kind={kind} id={id} releaseID={releaseID} done={refreshCore => { setRevision(v => v + 1); if (refreshCore) onChange(); }} /></div>}</Card>;
 }
