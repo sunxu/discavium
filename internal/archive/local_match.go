@@ -46,6 +46,19 @@ type LocalMatchReceipt struct {
 // ConfirmLocalMatch 只接受明确审核后的归属与逐项选定映射，不自动选择音频。
 // 当前证据、关系及持久凭据在同一短事务；旧请求重放不重新激活历史关系。
 func (s *Store) ConfirmLocalMatch(ctx context.Context, archiveID int64, input ReviewedLocalMatch) (LocalMatchReceipt, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return LocalMatchReceipt{}, err
+	}
+	defer tx.Rollback()
+	out, err := confirmLocalMatchTx(ctx, tx, archiveID, input)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func confirmLocalMatchTx(ctx context.Context, tx *sql.Tx, archiveID int64, input ReviewedLocalMatch) (LocalMatchReceipt, error) {
 	var out LocalMatchReceipt
 	if archiveID <= 0 || input.ReleaseID <= 0 || len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey ||
 		len(input.EvidenceKey) != 64 || len(input.Sources) == 0 || len(input.Sources) > 50 || len(input.Mappings)+len(input.Additions) > len(input.Sources) ||
@@ -79,11 +92,6 @@ func (s *Store) ConfirmLocalMatch(ctx context.Context, archiveID int64, input Re
 	}
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
 	var savedHash, receipt string
 	err = tx.QueryRowContext(ctx, "SELECT request_hash,receipt_json FROM local_match_confirmation WHERE request_key=?", input.RequestKey).Scan(&savedHash, &receipt)
 	switch {
@@ -97,7 +105,7 @@ func (s *Store) ConfirmLocalMatch(ctx context.Context, archiveID int64, input Re
 		if out.ArchiveID != archiveID {
 			return LocalMatchReceipt{}, ErrReleaseConflict
 		}
-		return out, tx.Commit()
+		return out, nil
 	case !errors.Is(err, sql.ErrNoRows):
 		return out, err
 	}
@@ -201,7 +209,7 @@ func (s *Store) ConfirmLocalMatch(ctx context.Context, archiveID int64, input Re
 	if _, err = tx.ExecContext(ctx, "INSERT INTO local_match_confirmation(request_key,request_hash,archive_release_link_id,receipt_json,confirmed_at) VALUES(?,?,?,?,?)", input.RequestKey, digest, link, string(raw), out.ConfirmedAt); err != nil {
 		return LocalMatchReceipt{}, err
 	}
-	return out, tx.Commit()
+	return out, nil
 }
 
 type LocalMatchHistoryEntry struct {

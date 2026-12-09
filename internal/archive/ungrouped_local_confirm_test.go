@@ -1,0 +1,132 @@
+package archive
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestUngroupedLocalAtomicImport(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	data := tagFixture(t, []string{"ALBUM=Album", "TITLE=Track", "DISCNUMBER=1", "TRACKNUMBER=1"})
+	check(t, os.WriteFile(filepath.Join(root, "a.flac"), data, 0600))
+	check(t, os.WriteFile(filepath.Join(root, "b.flac"), data, 0600))
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	_, err = s.Scan(ctx, root, false)
+	check(t, err)
+	files, err := s.ListUngrouped(ctx, 0, "", 0, 10)
+	check(t, err)
+	if len(files) != 2 {
+		t.Fatal(files)
+	}
+	a := UngroupedSource{LocationID: files[0].ID, OriginalFileID: files[0].OriginalFileID, VersionID: files[0].VersionID}
+	b := UngroupedSource{LocationID: files[1].ID, OriginalFileID: files[1].OriginalFileID, VersionID: files[1].VersionID}
+	release, err := s.CreateRelease(ctx, Release{Title: "Album"})
+	check(t, err)
+	number, title := int64(1), "Track"
+	disc, err := s.CreateDisc(ctx, Disc{ReleaseID: release.ID, Number: &number})
+	check(t, err)
+	track, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: &number, Title: &title})
+	check(t, err)
+	preview := func(source UngroupedSource) UngroupedLocalCandidate {
+		t.Helper()
+		p, err := s.UngroupedLocalCandidates(ctx, []UngroupedSource{source}, ReleaseQuery{Title: "Album"})
+		check(t, err)
+		if len(p.Candidates) != 1 || len(p.Candidates[0].ReviewKey) != 64 {
+			t.Fatal(p)
+		}
+		return p.Candidates[0]
+	}
+	first := preview(a)
+	input := ReviewedArchive{RequestKey: "atomic-import-first-1", Name: "first", Sources: []UngroupedSource{a}, Holding: "held", LocalMatch: &ReviewedUngroupedMatch{ReleaseID: release.ID, ReviewKey: first.ReviewKey, Coverage: "unknown", Mappings: []ReviewedUngroupedTrack{{UngroupedSource: a, TrackID: track.ID}}}}
+	assertEmpty := func() {
+		t.Helper()
+		groups, err := s.Groups(ctx, 0, 10)
+		check(t, err)
+		links, err := s.ArchiveReleaseLinks(ctx, release.ID, 0, 10)
+		check(t, err)
+		if len(groups) != 0 || len(links) != 0 {
+			t.Fatal("失败或只读操作写入关系", groups, links)
+		}
+	}
+	assertEmpty()
+	changed := track
+	other := "Changed"
+	changed.Title = &other
+	check(t, s.UpdateReleaseTrack(ctx, changed))
+	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("过期目标未拒绝", err)
+	}
+	assertEmpty()
+	check(t, s.UpdateReleaseTrack(ctx, track))
+	input.LocalMatch.ReviewKey = preview(a).ReviewKey
+	bad := *input.LocalMatch
+	bad.Mappings = []ReviewedUngroupedTrack{{UngroupedSource: b, TrackID: track.ID}}
+	invalid := input
+	invalid.LocalMatch = &bad
+	if _, err := s.ConfirmUngroupedArchive(ctx, invalid); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("范围外成员未拒绝", err)
+	}
+	assertEmpty()
+	receipt, err := s.ConfirmUngroupedArchive(ctx, input)
+	check(t, err)
+	if receipt.LocalMatch == nil || receipt.LocalMatch.ReleaseID != release.ID || len(receipt.LocalMatch.Mappings) != 1 || receipt.LocalMatch.Mappings[0].TrackID != track.ID || receipt.Archive.CollectionState != "held" {
+		t.Fatal(receipt)
+	}
+	history, err := s.LocalMatchHistory(ctx, receipt.LocalMatch.LinkID, 0, 10)
+	check(t, err)
+	if len(history) != 1 {
+		t.Fatal(history)
+	}
+	changes, err := s.CollectionChanges(ctx, receipt.Archive.ID, 0, 10)
+	check(t, err)
+	if len(changes) != 1 || changes[0].CollectionState != "held" {
+		t.Fatal(changes)
+	}
+	replay, err := s.ConfirmUngroupedArchive(ctx, input)
+	check(t, err)
+	want, _ := json.Marshal(receipt)
+	got, _ := json.Marshal(replay)
+	if !bytes.Equal(want, got) {
+		t.Fatal("同键重放不一致")
+	}
+	second := preview(b)
+	if len(second.ActiveTrackIDs) != 1 || second.ActiveTrackIDs[0] != track.ID {
+		t.Fatal(second)
+	}
+	attach := ReviewedArchive{RequestKey: "atomic-import-second-1", Name: "second", Sources: []UngroupedSource{b}, LocalMatch: &ReviewedUngroupedMatch{ReleaseID: release.ID, ReviewKey: second.ReviewKey, Coverage: "unknown", Mappings: []ReviewedUngroupedTrack{{UngroupedSource: b, TrackID: track.ID}}}}
+	if _, err := s.ConfirmUngroupedArchive(ctx, attach); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("第二活动音源未拒绝", err)
+	}
+	groups, err := s.Groups(ctx, 0, 10)
+	check(t, err)
+	if len(groups) != 1 {
+		t.Fatal("失败后留下半成品", groups)
+	}
+	attach.LocalMatch.Mappings = nil
+	additional, err := s.ConfirmUngroupedArchive(ctx, attach)
+	check(t, err)
+	if additional.LocalMatch == nil || len(additional.LocalMatch.Mappings) != 0 || additional.Archive.CollectionState != "unknown" {
+		t.Fatal(additional)
+	}
+	links, err := s.ArchiveReleaseLinks(ctx, release.ID, 0, 10)
+	check(t, err)
+	if len(links) != 2 {
+		t.Fatal(links)
+	}
+	for _, name := range []string{"a.flac", "b.flac"} {
+		got, err := os.ReadFile(filepath.Join(root, name))
+		check(t, err)
+		if !bytes.Equal(data, got) {
+			t.Fatal("原件被修改", name)
+		}
+	}
+	t.Log("V070_ATOMIC_LOCAL_IMPORT_PASS stale_rejected=true scope_checked=true atomic=true explicit_holding=true replay=true occupied_blocked=true attach_only=true original_unchanged=true")
+}
