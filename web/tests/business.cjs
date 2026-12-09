@@ -4298,6 +4298,11 @@ async function run() {
     assert.equal(adoptedArchives.find(v=>v.id===actualLinks[0].archive_id).collection_state,"held");
     assert.equal((await api(audioPath)).length,1);
     assert.equal(createHash("sha256").update(fs.readFileSync(path.join(adoptRoot,"01.flac"))).digest("hex"),adoptBytes);
+    await button(result,"查看发行资料").click();
+    await card(rp,"发行版 #"+adoptedRelease.id).waitFor();
+    await button(rp,"导入音乐").click();
+    await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).waitFor();
+    console.log("V070_IMPORT_RECEIPT_NAVIGATION_PASS exact_release=true preserved_result=true");
     console.log("V070_ATOMIC_LOCAL_IMPORT_BROWSER_PASS pre_registration=true explicit_mapping=true cancel_no_write=true holding=true coverage=true actual_receipt=true lost_response_replay=true originals_unchanged=true");
 
     // 无须先建档：审核新发行资料和碟轨，固定范围独立选择，最终原子提交。
