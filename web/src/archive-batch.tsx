@@ -16,7 +16,7 @@ export type ReviewedCUEMusicBrainz={release_mbid:string;evidence_key:string;revi
 export type ReviewedUngroupedCUE={plan:UngroupedCUEPlanRequest;token:string;coverage:string;mappings:CUEMapping[];registration?:CUERegistrationInput;external?:ReviewedCUEMusicBrainz};
 export const cueTrackCount=(v:ReviewedUngroupedCUE)=>v.external?v.external.mappings.length:v.mappings.length+(v.registration?.additions.length??0);
 export type ReviewedArchive = { request_key: string; name: string; sources: ArchiveSource[]; holding?:string; local_match?:ReviewedUngroupedMatch;new_release?:ReviewedNewRelease;musicbrainz?:ReviewedUngroupedMusicBrainz;cue?:ReviewedUngroupedCUE };
-type LocalImportReceipt = {request_key:string;archive_id:number;release_id:number;archive_release_link_id:number;coverage:string;evidence:{tracks:unknown[]};mappings:{archive_member_id:number;content_version_id:number;track_id:number;track_asset_link_id:number}[];added_tracks?:unknown[]};
+type LocalImportReceipt = {request_key:string;archive_id:number;release_id:number;archive_release_link_id:number;coverage:string;evidence:{tracks:unknown[];known_tracks?:number;structure_state?:string};mappings:{archive_member_id:number;content_version_id:number;track_id:number;track_asset_link_id:number}[];added_tracks?:unknown[]};
 type MBImportReceipt={request_key:string;preview:{evidence_key:string;source:{id:string}};release:Release;discs:{disc:Disc;tracks:Track[]}[];identities:{object_type:string;external_id:string;local_id:number;created:boolean}[]};
 type ArchiveCreationReceipt = { request_key: string; archive: Archive; confirmed_at: string; sources: (ArchiveSource & { archive_member_id: number })[];local_match?:LocalImportReceipt;new_release?:TagReceipt;musicbrainz?:MBImportReceipt;cue?:CUEReceipt;cue_review_token?:string };
 export async function confirmArchive(payload: ReviewedArchive) {
@@ -83,7 +83,7 @@ export function rejectedArchive(e: unknown) {
   return e instanceof APIError && [400, 403, 409, 413, 415, 422].includes(e.status);
 }
 type Draft = { payload: ReviewedArchive; paths: string[];targetLabel?:string };
-type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number; result?:{releaseID?:number;mappedTracks:number;reviewedTracks:number;holding:string;coverage?:string;links?:{source:string;trackID:number;linkID:number}[]} };
+type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number; result?:{releaseID?:number;mappedTracks:number;reviewedTracks:number;targetTracks?:number;holding:string;coverage?:string;links?:{source:string;trackID:number;linkID:number}[]} };
 type Batch = { items: BatchItem[] };
 const batchKey = "discavium:ungrouped-batch";
 const draftKey = "discavium:ungrouped-batch-draft";
@@ -176,7 +176,10 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
         for(const v of receipt.cue?.mappings??[]){
           for(const linkID of [v.track_asset_link_id,...(v.additional_track_asset_link_ids??[])])links.push({source:"CUE 轨 "+v.number,trackID:v.track_id,linkID});
         }
-        update({ ...item, state: "success", archiveID: receipt.archive.id, result:{releaseID:receipt.local_match?.release_id??(receipt.cue?receiptTarget(receipt.cue)?.release.id:undefined),mappedTracks:receipt.local_match?.mappings.length??receipt.cue?.mappings?.length??0,reviewedTracks:receipt.local_match?.evidence.tracks.length??receipt.cue?.preview.tracks.filter(t=>t.number>0).length??0,holding:receipt.archive.collection_state,coverage:receipt.local_match?.coverage??receipt.cue?.coverage,links}, error: undefined });
+        // 只统计本次核验的正式回执，不把其他档案的已有音源或整版归属声明当作本次覆盖。
+        const count=receipt.local_match?.evidence.known_tracks;
+        const targetTracks=typeof count==="number"&&Number.isSafeInteger(count)&&count>=0&&receipt.local_match?.evidence.structure_state!=="over_limit"?count:undefined;
+        update({ ...item, state: "success", archiveID: receipt.archive.id, result:{releaseID:receipt.local_match?.release_id??(receipt.cue?receiptTarget(receipt.cue)?.release.id:undefined),mappedTracks:receipt.local_match?.mappings.length??receipt.cue?.mappings?.length??0,reviewedTracks:receipt.local_match?.evidence.tracks.length??receipt.cue?.preview.tracks.filter(t=>t.number>0).length??0,targetTracks,holding:receipt.archive.collection_state,coverage:receipt.local_match?.coverage??receipt.cue?.coverage,links}, error: undefined });
       }
     } catch (e) { setError(String(e) + "；已保存的请求不得重新生成，请核查后继续同一批次。"); }
     finally { activeBatch = false; running.current = false; if (mounted.current) { setBusy(false); onChanged(); } }
