@@ -2096,6 +2096,7 @@ async function run() {
   await tenArchivePanel.getByText(/当前档案包含 12 个成员/).waitFor();
   await button(tenArchivePanel,"基本资料").click();
   await tenArchivePanel.getByLabel("档案名称",{exact:true}).fill("Beta2 Ten Track Archive");
+  await shot(cross,"import-ten-track-review",true);await shot(cross,"import-ten-track-review",true,evidence.narrow);
   await button(tenArchivePanel,"仅登记原始资源").click();
   await confirmCurrentSelection(tenArchivePanel);
   cross.once("dialog",d=>d.accept());await button(card(cross,"确认导入"),"确认导入 1 项").click();
@@ -4012,8 +4013,8 @@ async function run() {
     assert.equal(await rp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
     const statsBounds=await workspace.getByLabel("候选统计").locator("strong").evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
     assert.equal(new Set(statsBounds).size,1);
-    const tabBounds=await workspace.getByRole("group",{name:"候选审核内容"}).getByRole("button").evaluateAll(nodes=>nodes.map(n=>({top:n.getBoundingClientRect().top,height:n.getBoundingClientRect().height})));
-    assert.equal(new Set(tabBounds.map(n=>n.top)).size,1);assert.equal(new Set(tabBounds.map(n=>n.height)).size,1);
+    const tabBounds=await workspace.getByRole("group",{name:"候选审核内容"}).getByRole("button").evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();const p=n.parentElement.getBoundingClientRect();return {top:r.top,height:r.height,fullyVisible:r.left>=p.left-1&&r.right<=p.right+1&&n.scrollWidth<=n.clientWidth+1};}));
+    assert.equal(tabBounds.length,4);assert.equal(new Set(tabBounds.map(n=>n.top)).size,1);assert.equal(new Set(tabBounds.map(n=>n.height)).size,1);assert.ok(tabBounds.every(n=>n.fullyVisible),"窄屏四个审核标签均完整可见");
     await rp.setViewportSize(reviewViewport);
     const localReview=workspace.getByRole("region",{name:"未登记普通分轨发行比较"});
     await localReview.getByLabel("本地候选搜索").fill("Alpha");
