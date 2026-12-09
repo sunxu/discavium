@@ -172,13 +172,13 @@ func (s *Store) ConfirmLocalMatch(ctx context.Context, archiveID int64, input Re
 	}
 	for _, mapping := range mappings {
 		// 普通识别匹配不能把同一归属内的活动音源再次分配给其他目标，
-		// 也不能替换目标已有来源。保留独立归属、已有合法人工关系及历史。
+		// 也不能在另一档案归属下为已有活动来源的目标新增第二来源。仅归属确认仍可独立提交。
 		var conflict bool
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id
- WHERE l.archive_release_link_id=? AND l.ended_at IS NULL AND (
- (l.track_id=? AND (l.archive_member_id<>? OR a.content_version_id<>?))
- OR (l.track_id<>? AND (l.archive_member_id=? OR a.content_version_id=?))))`,
-			link, mapping.TrackID, mapping.MemberID, mapping.VersionID, mapping.TrackID, mapping.MemberID, mapping.VersionID).Scan(&conflict)
+ WHERE l.ended_at IS NULL AND (
+ (l.track_id=? AND (l.archive_release_link_id<>? OR l.archive_member_id<>? OR a.content_version_id<>?))
+ OR (l.archive_release_link_id=? AND l.track_id<>? AND (l.archive_member_id=? OR a.content_version_id=?))))`,
+			mapping.TrackID, link, mapping.MemberID, mapping.VersionID, link, mapping.TrackID, mapping.MemberID, mapping.VersionID).Scan(&conflict)
 		if err != nil {
 			return LocalMatchReceipt{}, err
 		}
