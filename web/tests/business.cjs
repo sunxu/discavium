@@ -4068,7 +4068,15 @@ async function run() {
     await button(rp,"导入音乐").click();
     await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(cueStorage));
     await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
+    // 无 ALBUMARTIST 的整轨与 CUE 附属资料是两个待审核建议；
+    // 明确合并实际成员，并等待异步证据完成，不能假定第一项已经包含 CUE。
+    await workspace.getByRole("heading",{name:"自动候选（2）",exact:true}).waitFor();
     await button(workspace,"审核候选 #1").click();
+    await workspace.getByLabel("审核后档案名称").waitFor();
+    await button(workspace,"下一项候选").click();
+    await button(workspace,"明确合并至正在审核的档案").click();
+    await workspace.getByRole("heading",{name:"待审核候选成员（2/200）",exact:true}).waitFor();
+    await workspace.getByLabel("审核后档案名称").waitFor();
     await button(workspace,"发行识别").click();
     const review=workspace.getByRole("region",{name:"未登记 CUE 集中审核"});
     await button(review,"读取 CUE 与 FILE 来源").click();
