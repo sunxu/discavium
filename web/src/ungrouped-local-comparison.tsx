@@ -33,6 +33,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   const [result,setResult]=useState<Result>();
   const [selected,setSelected]=useState<number[]>([]);
   const [differences,setDifferences]=useState(true);
+  const [compareTask,setCompareTask]=useState(false);
   const [targetID,setTargetID]=useState<number>();
   const [mappings,setMappings]=useState<Record<number,number>>({});
   const [approved,setApproved]=useState(false);
@@ -47,7 +48,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   const eligible=evidence.filter(v=>v.tag_state==="parsed").length;
   async function search(automatic=false) {
     if(running.current||disabled||(!query.trim()&&!(automatic&&catalog))||cue||eligible===0||eligible>100)return;
-    running.current=true;setBusy(true);setError("");setResult(undefined);setSelected([]);clearTarget();
+    running.current=true;setBusy(true);setError("");setResult(undefined);setSelected([]);setCompareTask(false);clearTarget();
     try {
       const sources=evidence.map(v=>({location_id:v.file.location_id,original_file_id:v.file.original_file_id,version_id:v.file.version_id}));
       let found=query.trim()?await api<Result>("/archives/ungrouped-local-candidates","POST",{conditions:{text:query.trim()},sources}):undefined;
@@ -85,6 +86,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   if(cue)return <p className="text-sm text-muted-foreground">该候选包含 CUE。整轨标签不能作为分轨对应证据，请在档案成员中核查 CUE 原始资料。</p>;
   if(!eligible||eligible>100)return <p className="text-sm text-muted-foreground">当前普通分轨标签证据不足或超过 100 首本地比较上限，不能推定发行身份。</p>;
   const compared=result?.candidates.filter(c=>selected.includes(c.release.id))??[];
+  const comparing=compareTask&&compared.length>0;
   const files=new Map(evidence.map(v=>[v.file.location_id,v.file.relative_path]));
   const fields=compared[0]?.fields??[];
   const trackRows=compared.find(c=>c.tracks.length>0)?.tracks??[];
@@ -147,17 +149,19 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   }
 
   return <section aria-label="未登记普通分轨发行比较" className="product-local-review">
+    {comparing?<div className="product-local-toolbar"><div><h3>本地发行版本比较</h3><p className="product-local-note">已选 {compared.length} 个版本 · 保留当前比较证据</p></div><Button variant="outline" disabled={disabled||busy} onClick={()=>setCompareTask(false)}>返回查询与选择版本</Button></div>:<>
     <div className="product-local-intro">
       <h3>本地发行建议</h3>
       <p>根据已知专辑名称查询已登记资料；可调整条件。查询和比较不会建立关联。</p>
     </div>
     <form className="product-local-query" onSubmit={e=>{e.preventDefault();void search();}}>
-      <Field label="本地候选搜索"><Input value={query} disabled={busy||disabled} onChange={e=>{setQuery(e.target.value);setResult(undefined);setSelected([]);setError("");clearTarget();}}/></Field>
+      <Field label="本地候选搜索"><Input value={query} disabled={busy||disabled} onChange={e=>{setQuery(e.target.value);setResult(undefined);setSelected([]);setCompareTask(false);setError("");clearTarget();}}/></Field>
       <Button type="submit" disabled={busy||disabled||!query.trim()}>比较本地发行</Button>
     </form>
     <Status error={error} loading={busy}/>{resumeNotice&&<p role="status">{resumeNotice}</p>}
+    </>}
     {result&&<>
-      {queryBasis&&<p className="product-local-note">{queryBasis}</p>}
+      {!comparing&&<>{queryBasis&&<p className="product-local-note">{queryBasis}</p>}
       <p role="status" className="product-local-note">比较 {result.compared_sources} 首；{result.ignored_members} 个成员未参与标签比较。找到 {result.candidates.length} 个明确发行身份。</p>
       {!result.candidates.length?<p className="product-local-empty">没有本地发行候选。可以使用本地资料新建发行、主动查询外部资料或仅登记资源。</p>:<>
         <div className="product-local-results">
@@ -166,8 +170,11 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
             <table><thead><tr>{["比较","发行名称 / 署名","日期","版本","目录号","登记结构 / 曲位证据"].map(v=><th key={v} scope="col">{v}</th>)}</tr></thead>
             <tbody>{result.candidates.map(v=><tr key={v.release.id}><td><input type="checkbox" aria-label={"比较发行版 #"+v.release.id} checked={selected.includes(v.release.id)} disabled={disabled||(!selected.includes(v.release.id)&&selected.length>=3)} onChange={e=>setSelected(old=>e.target.checked?[...old,v.release.id]:old.filter(id=>id!==v.release.id))}/></td><td>{v.release.title}<span className="product-local-note">{v.fields.find(f=>f.field==="ALBUMARTIST")?.target.join("；")||"署名未知"}</span></td><td>{knownText(v.release.release_date)}</td><td>{knownText(v.release.edition)}</td><td>{knownText(v.release.catalog_number)}</td><td>{v.target_discs?v.target_discs.length+" 碟 · "+v.known_tracks+" 个登记曲位":"登记结构未知"}<span className="product-local-note">{label(v.structure_state)}</span></td></tr>)}</tbody></table>
           </div>
+          <div className="product-local-toolbar"><span>选择 1–3 个版本，进入独立比较工作区。</span><Button disabled={disabled||busy||!compared.length} onClick={()=>setCompareTask(true)}>比较所选版本（{compared.length}）</Button></div>
         </div>
-        {compared.length>0?<section aria-label="候选版本并列比较" className="product-local-comparison">
+      </>}
+      </>}
+      {comparing&&<section aria-label="候选版本并列比较" className="product-local-comparison">
           <div className="product-local-toolbar"><h3>发行版本比较</h3><label><input type="checkbox" checked={differences} onChange={e=>setDifferences(e.target.checked)}/> 仅显示差异及未知</label></div>
           <p className="product-local-note">已知一致、已知冲突与未知分别呈现；轨位计数相等不代表音频覆盖。未提供的资料不能证明冲突。选择目标版本后审核曲目对应。</p>
           <div className="product-local-scroll product-local-fields">
@@ -179,8 +186,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
           </div>
           <div className="product-local-toolbar"><h3>曲序与曲名比较</h3><span>未知时长不补造</span></div>
           <div className="product-local-scroll product-local-tracks"><table className="product-local-compare"><thead><tr><th scope="col">碟 / 轨</th><th scope="col">本地曲目</th>{compared.map(v=><th scope="col" key={v.release.id}>{candidateName(v)}</th>)}</tr></thead><tbody>{trackDiffs.length||targetOnly.size?<>{trackDiffs.map(t=><tr key={t.source.location_id}><th scope="row">{t.disc??"未知"} / {t.track??"未知"}</th><td>{value(t.source_title)}<details><summary>来源</summary>{files.get(t.source.location_id)??"未知"}</details></td>{compared.map(v=>{const match=v.tracks.find(x=>x.source.location_id===t.source.location_id);return <td key={v.release.id} className={match?tone(match.title_state):"text-muted-foreground"}>{match?.target_title??"未知"}<span className="product-local-note">{match?label(match.state)+" · "+label(match.title_state):label(v.structure_state)}{match&&v.active_track_ids.includes(match.track_id??-1)?" · 已有活动音源":""}</span></td>;})}</tr>)}{[...targetOnly.entries()].map(([key,row])=><tr key={"extra:"+key}><th scope="row">{row.position}</th><td className="text-amber-800">未见明确本地位置对应</td>{compared.map(v=><td key={v.release.id}>{row.cells.get(v.release.id)?.map(({track})=><div key={track.id}>{track.title??"未知标题"}<span className="product-local-note">登记曲目 · 本次未见对应{v.active_track_ids.includes(track.id)?" · 已有其他活动音源":""}</span></div>)??(v.target_discs?"—":"目标结构未返回")}</td>)}</tr>)}</>:<tr><td colSpan={2+compared.length}>没有已展示的曲目差异。</td></tr>}</tbody></table></div>
-        </section>:<p className="product-local-empty">请选择需要并列比较的发行版本。</p>}
-      </>}
+        </section>}
     </>}
   </section>;
 }

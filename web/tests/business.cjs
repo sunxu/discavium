@@ -4250,11 +4250,18 @@ async function run() {
     await button(localReview,"比较本地发行").click();
     await localReview.getByRole("status").filter({hasText:"找到 2 个明确发行身份"}).waitFor();
     for(const v of productEditions) await localReview.getByRole("checkbox",{name:"比较发行版 #"+v.id}).check();
+    await button(localReview,"比较所选版本（2）").click();
+    assert.equal(await localReview.getByLabel("本地候选搜索").count(),0);
+    await button(localReview,"返回查询与选择版本").click();
+    for(const v of productEditions) assert.equal(await localReview.getByRole("checkbox",{name:"比较发行版 #"+v.id}).isChecked(),true);
+    await button(localReview,"比较所选版本（2）").click();
     const comparison=localReview.getByRole("region",{name:"候选版本并列比较"});
     await comparison.waitFor();
     await comparison.getByRole("cell").filter({hasText:"Only in second edition"}).waitFor();
     await comparison.getByText("未见明确本地位置对应",{exact:true}).first().waitFor();
     await shot(rp,"import-local-edition",true);
+    await shot(rp,"import-local-edition",true,evidence.narrow);
+    console.log("V070_LOCAL_COMPARISON_TASK_PASS query_separate=true retained_selection=true no_write=true");
     assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
     assert.deepEqual(await api("/releases?limit=500"),releasesBefore);
     console.log("V070_UNGROUPED_LOCAL_BROWSER_PASS pre_registration=true two_editions=true no_write=true");
@@ -4323,6 +4330,7 @@ async function run() {
     await localReview.getByLabel("本地候选搜索").fill("Alpha");
     await button(localReview,"比较本地发行").click();
     await localReview.getByRole("checkbox",{name:"比较发行版 #"+adoptedRelease.id}).check();
+    await button(localReview,"比较所选版本（1）").click();
     await button(localReview,"使用发行版 #"+adoptedRelease.id).click();
     const mapping=workspace.getByRole("region",{name:"未登记曲目对应"});
     assert.equal(await mapping.getByRole("combobox").inputValue(),"");
@@ -4360,6 +4368,7 @@ async function run() {
     await localReview.getByLabel("本地候选搜索").fill("Alpha");
     await button(localReview,"比较本地发行").click();
     await localReview.getByRole("checkbox",{name:"比较发行版 #"+adoptedRelease.id}).check();
+    await button(localReview,"比较所选版本（1）").click();
     await button(localReview,"使用发行版 #"+adoptedRelease.id).click();
     await button(mapping,"批量选择明确对应").click();
     await button(mapping,"确认版本与曲目对应").click();
@@ -4611,6 +4620,7 @@ async function run() {
         await button(localReview,"比较本地发行").click();
       }
       await localReview.getByRole("checkbox",{name:"比较发行版 #"+entry.release.id}).check();
+      await button(localReview,"比较所选版本（1）").click();
       await button(localReview,"使用发行版 #"+entry.release.id).click();
       await button(mapping,"批量选择明确对应").click();
       await button(mapping,"确认版本与曲目对应").click();
@@ -4713,6 +4723,7 @@ async function run() {
     rp.once("dialog",d=>d.accept());await button(workspace,"按独立音频审核").click();
     await localReview.getByRole("status").filter({hasText:"比较 60 首"}).waitFor();
     await localReview.getByRole("checkbox",{name:"比较发行版 #"+release.id}).check();
+    await button(localReview,"比较所选版本（1）").click();
     await button(localReview,"使用发行版 #"+release.id).click();
     assert.equal(await mapping.getByRole("combobox").count(),60);
     await button(mapping,"批量选择明确对应").click();
