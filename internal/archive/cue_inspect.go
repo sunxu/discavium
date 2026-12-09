@@ -101,6 +101,11 @@ func readCUEFileCandidates(ctx context.Context, tx *sql.Tx, req CUEInspectionReq
 	if len(all) > 500 {
 		return nil, fmt.Errorf("%w: 同目录授权来源超过500项，请缩小档案范围", ErrInvalidReleaseData)
 	}
+	return matchCUEFileCandidates(doc, all), nil
+}
+
+// 共享 FILE 匹配规则；调用方负责提供明确授权范围内的登记来源。
+func matchCUEFileCandidates(doc cue.Document, all []CUECandidateSource) []CUEFileCandidates {
 	out := make([]CUEFileCandidates, 0, len(doc.Files))
 	for _, file := range doc.Files {
 		group := CUEFileCandidates{Reference: file.Reference, State: "missing", Candidates: []CUECandidateSource{}}
@@ -140,7 +145,7 @@ func readCUEFileCandidates(ctx context.Context, tx *sql.Tx, req CUEInspectionReq
 		}
 		out = append(out, group)
 	}
-	return out, nil
+	return out
 }
 
 // InspectCUE 只打开明确选择的 CUE；候选只依据已登记观察，不证明当前音频可读、

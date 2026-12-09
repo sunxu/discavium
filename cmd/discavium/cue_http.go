@@ -11,6 +11,24 @@ import (
 
 // 资料检查、采样预览与正式确认分离，不接受任意文件路径。
 func registerCUERoutes(mux *http.ServeMux, s *archive.Store) {
+	mux.HandleFunc("POST /api/archives/ungrouped-cue-inspect", func(w http.ResponseWriter, r *http.Request) {
+		var input *archive.UngroupedCUERequest
+		if !decodeManagementJSON(w, r, &input) {
+			return
+		}
+		if input == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		ctx, cancel := mountContext(w, r)
+		defer cancel()
+		p, err := s.InspectUngroupedCUE(ctx, *input)
+		if err != nil {
+			cueHTTPError(w, err)
+			return
+		}
+		writeJSON(w, p)
+	})
 	mux.HandleFunc("POST /api/archives/{id}/cue-inspect", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {
