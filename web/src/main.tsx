@@ -1,4 +1,4 @@
-import { reviewStorage, initializeRecoveryScope } from "./recovery-storage";
+import { reviewStorage, initializeRecoveryScope, archiveRequestKey, archiveBatchKey, withArchiveSubmission } from "./recovery-storage";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -41,7 +41,6 @@ type UngroupedEvidence = { file: FileEntry; fields: Record<string, TagField> | n
 function evidenceField(field?: TagField) {
   return !field || field.state === "missing" ? "未知" : tagFieldLabel(field.state) + " " + JSON.stringify(field.values);
 }
-const archiveRequestKey = "discavium:ungrouped-confirm";
 const maxReviewedArchiveMembers = 200;
 type ArchiveCandidate = { name: string; storage_id: number; directory: string; members: FileEntry[]; reasons: string[] };
 const candidateReasons: Record<string, string> = { directory_and_tags: "目录及标签建议", unresolved_metadata: "资料不足，需审核", tag_budget_requires_review: "标签超出预览预算", position_unknown: "碟轨位置未知", duplicate_position: "重复碟轨位置", attachment_review: "附属资料需审核", attachment_unresolved: "附属资料归属不明", cue_review_required: "CUE 引用待核查", duplicate_identity: "登记身份重复", observation_requires_review: "观察异常", member_budget_requires_review: "成员超过审核预算", manual_members: "人工调整成员，需重新审核" };
@@ -109,25 +108,39 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
   async function send(payload: ReviewedArchive) {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError("");
-    const retrying = frozen !== null;
-    let confirmed = false;
     try {
-      // 先持久化本会话待确认请求，再发送；未知结果只重试原内容。
-      reviewStorage.setItem(archiveRequestKey, JSON.stringify(payload));
-      setFrozen(payload);
-      const value = await confirmArchive(payload);
-      confirmed = true;
-      reviewStorage.removeItem(archiveRequestKey);
-      saveImportDraft(null);
-      setFrozen(null);
-      onConfirmed(value.archive.id);
-    } catch (e) {
-      if (!retrying && !confirmed && rejectedArchive(e)) {
-        reviewStorage.removeItem(archiveRequestKey);
-        setFrozen(null); setEvidence(undefined);
-      }
-      setError(String(e));
-    } finally { pending.current = false; setBusy(false); }
+      await withArchiveSubmission(async () => {
+        if (reviewStorage.getItem(archiveBatchKey) !== null) throw new Error("存在已冻结建档批次，请重新打开审核入口继续原批次");
+        const raw = reviewStorage.getItem(archiveRequestKey);
+        const body = JSON.stringify(payload);
+        if (raw !== null && raw !== body) {
+          setFrozen(JSON.parse(raw) as ReviewedArchive);
+          setEvidence(undefined);
+          throw new Error("存在其他未决建档请求，请核查并重试原请求");
+        }
+        if (raw === null && frozen !== null) throw new Error("原冻结请求已在其他标签页处理，请重新打开审核入口核查结果");
+        const retrying = raw !== null;
+        let confirmed = false;
+        // 冻结持久内容先于网络发送；锁内读取真实记录，不允许覆盖旧内容。
+        reviewStorage.setItem(archiveRequestKey, body);
+        setFrozen(payload);
+        try {
+          const value = await confirmArchive(payload);
+          confirmed = true;
+          reviewStorage.removeItem(archiveRequestKey);
+          saveImportDraft(null);
+          setFrozen(null);
+          onConfirmed(value.archive.id);
+        } catch (e) {
+          if (!retrying && !confirmed && rejectedArchive(e)) {
+            reviewStorage.removeItem(archiveRequestKey);
+            setFrozen(null); setEvidence(undefined);
+          }
+          throw e;
+        }
+      });
+    } catch (e) { setError(String(e)); }
+    finally { pending.current = false; setBusy(false); }
   }
   function confirm() {
     if (locked || batch.hasDrafts || !evidence?.length || !archiveName.trim()) return;

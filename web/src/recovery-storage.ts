@@ -20,16 +20,40 @@ function prefix() {
   return "discavium:scope:" + scope + ":";
 }
 
+export const archiveRequestKey = "discavium:ungrouped-confirm";
+export const archiveBatchKey = "discavium:ungrouped-batch";
+
+// 仅冻结后的明确建档请求跨浏览器进程保留；未提交草稿仍留在当前标签页。
+// 中间开发版的旧 sessionStorage 不自动迁入持久域，不删除其他域的记录。
+function backing(key: string): Storage {
+  return key === archiveRequestKey || key === archiveBatchKey ? localStorage : sessionStorage;
+}
+
+// 整个建档请求/批次占用同一管理实例锁；跨标签页不可用新内容覆盖未决记录。
+// 浏览器关闭会释放锁，但发送前写入的冻结记录保留，恢复只重放原请求。
+export async function withArchiveSubmission<T>(action: () => Promise<T>): Promise<T> {
+  if (!navigator.locks) throw new Error("浏览器不支持跨标签页安全确认，请使用支持 Web Locks 的浏览器");
+  return navigator.locks.request(prefix() + "archive-submit", { ifAvailable: true }, async lock => {
+    if (!lock) throw new Error("另一标签页正在确认档案，请核查原冻结请求后继续");
+    return action();
+  });
+}
+
 export const reviewStorage = {
-  getItem(key: string) { return sessionStorage.getItem(prefix() + key); },
-  setItem(key: string, value: string) { sessionStorage.setItem(prefix() + key, value); },
-  removeItem(key: string) { sessionStorage.removeItem(prefix() + key); },
+  getItem(key: string) { return backing(key).getItem(prefix() + key); },
+  setItem(key: string, value: string) { backing(key).setItem(prefix() + key, value); },
+  removeItem(key: string) { backing(key).removeItem(prefix() + key); },
   keys() {
-    const start = prefix(), keys: string[] = [];
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const key = sessionStorage.key(i);
-      if (key?.startsWith(start)) keys.push(key.slice(start.length));
+    const start = prefix(), keys = new Set<string>();
+    for (const store of [sessionStorage, localStorage]) {
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i);
+        if (key?.startsWith(start)) {
+          const logical = key.slice(start.length);
+          if (backing(logical) === store) keys.add(logical);
+        }
+      }
     }
-    return keys;
+    return Array.from(keys);
   },
 };
