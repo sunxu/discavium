@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { ArtistCredit, FileEntry, TagField, TagNumber } from "./api";
 import type { ArchiveSource, ReviewedNewRelease } from "./archive-batch";
 import { Field, Status, Table, optionalNumber, optionalText } from "./common";
@@ -62,7 +62,7 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
   const [ack,setAck]=useState(false);
   const [error,setError]=useState("");
   const [dirty,setDirty]=useState(false);
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!dirty||approved||disabled)return;
     onEdit({title,date,label,catalog,edition,credits,discs,rows:rows.map(({source,discKey,number,raw,title,include,fixed,credits})=>({source,discKey,number,raw,title,include,fixed,credits})),coverage});
   },[dirty,approved,disabled,title,date,label,catalog,edition,credits,discs,rows,coverage]);

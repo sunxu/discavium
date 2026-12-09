@@ -1,5 +1,5 @@
 import type { ReviewDisplay } from "./import-review-state";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { CandidateCUESummary } from "./import-review-state";
 import { api } from "./api";
 import type { Disc, FileEntry, Release, Track } from "./api";
@@ -143,7 +143,8 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
   const activeAdditions=plan?.tracks.filter(t=>additions[t.number]&&t.draft).map(t=>({...t.draft!,title:(initial[t.number+":title"]?titles[t.number]:titles[t.number]?.trim())||null}))??[];
   const activeFields=(plan?.initial_fields??[]).filter(v=>!v.track_number?kind==="new":activeAdditions.some(t=>t.number===v.track_number))??[];
   const activeCredits=(plan?.initial_credits??[]).filter(v=>!v.track_number?kind==="new":activeAdditions.some(t=>t.number===v.track_number))??[];
-  useEffect(()=>{
+  // 同一输入提交周期保存最新草稿，防止用户立即刷新时恢复上一次选择。
+  useLayoutEffect(()=>{
     if(!dirty||busy||approved||disabled)return;
     let draft:ReviewedUngroupedCUE|undefined;
     if(plan){

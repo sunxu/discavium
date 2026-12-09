@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {api} from "./api";
 import type {FileEntry} from "./api";
 import {Button,Card,Input} from "./ui";
@@ -83,7 +83,8 @@ export function ImportPage({openStorage,openArchive,openRelease,openPending,open
   const locked=busy||batch.locked||!!frozen;
   const scopeStage=rows===null&&!batch.batch&&!confirmation&&!frozen;
   const header=<header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold">导入音乐</h2><p className="text-sm text-muted-foreground">发现原始收藏，识别发行资料，集中确认。不会移动或修改原始文件。</p></div>{!scopeStage&&<Button variant="outline" disabled={busy||batch.busy} onClick={()=>{if(saveError&&!window.confirm("当前草稿未能写入恢复存储，退出后刷新可能丢失草稿，是否继续？"))return;openCollection();}}>退出导入</Button>}</header>;
-  useEffect(()=>{
+  // 在当前 React 提交周期内写入恢复存储；不依赖后续空闲任务。
+  useLayoutEffect(()=>{
     const next={storage,dir,rows,holding};memory={scope:document.documentElement.dataset.recoveryScope??"",draft:next};
     try{
       if(rows===null){reviewStorage.removeItem(key);reviewStorage.removeItem(oldDraftKey);}
