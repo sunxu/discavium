@@ -1,6 +1,7 @@
 # 项目当前状态
 
 **2026-12-09 — v0.7.0 真人验收发现设计偏差，S4 重新打开 / 发布 HOLD。** Owner 现场指出存储管理占据导入首页、收藏独立管理面板堆叠，与冻结原型不一致；批准按原型合理实现及严格 DESIGN 优先，不拘泥旧 Web 结构或最小成本。前一候选的技术证据仍有效于原受测树，但不是当前产品可用性 PASS。纠正后重新验收并冻结，不自动发布、部署或切换实例。当前第一建设包分离存储管理及导入范围入口；完整候选审核/确认/结果、收藏页面及上下文操作尚需继续纠正和实际验收。
+- 后续现场纠正已合并：[#429](https://github.com/sunxu/discavium/pull/429) 导入与存储管理分离、[#430](https://github.com/sunxu/discavium/pull/430) 收藏列表及独立详情、[#431](https://github.com/sunxu/discavium/pull/431) 四阶段仅登记与回执恢复、[#432](https://github.com/sunxu/discavium/pull/432) 建档前普通分轨本地发行比较（[48327943757](https://github.com/sunxu/discavium/actions/runs/48327943757) 13/13）、[#433](https://github.com/sunxu/discavium/pull/433) 已有发行采用、明确曲目对应、持有与原子确认（[48329978376](https://github.com/sunxu/discavium/actions/runs/48329978376) 13/13，合并后 [`3a577c751114`](https://github.com/sunxu/discavium/commit/3a577c75111448befd5088fc85827cf7459452d5) 的 [48330704547](https://github.com/sunxu/discavium/actions/runs/48330704547) 13/13）。真实浏览器及三平台核查限于受测路径；普通分轨新发行、MusicBrainz、CUE 连续导入、完整原型布局与新版真人任务验收继续建设。S4 未收口、发布 HOLD。
 **2026-12-09 — v0.7.0 E04 主线收口与最终候选基线确认。**
 
 - [#426](https://github.com/sunxu/discavium/pull/426) 合并后独立 [main 48294861255](https://github.com/sunxu/discavium/actions/runs/48294861255) 13/13 SUCCESS；#427 仅文档更新的 [L0 PR 48295083161](https://github.com/sunxu/discavium/actions/runs/48295083161) 与 [main 48295189683](https://github.com/sunxu/discavium/actions/runs/48295189683) SUCCESS。最终 main `8a25880b95b047b777713380e5ae05a10f81b380`，tree `902579bab589d3e56c1422871f39ed718a4e1f12`。
