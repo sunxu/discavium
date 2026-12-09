@@ -28,7 +28,7 @@ type ImportPreview = { evidence_key: string; fetched_at: string; source: Release
 export type UngroupedMBPreview={import:ImportPreview;review_key:string;sources:{source:ArchiveSource;disc:number|null;track:number|null;title:TagField;observation_state:string}[];existing_release_id?:number};
 export type UngroupedCUEMBRow={cue_number?:number;external_track_id?:string;external_title?:string;cue_title?:string;samples?:number;rate?:number;external_duration_ms?:number;raw_position?:string;position_state:string;title_state:string;duration_state:string};
 export type UngroupedCUEMBPreview={import:ImportPreview;plan_token:string;review_key:string;comparisons:{medium_position:number;structure_state:string;rows:UngroupedCUEMBRow[]}[];existing_release_id?:number};
-type UngroupedMBContext={local:Partial<LocalRelease>;localArtist?:string;localTracks:LocalEvidenceTrack[];disabled:boolean;onInvalidate:()=>void}&({sources:ArchiveSource[];onReview:(value:UngroupedMBPreview)=>void;cuePlan?:never}|{cuePlan:{plan:UngroupedCUEPlanRequest;token:string};onReview:(value:UngroupedCUEMBPreview)=>void;sources?:never});
+type UngroupedMBContext={local:Partial<LocalRelease>;localArtist?:string;localTracks:LocalEvidenceTrack[];disabled:boolean;onInvalidate:()=>void}&({sources:ArchiveSource[];onReview:(value:UngroupedMBPreview)=>void;cuePlan?:never}|{cuePlan:{plan:UngroupedCUEPlanRequest;token:string};onReview:(value:UngroupedCUEMBPreview,suggestedMedium?:number)=>void;sources?:never});
 type ImportRequest = { request_key: string; release_mbid: string; evidence_key: string };
 type ImportReceipt = { request_key: string; namespace: string; license: string; confirmed_at: string; preview: ImportPreview; release: LocalRelease; discs: { disc: LocalDisc; tracks: LocalTrack[] }[]; identities: { object_type: string; external_id: string; local_id: number; created: boolean }[] };
 const importKey = "discavium:musicbrainz-import";
@@ -78,6 +78,10 @@ function tagEvidence(v: TagPreview): { local: Partial<LocalRelease>; localArtist
   return {local:{title:tagSingle(v,"ALBUM"),release_date:tagSingle(v,"DATE"),label:tagSingle(v,"LABEL"),catalog_number:tagSingle(v,"CATALOGNUMBER")},localArtist:tagSingle(v,"ALBUMARTIST"),localTracks:v.tracks.map(t=>({key:t.source.archive_member_id+":"+t.source.content_version_id,disc:t.disc.number,track:t.track.number,position:(t.disc.number ?? "未知")+" / "+(t.track.number ?? "未知"),title:t.fields.TITLE?.state === "single" ? t.fields.TITLE.values[0] : undefined}))};
 }
 type VersionField = { label: string; read: (r: Release) => string | undefined; local?: string };
+// 同一外部身份的可读版本摘要贯穿比较、对应、确认与实际回执。
+export function externalEditionLabel(r:Release){
+  return [r.title,r.date??"未知日期",r.country??"未知地区",joined(r.media?.map(m=>m.format)),joined(r["label-info"]?.map(v=>v["catalog-number"])),r.barcode,r.disambiguation].filter(Boolean).join(" · ");
+}
 function joined(values: (string | null | undefined)[] | undefined) {
   return values?.length && values.every(v => !!v?.trim()) ? values.join(" / ") : undefined;
 }
@@ -148,8 +152,7 @@ function TrackComparison({values,localTracks,differences}:{values:SourceResult<R
 }
 
 // CUE 全局轨号没有隐含碟号。按用户明确选定的各候选碟内位置并列，不能作为确认映射。
-function CUEVersionTrackComparison({values,localTracks,differences,disabled}:{values:SourceResult<Release>[];localTracks:LocalEvidenceTrack[];differences:boolean;disabled:boolean}){
-  const [chosen,setChosen]=useState<Record<string,number>>({});
+function CUEVersionTrackComparison({values,localTracks,differences,disabled,chosen,setChosen}:{values:SourceResult<Release>[];localTracks:LocalEvidenceTrack[];differences:boolean;disabled:boolean;chosen:Record<string,number>;setChosen:(id:string,position:number)=>void}){
   const media=values.map(v=>(v.value.media??[]).filter(m=>m.position!==null&&Number.isSafeInteger(m.position)&&m.position>0&&(v.value.media??[]).filter(x=>x.position===m.position).length===1));
   const selected=values.map((v,i)=>media[i].find(m=>m.position===chosen[v.value.id]));
   const columns=selected.map(m=>m?.tracks??[]);
@@ -166,13 +169,13 @@ function CUEVersionTrackComparison({values,localTracks,differences,disabled}:{va
   return <section aria-label="CUE 多版本曲目对照" className="space-y-2">
     <div className="product-local-toolbar"><h3>曲序与曲名比较</h3><span>CUE 全局轨号 / 目标碟内轨位</span></div>
     <p className="product-local-note">明确选择每个版本的目标碟后才比较位置；不推断 CUE 碟号、不确认音频关系。标题一致但时长不同或未知的曲目仍保留；时长及采样对应以随后服务端审核为准。</p>
-    <div className="product-local-scroll product-local-tracks"><table className="product-local-compare"><thead><tr><th scope="col">CUE 轨号</th><th scope="col">原始曲目</th>{values.map((v,i)=><th key={v.value.id} scope="col"><span className="product-local-column-name">{v.value.date??"未知日期"} · {v.value.country??"未知地区"}</span><select aria-label={"比较 CUE 目标碟 "+v.value.id} disabled={disabled} value={selected[i]?.position??""} onChange={e=>setChosen(old=>({...old,[v.value.id]:Number(e.target.value)}))}><option value="">选择目标碟</option>{media[i].map(m=><option key={m.position} value={m.position!}>碟 {m.position} · {m["track-count"]??"未知"} 轨</option>)}</select></th>)}</tr></thead>
+    <div className="product-local-scroll product-local-tracks"><table className="product-local-compare"><thead><tr><th scope="col">CUE 轨号</th><th scope="col">原始曲目</th>{values.map((v,i)=><th key={v.value.id} scope="col"><span className="product-local-column-name">{v.value.date??"未知日期"} · {v.value.country??"未知地区"}</span><select aria-label={"比较 CUE 目标碟 "+v.value.id} disabled={disabled} value={selected[i]?.position??""} onChange={e=>setChosen(v.value.id,Number(e.target.value))}><option value="">选择目标碟</option>{media[i].map(m=><option key={m.position} value={m.position!}>碟 {m.position} · {m["track-count"]??"未知"} 轨</option>)}</select></th>)}</tr></thead>
     <tbody>{rows.filter(r=>!differences||!r.equal).map(r=><tr key={r.n}><th scope="row">{r.n}</th><td>{r.local.length===1?r.local[0].title||"未知":r.local.length?"重复轨号":"无此声明轨号"}<span className="product-local-note">{r.local.length===1?r.local[0].duration??"未知时长":""}</span></td>{r.targets.map((ts,i)=><td key={values[i].value.id} className={r.local.length===1&&ts.length===1&&title(r.local[0].title)&&title(ts[0].title)?title(r.local[0].title)===title(ts[0].title)?"text-emerald-700":"text-amber-800":"text-muted-foreground"}>{!selected[i]?"尚未选择目标碟":ts.length===1?ts[0].title||"未知":ts.length?"重复位置":"未返回此轨位"}{ts.length===1&&<span className="product-local-note">{ts[0].length==null?"未知时长":readableComparisonMS(ts[0].length)}</span>}</td>)}</tr>)}
     {rows.every(r=>differences&&r.equal)&&<tr><td colSpan={2+values.length}>当前未见显示精度下的已知标题或时长差异；可切换全部曲目。</td></tr>}</tbody></table></div>
   </section>;
 }
 
-function VersionComparison({ values, current, local, localArtist, localTracks, disabled, choose, remove, product=false, cueProduct=false }: { values: SourceResult<Release>[]; current?: string; local?: Partial<LocalRelease>; localArtist?: string; localTracks?: LocalEvidenceTrack[]; disabled: boolean; choose: (v: SourceResult<Release>) => void; remove: (id: string) => void; product?:boolean; cueProduct?:boolean }) {
+function VersionComparison({ values, current, local, localArtist, localTracks, disabled, choose, remove, product=false, cueProduct=false, cueMedia={}, onCueMedium=()=>{} }: { values: SourceResult<Release>[]; current?: string; local?: Partial<LocalRelease>; localArtist?: string; localTracks?: LocalEvidenceTrack[]; disabled: boolean; choose: (v: SourceResult<Release>) => void; remove: (id: string) => void; product?:boolean; cueProduct?:boolean;cueMedia?:Record<string,number>;onCueMedium?:(id:string,position:number)=>void }) {
   const [differences, setDifferences] = useState(true);
   // 同日版本不能使用相同的操作名称；优先显示已知介质、目录号及地区。
   const editionLabel=(r:Release)=>{
@@ -212,12 +215,12 @@ function VersionComparison({ values, current, local, localArtist, localTracks, d
       <div className="product-local-toolbar"><h3>发行版本比较</h3><label><input type="checkbox" checked={differences} onChange={e=>setDifferences(e.target.checked)}/> 仅显示差异</label></div>
       <p className="product-local-note">本地资料与外部版本并列。未知及日期精度相容不代表冲突；选择版本不写入。</p>
       <div className="product-local-scroll product-local-fields"><table className="product-local-compare"><thead><tr><th scope="col">比较项目</th><th scope="col">本地资料</th>{values.map(v=><th scope="col" key={v.value.id}>
-        <span className="product-local-column-name">{v.value.title}</span><span className="product-local-note">{[v.value.date??"未知日期",v.value.country??"未知地区",joined(v.value.media?.map(m=>m.format)),joined(v.value["label-info"]?.map(x=>x["catalog-number"]))].filter(Boolean).join(" · ")}</span>
-        <Button type="button" variant={current===v.value.id?"default":"outline"} aria-pressed={current===v.value.id} disabled={disabled} onClick={()=>choose(v)}>选择此版本 {editionLabel(v.value)}</Button>
-        <Button type="button" variant="outline" disabled={disabled} onClick={()=>remove(v.value.id)}>移除此版本 {editionLabel(v.value)}</Button>
+        <span className="product-local-column-name">{externalEditionLabel(v.value)}</span>
+        <Button type="button" variant={current===v.value.id?"default":"outline"} aria-pressed={current===v.value.id} disabled={disabled} aria-label={"选择此版本 "+editionLabel(v.value)} onClick={()=>choose(v)}>选择此版本</Button>
+        <Button type="button" variant="outline" disabled={disabled} aria-label={"移除此版本 "+editionLabel(v.value)} onClick={()=>remove(v.value.id)}>移除</Button>
         <TechnicalEvidence>{v.value.id}</TechnicalEvidence>
       </th>)}</tr></thead><tbody>{visible.length?visible.map(r=><tr key={r.row[0]}><th scope="row">{r.row[0]}</th><td>{r.row[1]}</td>{r.row.slice(2,-1).map((v,i)=><td key={values[i].value.id} className={cellState(r.row[1],v,r.row[0])}>{v}{r.row[0]==="日期"&&compatibleDate(r.row[1],v)&&<span className="product-local-note">精度相容</span>}</td>)}</tr>):<tr><td colSpan={2+values.length}>没有已知字段差异，可切换全部字段核查未知值。</td></tr>}</tbody></table></div>
-      <div className="product-external-track-comparison">{cueProduct&&localTracks?<CUEVersionTrackComparison values={values} localTracks={localTracks} differences={differences} disabled={disabled}/>:<TrackComparison values={values} localTracks={localTracks} differences={differences}/>}</div>
+      <div className="product-external-track-comparison">{cueProduct&&localTracks?<CUEVersionTrackComparison values={values} localTracks={localTracks} differences={differences} disabled={disabled} chosen={cueMedia} setChosen={onCueMedium}/>:<TrackComparison values={values} localTracks={localTracks} differences={differences}/>}</div>
     </section>;
   }
   return <Card title="发行版本比较">
@@ -240,6 +243,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
   const [search, setSearch] = useState<SourceResult<SearchResult>>();
   const [detail, setDetail] = useState<SourceResult<Release>>();
   const [versions, setVersions] = useState<SourceResult<Release>[]>([]);
+  const [cueMedia,setCueMedia]=useState<Record<string,number>>({});
   const [searchTask,setSearchTask]=useState(false);
   const [retained, setRetained] = useState<RetainedComparison[]>([]);
   const comparisonToken = cueContext?.preview?.token;
@@ -259,7 +263,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     });
   }
   const [preview, setPreview] = useState<ImportPreview>();
-  useEffect(() => {setPreview(undefined);setVersions([]);}, [comparisonToken, selectedReleaseID]);
+  useEffect(() => {setPreview(undefined);setVersions([]);setCueMedia({});}, [comparisonToken, selectedReleaseID]);
   const [pending, setPending] = useState<ImportRequest | null>(()=>ungroupedContext?null:readPendingImport());
   const [receipt, setReceipt] = useState<ImportReceipt>();
   const [error, setError] = useState("");
@@ -326,7 +330,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     if (busy || pending || cueContext?.disabled || tagContext?.disabled || ungroupedContext?.disabled) return;
     ungroupedContext?.onInvalidate();setPreview(undefined); setDetail(v);
   }
-  const comparisonProps = {values:versions,current:detail?.value.id,disabled:busy || !!pending || !!cueContext?.disabled || !!tagContext?.disabled || !!ungroupedContext?.disabled,choose:chooseVersion,remove:(id:string)=>{setVersions(old=>old.filter(v=>v.value.id!==id));}};
+  const comparisonProps = {values:versions,current:detail?.value.id,disabled:busy || !!pending || !!cueContext?.disabled || !!tagContext?.disabled || !!ungroupedContext?.disabled,choose:chooseVersion,remove:(id:string)=>{setVersions(old=>old.filter(v=>v.value.id!==id));setCueMedia(old=>{const next={...old};delete next[id];return next;});}};
   const canPrefill = !!cueContext && [cueContext.title,cueContext.artist].every(v => v.length <= 256) && !!(cueContext.title.trim() || cueContext.artist.trim());
   function prefillCUE() {
     if (!cueContext || !canPrefill || busy || pending) return;
@@ -353,7 +357,8 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
         const context=ungroupedContext;context.onInvalidate();const id=detail.value.id;
         if(context.cuePlan){
           const plan=context.cuePlan;
-          void perform<UngroupedCUEMBPreview>("ungrouped-cue-preview",{release_mbid:id,...plan},v=>{if(v.import.source.id!==id||v.import.fetched_at!==detail.fetched_at||v.plan_token!==plan.token){setError("外部详情或本地采样已变化，请重新审核");return;}context.onReview(v);});
+          const suggested=cueMedia[id];
+          void perform<UngroupedCUEMBPreview>("ungrouped-cue-preview",{release_mbid:id,...plan},v=>{if(v.import.source.id!==id||v.import.fetched_at!==detail.fetched_at||v.plan_token!==plan.token){setError("外部详情或本地采样已变化，请重新审核");return;}context.onReview(v,v.comparisons.filter(m=>m.medium_position===suggested).length===1?suggested:undefined);});
         }else{
           void perform<UngroupedMBPreview>("ungrouped-preview",{release_mbid:id,sources:context.sources},v=>{if(v.import.source.id!==id||v.import.fetched_at!==detail.fetched_at){setError("外部详情已变化，请重新查询");return;}context.onReview(v);});
         }
@@ -390,7 +395,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       <div className="flex gap-2"><Button type="button" variant="outline" disabled={busy || !lastQuery || lastQuery.offset < 20} onClick={() => lastQuery && find({ ...lastQuery, offset: Math.max(0, lastQuery.offset - 20) })}>外部上一页</Button><Button type="button" variant="outline" disabled={busy || !lastQuery || search.value.releases.length < 20 || search.value.offset + search.value.releases.length >= search.value.count || search.value.offset >= 1000} onClick={() => lastQuery && find({ ...lastQuery, offset: lastQuery.offset + search.value.releases.length })}>外部下一页</Button></div>
     </>}
     {status.data?.enabled && cueContext?.preview && currentRetained.length > 0 && <RetainedCUEComparisons values={currentRetained} remove={key=>setRetained(old=>old.filter(v=>comparisonKey(v.result)!==key))} clear={()=>setRetained([])}/>}
-    {status.data?.enabled && versions.length >= 2 && <div hidden={!!ungroupedContext&&!comparing}>{(selectedReleaseID !== null ? <LocalVersionComparison key={selectedReleaseID} {...comparisonProps} releaseID={selectedReleaseID} /> : <VersionComparison {...comparisonProps} product={!!ungroupedContext} cueProduct={!!ungroupedContext?.cuePlan} {...(ungroupedContext ? {local:ungroupedContext.local,localArtist:ungroupedContext.localArtist,localTracks:ungroupedContext.localTracks} : tagContext ? tagEvidence(tagContext.preview) : {local:{title:cueContext?.title},localArtist:cueContext?.artist})} />)}</div>}
+    {status.data?.enabled && versions.length >= 2 && <div hidden={!!ungroupedContext&&!comparing}>{(selectedReleaseID !== null ? <LocalVersionComparison key={selectedReleaseID} {...comparisonProps} releaseID={selectedReleaseID} /> : <VersionComparison {...comparisonProps} product={!!ungroupedContext} cueProduct={!!ungroupedContext?.cuePlan} cueMedia={cueMedia} onCueMedium={(id,position)=>setCueMedia(old=>({...old,[id]:position}))} {...(ungroupedContext ? {local:ungroupedContext.local,localArtist:ungroupedContext.localArtist,localTracks:ungroupedContext.localTracks} : tagContext ? tagEvidence(tagContext.preview) : {local:{title:cueContext?.title},localArtist:cueContext?.artist})} />)}</div>}
     {comparing&&status.data?.enabled&&detail&&versions.some(v=>v.value.id===detail.value.id)&&<div aria-label="当前外部发行目标" className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3"><div><p className="font-medium">当前待审核版本：{detail.value.title}</p><p className="product-local-note">{[detail.value.date,detail.value.country,joined(detail.value.media?.map(m=>m.format)),joined(detail.value["label-info"]?.map(x=>x["catalog-number"]))].filter(Boolean).join(" · ")||"版本资料未知"}</p></div><Button disabled={busy||ungroupedContext?.disabled} onClick={reviewExternal}>审核此外部发行及对应</Button></div>}
     {!comparing && status.data?.enabled && detail && <div className="mt-4 space-y-2 border-t border-border pt-3">
       <h3 className="font-medium">外部发行详情：{detail.value.title}</h3>
