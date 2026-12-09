@@ -80,6 +80,8 @@ export function ImportPage({openStorage,openArchive,openPending,openCollection,i
   const batch=useArchiveBatch(()=>{},false);
   const [confirmation,setConfirmation]=useState(batch.hasDrafts);
   const locked=busy||batch.locked||!!frozen;
+  const scopeStage=rows===null&&!batch.batch&&!confirmation&&!frozen;
+  const header=<header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold">导入音乐</h2><p className="text-sm text-muted-foreground">发现原始收藏，识别发行资料，集中确认。不会移动或修改原始文件。</p></div>{!scopeStage&&<Button variant="outline" disabled={busy||batch.busy} onClick={()=>{if(saveError&&!window.confirm("当前草稿未能写入恢复存储，退出后刷新可能丢失草稿，是否继续？"))return;openCollection();}}>退出导入</Button>}</header>;
   useEffect(()=>{
     const next={storage,dir,rows};memory={scope:document.documentElement.dataset.recoveryScope??"",draft:next};
     try{
@@ -143,7 +145,7 @@ export function ImportPage({openStorage,openArchive,openPending,openCollection,i
     if(locked||!window.confirm("返回范围选择将放弃本次未提交审核草稿，是否继续？"))return;
     if(batch.clearDrafts())newScan();
   }
-  if (rows===null&&!batch.batch&&!confirmation&&!frozen) return <><ImportStages current={0}/><ImportPanel title="选择要整理的音乐目录">
+  if (rows===null&&!batch.batch&&!confirmation&&!frozen) return <>{header}<ImportStages current={0}/><ImportPanel title="选择要整理的音乐目录">
     <p className="mb-3 text-sm text-muted-foreground">选择已登记存储中的范围。分析只生成候选，不修改原件，不建立正式关系。</p>
     <Status error={storages.error || error} loading={!storages.data || busy} />
     {storages.data?.length === 0 ? <><p className="mb-3">尚未登记音乐存储。先授权登记并扫描音乐目录，再返回这里整理。</p><Button onClick={openStorage}>前往存储管理</Button></> : storages.data && <form className="space-y-3" onSubmit={e=>{e.preventDefault();analyzeScope();}}>
@@ -170,7 +172,7 @@ export function ImportPage({openStorage,openArchive,openPending,openCollection,i
     const outsideDone=outside.filter(r=>r.status==="done");
     const remaining=outsideReady.length+outsideReview.length+rejected.length;
     const ready=batch.drafts.filter(v=>v.payload.local_match||v.payload.new_release||v.payload.musicbrainz||v.payload.cue);
-    return <><ImportStages current={complete?3:2}/>
+    return <>{header}<ImportStages current={complete?3:2}/>
       <ImportPanel title={complete?"本次导入结果":"确认导入"}>
         {frozen ? <><p role="status">原建档请求结果未知。仅重试同一请求，不重新建档。</p><p>{frozen.name} · {frozen.sources.length} 个成员</p><Button disabled={busy} onClick={()=>void send(frozen)}>重试同一建档请求</Button></> :
         !batch.batch ? <><h3 className="mb-2 font-medium">确认 {batch.drafts.length} 份原始收藏</h3><p className="mb-3 text-sm text-muted-foreground">固定本次选择范围；未选中的候选不会提交。只有明确审核的发行目标和曲目对应才会写入。</p>
@@ -188,5 +190,5 @@ export function ImportPage({openStorage,openArchive,openPending,openCollection,i
       </ImportPanel></>;
   }
 
-  return <><ImportStages current={1}/>{saveError&&<p role="alert">当前草稿无法保存到标签页；刷新或关闭可能丢失未提交审核，请先处理当前候选。</p>}<ImportReviewWorkspace initialFocus={initialFocus} rows={rows??[]} onRows={fn=>setRows(old=>fn(old??[]))} locked={locked} onBack={back} onConfirm={items=>{if(!locked&&batch.stageSelection(items.map(({payload,paths,targetLabel})=>({payload,paths,targetLabel}))))setConfirmation(true);}}/><Status error={batch.error||error} loading={busy}/></>;
+  return <>{header}<ImportStages current={1}/>{saveError&&<p role="alert">当前草稿无法保存到标签页；刷新或关闭可能丢失未提交审核，请先处理当前候选。</p>}<ImportReviewWorkspace initialFocus={initialFocus} rows={rows??[]} onRows={fn=>setRows(old=>fn(old??[]))} locked={locked} onBack={back} onConfirm={items=>{if(!locked&&batch.stageSelection(items.map(({payload,paths,targetLabel})=>({payload,paths,targetLabel}))))setConfirmation(true);}}/><Status error={batch.error||error} loading={busy}/></>;
 }
