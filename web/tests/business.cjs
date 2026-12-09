@@ -4279,6 +4279,16 @@ async function run() {
     assert.equal(await candidateList(workspace).locator('tr[data-current="true"]').getByRole("checkbox").isChecked(),true);
     await shot(rp,"import-ready-track-review",true);
     console.log("V070_REVIEW_READONLY_MAPPING_PASS exact_target=true retained_selection=true");
+    rp.once("dialog",d=>d.accept());await button(reviewed,"修改本地曲目对应").click();
+    await mapping.getByText("已恢复原目标及逐项选择；修改完成后须重新确认。",{exact:true}).waitFor();
+    assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
+    assert.equal(await candidateList(workspace).locator('tr[data-current="true"]').getByRole("checkbox").isDisabled(),true);
+    await rp.reload();await button(rp,"导入音乐").click();
+    await mapping.getByText("已恢复原目标及逐项选择；修改完成后须重新确认。",{exact:true}).waitFor();
+    assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
+    await button(mapping,"确认版本与曲目对应").click();
+    await reviewed.waitFor();
+    console.log("V070_LOCAL_REVIEW_RESUME_PASS exact_target=true prior_mapping=true refresh=true new_confirmation=true");
     await button(workspace,"稍后整理").click();
     assert.equal(await workspace.getByRole("region",{name:"已审核发行与曲目"}).count(),0);
     await button(workspace,"恢复审核").click();
