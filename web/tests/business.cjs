@@ -1487,8 +1487,10 @@ async function run() {
   fs.mkdirSync(path.join(directoryRoot, "album", "disc2"), { recursive: true });
   fs.mkdirSync(path.join(directoryRoot, "album-other"));
   fs.mkdirSync(path.join(directoryRoot, "oversized"));
+  fs.mkdirSync(path.join(directoryRoot, "large"));
+  for (let i = 0; i < 51; i++) fs.writeFileSync(path.join(directoryRoot, "large", i + ".log"), "large-" + i);
   for (const name of ["album/a.log", "album/disc2/b.log", "album-other/c.log"]) fs.writeFileSync(path.join(directoryRoot, name), name);
-  for (let i = 0; i < 51; i++) fs.writeFileSync(path.join(directoryRoot, "oversized", i + ".log"), String(i));
+  for (let i = 0; i < 201; i++) fs.writeFileSync(path.join(directoryRoot, "oversized", i + ".log"), String(i));
   const directorySnapshot = () => {
     const collect = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(v => v.isDirectory() ? collect(path.join(dir, v.name)) : [[path.relative(directoryRoot, path.join(dir, v.name)), createHash("sha256").update(fs.readFileSync(path.join(dir, v.name))).digest("hex")]]);
     return collect(directoryRoot).sort((a, b) => a[0].localeCompare(b[0]));
@@ -1498,7 +1500,7 @@ async function run() {
   await directoryStoragePanel.getByLabel("授权根绝对路径").fill(directoryRoot);
   page.once("dialog", dialog => dialog.accept());
   await button(directoryStoragePanel, "授权登记并扫描").click();
-  await directoryStoragePanel.getByText(/扫描完成：观察 54，未变化 0，新观察 54/).waitFor();
+  await directoryStoragePanel.getByText(/扫描完成：观察 255，未变化 0，新观察 255/).waitFor();
   const directoryStorage = (await api("/storages")).find(v => v.root_path === directoryRoot);
   assert.ok(directoryStorage);
   await button(page, "原始档案").click();
@@ -1508,13 +1510,19 @@ async function run() {
   await directoryPanel.getByLabel("候选相对目录").fill("oversized");
   await button(directoryPanel, "预览未归组文件").click();
   await button(directoryPanel, "选择已预览目录并比较标签").click();
-  await directoryPanel.getByText(/目录超过50个登记位置/).waitFor();
-  await directoryPanel.getByRole("heading", { name: "待审核候选成员（0/50）" }).waitFor();
+  await directoryPanel.getByText(/目录超过200个登记位置/).waitFor();
+  await directoryPanel.getByRole("heading", { name: "待审核候选成员（0/200）" }).waitFor();
+  await directoryPanel.getByLabel("候选相对目录").fill("large");
+  await button(directoryPanel, "预览未归组文件").click();
+  await button(directoryPanel, "选择已预览目录并比较标签").click();
+  await directoryPanel.getByRole("heading", { name: "待审核候选成员（51/200）" }).waitFor();
+  await directoryPanel.getByRole("heading", { name: "候选证据（仅登记版本）" }).waitFor();
+  await button(directoryPanel, "清空候选").click();
   await directoryPanel.getByLabel("候选相对目录").fill("album");
   await button(directoryPanel, "预览未归组文件").click();
   const beforeDirectoryGroups = (await api("/archives")).length;
   await button(directoryPanel, "选择已预览目录并比较标签").click();
-  await directoryPanel.getByRole("heading", { name: "待审核候选成员（2/50）" }).waitFor();
+  await directoryPanel.getByRole("heading", { name: "待审核候选成员（2/200）" }).waitFor();
   await directoryPanel.getByRole("heading", { name: "候选证据（仅登记版本）" }).waitFor();
   assert.equal(await directoryPanel.getByRole("row").filter({ hasText: "album-other/c.log" }).count(), 0);
   assert.equal((await api("/archives")).length, beforeDirectoryGroups);
@@ -1896,7 +1904,7 @@ async function run() {
   await tenArchivePanel.getByLabel("候选存储").selectOption(String(tenStorage.id));
   await button(tenArchivePanel, "预览未归组文件").click();
   await button(tenArchivePanel, "选择已预览目录并比较标签").click();
-  await tenArchivePanel.getByRole("heading", { name: "待审核候选成员（12/50）", exact: true }).waitFor();
+  await tenArchivePanel.getByRole("heading", { name: "待审核候选成员（12/200）", exact: true }).waitFor();
   await tenArchivePanel.getByLabel("审核后档案名称").fill("Beta2 Ten Track Archive");
   cross.once("dialog", dialog => dialog.accept());
   await button(tenArchivePanel, "确认原子建档").click();
@@ -3078,6 +3086,52 @@ async function run() {
     assert.equal((await api("/copy-confirmations/"+receipt.id)).state,"ended");
     assert.deepEqual(fs.readdirSync(copyRoot).sort().map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(copyRoot,name))).digest("hex")]),before);
     console.log("V050_COPY_CONFIRMATION_BROWSER_PASS explicit=true cancel=true same_device_rejected=true lost_ack=true ended_replay=true source_unchanged=true");
+  }
+  {
+    const discoveryRoot = path.join(tmp, "candidate-discovery");
+    fs.mkdirSync(discoveryRoot);
+    for (let i = 0; i < 100; i++) {
+      const name = "candidate-" + String(i).padStart(3, "0");
+      fs.mkdirSync(path.join(discoveryRoot, name));
+      fs.writeFileSync(path.join(discoveryRoot, name, "rip.log"), name);
+    }
+    await button(cp, "存储管理").click();
+    const panel = card(cp, "存储状态");
+    await panel.getByLabel("授权根绝对路径").fill(discoveryRoot);
+    cp.once("dialog", d => d.accept());
+    await button(panel, "授权登记并扫描").click();
+    await panel.getByText(/扫描完成：观察 100，未变化 0，新观察 100/).waitFor();
+    const storage = (await api("/storages?limit=500")).find(v => v.root_path === discoveryRoot);
+    assert.ok(storage);
+    await button(cp, "原始档案").click();
+    await button(cp, "查看未归组文件").click();
+    const review = card(cp, "未归组文件预览");
+    await review.getByLabel("候选存储").selectOption(String(storage.id));
+    await review.getByLabel("候选相对目录").fill(".");
+    await button(review, "预览未归组文件").click();
+    const beforeGroups = (await api("/archives?limit=500")).length;
+    await button(review, "分析目录候选").click();
+    await review.getByRole("heading", { name: "自动候选（100）", exact: true }).waitFor();
+    assert.equal((await api("/archives?limit=500")).length, beforeGroups);
+    for (let i = 1; i <= 2; i++) {
+      await button(review, "审核候选 #" + i).click();
+      await review.getByRole("heading", { name: "待审核候选成员（1/200）", exact: true }).waitFor();
+      await button(review, "比较候选标签与碟轨").click();
+      await button(review, "加入多档案审核队列").click();
+    }
+    cp.once("dialog", d => d.accept());
+    await button(review, "确认整批建档").click();
+    await button(review, "结束批次并重新审核").waitFor();
+    assert.equal((await api("/archives?limit=500")).length, beforeGroups + 2);
+    await button(review, "结束批次并重新审核").click();
+    // 已登记对象不再返回；剩余候选可由相同范围重新分析。
+    await review.getByLabel("候选存储").selectOption(String(storage.id));
+    await review.getByLabel("候选相对目录").fill(".");
+    await button(review, "预览未归组文件").click();
+    await button(review, "分析目录候选").click();
+    await review.getByRole("heading", { name: "自动候选（98）", exact: true }).waitFor();
+    for (const name of fs.readdirSync(discoveryRoot)) assert.equal(fs.readFileSync(path.join(discoveryRoot, name, "rip.log"), "utf8"), name);
+    console.log("V070_CANDIDATE_PARTIAL_BROWSER_PASS discovered=100 confirmed=2 remaining=98 original_unchanged=true");
   }
   await cp.close();
   console.log("CUE_BROWSER_ACCEPTANCE_PASS ambiguous=true explicit_encoding=true no_default=true cancel_no_write=true lost_ack_replay=true exact_ranges=true metadata_unchanged=true source_unchanged=true");
