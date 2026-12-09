@@ -3884,7 +3884,7 @@ async function run() {
     const productID=(await api("/storages?limit=500")).find(v=>v.root_path===productRoot).id;
     const productEditions=[];
     for(const catalog of ["ALPHA-1","ALPHA-2"]){
-      const v=await cuePost("/releases",{title:"Alpha",catalog_number:catalog});
+      const v=await write("POST","/releases",{title:"Alpha",catalog_number:catalog});
       productEditions.push(v);
     }
     const archivesBefore=await api("/archives?limit=500");
