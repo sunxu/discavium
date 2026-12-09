@@ -43,7 +43,7 @@ type ArchiveCreationReceipt struct {
 // ConfirmUngroupedArchive 只接受用户明确确认的集合，不从目录或标签推断成员。
 // 凭据与档案、成员在一个短事务提交；同键同内容重试返回原凭据，不恢复后来解除的关系。
 func (s *Store) ConfirmUngroupedArchive(ctx context.Context, input ReviewedArchive) (ArchiveCreationReceipt, error) {
-	return s.confirmUngroupedArchive(ctx, input, nil)
+	return s.confirmUngroupedArchive(ctx, input, nil, nil)
 }
 
 // 仅 HTTP 可信缓存入口提供外部详情；历史回执可在无缓存时重放。
@@ -51,10 +51,20 @@ func (s *Store) ConfirmUngroupedArchiveWithMusicBrainz(ctx context.Context, inpu
 	if input.MusicBrainz == nil {
 		return ArchiveCreationReceipt{}, ErrInvalidReleaseData
 	}
-	return s.confirmUngroupedArchive(ctx, input, snapshot)
+	return s.confirmUngroupedArchive(ctx, input, snapshot, nil)
 }
 
-func (s *Store) confirmUngroupedArchive(ctx context.Context, input ReviewedArchive, snapshot *musicbrainz.SourceResult[musicbrainz.Release]) (ArchiveCreationReceipt, error) {
+// CUE 的实际采样读取在缓存保护之外，只有短确认事务才使用当前可信详情。
+type CachedReleaseUse func(context.Context, string, func(musicbrainz.SourceResult[musicbrainz.Release]) error) error
+
+func (s *Store) ConfirmUngroupedArchiveWithCUEMusicBrainz(ctx context.Context, input ReviewedArchive, use CachedReleaseUse) (ArchiveCreationReceipt, error) {
+	if input.CUE == nil || input.CUE.External == nil {
+		return ArchiveCreationReceipt{}, ErrInvalidReleaseData
+	}
+	return s.confirmUngroupedArchive(ctx, input, nil, use)
+}
+
+func (s *Store) confirmUngroupedArchive(ctx context.Context, input ReviewedArchive, snapshot *musicbrainz.SourceResult[musicbrainz.Release], use CachedReleaseUse) (ArchiveCreationReceipt, error) {
 	var out ArchiveCreationReceipt
 	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey ||
 		strings.TrimSpace(input.Name) == "" || len(strings.TrimSpace(input.Name)) > 4096 || len(input.Sources) < 1 || len(input.Sources) > maxReviewedArchiveMembers {
@@ -92,7 +102,17 @@ func (s *Store) confirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 	if old, found, err := readArchiveCreationReceipt(ctx, s.db, input.RequestKey, digest); found || err != nil {
 		return old, err
 	}
+	if input.CUE.External != nil && use == nil {
+		return out, ErrReleaseConflict
+	}
 	err = s.withUngroupedCUEWork(ctx, input.Sources, *input.CUE, func(work ungroupedCUEWork) error {
+		if external := input.CUE.External; external != nil {
+			return use(ctx, external.ReleaseMBID, func(detail musicbrainz.SourceResult[musicbrainz.Release]) error {
+				var err error
+				out, err = s.confirmUngroupedArchivePrepared(ctx, input, &detail, digest, &work)
+				return err
+			})
+		}
 		var err error
 		out, err = s.confirmUngroupedArchivePrepared(ctx, input, snapshot, digest, &work)
 		return err
@@ -231,11 +251,19 @@ func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input Revie
 		out.MusicBrainz, out.LocalMatch = &mb, &local
 	}
 	if work != nil {
-		v, err := s.confirmUngroupedCUETx(ctx, tx, out, *input.CUE, *work)
-		if err != nil {
-			return ArchiveCreationReceipt{}, err
+		if input.CUE.External != nil {
+			mb, v, err := s.adoptCUEMusicBrainzTx(ctx, tx, out, *input.CUE, *work, snapshot)
+			if err != nil {
+				return ArchiveCreationReceipt{}, err
+			}
+			out.MusicBrainz, out.CUE = &mb, &v
+		} else {
+			v, err := s.confirmUngroupedCUETx(ctx, tx, out, *input.CUE, *work)
+			if err != nil {
+				return ArchiveCreationReceipt{}, err
+			}
+			out.CUE = &v
 		}
-		out.CUE = &v
 		out.CUEReviewToken = input.CUE.Token
 	}
 	raw, err := json.Marshal(out)

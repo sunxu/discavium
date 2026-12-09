@@ -17,6 +17,7 @@ type ReviewedUngroupedCUE struct {
 	Coverage     string                  `json:"coverage"`
 	Mappings     []CUETrackMapping       `json:"mappings"`
 	Registration *CUERegistrationInput   `json:"registration,omitempty"`
+	External     *ReviewedCUEMusicBrainz `json:"external,omitempty"`
 }
 
 // 仅在采样预览持有的真实句柄生命周期内使用，不跨请求保存句柄或中间业务记录。
@@ -40,6 +41,12 @@ func validateUngroupedCUEChoice(sources []UngroupedSource, choice ReviewedUngrou
 		if !selected[source] {
 			return ErrReleaseConflict
 		}
+	}
+	if choice.External != nil {
+		if choice.Plan.TargetDiscID != 0 || choice.Registration != nil || len(choice.Mappings) != 0 || len(choice.External.ReleaseMBID) != 36 || len(choice.External.ReviewKey) != 64 || len(choice.External.EvidenceKey) != 64 || choice.External.MediumPosition <= 0 || len(choice.External.Mappings) > 99 {
+			return ErrInvalidReleaseData
+		}
+		return nil
 	}
 	input := ReviewedCUE{Preview: CUEPreviewRequest{TargetDiscID: choice.Plan.TargetDiscID}, Mappings: choice.Mappings, Registration: choice.Registration}
 	// 明确附加档案仅归属时允许零音源；不得创建第二活动来源。
@@ -72,10 +79,10 @@ func (s *Store) withUngroupedCUEWork(ctx context.Context, sources []UngroupedSou
 		return ErrVirtualPreparationBusy
 	}
 	_, err := s.previewUngroupedCUEPlan(ctx, choice.Plan, func(plan UngroupedCUEPlan, proposal CUERegistrationProposal, frozen cuePreviewSource, c *verifiedObservation, audio []*verifiedObservation) error {
-		if plan.Token != choice.Token || choice.Registration == nil && plan.Target == nil {
+		if plan.Token != choice.Token || choice.External == nil && choice.Registration == nil && plan.Target == nil {
 			return ErrReleaseConflict
 		}
-		if choice.Registration == nil {
+		if choice.External == nil && choice.Registration == nil {
 			if err := s.preflightCUEConfirmation(ctx, proposal.Preview, choice.Mappings, audio); err != nil {
 				return err
 			}
