@@ -66,10 +66,10 @@ function credits(r: Release) {
 }
 
 
-type LocalEvidenceTrack = { key: string; position: string; title: string; duration?: string };
+type LocalEvidenceTrack = { key: string; disc: number | null; track: number | null; position: string; title?: string; duration?: string };
 const tagSingle = (v: TagPreview, key: string) => v.fields[key]?.state === "single" ? v.fields[key].values[0] : undefined;
 function tagEvidence(v: TagPreview): { local: Partial<LocalRelease>; localArtist?: string; localTracks: LocalEvidenceTrack[] } {
-  return {local:{title:tagSingle(v,"ALBUM"),release_date:tagSingle(v,"DATE"),label:tagSingle(v,"LABEL"),catalog_number:tagSingle(v,"CATALOGNUMBER")},localArtist:tagSingle(v,"ALBUMARTIST"),localTracks:v.tracks.map(t=>({key:t.source.archive_member_id+":"+t.source.content_version_id,position:(t.disc.number ?? "未知")+" / "+(t.track.number ?? "未知"),title:t.fields.TITLE?.state === "single" ? t.fields.TITLE.values[0] : "未知或多值"}))};
+  return {local:{title:tagSingle(v,"ALBUM"),release_date:tagSingle(v,"DATE"),label:tagSingle(v,"LABEL"),catalog_number:tagSingle(v,"CATALOGNUMBER")},localArtist:tagSingle(v,"ALBUMARTIST"),localTracks:v.tracks.map(t=>({key:t.source.archive_member_id+":"+t.source.content_version_id,disc:t.disc.number,track:t.track.number,position:(t.disc.number ?? "未知")+" / "+(t.track.number ?? "未知"),title:t.fields.TITLE?.state === "single" ? t.fields.TITLE.values[0] : undefined}))};
 }
 type VersionField = { label: string; read: (r: Release) => string | undefined; local?: string };
 function joined(values: (string | null | undefined)[] | undefined) {
@@ -88,6 +88,59 @@ function totalDuration(r: Release) {
 function compatibleDate(a: string, b: string) {
   return /^\d{4}(-\d{2}){0,2}$/.test(a) && /^\d{4}(-\d{2}){0,2}$/.test(b) && (a.startsWith(b + "-") || b.startsWith(a + "-"));
 }
+
+type TrackColumn = LocalEvidenceTrack[];
+const knownPosition = (n: number | null) => n !== null && Number.isSafeInteger(n) && n > 0;
+function trackPosition(v: LocalEvidenceTrack) {
+  return knownPosition(v.disc) && knownPosition(v.track) ? v.disc + ":" + v.track : undefined;
+}
+function externalTracks(r: Release): TrackColumn {
+  return (r.media ?? []).flatMap((m,i)=>(m.tracks ?? []).map((t,j)=>({
+    key:i+":"+j,disc:m.position,track:t.position,position:(m.position ?? "未知")+" / "+(t.number ?? t.position ?? "未知"),
+    title:t.title ?? undefined,duration:t.length == null ? undefined : readableComparisonMS(t.length)
+  })));
+}
+// 只对齐明确数字碟轨位置。重复或缺失位置保留为未知，绝不按列表顺序补猜。
+function TrackComparison({values,localTracks,differences}:{values:SourceResult<Release>[];localTracks?:TrackColumn;differences:boolean}) {
+  const columns=[localTracks ?? [],...values.map(v=>externalTracks(v.value))];
+  const indexed=columns.map(tracks=>{
+    const index=new Map<string,TrackColumn>();
+    for(const t of tracks) {
+      const pos=trackPosition(t);
+      if(pos) index.set(pos,[...(index.get(pos) ?? []),t]);
+    }
+    return index;
+  });
+  const positions=[...new Set(indexed.flatMap(index=>[...index.keys()]))].sort((a,b)=>{
+    const [ad,at]=a.split(":").map(Number),[bd,bt]=b.split(":").map(Number);
+    return ad-bd || at-bt;
+  });
+  const rows=positions.map(pos=>{
+    const cells=indexed.map(index=>index.get(pos) ?? []);
+    const comparable=cells.every((cell,i)=>i===0 && !localTracks || cell.length===1 && !!cell[0].title?.trim());
+    const known=cells.filter(cell=>cell.length===1 && !!cell[0].title?.trim()).map(cell=>cell[0].title!.trim().normalize("NFC"));
+    const distinct=new Set(known);
+    const durations = new Set(cells.filter(cell=>cell.length===1 && !!cell[0].duration).map(cell=>cell[0].duration));
+    const durationComplete = cells.every((cell,i)=>i===0 && !localTracks || cell.length===1 && !!cell[0].duration);
+    const state=cells.some(cell=>cell.length>1)?"重复位置，需核查":distinct.size>1?"标题差异":durations.size>1?"声明时长差异（非身份冲突）":!comparable?"未知或未比较":!durationComplete?"标题一致，时长未比较":"声明标题与时长一致";
+    return {pos,cells,state};
+  });
+  const visible=rows.filter(r=>!differences || r.state!=="声明标题与时长一致");
+  const unknown=columns.map(tracks=>tracks.filter(t=>!trackPosition(t)));
+  function cellText(cell:TrackColumn) {
+    return cell.length ? <div className="space-y-1">{cell.map(t=><div key={t.key}><p>{t.title?.trim() ? t.title : "标题未知或多值"}</p><p className="text-xs text-muted-foreground">声明位置 {t.position} · 时长 {t.duration ?? "未知"}</p></div>)}</div> : "未返回 / 未提供";
+  }
+  return <section aria-label="逐轨证据比较" className="space-y-2">
+    <h3 className="font-medium">逐轨证据比较</h3>
+    <p className="text-sm text-muted-foreground">仅按已声明的明确碟轨位置并列；位置重复、缺失、时长未知或不可比均需核查。没有返回某轨不证明缺轨，标题一致不证明录音身份。此表不建立映射。</p>
+    <Table scrollClassName="max-h-[60vh] overflow-auto [&_thead]:sticky [&_thead]:top-0 [&_thead]:bg-card" headers={["碟 / 轨位","本地原始曲目",...values.map(v=>(v.value.date ?? "未知")+" · "+(v.value.country ?? "未知")),"比较状态"]} rows={[
+      ...visible.map(r=>[r.pos.replace(":"," / "),...r.cells.map(cellText),r.state]),
+      ...unknown.flatMap((tracks,i)=>tracks.map(t=>["未知位置",...columns.map((_,j)=>i===j?cellText([t]):"—"),"位置未知，未比较"]))
+    ]}/>
+    {differences && rows.some(r=>r.state==="声明标题与时长一致") && <p className="text-sm">已隐藏 {rows.length-visible.length} 个声明标题与时长一致的明确位置；取消仅显示差异可查看全部。</p>}
+  </section>;
+}
+
 function VersionComparison({ values, current, local, localArtist, localTracks, disabled, choose, remove }: { values: SourceResult<Release>[]; current?: string; local?: Partial<LocalRelease>; localArtist?: string; localTracks?: LocalEvidenceTrack[]; disabled: boolean; choose: (v: SourceResult<Release>) => void; remove: (id: string) => void }) {
   const [differences, setDifferences] = useState(true);
   const fields: VersionField[] = [
@@ -118,8 +171,7 @@ function VersionComparison({ values, current, local, localArtist, localTracks, d
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={differences} onChange={e=>setDifferences(e.target.checked)} />仅显示差异</label>
     <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead><tr className="border-b border-border"><th className="p-2">比较项目</th><th className="p-2">本地资料</th>{values.map(v=><th key={v.value.id} className="min-w-36 p-2 align-top"><div className="break-words">{v.value.title}</div><div className="text-xs font-normal">{v.value.date ?? "未知"} · {v.value.country ?? "未知"}</div><TechnicalEvidence>{v.value.id}</TechnicalEvidence><Button type="button" variant={current===v.value.id?"default":"outline"} aria-pressed={current===v.value.id} disabled={disabled} onClick={()=>choose(v)}>选择此版本 {v.value.date ?? v.value.id}</Button><Button type="button" variant="outline" disabled={disabled} onClick={()=>remove(v.value.id)}>移除此版本 {v.value.date ?? v.value.id}</Button></th>)}<th className="p-2">比较状态</th></tr></thead><tbody>{rows.filter(r=>!differences || r.difference || r.precision).map(r=><tr key={r.row[0]} className="border-b border-border">{r.row.map((v,i)=><td key={i} className="p-2 break-words">{v}</td>)}</tr>)}</tbody></table></div>
     {differences && !rows.some(r=>r.difference || r.precision) && <p className="text-sm text-muted-foreground">没有已知字段差异；可切换全部字段核查未知值。</p>}
-    <h3 className="font-medium">各版本返回曲目</h3><p className="text-sm text-muted-foreground">独立展示来源声明，不按行序自动认定曲目对应；固定采样及映射继续使用既有审核入口。</p>
-    <div className="overflow-x-auto"><div className="flex min-w-[480px] gap-3">{localTracks && <div className="min-w-48 flex-1"><p className="font-medium">本地原始曲目</p><div className="max-h-64 overflow-auto"><Table headers={["碟 / 轨位","标题","时长"]} rows={localTracks.map(t=>[t.position,t.title,t.duration ?? "未知"])}/></div></div>}{values.map(v=><div key={v.value.id} className="min-w-48 flex-1"><p className="font-medium">{v.value.date ?? "未知"} · {v.value.country ?? "未知"}</p><div className="max-h-64 overflow-auto">{(v.value.media ?? []).map((m,i)=><div key={i}><p>碟 {m.position ?? "未知"} · {m.format ?? "未知"}</p><Table headers={["轨位","标题","时长"]} rows={(m.tracks ?? []).map(t=>[t.number ?? t.position ?? "未知",t.title ?? "未知",t.length == null ? "未知" : readableComparisonMS(t.length)])}/></div>)}</div></div>)}</div></div>
+    <TrackComparison values={values} localTracks={localTracks} differences={differences}/>
   </Card>;
 }
 function LocalVersionComparison(props: Omit<Parameters<typeof VersionComparison>[0], "local"> & { releaseID: number }) {
