@@ -14,3 +14,20 @@ body { margin: 0; background: var(--color-background); color: var(--color-foregr
 button, input, select { font: inherit; }
 button:disabled { cursor: not-allowed; }
 a { color: inherit; }
+
+/* 公共工作区按冻结原型组织；不复制原型专用演示横幅或重置入口。 */
+.app-shell { display:grid; grid-template-columns:214px minmax(0,1fr); min-height:100vh; }
+.app-sidebar { position:sticky; top:0; height:100vh; padding:26px 16px; border-right:1px solid var(--color-border); background:var(--color-card); display:flex; flex-direction:column; gap:24px; }
+.app-nav { display:grid; gap:5px; }
+.app-nav-item { display:flex; justify-content:flex-start; align-items:center; min-width:0; min-height:38px; padding:8px 12px; border-radius:6px; text-align:left; font-size:14px; background:transparent; cursor:pointer; }
+.app-nav-item:hover,.app-nav-item[aria-current="page"] { background:#eaf1f6; }
+.app-nav-item[aria-current="page"] { font-weight:650; }
+.app-nav-item:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+.app-main { min-width:0; width:100%; max-width:1440px; margin:0 auto; padding:26px 32px 50px; }
+@media(max-width:900px) {
+  .app-shell { display:block; }
+  .app-sidebar { position:static; height:auto; padding:16px; border-right:0; border-bottom:1px solid var(--color-border); gap:12px; }
+  .app-nav { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .app-main { padding:20px 16px 36px; }
+}
+@media(max-width:420px) { .app-sidebar { padding:12px; } .app-main { padding:16px 12px 32px; } .app-nav-item { justify-content:center; padding:7px 3px; } }
