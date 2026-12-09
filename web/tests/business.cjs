@@ -3447,7 +3447,7 @@ async function run() {
     await scope.getByLabel("音乐目录",{exact:true}).selectOption(String(storage.id));
     await button(scope,"分析目录").click();
     const review=importWorkspace(cp);
-    const cueCandidate=candidateList(review).getByRole("row").filter({hasText:"整轨 CUE"});
+    const cueCandidate=candidateList(review).getByRole("row").filter({hasText:"含 CUE · 待核查"});
     await cueCandidate.getByRole("button").click();
     await button(review,"档案成员").click();
     const audioChoice=review.getByRole("checkbox",{name:"拆分 whole.flac",exact:true});
