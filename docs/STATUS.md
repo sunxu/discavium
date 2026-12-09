@@ -4,6 +4,10 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 正式施工已获 Owner 批准，S0 接手核查中。**
+
+- Owner 明确批准《Discavium — v0.7.0 产品可用性建设与验收任务书 v1.0》，继承 Product Candidate v0.9 和既有技术证据，按 ROADMAP S0～S5 自主实施。固定接手基线 [`dc9d15e5b1e0`](https://github.com/sunxu/discavium/commit/dc9d15e5b1e019b7e773a4a3b00a6805362419fd)，tree `a5d17f2872f7af7e58975b109d2db21ed0f23ce6`；设计冻结 main [48254653703](https://github.com/sunxu/discavium/actions/runs/48254653703) 13/13 SUCCESS，scope 实际 checkout/tree 一致。固定原型 blob 与冻结记录一致。历史 CI 实验 Draft #351 不处理。新业务实现及正式产品验收仍 NOT_RUN；不自动发布、部署或切换实例。
+
 **2026-12-09 — v0.7.0 Product Design Freeze（设计冻结，不是正式开发或产品验收）。**
 
 - Owner 接受 v0.9 最终修订方向并指示按建议推进；保留六个四字导航、默认音乐收藏、四维浏览与全库统计、统一上下导入审核和 MusicBrainz 版本并列比较。唯一原型参考 [prototype.html](design/prototype.html)，SHA-256 `d37a81eed5bd2078ea836ae7137743982199a8fc5f3c19a01ccf09b2ec7d7f55`，Git blob `7742d22ed61c81b2e934bc7d03f21636cc22a745`。
