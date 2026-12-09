@@ -3332,6 +3332,74 @@ async function run() {
     for (const file of files) assert.equal(fs.readFileSync(path.join(root, file.relative_path), "utf8"), path.basename(file.relative_path));
     console.log("V070_IMPORT_DRAFT_RECOVERY_BROWSER_PASS navigation=true reload=true queue=true exclusions=true name=true evidence_invalidated=true explicit_discard=true no_write=true source_unchanged=true");
   }
+  {
+    const root = path.join(tmp, "additional-source-guard");
+    fs.mkdirSync(root);
+    const title = "V070 Additional Source Fixture";
+    for (const [name, sample] of [["first", 51], ["second", 52]]) {
+      fixture(name, ["ALBUM=" + title, "TITLE=Track One", "DISCNUMBER=1", "TRACKNUMBER=1"], sample, undefined, root);
+    }
+    const originals = fs.readdirSync(root).map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(root, name))).digest("hex")]);
+    await button(cp, "存储管理").click();
+    const panel = card(cp, "存储状态");
+    await panel.getByLabel("授权根绝对路径").fill(root);
+    cp.once("dialog", d => d.accept());
+    await button(panel, "授权登记并扫描").click();
+    await panel.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const storage = (await api("/storages?limit=500")).find(v => v.root_path === root);
+    const files = await api("/archives/ungrouped-files?storage_id=" + storage.id + "&dir=.");
+    const first = files.find(v => v.relative_path === "first.flac"), second = files.find(v => v.relative_path === "second.flac");
+    assert.ok(first && second);
+    const post = async (p, data) => {
+      const res = await cp.request.post(origin + "/api" + p, { headers: { "X-Discavium-Write": "1" }, data });
+      assert.equal(res.status(), 200, await res.text());
+      return res.json();
+    };
+    const created = await post("/archives/ungrouped-confirm", { request_key: "v070-additional-first-archive", name: "V070 first archive", sources: [{ location_id: first.location_id, original_file_id: first.original_file_id, version_id: first.version_id }] });
+    const src = { archive_member_id: created.sources[0].archive_member_id, content_version_id: first.version_id };
+    const registered = await post("/archives/" + created.archive.id + "/tag-confirm", { request_key: "v070-additional-release", release: { title }, credits: [], discs: [{ disc: { number: 1, raw_number: "1" }, tracks: [{ track: { number: 1, raw_number: "1", title: "Track One" }, source: src, credits: [] }] }] });
+    const releaseID = registered.release_id;
+    const trackID = (await api("/releases/" + releaseID + "/tag-import")).sources[0].track_id;
+    const candidates = await post("/archives/" + created.archive.id + "/local-candidates", { query: title, sources: [src] });
+    const primary = await post("/archives/" + created.archive.id + "/local-match-confirm", { request_key: "v070-additional-primary", release_id: releaseID, coverage: "whole", evidence_key: candidates.candidates[0].evidence_key, sources: [src], mappings: [{ ...src, track_id: trackID }] });
+    const beforeLinks = await api("/release-tracks/" + trackID + "/asset-links");
+    assert.equal(primary.mappings.length, 1);
+    await button(cp, "原始档案").click();
+    await button(cp, "查看未归组文件").click();
+    const review = card(cp, "未归组文件预览");
+    await review.getByLabel("候选存储").selectOption(String(storage.id));
+    await review.getByLabel("候选相对目录").fill(".");
+    await button(review, "预览未归组文件").click();
+    await review.getByLabel("候选原始文件 #" + second.original_file_id, { exact: true }).check();
+    await button(review, "比较候选标签与碟轨").click();
+    await review.getByLabel("审核后档案名称").fill("V070 second archive");
+    cp.once("dialog", d => d.accept());
+    await button(review, "确认原子建档").click();
+    const additional = await eventually(async () => (await api("/archives?limit=500")).find(v => v.name === "V070 second archive"), "附加独立档案");
+    const members = await api("/archives/" + additional.id + "/members");
+    const sourcePanel = card(cp, "选择登记文件版本");
+    await button(sourcePanel, "批量选择明确音频来源").click();
+    await sourcePanel.getByRole("heading", { name: "已选来源（1/50）", exact: true }).waitFor();
+    await button(sourcePanel, "预览原始标签").click();
+    const local = card(cp, "本地已有发行版候选");
+    await local.getByLabel("本地候选搜索").fill(title);
+    await button(local, "比较本地候选").click();
+    const detail = local.locator("details").filter({ has: cp.locator("summary").filter({ hasText: new RegExp("^发行版 #" + releaseID + " · ") }) });
+    await detail.locator("summary").click();
+    await detail.getByText(/已有 1 首目标曲目具有活动音源/).waitFor();
+    const target = detail.getByLabel("关联目标曲目，成员 #" + members[0].id, { exact: true });
+    assert.equal(await target.locator("option[value='" + trackID + "']").isDisabled(), true);
+    assert.equal(await target.inputValue(), "");
+    assert.equal(await button(detail, "批量选择明确匹配及缺失曲目").isDisabled(), true);
+    await detail.getByLabel("声明归属范围").selectOption("whole");
+    cp.once("dialog", d => d.accept());
+    await button(detail, "确认归属及所选固定音频").click();
+    await card(cp, "已确认归属及固定音频").getByText(/固定关系 0 条/).waitFor();
+    assert.deepEqual(await api("/release-tracks/" + trackID + "/asset-links"), beforeLinks);
+    assert.equal((await api("/releases/" + releaseID + "/archive-links")).length, 2);
+    assert.deepEqual(fs.readdirSync(root).map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(root, name))).digest("hex")]), originals);
+    console.log("V070_ADDITIONAL_SOURCE_BROWSER_PASS occupied_target=true bulk_excluded=true attach_only=true original_relation_unchanged=true source_unchanged=true");
+  }
   await cp.close();
   console.log("CUE_BROWSER_ACCEPTANCE_PASS ambiguous=true explicit_encoding=true no_default=true cancel_no_write=true lost_ack_replay=true exact_ranges=true metadata_unchanged=true source_unchanged=true");
 
