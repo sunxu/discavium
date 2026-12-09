@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow} from "../src/import-review-state.ts";
+import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -62,4 +62,16 @@ test("stale or mismatched member evidence and deferred approvals cannot freeze",
   const deferred={...r,evidence:[evidence(r.members[0])],status:"deferred"};
   assert.equal(approveChoice(deferred,{cue:{}}),deferred);
   assert.throws(()=>changeMembers(r,r.members,[r.members[0]]));
+});
+
+test("explicit FILE member transfer invalidates affected rows only",()=>{
+  const original=rows().map(r=>({...r,evidence:[evidence(r.members[0])],status:"resource",selected:true}));
+  const result=addReviewedMember(original,original[0].id,0,file(2));
+  assert.equal(result.length,2);assert.equal(result[0].members.length,2);
+  assert.equal(result[0].selected,false);assert.equal(result[0].evidence,undefined);
+  assert.equal(result[1],original[2]);
+  assert.throws(()=>addReviewedMember(original,original[0].id,1,file(2)));
+  assert.throws(()=>addReviewedMember(original,original[0].id,0,{...file(2),version_id:99}));
+  assert.throws(()=>addReviewedMember([original[0],{...original[1],status:"done"}],original[0].id,0,file(2)));
+  assert.throws(()=>addReviewedMember([original[0],{...original[1],members:[],excluded:[file(2)]}],original[0].id,0,file(2)));
 });

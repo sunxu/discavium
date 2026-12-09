@@ -309,17 +309,17 @@ async function run() {
   await button(pendingScope,"分析目录").click();
   assert.equal((await api("/archives/ungrouped-files")).length,3);
   assert.equal((await api("/archives")).length,0);
-  const candidates=candidateList(ungroupedPanel).getByRole("row");
-  await candidates.nth(1).waitFor();
+  const pendingCandidateRows=candidateList(ungroupedPanel).getByRole("row");
+  await pendingCandidateRows.nth(1).waitFor();
   await focusCandidate(ungroupedPanel,0);
   await button(ungroupedPanel,"档案成员").click();
-  while(await candidates.count()>2){
+  while(await pendingCandidateRows.count()>2){
     await ungroupedPanel.getByText("调整候选归组",{exact:true}).click();
     const merge=ungroupedPanel.getByLabel("合并其他候选",{exact:true});
     await merge.selectOption({index:1});
-    const count=await candidates.count();
+    const count=await pendingCandidateRows.count();
     page.once("dialog",d=>d.accept());await button(ungroupedPanel,"合并到当前候选").click();
-    await eventually(async()=>await candidates.count()===count-1,"候选归组");
+    await eventually(async()=>await pendingCandidateRows.count()===count-1,"候选归组");
   }
   await ungroupedPanel.getByText(/当前档案包含 3 个成员/).waitFor();
   for(const file of allFiles)await ungroupedPanel.getByRole("checkbox",{name:"拆分 "+file.relative_path,exact:true}).waitFor();

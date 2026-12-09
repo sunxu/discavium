@@ -64,6 +64,22 @@ export function mergeRows(rows:ReviewRow[],targetID:string,sourceID:string):Revi
   const merged=changeMembers(target,[...target.members,...source.members],[...target.excluded,...source.excluded]);
   return rows.filter(r=>r.id!==sourceID).map(r=>r.id===targetID?merged:r);
 }
+// 明确补充 FILE 来源，只移动一项实际登记版本；涉及的旧审核全部失效。
+export function addReviewedMember(rows:ReviewRow[],targetID:string,revision:number,file:FileEntry):ReviewRow[]{
+  const target=rows.find(r=>r.id===targetID);
+  if(!target||target.revision!==revision||target.status==="done"||target.status==="deferred")throw Error("当前候选已变化，请重新审核");
+  if(target.members.some(v=>v.original_file_id===file.original_file_id))throw Error("当前候选已包含该原始文件");
+  if(rows.some(r=>r.excluded.some(v=>v.original_file_id===file.original_file_id)))throw Error("该成员已明确排除，请先恢复");
+  const owners=rows.filter(r=>r.members.some(v=>v.original_file_id===file.original_file_id));
+  if(owners.length>1||owners.some(r=>r.status==="done"||r.status==="deferred"||!r.members.some(v=>sourceKey(v)===sourceKey(file))))throw Error("该文件的候选归属或登记版本需重新核查");
+  const next=changeMembers(target,[...target.members,file]);
+  return rows.flatMap(r=>{
+    if(r.id===targetID)return [next];
+    if(!owners.includes(r))return [r];
+    const remaining=r.members.filter(v=>v.original_file_id!==file.original_file_id);
+    return remaining.length||r.excluded.length?[changeMembers(r,remaining)]:[];
+  });
+}
 export function splitRow(rows:ReviewRow[],id:string,ids:Set<number>,newID:string,name:string):ReviewRow[]{
   const row=rows.find(r=>r.id===id);
   if(!row||row.status==="done"||!name.trim()||rows.some(r=>r.id===newID))throw Error("不能拆分当前候选");
