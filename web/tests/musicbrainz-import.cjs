@@ -588,7 +588,7 @@ async function run() {
     const workspace=page.getByRole("region",{name:"集中审核",exact:true});
     await workspace.getByRole("region",{name:"收藏候选",exact:true}).getByRole("row").nth(1).getByRole("button").click();
     await button(workspace,"发行识别").click();
-    page.once("dialog",d=>d.accept());await button(workspace,"MusicBrainz 发行识别").click();
+    await button(workspace,"MusicBrainz 发行识别").click();
     const review=workspace.getByRole("region",{name:"未登记 MusicBrainz 审核"});
     const externalReview=card(page,"MusicBrainz 普通分轨外部候选比较");
     await externalReview.getByText(/当前：可用/).waitFor();
