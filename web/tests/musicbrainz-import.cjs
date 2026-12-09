@@ -860,6 +860,13 @@ async function run() {
     const replayed=await replay;assert.equal(replayed.status(),200);
     assert.deepEqual(replayed.request().postDataJSON(),payload);assert.deepEqual(await replayed.json(),receipt);
     await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).waitFor();
+    const targetDisc=receipt.cue.registration?.target??receipt.cue.preview.target;
+    const targetDiscCount=targetDisc.tracks.length;
+    const releaseCount=receipt.musicbrainz.discs.reduce((n,d)=>n+d.tracks.length,0);
+    await result.getByText("目标碟 "+(targetDisc.disc.number??"未知")+"：本次关联 1 / "+targetDiscCount+" 个登记曲位",{exact:true}).waitFor();
+    await result.getByText("目标碟本次未关联 "+Math.max(0,targetDiscCount-1)+" 个登记曲位",{exact:true}).waitFor();
+    await result.getByText("本次关联 1 / "+releaseCount+" 个登记曲位",{exact:true}).waitFor();
+    console.log("V070_CUE_COVERAGE_RECEIPT_PASS disc="+targetDiscCount+" release="+releaseCount+" mapped=1");
     assert.equal(sourceRequests,beforeOffline);
     assert.deepEqual(await get("/releases/"+receipt.musicbrainz.release.id+"/musicbrainz-import"),receipt.musicbrainz);
     const links=await get("/release-tracks/"+receipt.cue.mappings[0].track_id+"/asset-links");

@@ -179,7 +179,7 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
         // 只统计本次核验的正式回执，不把其他档案的已有音源或整版归属声明当作本次覆盖。
         const count=receipt.local_match?.evidence.known_tracks;
         const target=receipt.cue?receiptTarget(receipt.cue):undefined;
-        const targetDiscTracks=target?.tracks.length;
+        const targetDiscTracks=target?.tracks?.length;
         const targetDiscNumber=target?.disc.number??undefined;
         // 外部发行回执完整列出各碟；本地 CUE 仅返回目标碟，不能冒充整版。
         const targetTracks=receipt.cue?(receipt.musicbrainz?.discs.reduce((n,d)=>n+d.tracks.length,0)??(receipt.cue.registration?.created_release?targetDiscTracks:undefined)):typeof count==="number"&&Number.isSafeInteger(count)&&count>=0&&receipt.local_match?.evidence.structure_state!=="over_limit"?count:undefined;

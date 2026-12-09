@@ -118,7 +118,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
         const prior=resume.external;
         ext=await api<UngroupedCUEMBPreview>("/musicbrainz/ungrouped-cue-preview","POST",{release_mbid:prior.release_mbid,plan:request,token:resume.token});
         const comparison=ext.comparisons.find(x=>x.medium_position===prior.medium_position);
-        if(ext.existing_release_id||ext.plan_token!==resume.token||ext.import.source.id!==prior.release_mbid||ext.import.evidence_key!==prior.evidence_key||ext.review_key!==prior.review_key||!comparison||prior.mappings.some(m=>!comparison.rows.some(x=>eligibleExternal(x)&&x.cue_number===m.number&&x.external_track_id===m.track_mbid)))throw Error("原外部发行、目标碟或曲目证据已变化");
+        if(ext.existing_release_id||ext.plan_token!==resume.token||ext.import.source.id!==prior.release_mbid||ext.import.evidence_key!==prior.evidence_key||ext.review_key!==prior.review_key||(prior.medium_position===0?prior.mappings.length!==0:!comparison||prior.mappings.some(m=>!comparison.rows.some(x=>eligibleExternal(x)&&x.cue_number===m.number&&x.external_track_id===m.track_mbid))))throw Error("原外部发行、目标碟或曲目证据已变化");
       }
       setCueID(String(request.cue.location_id));setEncoding(request.encoding);setMode(request.mode);
       setKind(form?.token===resume.token?form.kind:resume.external?"musicbrainz":reg?.new_release?"new":"existing");
@@ -154,9 +154,9 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
         ...(kind==="new"?{new_release:plan.draft_release,new_disc:plan.draft_disc}:{})
       }:undefined;
       draft={plan:plan.request,token:plan.token,coverage,mappings:activeMappings,registration};
-      if(kind==="musicbrainz"&&currentExternal&&!currentExternal.existing_release_id&&compared){
+      if(kind==="musicbrainz"&&currentExternal&&!currentExternal.existing_release_id&&currentExternal.review_key){
         const ext=currentExternal.import;
-        draft.external={release_mbid:ext.source.id,evidence_key:ext.evidence_key,review_key:currentExternal.review_key,medium_position:medium,mappings:compared.rows.filter(v=>eligibleExternal(v)&&externalMappings[v.cue_number!]===v.external_track_id).map(v=>({number:v.cue_number!,track_mbid:v.external_track_id!}))};
+        draft.external={release_mbid:ext.source.id,evidence_key:ext.evidence_key,review_key:currentExternal.review_key,medium_position:medium,mappings:(compared?.rows??[]).filter(v=>eligibleExternal(v)&&externalMappings[v.cue_number!]===v.external_track_id).map(v=>({number:v.cue_number!,track_mbid:v.external_track_id!}))};
       }
     }
     onEdit(draft,{cueID,encoding,mode,kind,query,bindings,release,disc,token:plan?.token,title,date,discNumber,titles,initial,credits});

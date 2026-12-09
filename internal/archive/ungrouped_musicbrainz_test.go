@@ -150,11 +150,11 @@ func TestUngroupedMusicBrainzSixtyTracks(t *testing.T) {
 		source := UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}
 		sources = append(sources, source)
 		if i%20 == 0 {
-			snapshot.Value.Media = append(snapshot.Value.Media, musicbrainz.Medium{Position: mbTestPtr(i/20+1), TrackCount: mbTestPtr(20)})
+			snapshot.Value.Media = append(snapshot.Value.Media, musicbrainz.Medium{Position: mbTestPtr(i/20 + 1), TrackCount: mbTestPtr(20)})
 		}
 		id := fmt.Sprintf("55555555-5555-4555-8555-%012d", i+1)
 		rec := musicbrainz.Recording{ID: fmt.Sprintf("22222222-2222-4222-8222-%012d", i+1), Title: fmt.Sprintf("Track %d", i+1)}
-		snapshot.Value.Media[i/20].Tracks = append(snapshot.Value.Media[i/20].Tracks, musicbrainz.Track{ID: id, Position: mbTestPtr(i%20+1), Number: mbTestPtr(fmt.Sprint(i%20+1)), Title: mbTestPtr(rec.Title), Recording: &rec})
+		snapshot.Value.Media[i/20].Tracks = append(snapshot.Value.Media[i/20].Tracks, musicbrainz.Track{ID: id, Position: mbTestPtr(i%20 + 1), Number: mbTestPtr(fmt.Sprint(i%20 + 1)), Title: mbTestPtr(rec.Title), Recording: &rec})
 		mappings = append(mappings, ReviewedUngroupedMusicBrainzTrack{UngroupedSource: source, TrackMBID: id})
 	}
 	preview, err := s.PreviewUngroupedMusicBrainz(ctx, sources, snapshot)
