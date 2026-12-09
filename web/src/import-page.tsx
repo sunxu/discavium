@@ -6,6 +6,7 @@ import {Field,Status,Table,useLoad} from "./common";
 import {confirmArchive,useArchiveBatch,cueTrackCount,readArchiveBatch} from "./archive-batch";
 import type {ReviewedArchive} from "./archive-batch";
 import {reviewStorage} from "./recovery-storage";
+import {packImportWorkspace,unpackImportWorkspace} from "./import-workspace-storage";
 import {ImportReviewWorkspace} from "./import-review-workspace";
 import {ImportStages,ImportPanel,ImportStatistics} from "./product-import";
 import {createReviewRows,confirmable,statusLabel} from "./import-review-state";
@@ -20,7 +21,7 @@ function readWorkspace():Draft {
   if(memory&&memory.scope===document.documentElement.dataset.recoveryScope)return memory.draft;
   try{
     const raw=reviewStorage.getItem(key);
-    if(raw){const v=JSON.parse(raw) as Draft;if(typeof v.storage==="string"&&typeof v.dir==="string"&&(v.rows===null||Array.isArray(v.rows)))return v;}
+    if(raw){const v=unpackImportWorkspace(raw) as Draft;if(typeof v.storage==="string"&&typeof v.dir==="string"&&(v.rows===null||Array.isArray(v.rows)))return v;}
     // 旧未提交草稿仍可重新审核，不移植旧确认资格；冻结请求另由原回执入口恢复。
     const previous=reviewStorage.getItem(oldDraftKey);
     if(previous){
@@ -87,8 +88,7 @@ export function ImportPage({openStorage,openArchive,openRelease,openPending,open
     try{
       if(rows===null){reviewStorage.removeItem(key);reviewStorage.removeItem(oldDraftKey);}
       else{
-        const data=JSON.stringify(next);
-        if(new TextEncoder().encode(data).length>2*1024*1024)throw Error("草稿超过保存预算");
+        const data=packImportWorkspace(next);
         reviewStorage.setItem(key,data);
         reviewStorage.removeItem(oldDraftKey);
       }
