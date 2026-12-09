@@ -108,6 +108,8 @@ func TestUngroupedLocalWithMultiFileCUEAttachment(t *testing.T) {
 		fmt.Fprintf(&text, "FILE \"%s\" WAVE\nTRACK %02d AUDIO\nINDEX 01 00:00:00\n", name, n)
 	}
 	check(t, os.WriteFile(filepath.Join(root, "album.cue"), []byte(text.String()), 0600))
+	check(t, os.WriteFile(filepath.Join(root, "other.wav"), []byte("RIFF fixture; not parsed"), 0600))
+	check(t, os.WriteFile(filepath.Join(root, "rip.log"), []byte("original log"), 0600))
 	s, err := Open(ctx, t.TempDir())
 	check(t, err)
 	defer s.Close()
@@ -116,9 +118,17 @@ func TestUngroupedLocalWithMultiFileCUEAttachment(t *testing.T) {
 	files, err := s.ListUngrouped(ctx, 0, "", 0, 20)
 	check(t, err)
 	var sources []UngroupedSource
-	var cueSource UngroupedSource
+	var cueSource, waveSource, logSource UngroupedSource
 	for _, f := range files {
 		source := UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}
+		if f.Path == "other.wav" {
+			waveSource = source
+			continue
+		}
+		if f.Path == "rip.log" {
+			logSource = source
+			continue
+		}
 		sources = append(sources, source)
 		if f.Path == "album.cue" {
 			cueSource = source
@@ -134,6 +144,14 @@ func TestUngroupedLocalWithMultiFileCUEAttachment(t *testing.T) {
 		_, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: &n, Title: &title})
 		check(t, err)
 	}
+	if waveSource.LocationID == 0 || logSource.LocationID == 0 {
+		t.Fatal("混合资料未登记")
+	}
+	mixed := append(append([]UngroupedSource{}, sources...), waveSource, logSource)
+	if _, err := s.UngroupedLocalCandidates(ctx, mixed, ReleaseQuery{Title: "Separate FLAC"}); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("未解析 WAV 被当作普通附属资料", err)
+	}
+	t.Log("V070_MIXED_CUE_AUDIO_GUARD_PASS flac=true wav=true cue=true log=true ordinary_bypass_blocked=true")
 	p, err := s.UngroupedLocalCandidates(ctx, sources, ReleaseQuery{Title: "Separate FLAC"})
 	check(t, err)
 	if p.ComparedSources != 10 || p.IgnoredMembers != 1 || len(p.Candidates) != 1 || len(p.Candidates[0].Tracks) != 10 {
