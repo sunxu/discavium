@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
@@ -44,25 +44,67 @@ const archiveRequestKey = "discavium:ungrouped-confirm";
 const maxReviewedArchiveMembers = 200;
 type ArchiveCandidate = { name: string; storage_id: number; directory: string; members: FileEntry[]; reasons: string[] };
 const candidateReasons: Record<string, string> = { directory_and_tags: "目录及标签建议", unresolved_metadata: "资料不足，需审核", tag_budget_requires_review: "标签超出预览预算", position_unknown: "碟轨位置未知", duplicate_position: "重复碟轨位置", attachment_review: "附属资料需审核", attachment_unresolved: "附属资料归属不明", cue_review_required: "CUE 引用待核查", duplicate_identity: "登记身份重复", observation_requires_review: "观察异常", member_budget_requires_review: "成员超过审核预算", manual_members: "人工调整成员，需重新审核" };
+type ImportDraft = { storage: string; dir: string; filter: string; chosen: FileEntry[]; excluded: FileEntry[]; candidates: ArchiveCandidate[] | null; name: string };
+const importDraftKey = "discavium:import-draft";
+let inMemoryImportDraft: ImportDraft | null = null;
+function readImportDraft(): ImportDraft | null {
+  if (readArchiveRequest() || readArchiveBatch()) return null;
+  if (inMemoryImportDraft) return inMemoryImportDraft;
+  try {
+    const raw = sessionStorage.getItem(importDraftKey);
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as ImportDraft;
+    return Array.isArray(draft.chosen) && Array.isArray(draft.excluded) ? draft : null;
+  } catch { return null; }
+}
+function saveImportDraft(draft: ImportDraft | null) {
+  inMemoryImportDraft = draft;
+  try {
+    if (!draft) sessionStorage.removeItem(importDraftKey);
+    else {
+      const text = JSON.stringify(draft);
+      if (new TextEncoder().encode(text).length > 2 * 1024 * 1024) throw new Error("草稿超过保存预算");
+      sessionStorage.setItem(importDraftKey, text);
+    }
+    return true;
+  } catch {
+    // 不能保留过时的磁盘草稿；当前页面导航仍由内存副本保护。
+    try { sessionStorage.removeItem(importDraftKey); } catch { /* 保留界面错误提示 */ }
+    return false;
+  }
+}
 function readArchiveRequest(): ReviewedArchive | null {
   try { const raw = sessionStorage.getItem(archiveRequestKey); return raw ? JSON.parse(raw) as ReviewedArchive : null; } catch { return null; }
 }
 function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: number) => void; onBatchChanged: () => void }) {
   const storages = useLoad<{ id: number; root_path: string }[]>("/storages");
-  const [storage, setStorage] = useState("");
-  const [dir, setDir] = useState(".");
-  const [filter, setFilter] = useState("");
-  const [chosen, setChosen] = useState<Map<number, FileEntry>>(() => new Map());
-  const [candidates, setCandidates] = useState<ArchiveCandidate[] | null>(null);
-  const [excluded, setExcluded] = useState<Map<number, FileEntry>>(() => new Map());
+  const [restored] = useState(readImportDraft);
+  const [storage, setStorage] = useState(restored?.storage ?? "");
+  const [dir, setDir] = useState(restored?.dir ?? ".");
+  const [filter, setFilter] = useState(restored?.filter ?? "");
+  const [chosen, setChosen] = useState<Map<number, FileEntry>>(() => new Map(restored?.chosen.map(v => [v.original_file_id, v])));
+  const [candidates, setCandidates] = useState<ArchiveCandidate[] | null>(restored?.candidates ?? null);
+  const [excluded, setExcluded] = useState<Map<number, FileEntry>>(() => new Map(restored?.excluded.map(v => [v.original_file_id, v])));
   const [evidence, setEvidence] = useState<UngroupedEvidence[]>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
   const [frozen, setFrozen] = useState<ReviewedArchive | null>(readArchiveRequest);
-  const [archiveName, setArchiveName] = useState("");
+  const [archiveName, setArchiveName] = useState(restored?.name ?? "");
+  const [draftSaveError, setDraftSaveError] = useState(false);
   const batch = useArchiveBatch(onBatchChanged, busy || chosen.size > 0);
   const locked = busy || !!frozen || batch.locked;
+  useEffect(() => {
+    if (frozen || batch.locked) { saveImportDraft(null); setDraftSaveError(false); return; }
+    const draft = chosen.size || excluded.size || candidates?.some(v => v.reasons.includes("manual_members")) ? { storage, dir, filter, chosen: Array.from(chosen.values()), excluded: Array.from(excluded.values()), candidates, name: archiveName } : null;
+    setDraftSaveError(!saveImportDraft(draft));
+  }, [storage, dir, filter, chosen, excluded, candidates, archiveName, frozen, batch.locked]);
+  useEffect(() => {
+    if (!draftSaveError) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [draftSaveError]);
   async function send(payload: ReviewedArchive) {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError("");
@@ -75,6 +117,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
       const value = await confirmArchive(payload);
       confirmed = true;
       sessionStorage.removeItem(archiveRequestKey);
+      saveImportDraft(null);
       setFrozen(null);
       onConfirmed(value.archive.id);
     } catch (e) {
@@ -209,6 +252,8 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
     <p className="mb-2 text-sm text-muted-foreground">仅显示没有活动档案成员关系的登记位置；目录及其子目录是审核候选范围，不代表同一档案或来源。观察异常及附属文件仍需审核，预览本身不创建关系。</p>
     {frozen && <div className="space-y-2"><h3 className="font-medium">已冻结建档请求</h3><p>请求键：{frozen.request_key}；档案：{frozen.name}；成员：{frozen.sources.length}。</p><p className="text-sm text-muted-foreground">结果尚未确认；只重试同一请求，不重新建档。</p><Button disabled={busy} onClick={() => void send(frozen)}>重试同一建档请求</Button><Status error={error} loading={busy} /></div>}
     {!frozen && !batch.locked && <>
+    {(chosen.size > 0 || excluded.size > 0 || candidates?.some(v => v.reasons.includes("manual_members"))) && <div className="space-y-1"><p className="text-sm text-muted-foreground">未提交草稿保留在当前标签页；重新打开后必须重新比较证据。</p><Button variant="outline" disabled={locked} onClick={() => { if (!window.confirm("放弃当前候选草稿及成员调整？不会影响已登记档案或审核队列。")) return; setChosen(new Map()); setExcluded(new Map()); setCandidates(null); setArchiveName(""); setEvidence(undefined); setError(""); }}>放弃当前候选草稿</Button></div>}
+    {draftSaveError && <p role="alert">草稿无法保存到标签页存储；当前页面导航仍保留草稿，关闭或刷新可能丢失，请先完成审核。</p>}
     <Status error={storages.error} loading={!storages.data} />
     <form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); preview(storage, dir); }}>
       <Field label="候选存储"><select className="max-w-full rounded-md border border-border p-2" value={storage} onChange={e => setStorage(e.target.value)}><option value="">全部登记存储</option>{storages.data?.map(v => <option key={v.id} value={v.id}>{v.root_path}</option>)}</select></Field>
