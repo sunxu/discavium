@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice} from "../src/import-review-state.ts";
+import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -29,4 +29,18 @@ test("only explicitly ready rows are selected; duplicate original cannot freeze"
   assert.equal(frozen[0].payload.local_match,undefined);
   assert.throws(()=>freezeSelection([r,{...r,id:"another"}]));
   assert.throws(()=>approveChoice(r,{local_match:{},cue:{}}));
+});
+
+test("merge and split revoke only affected evidence and selections",()=>{
+  const original=rows().map(r=>({...r,evidence:[evidence(r.members[0])],status:"resource",selected:true}));
+  const merged=mergeRows(original,original[0].id,original[1].id);
+  assert.equal(merged.length,2);assert.equal(merged[0].members.length,2);
+  assert.equal(merged[0].selected,false);assert.equal(merged[0].evidence,undefined);
+  assert.equal(merged[1],original[2]);
+  const split=splitRow(merged,merged[0].id,new Set([2]),"new","New name");
+  assert.equal(split.length,3);assert.equal(split[0].members[0].original_file_id,1);
+  assert.equal(split[1].members[0].original_file_id,2);assert.equal(split[1].status,"review");
+  assert.equal(split[2],original[2]);
+  assert.throws(()=>splitRow(merged,merged[0].id,new Set([1,2]),"new","New"));
+  assert.throws(()=>mergeRows(original,original[0].id,original[0].id));
 });

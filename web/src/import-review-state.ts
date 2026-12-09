@@ -55,3 +55,19 @@ export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:Reviewed
     return {rowID:r.id,payload,paths:r.members.map(f=>"#"+f.storage_id+"/"+f.relative_path),targetLabel:r.targetLabel};
   });
 }
+
+export function mergeRows(rows:ReviewRow[],targetID:string,sourceID:string):ReviewRow[]{
+  const target=rows.find(r=>r.id===targetID),source=rows.find(r=>r.id===sourceID);
+  if(!target||!source||target===source||target.status==="done"||source.status==="done")throw Error("请选择两个未登记候选");
+  const merged=changeMembers(target,[...target.members,...source.members],[...target.excluded,...source.excluded]);
+  return rows.filter(r=>r.id!==sourceID).map(r=>r.id===targetID?merged:r);
+}
+export function splitRow(rows:ReviewRow[],id:string,ids:Set<number>,newID:string,name:string):ReviewRow[]{
+  const row=rows.find(r=>r.id===id);
+  if(!row||row.status==="done"||!name.trim()||rows.some(r=>r.id===newID))throw Error("不能拆分当前候选");
+  const selected=row.members.filter(f=>ids.has(f.original_file_id));
+  if(!selected.length||selected.length>=row.members.length||selected.length!==ids.size)throw Error("请选择当前候选的一部分成员");
+  const original=changeMembers(row,row.members.filter(f=>!ids.has(f.original_file_id)));
+  const split=changeMembers({...row,id:newID,name:name.trim(),excluded:[],reasons:["manual_members"]},selected,[]);
+  return rows.flatMap(r=>r.id===id?[original,split]:[r]);
+}
