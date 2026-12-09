@@ -87,6 +87,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
   const [chosen, setChosen] = useState<Map<number, FileEntry>>(() => new Map(restored?.chosen.map(v => [v.original_file_id, v])));
   const [candidates, setCandidates] = useState<ArchiveCandidate[] | null>(restored?.candidates ?? null);
   const [candidateQuery, setCandidateQuery] = useState("");
+  const [reviewTab, setReviewTab] = useState<"basic" | "members" | "edition" | "tracks">("members");
   const [excluded, setExcluded] = useState<Map<number, FileEntry>>(() => new Map(restored?.excluded.map(v => [v.original_file_id, v])));
   const [evidence, setEvidence] = useState<UngroupedEvidence[]>();
   const [busy, setBusy] = useState(false);
@@ -140,7 +141,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
     if (locked || batch.full || !evidence?.length || !archiveName.trim()) return;
     const payload = { request_key: crypto.randomUUID(), name: archiveName, sources: evidence.map(({ file: v }) => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id })) };
     if (batch.stage(payload, evidence.map(({ file: v }) => "#" + v.storage_id + "/" + v.relative_path))) {
-      setChosen(new Map()); setEvidence(undefined); setArchiveName(""); setError("");
+      setChosen(new Map()); setEvidence(undefined); setArchiveName(""); setError(""); setReviewTab("members");
     }
   }
   function toggle(file: FileEntry) {
@@ -201,7 +202,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
     }
     if (!availableMembers(candidate).length) return;
     if (next.size > maxReviewedArchiveMembers) { setError("候选成员超过审核预算，请明确选择成员。"); return; }
-    setChosen(next); setEvidence(undefined); setError("");
+    setChosen(next); setEvidence(undefined); setError(""); setReviewTab("members");
     if (!merge) setArchiveName(candidate.name);
   }
   async function addCUECandidate(source: ArchiveSource) {
@@ -230,7 +231,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
       }
       const sources = Array.from(next.values(), v => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id }));
       const rows = await api<UngroupedEvidence[]>("/archives/ungrouped-preview", "POST", { sources });
-      setChosen(next); setEvidence(rows);
+      setChosen(next); setEvidence(rows); setReviewTab("edition");
     } catch (e) { setError(String(e)); }
     finally { pending.current = false; setBusy(false); }
   }
@@ -239,7 +240,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
     pending.current = true; setBusy(true); setError(""); setEvidence(undefined);
     try {
       const sources = Array.from(chosen.values(), v => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id }));
-      setEvidence(await api<UngroupedEvidence[]>("/archives/ungrouped-preview", "POST", { sources }));
+      setEvidence(await api<UngroupedEvidence[]>("/archives/ungrouped-preview", "POST", { sources })); setReviewTab("edition");
     } catch (e) { setError(String(e) + "；请刷新登记记录并重新选择。"); }
     finally { pending.current = false; setBusy(false); }
   }
@@ -250,6 +251,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
     setStorage(storageID);
     setDir(relativeDir);
     setFilter(storageID ? "?storage_id=" + encodeURIComponent(storageID) + "&dir=" + encodeURIComponent(relativeDir) : "");
+    setReviewTab("members");
   }
   const visibleCandidates = (candidates ?? []).map((candidate, index) => ({candidate,index})).filter(({candidate}) => (candidate.name + " " + candidate.directory).normalize("NFKC").toLowerCase().includes(candidateQuery.trim().normalize("NFKC").toLowerCase()));
   const visibleMemberIDs = new Set(visibleCandidates.flatMap(({candidate})=>candidate.members.map(f=>f.original_file_id)));
@@ -258,7 +260,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
     <p className="mb-2 text-sm text-muted-foreground">仅显示没有活动档案成员关系的登记位置；目录及其子目录是审核候选范围，不代表同一档案或来源。观察异常及附属文件仍需审核，预览本身不创建关系。</p>
     {frozen && <div className="space-y-2"><h3 className="font-medium">已冻结建档请求</h3><p>请求键：{frozen.request_key}；档案：{frozen.name}；成员：{frozen.sources.length}。</p><p className="text-sm text-muted-foreground">结果尚未确认；只重试同一请求，不重新建档。</p><Button disabled={busy} onClick={() => void send(frozen)}>重试同一建档请求</Button><Status error={error} loading={busy} /></div>}
     {!frozen && !batch.locked && <>
-    {(chosen.size > 0 || excluded.size > 0 || candidates?.some(v => v.reasons.includes("manual_members"))) && <div className="space-y-1"><p className="text-sm text-muted-foreground">未提交草稿保留在当前标签页；重新打开后必须重新比较证据。</p><Button variant="outline" disabled={locked} onClick={() => { if (!window.confirm("放弃当前候选草稿及成员调整？不会影响已登记档案或审核队列。")) return; setChosen(new Map()); setExcluded(new Map()); setCandidates(null); setArchiveName(""); setEvidence(undefined); setError(""); }}>放弃当前候选草稿</Button></div>}
+    {(chosen.size > 0 || excluded.size > 0 || candidates?.some(v => v.reasons.includes("manual_members"))) && <div className="space-y-1"><p className="text-sm text-muted-foreground">未提交草稿保留在当前标签页；重新打开后必须重新比较证据。</p><Button variant="outline" disabled={locked} onClick={() => { if (!window.confirm("放弃当前候选草稿及成员调整？不会影响已登记档案或审核队列。")) return; setChosen(new Map()); setExcluded(new Map()); setCandidates(null); setArchiveName(""); setEvidence(undefined); setError(""); setReviewTab("members"); }}>放弃当前候选草稿</Button></div>}
     {draftSaveError && <p role="alert">草稿无法保存到标签页存储；当前页面导航仍保留草稿，关闭或刷新可能丢失，请先完成审核。</p>}
     <Status error={storages.error} loading={!storages.data} />
     <form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); preview(storage, dir); }}>
@@ -271,7 +273,14 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
     <div aria-label="当前审核摘要" className="grid grid-cols-2 gap-2 rounded-md border border-border p-3 text-sm sm:grid-cols-4"><div>发现候选 <strong>{candidates?.length ?? "未分析"}</strong></div><div>当前成员 <strong>{chosen.size}</strong></div><div>暂时排除 <strong>{excluded.size}</strong></div><div>证据 <strong>{evidence ? "已读取" : "待审核"}</strong></div></div>
     <h3 className="my-2 font-medium">待审核候选成员（{chosen.size}/{maxReviewedArchiveMembers}）</h3>
     <p role="status" className="text-sm text-muted-foreground">{evidence ? "下一步：核查下方候选证据、填写档案名称并确认建档。" : chosen.size ? "下一步：比较候选标签与碟轨，完成审核后才可建档。" : "下一步：选择文件或使用已预览目录批量比较标签。"}</p>
-    <div className="mt-3 flex gap-2"><Button disabled={busy || !chosen.size} onClick={() => void inspect()}>比较候选标签与碟轨</Button><Button variant="outline" disabled={busy || !chosen.size} onClick={() => { setChosen(new Map()); setEvidence(undefined); setArchiveName(""); setError(""); }}>清空候选</Button>{candidates && <Button variant="outline" disabled={locked || !chosen.size || !archiveName.trim()} onClick={splitCurrent}>拆分所选成员为独立候选</Button>}</div>
+    <div className="mt-3 flex gap-2"><Button disabled={busy || !chosen.size} onClick={() => void inspect()}>比较候选标签与碟轨</Button><Button variant="outline" disabled={busy || !chosen.size} onClick={() => { setChosen(new Map()); setEvidence(undefined); setArchiveName(""); setError(""); setReviewTab("members"); }}>清空候选</Button>{candidates && <Button variant="outline" disabled={locked || !chosen.size || !archiveName.trim()} onClick={splitCurrent}>拆分所选成员为独立候选</Button>}</div>
+    <div role="group" aria-label="候选审核内容" className="flex flex-wrap gap-2">{([["basic","基本资料"],["members","档案成员"],["edition","发行识别"],["tracks","曲目对应"]] as const).map(([key,label])=><Button key={key} type="button" aria-pressed={reviewTab===key} variant={reviewTab===key?"default":"outline"} onClick={()=>setReviewTab(key)}>{label}</Button>)}</div>
+    <section hidden={reviewTab!=="basic"} aria-label="基本资料审核" className="space-y-2">
+      <h3 className="font-medium">当前候选基本资料</h3>
+      <p>建议名称：{archiveName || "未填写"}；成员 {chosen.size} 个；暂时排除 {excluded.size} 个。</p>
+      <p className="text-sm text-muted-foreground">建档名称在底部确认区修改。当前只审核独立档案，不推定发行身份或完整性。</p>
+    </section>
+    <div hidden={reviewTab!=="members"} className="space-y-2">
     {excluded.size > 0 && <section className="space-y-2"><h3 className="font-medium">暂时排除成员（{excluded.size}）</h3><p className="text-sm text-muted-foreground">只调整本次未登记草稿，不删除或修改原件。恢复后需重新审核。</p><Table headers={["路径","操作"]} rows={Array.from(excluded.values(), v => [v.relative_path, <Button variant="outline" disabled={locked || chosen.size >= maxReviewedArchiveMembers || batch.reserved.has(v.original_file_id)} onClick={() => restoreMember(v)}>恢复成员 #{v.original_file_id}</Button>])}/></section>}
     <section aria-label="档案成员" className="space-y-2">
     <p className="mt-3 text-sm font-medium">登记文件列表（可逐项选择或预览所在目录）</p>
@@ -280,9 +289,18 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
     {chosen.size > 0 && <Table headers={["文件", "版本", "存储", "路径", "操作"]} rows={Array.from(chosen.values(), v => [v.original_file_id, v.version_id, v.storage_id, v.relative_path, <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => toggle(v)}>移除候选</Button><Button variant="outline" disabled={locked} onClick={() => excludeMember(v)}>排除成员 #{v.original_file_id}</Button></div>])} />}
     </details>}
     </section>
-    <Status error={error} loading={busy} />
     {Array.from(chosen.values()).filter(f => /\.cue$/i.test(f.relative_path)).map(f => <UngroupedCUEPanel key={f.location_id + ":" + f.version_id + ":" + Array.from(chosen.values(), v => v.location_id + "/" + v.version_id).join(",")} file={f} selected={new Set(chosen.keys())} disabled={locked} add={source => void addCUECandidate(source)} />)}
+    </div>
+    <Status error={error} loading={busy} />
+    <section hidden={reviewTab!=="edition"} aria-label="发行识别审核" className="space-y-2">
+    {!evidence && <p className="text-sm text-muted-foreground">请先选择成员并比较候选标签。未登记档案不能确认发行归属；仅登记后可继续识别。</p>}
     {evidence && <><h3 className="my-2 font-medium">候选证据（仅登记版本）</h3><p className="text-sm text-muted-foreground">逐项比较原始标签，缺失不补猜；重复碟轨位置只是冲突提示，非自动拆分或归属。候选集合不证明完整档案或现场可读。</p><Table headers={["路径", "观察", "专辑", "专辑艺术家", "标题", "碟号", "轨号", "提示"]} rows={evidence.map(v => [v.file.relative_path, v.file.observation_state, evidenceField(v.fields?.ALBUM), evidenceField(v.fields?.ALBUMARTIST), evidenceField(v.fields?.TITLE), evidenceField(v.fields?.DISCNUMBER), evidenceField(v.fields?.TRACKNUMBER), v.tag_state !== "parsed" ? "无可用 FLAC 标签" : v.duplicate_position ? "重复碟轨位置" : v.disc.number === null || v.track.number === null ? "碟轨位置未知" : "有明确碟轨编号"])} /></>}
+    </section>
+    <section hidden={reviewTab!=="tracks"} aria-label="曲目对应审核" className="space-y-2">
+      <h3 className="font-medium">原始碟轨证据</h3>
+      <p className="text-sm text-muted-foreground">只展示当前候选的原始位置和标题；登记后才能选择目标发行及明确确认对应。</p>
+      {evidence ? <Table scrollClassName="max-h-[60vh] overflow-auto" headers={["路径","原始碟号","原始轨号","标题","位置状态"]} rows={evidence.map(v=>[v.file.relative_path,evidenceField(v.fields?.DISCNUMBER),evidenceField(v.fields?.TRACKNUMBER),evidenceField(v.fields?.TITLE),v.duplicate_position?"重复位置，需核查":v.disc.number===null || v.track.number===null?"未知":"明确位置"])} /> : <p>尚未读取候选证据。</p>}
+    </section>
     {evidence && <div aria-label="建档确认区" className="mt-3 flex flex-wrap items-end gap-2 border-t border-border pt-3"><Field label="审核后档案名称"><Input value={archiveName} disabled={locked} onChange={e => setArchiveName(e.target.value)} /></Field><Button disabled={locked || batch.hasDrafts || !archiveName.trim()} onClick={confirm}>确认原子建档</Button><Button variant="outline" disabled={locked || batch.full || !archiveName.trim()} onClick={stageArchive}>加入多档案审核队列</Button></div>}
 
     </>}
