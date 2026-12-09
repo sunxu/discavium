@@ -3882,6 +3882,11 @@ async function run() {
     rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
     await productStorage.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
     const productID=(await api("/storages?limit=500")).find(v=>v.root_path===productRoot).id;
+    const productEditions=[];
+    for(const catalog of ["ALPHA-1","ALPHA-2"]){
+      const v=await write("POST","/releases",{title:"Alpha",catalog_number:catalog});
+      productEditions.push(v);
+    }
     const archivesBefore=await api("/archives?limit=500");
     const releasesBefore=await api("/releases?limit=500");
     await button(rp,"导入音乐").click();
@@ -3890,6 +3895,15 @@ async function run() {
     const workspace=card(rp,"集中审核");
     await workspace.getByRole("heading",{name:"自动候选（2）"}).waitFor();
     await button(workspace,"审核候选 #1").click();
+    const localReview=workspace.getByRole("region",{name:"未登记普通分轨发行比较"});
+    await localReview.getByLabel("本地候选搜索").fill("Alpha");
+    await button(localReview,"比较本地发行").click();
+    await localReview.getByRole("status").filter({hasText:"找到 2 个明确发行身份"}).waitFor();
+    for(const v of productEditions) await localReview.getByRole("checkbox",{name:"比较发行版 #"+v.id}).check();
+    await localReview.getByRole("region",{name:"候选版本并列比较"}).waitFor();
+    assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
+    assert.deepEqual(await api("/releases?limit=500"),releasesBefore);
+    console.log("V070_UNGROUPED_LOCAL_BROWSER_PASS pre_registration=true two_editions=true no_write=true");
     await button(workspace,"加入待确认选择").click();
     await button(workspace,"审核候选 #2").click();
     await button(workspace,"仅登记并进入确认").click();

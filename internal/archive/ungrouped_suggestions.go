@@ -41,6 +41,19 @@ AND NOT EXISTS (SELECT 1 FROM archive_member m WHERE m.original_file_id=b.origin
 // UngroupedSuggestions 仅比较明确选择的登记位置、身份及版本，复用原标签规则。
 // 一致标签、位置编号和目录均不能证明档案身份；不分配成员或发行版。
 func (s *Store) UngroupedSuggestions(ctx context.Context, sources []UngroupedSource) ([]UngroupedEvidence, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := readUngroupedSuggestions(ctx, tx, sources)
+	if err != nil {
+		return nil, err
+	}
+	return rows, tx.Commit()
+}
+
+func readUngroupedSuggestions(ctx context.Context, tx *sql.Tx, sources []UngroupedSource) ([]UngroupedEvidence, error) {
 	if len(sources) < 1 || len(sources) > maxReviewedArchiveMembers {
 		return nil, ErrInvalidReleaseData
 	}
@@ -51,11 +64,6 @@ func (s *Store) UngroupedSuggestions(ctx context.Context, sources []UngroupedSou
 		}
 		seen[source.OriginalFileID] = true
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
 	out := make([]UngroupedEvidence, 0, len(sources))
 	positions := make(map[[2]int64]int)
 	for _, source := range sources {
@@ -90,5 +98,5 @@ func (s *Store) UngroupedSuggestions(ctx context.Context, sources []UngroupedSou
 		}
 		out = append(out, row)
 	}
-	return out, tx.Commit()
+	return out, nil
 }
