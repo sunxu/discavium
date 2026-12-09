@@ -44,8 +44,8 @@ async function prototype(browser) {
     await page.getByRole("heading",{name:"音乐收藏",exact:true}).waitFor();
     await shot("collection-empty");
     await nav("导入音乐").click();await shot("import-scope");
-    await act("discover").click();await shot("import-review",desktop,true);
-    await tab("members").click();await shot("import-members",desktop,true);
+    await act("discover").click();await shot("import-review",desktop,true);await shot("import-review",narrow,true);
+    await tab("members").click();await shot("import-members",desktop,true);await shot("import-members",narrow,true);
     await tab("edition").click();await shot("import-local-edition",desktop,true);
     await act("nextCandidate").click();
     await tab("edition").click();await act("lookup").click();await shot("cue-external-comparison",desktop,true);
@@ -53,6 +53,10 @@ async function prototype(browser) {
     await act("selectready").click();await act("reviewconfirm").click();await shot("import-confirm",desktop,true);
     await page.locator("#simulateUnknown").check();await act("commit").click();await shot("import-unknown",desktop,true);
     await act("retry").click();await shot("import-result",desktop,true);
+    await nav("导入音乐").click();
+    if(await page.locator("#scope").count()===0)await act("newscan").click();
+    await page.locator("#scope").selectOption("100");await act("discover").click();
+    await shot("import-review-100",desktop,true);await shot("import-review-100",narrow,true);
     await nav("音乐收藏").click();
     for(const [view,name] of [["artists","artists"],["albums","albums"],["releases","releases"],["tracks","tracks"]]){
       await page.locator("[data-view="+JSON.stringify(view)+"]").click();await shot("collection-"+name);

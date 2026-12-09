@@ -17,7 +17,7 @@ const source=(v:FileEntry):ArchiveSource=>({location_id:v.location_id,original_f
 const equal=(a:ArchiveSource,b:ArchiveSource)=>a.location_id===b.location_id&&a.original_file_id===b.original_file_id&&a.version_id===b.version_id;
 const fieldKey=(v:CUEInitialField)=>v.track_number+":"+v.field;
 
-export function UngroupedCUEReview({files,disabled,section,onShowTracks,onShowEdition,onDraft}:{files:FileEntry[];disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string)=>void}){
+export function UngroupedCUEReview({files,disabled,section,separateMembers=false,onShowTracks,onShowEdition,onDraft}:{files:FileEntry[];disabled:boolean;section:"members"|"edition"|"tracks";separateMembers?:boolean;onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string)=>void}){
   const cues=files.filter(v=>/\.cue$/i.test(v.relative_path));
   const [cueID,setCueID]=useState(cues.length===1?String(cues[0].location_id):"");
   const [encoding,setEncoding]=useState("");
@@ -116,8 +116,8 @@ export function UngroupedCUEReview({files,disabled,section,onShowTracks,onShowEd
     setApproved(true);
   }
   return <section aria-label="未登记 CUE 集中审核" className="space-y-3 border-t border-border pt-3">
-    <div hidden={section!=="edition"} className="space-y-3">
-      <h3 className="font-medium">CUE 来源与发行识别</h3>
+    <div hidden={section!==(separateMembers?"members":"edition")} className="space-y-3">
+      <h3 className="font-medium">CUE 来源与 FILE 绑定</h3>
       <p className="text-sm text-muted-foreground">仅使用当前审核成员；先核对每个 FILE 引用，再选择目标发行及碟片。采样规划不写入。</p>
       <fieldset disabled={locked} className="grid gap-2 sm:grid-cols-2">
         <Field label="CUE 文件"><select aria-label="CUE 文件" value={cueID} onChange={e=>{setCueID(e.target.value);setInspection(undefined);setBindings({});invalidate();}}><option value="">明确选择</option>{cues.map(v=><option key={v.location_id} value={v.location_id}>{v.relative_path}</option>)}</select></Field>
@@ -129,7 +129,13 @@ export function UngroupedCUEReview({files,disabled,section,onShowTracks,onShowEd
         <p>{original("TITLE")||"标题未知"} · {original("PERFORMER")||"署名未知"} · {inspection.decoded_encoding} · {inspection.document.tracks.length} 个原始轨位</p>
         <Table headers={["FILE","选定来源","状态"]} rows={inspection.files.map((f,i)=>[f.reference,<select aria-label={"绑定 FILE "+f.reference} disabled={locked} value={bindings[i]??""} onChange={e=>{setBindings(old=>({...old,[i]:e.target.value}));invalidate();}}><option value="">明确选择</option>{candidates(f).map(v=><option key={v.source.location_id} value={v.source.location_id}>{v.path}</option>)}</select>,selected[i]?"已选成员":candidates(f).length?"需选择":"无当前成员中的可用来源"])}/>
         {!compatible&&<p role="alert">FILE 来源未完整、唯一绑定。返回档案成员调整；不从 CUE 文本打开任意路径。</p>}
-        <div className="flex flex-wrap gap-2"><Button disabled={locked||kind==="existing"} variant={kind==="existing"?"default":"outline"} onClick={()=>{setKind("existing");invalidate();}}>采用已有 CUE 发行</Button><Button disabled={locked||kind==="new"} variant={kind==="new"?"default":"outline"} onClick={()=>{setKind("new");setRelease(undefined);setDisc(undefined);invalidate();}}>审核 CUE 新发行资料</Button><Button disabled={locked||kind==="musicbrainz"} variant={kind==="musicbrainz"?"default":"outline"} onClick={()=>{setKind("musicbrainz");setRelease(undefined);setDisc(undefined);invalidate();}}>MusicBrainz CUE 发行识别</Button></div>
+        {separateMembers&&<Button disabled={locked||!compatible} onClick={onShowEdition}>继续发行识别</Button>}
+      </>}
+    </div>
+    <div hidden={section!=="edition"} className="space-y-3">
+      {separateMembers&&<h3 className="font-medium">CUE 发行识别</h3>}
+      {separateMembers&&!compatible&&<p role="status">先在档案成员标签读取 CUE 并明确 FILE 来源。</p>}
+      {inspection&&<><div className="flex flex-wrap gap-2"><Button disabled={locked||kind==="existing"} variant={kind==="existing"?"default":"outline"} onClick={()=>{setKind("existing");invalidate();}}>采用已有 CUE 发行</Button><Button disabled={locked||kind==="new"} variant={kind==="new"?"default":"outline"} onClick={()=>{setKind("new");setRelease(undefined);setDisc(undefined);invalidate();}}>审核 CUE 新发行资料</Button><Button disabled={locked||kind==="musicbrainz"} variant={kind==="musicbrainz"?"default":"outline"} onClick={()=>{setKind("musicbrainz");setRelease(undefined);setDisc(undefined);invalidate();}}>MusicBrainz CUE 发行识别</Button></div>
         {kind==="existing"&&<><div className="flex flex-wrap items-end gap-2"><Field label="CUE 本地发行标题"><Input disabled={locked} value={query} onChange={e=>{setQuery(e.target.value);setSearched(undefined);setRelease(undefined);setDisc(undefined);invalidate();}}/></Field><Button variant="outline" disabled={locked} onClick={()=>{setSearched(query.trim());setRelease(undefined);setDisc(undefined);invalidate();}}>查询本地 CUE 发行</Button></div>
         {searched!==undefined&&<Paged<Release> key={searched} path={searched?"/releases/query?title="+encodeURIComponent(searched):"/releases"} id={v=>v.id} headers={["发行版","版本 / 日期","目录号","选择"]} cells={v=>[v.title,[v.edition,v.release_date].filter(Boolean).join(" / ")||"未知",v.catalog_number??"未知",<Button disabled={locked} variant="outline" onClick={()=>{setRelease(v);setDisc(undefined);invalidate();}}>选择 CUE 发行 #{v.id}</Button>]}/>}
         {release&&<><p>目标发行：{release.title}</p><Paged<Disc> key={release.id} path={"/releases/"+release.id+"/discs"} id={v=>v.id} headers={["碟号","操作"]} cells={v=>[v.number??v.raw_number??"未知",<Button disabled={locked} variant="outline" onClick={()=>{setDisc(v);invalidate();}}>选择 CUE 碟 #{v.id}</Button>]}/></>}</>}

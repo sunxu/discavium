@@ -105,8 +105,14 @@ async function openSection(page, title) {
   await eventually(async () => summary.locator("..").evaluate(el => el.open), "展开 " + title);
 }
 
+function importWorkspace(page) { return page.getByRole("region",{name:"集中审核",exact:true}); }
+function candidateList(scope) { return scope.getByRole("region",{name:"收藏候选",exact:true}); }
+async function focusCandidate(scope,index) { await candidateList(scope).getByRole("row").nth(index+1).getByRole("button").click(); }
+async function selectCurrentCandidate(scope) { await candidateList(scope).locator('tr[data-current="true"]').getByRole("checkbox").check(); }
+async function confirmCurrentSelection(scope) { await selectCurrentCandidate(scope); await button(scope,"审核并确认所选").click(); }
 const shot = (page,name,full=false,size=evidence.desktop)=>evidence.capture(page,"implementation",name,size,full);
 async function run() {
+  execFileSync(process.execPath,["--experimental-strip-types","--test","web/tests/import-review-state.test.mjs"],{stdio:"inherit"});
   const originalPNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFUlEQVR4nGM8IWfDwMDAwMDAxAADABUsASY0+3CFAAAAAElFTkSuQmCC", "base64");
   const localPNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFUlEQVR4nGPksjnBwMDAwMDAxAADABJ6ARJzpwwxAAAAAElFTkSuQmCC", "base64");
   const picture = path.join(root, "cover.png");
@@ -170,19 +176,21 @@ async function run() {
   const discoverResponse=page.waitForResponse(r=>r.url().includes("/api/archives/ungrouped-candidates?") && r.request().method()==="GET");
   await button(importScope,"分析目录").click();
   assert.equal((await discoverResponse).status(),200);
-  await card(page,"集中审核").getByRole("heading",{name:/自动候选/}).waitFor();
+  const firstWorkspace=importWorkspace(page);
+  await candidateList(firstWorkspace).getByRole("heading",{name:/收藏候选/}).waitFor();
   assert.deepEqual(await api("/scans"),scanBeforeImport);
   assert.deepEqual(await api("/archives"),[]);
   assert.equal(await card(page,"存储状态").count(),0);
   assert.equal(await card(page,"扫描任务与错误").count(),0);
   assert.equal(await page.getByRole("list",{name:"导入步骤"}).locator("[aria-current=step]").innerText(),"2. 集中审核");
-  await button(card(page,"集中审核"),"审核候选 #1").click();
-  await button(card(page,"集中审核"),"仅登记并进入确认").waitFor();
-  await button(card(page,"集中审核"),"仅登记并进入确认").click();
+  await focusCandidate(firstWorkspace,0);
+  await button(firstWorkspace,"仅登记原始资源").click();
+  await confirmCurrentSelection(firstWorkspace);
   await card(page,"确认导入").getByRole("heading",{name:"确认 1 份原始收藏"}).waitFor();
   assert.deepEqual(await api("/archives"),[]);
   await button(card(page,"确认导入"),"返回审核").click();
-  await button(card(page,"集中审核"),"移除选择").click();
+  await button(firstWorkspace,"清除全部选择").click();
+  page.once("dialog",d=>d.accept());await button(firstWorkspace,"返回选择范围").click();
   assert.deepEqual(await api("/archives"),[]);
   console.log("V070_IMPORT_SCOPE_ENTRY_PASS explicit_scope=true direct_analysis=true no_scan=true no_archive_write=true settings_separate=true");
   const allFiles = await api("/files?limit=50");
@@ -3257,6 +3265,31 @@ async function run() {
     await panel.getByText(/扫描完成：观察 100，未变化 0，新观察 100/).waitFor();
     const storage = (await api("/storages?limit=500")).find(v => v.root_path === discoveryRoot);
     assert.ok(storage);
+    // 新正式工作区：复用同一百候选夹具，验证焦点、选择与筛选分离，截图后不写入。
+    await button(cp,"导入音乐").click();
+    const scope=card(cp,"选择要整理的音乐目录");
+    await scope.getByLabel("音乐目录",{exact:true}).selectOption(String(storage.id));
+    const beforeNew=await api("/archives?limit=500");
+    await button(scope,"分析目录").click();
+    const work=importWorkspace(cp);
+    await candidateList(work).getByRole("heading",{name:/收藏候选 100\/100 项/}).waitFor();
+    await focusCandidate(work,0);
+    await button(work,"仅登记原始资源").click();
+    await selectCurrentCandidate(work);
+    await button(work,"下一项").click();
+    await work.getByRole("heading",{name:"candidate-001",exact:true}).waitFor();
+    await work.getByLabel("搜索候选").fill("candidate-099");
+    await work.getByRole("heading",{name:"candidate-099",exact:true}).waitFor();
+    await work.getByText(/含 1 个筛选外项目/).waitFor();
+    await work.getByLabel("搜索候选").fill("no-such-candidate");
+    await work.getByText("没有可操作的候选详情。",{exact:true}).waitFor();
+    await work.getByLabel("搜索候选").fill("");
+    await shot(cp,"import-review-100",true);
+    await shot(cp,"import-review-100",true,evidence.narrow);
+    await button(work,"收起候选").click();
+    await button(work,"展开候选").click();
+    assert.deepEqual(await api("/archives?limit=500"),beforeNew);
+    cp.once("dialog",d=>d.accept());await button(work,"返回选择范围").click();
     await button(cp, "原始资源").click();
     await button(cp, "查看未归组文件").click();
     const review = card(cp, "未归组文件预览");
@@ -3934,9 +3967,13 @@ async function run() {
     await button(rp,"导入音乐").click();
     await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(productID));
     await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
-    const workspace=card(rp,"集中审核");
-    await workspace.getByRole("heading",{name:"自动候选（2）"}).waitFor();
-    await button(workspace,"审核候选 #1").click();
+    const workspace=importWorkspace(rp);
+    await candidateList(workspace).getByRole("heading",{name:/收藏候选 2\/2 项/}).waitFor();
+    await focusCandidate(workspace,0);
+    await button(workspace,"发行识别").click();
+    await shot(rp,"import-review",true);
+    await shot(rp,"import-review",true,evidence.narrow);
+    assert.equal(await rp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
     const localReview=workspace.getByRole("region",{name:"未登记普通分轨发行比较"});
     await localReview.getByLabel("本地候选搜索").fill("Alpha");
     await button(localReview,"比较本地发行").click();
@@ -3947,9 +3984,11 @@ async function run() {
     assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
     assert.deepEqual(await api("/releases?limit=500"),releasesBefore);
     console.log("V070_UNGROUPED_LOCAL_BROWSER_PASS pre_registration=true two_editions=true no_write=true");
-    await button(workspace,"加入待确认选择").click();
-    await button(workspace,"审核候选 #2").click();
-    await button(workspace,"仅登记并进入确认").click();
+    await button(workspace,"仅登记原始资源").click();
+    await selectCurrentCandidate(workspace);
+    await focusCandidate(workspace,1);
+    await button(workspace,"仅登记原始资源").click();
+    await confirmCurrentSelection(workspace);
     const confirmation=card(rp,"确认导入");
     await confirmation.getByRole("heading",{name:"确认 2 份原始收藏"}).waitFor();
     await shot(rp,"import-confirm",true);
@@ -4000,7 +4039,8 @@ async function run() {
     await button(rp,"导入音乐").click();
     await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(adoptStorage));
     await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
-    await button(workspace,"审核候选 #1").click();
+    await focusCandidate(workspace,0);
+    await button(workspace,"发行识别").click();
     await localReview.getByLabel("本地候选搜索").fill("Alpha");
     await button(localReview,"比较本地发行").click();
     await localReview.getByRole("checkbox",{name:"比较发行版 #"+adoptedRelease.id}).check();
@@ -4011,7 +4051,7 @@ async function run() {
     await button(mapping,"批量选择明确对应").click();
     assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
     await button(mapping,"确认版本与曲目对应").click();
-    await button(workspace,"将已审核发行加入确认").click();
+    await confirmCurrentSelection(workspace);
     await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
     await confirmation.getByLabel("发行归属范围",{exact:true}).selectOption("partial");
     assert.deepEqual(await api("/archives?limit=500"),adoptBefore);
@@ -4058,8 +4098,9 @@ async function run() {
     await button(rp,"导入音乐").click();
     await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(newStorage));
     await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
-    await button(workspace,"审核候选 #1").click();
-    await button(workspace,"审核新发行资料").click();
+    await focusCandidate(workspace,0);
+    await button(workspace,"发行识别").click();
+    rp.once("dialog",d=>d.accept());await button(workspace,"审核新发行资料").click();
     const newReview=workspace.getByRole("region",{name:"未登记新发行审核"});
     await newReview.getByLabel("发行版标题",{exact:true}).fill("Reviewed new local album");
     await button(newReview,"审核新发行碟轨与对应").click();
@@ -4072,7 +4113,7 @@ async function run() {
     await newReview.getByText(/同碟规范轨号重复/).waitFor();
     await newReview.getByLabel("规范轨号 02.flac",{exact:true}).fill("2");
     await ack.check();await button(newReview,"确认新发行与曲目对应").click();
-    await button(workspace,"将已审核发行加入确认").click();
+    await confirmCurrentSelection(workspace);
     await confirmation.getByText(/新建发行 · Reviewed new local album · 所选音源 1 首/).waitFor();
     assert.deepEqual(await api("/archives?limit=500"),oldArchives);
     assert.deepEqual(await api("/releases?limit=500"),oldReleases);
@@ -4117,19 +4158,20 @@ async function run() {
     await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
     // 无 ALBUMARTIST 的整轨与 CUE 附属资料是两个待审核建议；
     // 明确合并实际成员，并等待异步证据完成，不能假定第一项已经包含 CUE。
-    await workspace.getByRole("heading",{name:"自动候选（2）",exact:true}).waitFor();
-    await button(workspace,"审核候选 #1").click();
-    await workspace.getByLabel("审核后档案名称").waitFor();
-    await button(workspace,"下一项候选").click();
-    await button(workspace,"明确合并至正在审核的档案").click();
-    await workspace.getByRole("heading",{name:"待审核候选成员（2/200）",exact:true}).waitFor();
-    await workspace.getByLabel("审核后档案名称").waitFor();
+    await candidateList(workspace).getByRole("heading",{name:/收藏候选 2\/2 项/}).waitFor();
+    await focusCandidate(workspace,0);
+    await button(workspace,"档案成员").click();
+    await workspace.getByText("调整候选归组",{exact:true}).click();
+    await workspace.getByLabel("合并其他候选",{exact:true}).selectOption("candidate-2");
+    rp.once("dialog",d=>d.accept());await button(workspace,"合并到当前候选").click();
+    await workspace.getByText(/当前档案包含 2 个成员/).waitFor();
     await shot(rp,"import-members",true);
-    await button(workspace,"发行识别").click();
+    await shot(rp,"import-members",true,evidence.narrow);
     const review=workspace.getByRole("region",{name:"未登记 CUE 集中审核"});
     await button(review,"读取 CUE 与 FILE 来源").click();
     const fileBinding=review.getByLabel("绑定 FILE import-whole.flac",{exact:true});
     await fileBinding.waitFor();assert.ok(await fileBinding.inputValue());
+    await button(review,"继续发行识别").click();
     await button(review,"审核 CUE 新发行资料").click();
     const planned=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-cue-plan")&&res.request().method()==="POST");
     await button(review,"预览固定采样与曲目对应").click();
@@ -4145,7 +4187,7 @@ async function run() {
     await first.check();await second.check();
     const ack=review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/});
     await ack.check();await button(review,"确认 CUE 发行与曲目对应").click();
-    await button(workspace,"将已审核发行加入确认").click();
+    await confirmCurrentSelection(workspace);
     await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
     await confirmation.getByLabel("发行归属范围",{exact:true}).selectOption("whole");
     assert.deepEqual(await api("/archives?limit=500"),beforeArchives);
