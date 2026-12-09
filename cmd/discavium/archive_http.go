@@ -71,8 +71,8 @@ func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
 	})
 	mux.HandleFunc("POST /api/archives/ungrouped-local-candidates", func(w http.ResponseWriter, r *http.Request) {
 		var req *struct {
-			Sources []archive.UngroupedSource `json:"sources"`
-			Conditions archive.ReleaseQuery `json:"conditions"`
+			Sources    []archive.UngroupedSource `json:"sources"`
+			Conditions archive.ReleaseQuery      `json:"conditions"`
 		}
 		if !decodeManagementJSON(w, r, &req) {
 			return

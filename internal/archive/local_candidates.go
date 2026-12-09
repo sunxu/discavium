@@ -345,8 +345,8 @@ func localEvidenceCounts(c LocalReleaseCandidate) (equal, different int) {
 
 type localPositionSource struct {
 	Disc, Track *int64
-	Duplicate bool
-	Title TagField
+	Duplicate   bool
+	Title       TagField
 	Observation string
 }
 
