@@ -31,8 +31,8 @@ func TestFreshDatabaseBoundary(t *testing.T) {
 	check(t, checkCurrentDatabaseHeader(filepath.Join(dir, "discavium.db")))
 	header, err := os.ReadFile(filepath.Join(dir, "discavium.db"))
 	check(t, err)
-	if len(header) < 100 || binary.BigEndian.Uint32(header[68:72]) != 0x44535636 || len(schemaMigrations()) != 37 {
-		t.Fatal("v0.6 空库格式或 Schema 不符")
+	if len(header) < 100 || binary.BigEndian.Uint32(header[68:72]) != 0x44535637 || len(schemaMigrations()) != 37 {
+		t.Fatal("v0.7 空库格式或 Schema 不符")
 	}
 	s, err = Open(ctx, dir)
 	check(t, err)
@@ -156,8 +156,17 @@ func TestFreshDatabaseRejectsOrphanJournal(t *testing.T) {
 	}
 }
 
-// 在隔离合成库中复现 v0.5 同 Schema、旧 application_id；不修改任何真实旧库或夹具。
+// 在隔离合成库中复现旧世代同 Schema、旧 application_id；不修改任何真实旧库或夹具。
 func TestV060RejectV050SameSchema(t *testing.T) {
+	testRejectSameSchemaGeneration(t, 0x44535635, "V060_OLD_GENERATION_REJECT_PASS")
+}
+
+func TestV070RejectV060SameSchema(t *testing.T) {
+	testRejectSameSchemaGeneration(t, 0x44535636, "V070_OLD_GENERATION_REJECT_PASS")
+}
+
+func testRejectSameSchemaGeneration(t *testing.T, oldID uint32, marker string) {
+	t.Helper()
 	ctx := t.Context()
 	dir := t.TempDir()
 	s, err := Open(ctx, dir)
@@ -171,16 +180,16 @@ func TestV060RejectV050SameSchema(t *testing.T) {
 	if len(data) < 100 || len(schemaMigrations()) != 37 {
 		t.Fatal("测试库 Schema 或文件头无效")
 	}
-	binary.BigEndian.PutUint32(data[68:72], 0x44535635)
+	binary.BigEndian.PutUint32(data[68:72], oldID)
 	check(t, os.WriteFile(path, data, 0600))
 	if old, err := Open(ctx, dir); !errors.Is(err, ErrLegacyDatabase) {
 		if old != nil {
 			old.Close()
 		}
-		t.Fatal("v0.5 同 Schema 旧库未拒绝", err)
+		t.Fatal("同 Schema 旧库未拒绝", err)
 	}
 	if _, _, err := BackupDirectory(ctx, dir); !errors.Is(err, ErrLegacyDatabase) {
-		t.Fatal("v0.5 旧库备份未拒绝", err)
+		t.Fatal("旧世代库备份未拒绝", err)
 	}
 	entries, err := os.ReadDir(dir)
 	check(t, err)
@@ -199,11 +208,11 @@ func TestV060RejectV050SameSchema(t *testing.T) {
 	manifestPath := filepath.Join(dir, "manifest.json")
 	check(t, os.WriteFile(manifestPath, body, 0600))
 	if _, err := VerifyBackup(ctx, dir); !errors.Is(err, ErrLegacyDatabase) {
-		t.Fatal("v0.5 同 Schema 旧备份未拒绝", err)
+		t.Fatal("同 Schema 旧备份未拒绝", err)
 	}
 	parent := t.TempDir()
 	if _, err := RestoreBackup(ctx, dir, parent); !errors.Is(err, ErrLegacyDatabase) {
-		t.Fatal("v0.5 同 Schema 旧备份恢复未拒绝", err)
+		t.Fatal("同 Schema 旧备份恢复未拒绝", err)
 	}
 	restored, err := os.ReadDir(parent)
 	check(t, err)
@@ -216,7 +225,7 @@ func TestV060RejectV050SameSchema(t *testing.T) {
 	if len(restored) != 0 || len(entries) != 2 || !bytes.Equal(got, data) || !bytes.Equal(gotManifest, body) {
 		t.Fatal("拒绝恢复产生文件或改变旧备份")
 	}
-	t.Log("V060_OLD_GENERATION_REJECT_PASS schema=37 old_application_id=true source_unchanged=true backup_unchanged=true no_sidecars=true no_restore=true")
+	t.Log(marker + " schema=37 old_application_id=true source_unchanged=true backup_unchanged=true no_sidecars=true no_restore=true")
 }
 
 func TestV060FreshDatabaseRejectsNonEmptyDirectory(t *testing.T) {
