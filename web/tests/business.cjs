@@ -1701,7 +1701,7 @@ async function run() {
   fs.mkdirSync(path.join(directoryRoot, "large"));
   for (let i = 0; i < 51; i++) fs.writeFileSync(path.join(directoryRoot, "large", i + ".log"), "large-" + i);
   for (const name of ["album/a.log", "album/disc2/b.log", "album-other/c.log"]) fs.writeFileSync(path.join(directoryRoot, name), name);
-  for (let i = 0; i < 201; i++) fs.writeFileSync(path.join(directoryRoot, "oversized", i + ".log"), String(i));
+  for (let i = 0; i < 500; i++) fs.writeFileSync(path.join(directoryRoot, "oversized", i + ".log"), String(i));
   const directorySnapshot = () => {
     const collect = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(v => v.isDirectory() ? collect(path.join(dir, v.name)) : [[path.relative(directoryRoot, path.join(dir, v.name)), createHash("sha256").update(fs.readFileSync(path.join(dir, v.name))).digest("hex")]]);
     return collect(directoryRoot).sort((a, b) => a[0].localeCompare(b[0]));
@@ -1711,17 +1711,33 @@ async function run() {
   await directoryStoragePanel.getByLabel("授权根绝对路径").fill(directoryRoot);
   page.once("dialog", dialog => dialog.accept());
   await button(directoryStoragePanel, "授权登记并扫描").click();
-  await directoryStoragePanel.getByText(/扫描完成：观察 255，未变化 0，新观察 255/).waitFor();
+  await directoryStoragePanel.getByText(/扫描完成：观察 554，未变化 0，新观察 554/).waitFor();
   const directoryStorage = (await api("/storages")).find(v => v.root_path === directoryRoot);
   assert.ok(directoryStorage);
   const beforeDirectoryGroups=(await api("/archives")).length;
   const oversized=await beginImport(page,directoryStorage.id,"oversized");
   await oversized.getByRole("alert").filter({hasText:"当前候选超过 200 个登记位置"}).waitFor();
   await button(oversized,"档案成员").click();
-  await oversized.getByText(/当前档案包含 201 个成员/).waitFor();
+  await oversized.getByText(/当前档案包含 500 个成员/).waitFor();
   assert.equal(await button(oversized,"仅登记原始资源").isDisabled(),true);
   assert.equal(await candidateList(oversized).locator('tr[data-current="true"]').getByRole("checkbox").isDisabled(),true);
   assert.equal((await api("/archives")).length,beforeDirectoryGroups);
+  // 超限时也允许逐次缩小。明确选择实际成员，不通过 API 跳过界面。
+  await oversized.getByRole("row").filter({hasText:"oversized/0.log"}).getByRole("button",{name:"排除",exact:true}).click();
+  await oversized.getByText(/当前档案包含 499 个成员/).waitFor();
+  for(const [remaining,expected] of [[499,299],[299,99]]){
+    const checks=oversized.getByRole("checkbox",{name:/^拆分 oversized\//});
+    assert.equal(await checks.count(),remaining);
+    await checks.evaluateAll(nodes=>nodes.slice(0,200).forEach(n=>n.click()));
+    await oversized.getByText("调整候选归组",{exact:true}).click();
+    await oversized.getByLabel("拆分后的档案名称").fill("Split "+remaining);
+    page.once("dialog",d=>d.accept());await button(oversized,"拆分所选成员").click();
+    await oversized.getByText(new RegExp("当前档案包含 "+expected+" 个成员")).waitFor();
+  }
+  await candidateList(oversized).getByRole("heading",{name:/收藏候选 3\/3 项/}).waitFor();
+  assert.equal((await api("/archives")).length,beforeDirectoryGroups);
+  console.log("V070_OVERSIZED_SPLIT_PASS start=500 excluded=1 parts=200+200+99 no_write=true");
+
   page.once("dialog",d=>d.accept());await button(oversized,"返回选择范围").click();
   const large=await beginImport(page,directoryStorage.id,"large");
   await mergeAllImportCandidates(page,large);
@@ -4117,6 +4133,9 @@ async function run() {
       const v=await write("POST","/releases",{title:"Alpha",catalog_number:catalog});
       productEditions.push(v);
     }
+    const extraDisc=await write("POST","/discs",{release_id:productEditions[1].id,number:2});
+    const extraTrack=await write("POST","/release-tracks",{disc_id:extraDisc.id,number:14,title:"Only in second edition"});
+    assert.ok(extraTrack.id>0);
     const archivesBefore=await api("/archives?limit=500");
     const releasesBefore=await api("/releases?limit=500");
     await button(rp,"导入音乐").click();
@@ -4151,7 +4170,10 @@ async function run() {
     await button(localReview,"比较本地发行").click();
     await localReview.getByRole("status").filter({hasText:"找到 2 个明确发行身份"}).waitFor();
     for(const v of productEditions) await localReview.getByRole("checkbox",{name:"比较发行版 #"+v.id}).check();
-    await localReview.getByRole("region",{name:"候选版本并列比较"}).waitFor();
+    const comparison=localReview.getByRole("region",{name:"候选版本并列比较"});
+    await comparison.waitFor();
+    await comparison.getByText("Only in second edition",{exact:true}).waitFor();
+    await comparison.getByText("无此对应的本地来源",{exact:true}).first().waitFor();
     await shot(rp,"import-local-edition",true);
     assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
     assert.deepEqual(await api("/releases?limit=500"),releasesBefore);
@@ -4229,6 +4251,23 @@ async function run() {
     await button(mapping,"批量选择明确对应").click();
     assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
     await button(mapping,"确认版本与曲目对应").click();
+    await workspace.getByRole("region",{name:"已审核发行与曲目"}).waitFor();
+    await button(workspace,"稍后整理").click();
+    assert.equal(await workspace.getByRole("region",{name:"已审核发行与曲目"}).count(),0);
+    await button(workspace,"恢复审核").click();
+    assert.equal(await workspace.getByRole("region",{name:"已审核发行与曲目"}).count(),0);
+    assert.equal(await candidateList(workspace).locator('tr[data-current="true"]').getByRole("checkbox").isDisabled(),true);
+    await button(workspace,"发行识别").click();
+    await button(workspace,"使用本地资料").click();
+    await localReview.getByLabel("本地候选搜索").fill("Alpha");
+    await button(localReview,"比较本地发行").click();
+    await localReview.getByRole("checkbox",{name:"比较发行版 #"+adoptedRelease.id}).check();
+    await button(localReview,"使用发行版 #"+adoptedRelease.id).click();
+    await button(mapping,"批量选择明确对应").click();
+    await button(mapping,"确认版本与曲目对应").click();
+    await button(rp,"退出导入").click();
+    await button(rp,"导入音乐").click();
+    await workspace.getByRole("region",{name:"已审核发行与曲目"}).waitFor();
     await confirmCurrentSelection(workspace);
     await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
     await confirmation.getByLabel("发行归属范围",{exact:true}).selectOption("partial");
