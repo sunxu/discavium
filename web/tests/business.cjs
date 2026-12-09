@@ -4378,14 +4378,10 @@ async function run() {
     await button(rp,"导入音乐").click();
     await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(cueStorage));
     await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
-    // 无 ALBUMARTIST 的整轨与 CUE 附属资料是两个待审核建议；
-    // 明确合并实际成员，并等待异步证据完成，不能假定第一项已经包含 CUE。
-    await candidateList(workspace).getByRole("heading",{name:/收藏候选 2\/2 项/}).waitFor();
+    // 目录优先：整轨和附属 CUE 同属一份待审核物理收藏，不因缺失标签分裂。
+    await candidateList(workspace).getByRole("heading",{name:/收藏候选 1\/1 项/}).waitFor();
     await focusCandidate(workspace,0);
     await button(workspace,"档案成员").click();
-    await workspace.getByText("调整候选归组",{exact:true}).click();
-    await workspace.getByLabel("合并其他候选",{exact:true}).selectOption("candidate-2");
-    rp.once("dialog",d=>d.accept());await button(workspace,"合并到当前候选").click();
     await workspace.getByText(/当前档案包含 2 个成员/).waitFor();
     await shot(rp,"import-members",true);
     await shot(rp,"import-members",true,evidence.narrow);
@@ -4397,7 +4393,7 @@ async function run() {
     await fileBinding.waitFor();
     await button(candidateList(workspace),"Continuous CUE é").waitFor();
     await encoding.selectOption("Windows-1252");
-    await button(candidateList(workspace),"atomic-cue-import-flow").waitFor();
+    await button(candidateList(workspace),"未命名档案").waitFor();
     await button(review,"读取 CUE 与 FILE 来源").click();
     await button(candidateList(workspace),"Continuous CUE Ã©").waitFor();
     await button(workspace,"基本资料").click();
