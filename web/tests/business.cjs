@@ -59,8 +59,8 @@ async function eventually(action, description) {
   }
   throw new Error("未达到验收条件：" + description, { cause: last });
 }
-async function start() {
-  const port = await new Promise((resolve, reject) => {
+async function start(requestedPort, directory = data) {
+  const port = requestedPort ?? await new Promise((resolve, reject) => {
     const listener = net.createServer();
     listener.once("error", reject);
     listener.listen(0, "127.0.0.1", () => {
@@ -69,7 +69,7 @@ async function start() {
     });
   });
   origin = "http://127.0.0.1:" + port;
-  server = spawn(binary, ["-data-dir", data, "-port", String(port)], { stdio: ["ignore", "ignore", "inherit"] });
+  server = spawn(binary, ["-data-dir", directory, "-port", String(port)], { stdio: ["ignore", "ignore", "inherit"] });
   await eventually(async () => (await api("/health")).status === "ok", "管理服务启动");
 }
 async function stop() {
@@ -468,7 +468,7 @@ async function run() {
   const firstRelease = await api("/releases");
   assert.equal(firstRelease.length, 1);
   assert.equal(firstRelease[0].id, firstID);
-  const persisted = await page.evaluate(id => JSON.parse(sessionStorage.getItem("discavium:tag-confirm:" + id)), group.id);
+  const persisted = await page.evaluate(id => JSON.parse(sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:tag-confirm:" + id)), group.id);
   assert.equal(persisted.request_key, firstKey);
   await frozen.getByText("查看原冻结录入请求",{exact:true}).click();
   assert.deepEqual(JSON.parse(await frozen.locator("pre").innerText()),persisted);
@@ -481,16 +481,16 @@ async function run() {
   await frozenTagForm.evaluate(form=>form.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true})));
   await frozen.getByRole("alert").filter({hasText:"存在未决录入请求"}).waitFor();
   assert.equal(unexpectedTagSubmissions,0);
-  assert.deepEqual(await page.evaluate(id=>JSON.parse(sessionStorage.getItem("discavium:tag-confirm:"+id)),group.id),persisted);
+  assert.deepEqual(await page.evaluate(id=>JSON.parse(sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:tag-confirm:"+id)),group.id),persisted);
   await page.unroute(confirmURL,rejectNewTag);
   await button(page,"CUE 整轨分轨").click();
   await button(page,"普通分轨审核").click();
-  assert.deepEqual(await page.evaluate(id=>JSON.parse(sessionStorage.getItem("discavium:tag-confirm:"+id)),group.id),persisted);
+  assert.deepEqual(await page.evaluate(id=>JSON.parse(sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:tag-confirm:"+id)),group.id),persisted);
   await page.reload();
   const recovery = card(page, "本会话待恢复的确认");
   await button(recovery, "打开档案 #" + group.id + " · 原始标签录入").waitFor();
   assert.equal((await api("/releases")).length, 1);
-  assert.equal(await page.evaluate(id => JSON.parse(sessionStorage.getItem("discavium:tag-confirm:" + id)).request_key, group.id),firstKey);
+  assert.equal(await page.evaluate(id => JSON.parse(sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:tag-confirm:" + id)).request_key, group.id),firstKey);
   await button(recovery, "打开档案 #" + group.id + " · 原始标签录入").click();
   await button(page, "重试同一请求").click();
   await page.getByText("已创建独立发行版 #" + firstID + "，共录入 2 首曲目，未自动建立归属。", { exact: true }).waitFor();
@@ -1132,7 +1132,7 @@ async function run() {
   await batchPanel.getByRole("alert").waitFor();
   assert.ok(batchID && batchKey);
   assert.equal((await api(trackMetaPath)).comment, "Batch Note");
-  const frozenBatch = await page.evaluate(id => JSON.parse(sessionStorage.getItem("discavium:batch-confirm:" + id)), firstID);
+  const frozenBatch = await page.evaluate(id => JSON.parse(sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:batch-confirm:" + id)), firstID);
   assert.equal(frozenBatch.payload.request_key, batchKey);
   await page.reload();
   const batchRecovery = card(page, "本会话待恢复的确认");
@@ -1143,7 +1143,7 @@ async function run() {
   await button(batchPanel, "重试同一批次请求").click();
   await batchPanel.getByRole("heading", { name: "批次凭据 #" + batchID, exact: true }).waitFor();
   assert.equal((await api(releaseMetaPath + "/batches")).length, 1);
-  assert.equal(await page.evaluate(id => sessionStorage.getItem("discavium:batch-confirm:" + id),firstID),null);
+  assert.equal(await page.evaluate(id => sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:batch-confirm:" + id),firstID),null);
   console.log("V050_REVIEW_RECOVERY_NAV_BROWSER_PASS archive=true release=true lost_ack=true no_auto_write=true original_retry=true");
   const savedBatch = await api(releaseMetaPath + "/batches/" + batchID);
   assert.deepEqual(savedBatch.items.map(v => v.track_id), [track.id, secondID].sort((a, b) => a - b));
@@ -1608,7 +1608,7 @@ async function run() {
   assert.deepEqual(JSON.parse(await frozenMatch.locator("pre").innerText()),reviewedPayload);
   await button(page,"CUE 整轨分轨").click();
   await button(page,"普通分轨审核").click();
-  assert.deepEqual(await page.evaluate(id=>JSON.parse(sessionStorage.getItem("discavium:local-match:"+id)),atomicReceipt.archive.id),reviewedPayload);
+  assert.deepEqual(await page.evaluate(id=>JSON.parse(sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:local-match:"+id)),atomicReceipt.archive.id),reviewedPayload);
   await page.reload();
   await button(page, "原始档案").click();
   await button(page, "Atomic Fixture").click();
@@ -1838,7 +1838,7 @@ async function run() {
   assert.deepEqual((await retryCross).postDataJSON(), crossPayload);
   await crossPanel.getByRole("heading", { name: "跨发行批次凭据 #" + crossReceipt.id, exact: true }).waitFor();
   assert.equal((await api(crossPath)).length, 1);
-  assert.equal(await cross.evaluate(() => sessionStorage.getItem("discavium:release-batch-confirm")), null);
+  assert.equal(await cross.evaluate(() => sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:release-batch-confirm")), null);
   await button(crossPanel, "查看跨发行批次 #" + crossReceipt.id).click();
   await button(crossPanel, "恢复跨发行批次 #" + crossReceipt.id).waitFor();
   cross.once("dialog", dialog => dialog.accept());
@@ -1954,7 +1954,7 @@ async function run() {
   const tenRelease = await eventually(async () => (await api("/releases?limit=500")).find(v => v.title === "Beta2 Ten Track Fixture"), "十轨发行录入");
   // 数据库可见不等于浏览器已核验凭据并清除冻结请求；刷新前等实际成功状态。
   await card(cross, "人工录入成功").getByRole("status").filter({ hasText: "已创建独立发行版 #" + tenRelease.id + "，共录入 10 首曲目，未自动建立归属。" }).waitFor();
-  assert.equal(await cross.evaluate(id => sessionStorage.getItem("discavium:tag-confirm:" + id), tenArchive.id), null);
+  assert.equal(await cross.evaluate(id => sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:tag-confirm:" + id), tenArchive.id), null);
   const tenReceipt = await api("/releases/" + tenRelease.id + "/tag-import");
   assert.equal(tenReceipt.sources.length, 10);
   assert.equal(tenReceipt.archive_id, tenArchive.id);
@@ -2353,7 +2353,7 @@ async function run() {
   await panel.getByText("目标：未选发行版；未选碟。",{exact:true}).waitFor();
   assert.deepEqual(await api("/releases/"+partialID+"/archive-links"),originalImportedLinks);
   assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
-  assert.equal(await cp.evaluate(()=>sessionStorage.getItem("discavium:musicbrainz-import")),null);
+  assert.equal(await cp.evaluate(()=>sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:musicbrainz-import")),null);
   await cp.unroute("**/api/musicbrainz/import-preview");
   await button(cueMB,"清除当前查询结果").click();
   console.log("V060_CUE_IMPORT_CONTEXT_BROWSER_PASS unique_disc_prefill=true same_token_new_revision_protected=true no_relation_write=true controlled_receipt=true");
@@ -2597,7 +2597,7 @@ async function run() {
   await card(cp,"已冻结 CUE 确认请求").getByRole("alert").waitFor();
   assert.equal(cueReceipt.mappings.length,2);
   assert.equal(cueReceipt.coverage,"whole");
-  const frozenBefore = await cp.evaluate(id=>sessionStorage.getItem("discavium:cue-confirm:"+id),ca.id);
+  const frozenBefore = await cp.evaluate(id=>sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:cue-confirm:"+id),ca.id);
   const frozenPanel = card(cp,"已冻结 CUE 确认请求");
   await frozenPanel.getByText("查看原冻结请求",{exact:true}).click();
   assert.deepEqual(JSON.parse(await frozenPanel.locator("pre").innerText()),cuePayload);
@@ -2606,7 +2606,7 @@ async function run() {
   assert.equal(await button(panel,"确认所选 CUE 分轨").count(),0);
   await button(cp,"普通分轨审核").click();
   await button(cp,"CUE 整轨分轨").click();
-  assert.equal(await cp.evaluate(id=>sessionStorage.getItem("discavium:cue-confirm:"+id),ca.id),frozenBefore);
+  assert.equal(await cp.evaluate(id=>sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:cue-confirm:"+id),ca.id),frozenBefore);
   await cp.reload();
   await button(cp,"原始档案").click();
   await button(cp,ca.name).click();
@@ -2614,7 +2614,7 @@ async function run() {
   await button(card(cp,"已冻结 CUE 确认请求"),"重试同一 CUE 请求").click();
   assert.deepEqual((await replay).postDataJSON(),cuePayload);
   await card(cp,"CUE 分轨确认成功").getByRole("status").filter({hasText:/已确认 2 首/}).waitFor();
-  assert.equal(await cp.evaluate(id => sessionStorage.getItem("discavium:cue-confirm:" + id),ca.id),null);
+  assert.equal(await cp.evaluate(id => sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:cue-confirm:" + id),ca.id),null);
   assert.equal((await api("/releases/" + cr.id + "/archive-links")).length,1);
   assert.deepEqual(await api("/discs/" + cd.id + "/tracks"),ct);
   for (const [i,v] of ct.entries()) {
@@ -3412,6 +3412,72 @@ async function run() {
   assert.ok((await api(crossPath + "/" + crossReceipt.id)).restored_at);
   assert.equal((await api("/releases/" + b.id)).label, "Later manual");
   console.log("N04_RELEASE_BATCH_BROWSER_PASS explicit_set=true cross_search=true read_only=true cancel_no_write=true lost_ack_replay=true restore=true later_manual_protected=true unselected_protected=true restart=true source_unchanged=true");
+
+  // 同一端口切换独立管理目录；保留旧页面及实际丢失响应的冻结建档请求。
+  const recoveryRoot = path.join(tmp, "recovery-scope-original");
+  fs.mkdirSync(recoveryRoot);
+  fs.writeFileSync(path.join(recoveryRoot, "notes.log"), "recovery scope fixture");
+  browser = await chromium.launch({ headless: true });
+  const rp = await browser.newPage();
+  await rp.goto(origin);
+  await button(rp, "存储管理").click();
+  const scopeStoragePanel = card(rp, "存储状态");
+  await scopeStoragePanel.getByLabel("授权根绝对路径").fill(recoveryRoot);
+  rp.once("dialog", d => d.accept());
+  await button(scopeStoragePanel, "授权登记并扫描").click();
+  await scopeStoragePanel.getByText(/扫描完成：观察 1，未变化 0，新观察 1/).waitFor();
+  const scopeStorage = (await api("/storages?limit=500")).find(v => v.root_path === recoveryRoot);
+  await button(rp, "原始档案").click();
+  await button(rp, "查看未归组文件").click();
+  const scopeReview = card(rp, "未归组文件预览");
+  await scopeReview.getByLabel("候选存储").selectOption(String(scopeStorage.id));
+  await scopeReview.getByLabel("候选相对目录").fill(".");
+  await button(scopeReview, "预览未归组文件").click();
+  await button(scopeReview, "选择已预览目录并比较标签").click();
+  await scopeReview.getByLabel("审核后档案名称").fill("Recovery Scope Archive");
+  let scopePayload, scopeReceipt;
+  await rp.route("**/api/archives/ungrouped-confirm", async route => {
+    scopePayload = route.request().postDataJSON();
+    const res = await route.fetch();
+    assert.equal(res.status(), 200);
+    scopeReceipt = await res.json();
+    await route.abort("failed");
+  }, { times: 1 });
+  rp.once("dialog", d => d.accept());
+  await button(scopeReview, "确认原子建档").click();
+  await scopeReview.getByRole("alert").waitFor();
+  assert.ok(scopeReceipt);
+  const originalScope = (await api("/recovery-scope")).scope;
+  const key = "discavium:scope:" + originalScope + ":discavium:ungrouped-confirm";
+  assert.deepEqual(JSON.parse(await rp.evaluate(k => sessionStorage.getItem(k), key)), scopePayload);
+  const port = Number(new URL(origin).port);
+  await stop();
+  const independentData = path.join(tmp, "independent-recovery-data");
+  fs.mkdirSync(independentData);
+  await start(port, independentData);
+  const otherScope = (await api("/recovery-scope")).scope;
+  assert.notEqual(otherScope, originalScope);
+  const rejected = await rp.evaluate(async payload => (await fetch("/api/archives/ungrouped-confirm", { method: "POST", headers: { "Content-Type": "application/json", "X-Discavium-Write": "1", "X-Discavium-Recovery-Scope": document.documentElement.dataset.recoveryScope }, body: JSON.stringify(payload) })).status, scopePayload);
+  assert.equal(rejected, 412);
+  await rp.reload();
+  await button(rp, "原始档案").click();
+  await button(rp, "查看未归组文件").click();
+  assert.equal(await button(card(rp, "未归组文件预览"), "重试同一建档请求").count(), 0);
+  assert.deepEqual(await api("/archives"), []);
+  assert.deepEqual(JSON.parse(await rp.evaluate(k => sessionStorage.getItem(k), key)), scopePayload);
+  await stop();
+  await start(port, data);
+  assert.equal((await api("/recovery-scope")).scope, originalScope);
+  await rp.reload();
+  await button(rp, "原始档案").click();
+  const originalReview = card(rp, "未归组文件预览");
+  const request = rp.waitForRequest(req => req.url().endsWith("/archives/ungrouped-confirm") && req.method() === "POST");
+  await button(originalReview, "重试同一建档请求").click();
+  assert.deepEqual((await request).postDataJSON(), scopePayload);
+  await card(rp, "档案成员 #" + scopeReceipt.archive.id).waitFor();
+  assert.equal((await api("/archives?limit=500")).filter(v => v.name === "Recovery Scope Archive").length, 1);
+  assert.equal(fs.readFileSync(path.join(recoveryRoot, "notes.log"), "utf8"), "recovery scope fixture");
+  console.log("V070_RECOVERY_SCOPE_BROWSER_PASS same_origin=true stale_write_rejected=true independent_empty=true original_frozen_retained=true restart_replay=true no_duplicate=true source_unchanged=true");
 
 }
 run().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {

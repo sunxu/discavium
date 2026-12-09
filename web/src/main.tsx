@@ -1,3 +1,4 @@
+import { reviewStorage, initializeRecoveryScope } from "./recovery-storage";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -51,7 +52,7 @@ function readImportDraft(): ImportDraft | null {
   if (readArchiveRequest() || readArchiveBatch()) return null;
   if (inMemoryImportDraft) return inMemoryImportDraft;
   try {
-    const raw = sessionStorage.getItem(importDraftKey);
+    const raw = reviewStorage.getItem(importDraftKey);
     if (!raw) return null;
     const draft = JSON.parse(raw) as ImportDraft;
     return Array.isArray(draft.chosen) && Array.isArray(draft.excluded) ? draft : null;
@@ -60,21 +61,21 @@ function readImportDraft(): ImportDraft | null {
 function saveImportDraft(draft: ImportDraft | null) {
   inMemoryImportDraft = draft;
   try {
-    if (!draft) sessionStorage.removeItem(importDraftKey);
+    if (!draft) reviewStorage.removeItem(importDraftKey);
     else {
       const text = JSON.stringify(draft);
       if (new TextEncoder().encode(text).length > 2 * 1024 * 1024) throw new Error("草稿超过保存预算");
-      sessionStorage.setItem(importDraftKey, text);
+      reviewStorage.setItem(importDraftKey, text);
     }
     return true;
   } catch {
     // 不能保留过时的磁盘草稿；当前页面导航仍由内存副本保护。
-    try { sessionStorage.removeItem(importDraftKey); } catch { /* 保留界面错误提示 */ }
+    try { reviewStorage.removeItem(importDraftKey); } catch { /* 保留界面错误提示 */ }
     return false;
   }
 }
 function readArchiveRequest(): ReviewedArchive | null {
-  try { const raw = sessionStorage.getItem(archiveRequestKey); return raw ? JSON.parse(raw) as ReviewedArchive : null; } catch { return null; }
+  try { const raw = reviewStorage.getItem(archiveRequestKey); return raw ? JSON.parse(raw) as ReviewedArchive : null; } catch { return null; }
 }
 function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: number) => void; onBatchChanged: () => void }) {
   const storages = useLoad<{ id: number; root_path: string }[]>("/storages");
@@ -112,17 +113,17 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
     let confirmed = false;
     try {
       // 先持久化本会话待确认请求，再发送；未知结果只重试原内容。
-      sessionStorage.setItem(archiveRequestKey, JSON.stringify(payload));
+      reviewStorage.setItem(archiveRequestKey, JSON.stringify(payload));
       setFrozen(payload);
       const value = await confirmArchive(payload);
       confirmed = true;
-      sessionStorage.removeItem(archiveRequestKey);
+      reviewStorage.removeItem(archiveRequestKey);
       saveImportDraft(null);
       setFrozen(null);
       onConfirmed(value.archive.id);
     } catch (e) {
       if (!retrying && !confirmed && rejectedArchive(e)) {
-        sessionStorage.removeItem(archiveRequestKey);
+        reviewStorage.removeItem(archiveRequestKey);
         setFrozen(null); setEvidence(undefined);
       }
       setError(String(e));
@@ -345,7 +346,7 @@ function ReleaseEditor({ current, done, cancel }: { current?: Release; done: (id
   return <form onSubmit={submit} className="space-y-3"><fieldset disabled={busy} className="space-y-3"><Field label="发行版标题"><Input required value={title} onChange={e => setTitle(e.target.value)} /></Field><div className="grid gap-3 sm:grid-cols-2"><Field label="版本说明"><Input value={edition} onChange={e => setEdition(e.target.value)} /></Field><Field label="发行日期（年、月或日精度）"><Input placeholder="2021-03" value={date} onChange={e => setDate(e.target.value)} /></Field><Field label="厂牌"><Input value={label} onChange={e => setLabel(e.target.value)} /></Field><Field label="目录号"><Input value={catalog} onChange={e => setCatalog(e.target.value)} /></Field></div></fieldset><Status error={error} loading={false} /><Button disabled={busy || !title.trim()} type="submit">{busy ? "提交中…" : current ? "保存" : "创建独立发行版"}</Button>{cancel && <Button type="button" variant="outline" disabled={busy} onClick={cancel}>取消编辑</Button>}</form>;
 }
 function hasFrozen(key: string) {
-  try { return sessionStorage.getItem(key) !== null; } catch { return false; }
+  try { return reviewStorage.getItem(key) !== null; } catch { return false; }
 }
 function ReleaseDetail({ id, bindingCandidate, onChange }: { id: number; bindingCandidate?: string; onChange: () => void }) {
   const detail = useLoad<Release>("/releases/" + id);
@@ -428,4 +429,8 @@ function App() {
   }
   return <div className="mx-auto min-h-screen max-w-[1600px] px-4 py-6 lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:items-start lg:gap-6"><header className="mb-6 flex flex-wrap items-center justify-between gap-4 lg:flex-col lg:items-stretch lg:justify-start"><div><h1 className="text-2xl font-semibold tracking-tight">Discavium</h1><p className="text-sm text-muted-foreground">本地无损音乐档案管理</p></div><nav aria-label="管理入口" className="flex flex-wrap gap-2 lg:flex-col">{tabs.map(t => <Button key={t} variant={tab === t ? "default" : "outline"} onClick={() => { setFileReview(""); setUngroupedPreview(false); setPendingReleaseFilter(undefined); setReturnCategory(undefined); setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</Button>)}</nav></header><main className="min-w-0">{((tab === "发行版" && pendingReleaseFilter) || (tab === "原始档案" && (ungroupedPreview || fileReview))) && <div className="mb-3"><Button variant="outline" onClick={returnToPending}>返回待核查业务证据</Button></div>}{tab === "概览" ? <Overview initialPendingCategory={returnCategory} openPendingRelease={openPendingRelease} openStorage={() => setTab("存储管理")} openArchive={openArchive} openRelease={openRelease} openUngrouped={openUngrouped} openVerification={openVerification} /> : tab === "原始档案" ? <ArchivePage openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} initialPreview={ungroupedPreview} initialReview={fileReview} /> : tab === "发行版" ? <ReleasesPage key={pendingReleaseFilter ?? "all"} initialID={releaseID} initialFilter={pendingReleaseFilter} /> : tab === "虚拟曲库" ? <VirtualMountPage /> : tab === "系统设置" ? <SystemDiagnostics /> : <StoragePage />}</main></div>;
 }
-createRoot(document.getElementById("root")!).render(<App />);
+const root = createRoot(document.getElementById("root")!);
+root.render(<p role="status" className="p-6">正在核查当前管理库恢复域…</p>);
+void initializeRecoveryScope().then(() => root.render(<App />)).catch(e => {
+  root.render(<main className="mx-auto max-w-xl space-y-3 p-6"><h1 className="text-xl font-semibold">无法核查管理库</h1><p role="alert">{String(e)}。为防止跨库误用旧请求，暂不开放管理操作。</p><Button onClick={() => window.location.reload()}>重新连接管理库</Button></main>);
+});

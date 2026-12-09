@@ -1,3 +1,4 @@
+import { reviewStorage } from "./recovery-storage";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, APIError } from "./api";
@@ -183,7 +184,7 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
   const [receipt, setReceipt] = useState<TagReceipt>();
   const storageKey = "discavium:tag-confirm:" + archiveID;
   function readTagPending(): ReviewedTagRelease | null {
-    try { const raw = sessionStorage.getItem(storageKey); return raw ? JSON.parse(raw) as ReviewedTagRelease : null; } catch { return null; }
+    try { const raw = reviewStorage.getItem(storageKey); return raw ? JSON.parse(raw) as ReviewedTagRelease : null; } catch { return null; }
   }
   const [pending, setPending] = useState<ReviewedTagRelease | null>(readTagPending);
   const [localPending, setLocalPending] = useState<ReviewedLocalMatch | null>(() => readLocalMatch(archiveID));
@@ -202,7 +203,7 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
     let received = false;
     const key = localMatchStorageKey(archiveID);
     try {
-      if (!retrying) sessionStorage.setItem(key, JSON.stringify(payload));
+      if (!retrying) reviewStorage.setItem(key, JSON.stringify(payload));
       setLocalPending(payload);
       const value = await api<LocalMatchReceipt>("/archives/" + archiveID + "/local-match-confirm", "POST", payload);
       received = true;
@@ -216,12 +217,12 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       const expected = [...payload.mappings, ...created.map(v => ({ archive_member_id: v.archive_member_id, content_version_id: v.content_version_id, track_id: v.track.id }))];
       if (value.request_key !== payload.request_key || value.archive_id !== archiveID || value.release_id !== payload.release_id || value.evidence.evidence_key !== payload.evidence_key || value.coverage !== payload.coverage || !Number.isSafeInteger(value.archive_release_link_id) || value.archive_release_link_id <= 0 || !matchingAdditions || (additions.length && value.evidence.addition_key !== payload.addition_key) || value.mappings.length !== expected.length || value.mappings.some((v, i) => !sameSource(v, expected[i]) || v.track_id !== expected[i].track_id || !Number.isSafeInteger(v.track_asset_link_id) || v.track_asset_link_id <= 0)) throw new Error("归属或补齐凭据不匹配，保留原请求重试");
       setLocalReceipt(value);
-      sessionStorage.removeItem(key);
+      reviewStorage.removeItem(key);
       setLocalPending(null);
       setPreview(undefined);
     } catch (e) {
       if (!retrying && !received && e instanceof APIError && [400, 403, 404, 409, 413, 415].includes(e.status)) {
-        sessionStorage.removeItem(key); setLocalPending(null); setPreview(undefined);
+        reviewStorage.removeItem(key); setLocalPending(null); setPreview(undefined);
       }
       setError(String(e));
     } finally { inFlight.current = false; setBusy(false); }
@@ -300,20 +301,20 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
     const retrying = original !== null;
     try {
       // 发送前固化请求；网络/服务端结果不确定时只能重试同一份内容。
-      if (!retrying) sessionStorage.setItem(storageKey, JSON.stringify(payload));
+      if (!retrying) reviewStorage.setItem(storageKey, JSON.stringify(payload));
       setPending(payload);
       const result = await api<{ release_id: number }>("/archives/" + archiveID + "/tag-confirm", "POST", payload);
       confirmed = true;
       const value = await api<TagReceipt>("/releases/" + result.release_id + "/tag-import");
       if (value.archive_id !== archiveID || value.release_id !== result.release_id || value.request_key !== payload.request_key) throw new Error("来源凭据不匹配，保留原请求重试");
       setReceipt(value);
-      sessionStorage.removeItem(storageKey);
+      reviewStorage.removeItem(storageKey);
       setPending(null);
       setPreview(undefined);
     } catch (e) {
       // 只有首次提交明确拒绝才可重新审核；重试被拒绝不证明此前未成功。
       if (!retrying && !confirmed && e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) {
-        sessionStorage.removeItem(storageKey);
+        reviewStorage.removeItem(storageKey);
         setPending(null);
       }
       setError(String(e));

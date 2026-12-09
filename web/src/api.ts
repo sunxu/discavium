@@ -1,3 +1,4 @@
+import { recoveryHeaders } from "./recovery-storage";
 export class APIError extends Error {
   constructor(public readonly status: number, message: string) { super(status + " " + message); }
 }
@@ -5,7 +6,7 @@ export async function api<T>(path: string, method = "GET", body?: unknown, signa
   const response = await fetch("/api" + path, {
     method, signal,
     credentials: "same-origin",
-    headers: method === "GET" ? {} : { "Content-Type": "application/json", "X-Discavium-Write": "1" },
+    headers: method === "GET" ? recoveryHeaders() : { ...recoveryHeaders(), "Content-Type": "application/json", "X-Discavium-Write": "1" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) throw new APIError(response.status, (await response.text()).trim());
@@ -63,7 +64,7 @@ export type PictureObservation = { version_id: number; pictures: { type: number;
 
 export async function uploadCover(path: string, file: File): Promise<CoverView> {
   if (file.size === 0 || file.size > 8 * 1024 * 1024) throw new Error("图片必须为 1 字节至 8 MiB");
-  const response = await fetch("/api" + path + "/upload", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-Discavium-Write": "1" }, body: file });
+  const response = await fetch("/api" + path + "/upload", { method: "POST", credentials: "same-origin", headers: { ...recoveryHeaders(), "Content-Type": "application/octet-stream", "X-Discavium-Write": "1" }, body: file });
   if (!response.ok) throw new APIError(response.status, (await response.text()).trim());
   return response.json() as Promise<CoverView>;
 }

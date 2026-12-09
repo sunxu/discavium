@@ -1,3 +1,4 @@
+import { reviewStorage } from "./recovery-storage";
 import { useRef, useState } from "react";
 import { api, APIError } from "./api";
 import type { Disc, FileEntry, Member, MemberEvidence, Release, Track } from "./api";
@@ -35,7 +36,7 @@ type Receipt = { request_key: string; archive_release_link_id: number; preview: 
 export const cueEncodings = ["UTF-8", "UTF-16LE", "UTF-16BE", "UTF-32LE", "UTF-32BE", "GB18030", "GBK", "Big5", "Shift_JIS", "EUC-JP", "EUC-KR", "Windows-1251", "Windows-1252"];
 const key = (id: number) => "discavium:cue-confirm:" + id;
 export function readCUEPending(id: number): Reviewed | null {
-  try { const raw = sessionStorage.getItem(key(id)); return raw ? JSON.parse(raw) as Reviewed : null; } catch { return null; }
+  try { const raw = reviewStorage.getItem(key(id)); return raw ? JSON.parse(raw) as Reviewed : null; } catch { return null; }
 }
 const validID = (id: number) => Number.isSafeInteger(id) && id > 0;
 const bindingEqual = (a: Binding, b: Binding) => a.member_id === b.member_id && a.location_id === b.location_id && a.version_id === b.version_id;
@@ -251,16 +252,16 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
     const retry = existing !== null;
     let received = false;
     try {
-      if (!retry) sessionStorage.setItem(key(archiveID), JSON.stringify(payload));
+      if (!retry) reviewStorage.setItem(key(archiveID), JSON.stringify(payload));
       setPending(payload);
       const value = await api<Receipt>("/archives/" + archiveID + "/cue-confirm", "POST", payload);
       received = true;
       if (!receiptMatches(value,payload)) throw new Error("确认凭据不匹配，请保留同一请求重试");
-      setReceipt(value); sessionStorage.removeItem(key(archiveID)); setPending(null); setPreview(undefined);
+      setReceipt(value); reviewStorage.removeItem(key(archiveID)); setPending(null); setPreview(undefined);
     } catch (e) {
       // 首次明确拒绝才解冻；网络、超时、服务端异常或重试结果未知时保留原请求。
       if (!retry && !received && e instanceof APIError && [400,403,404,409,413,415,422].includes(e.status)) {
-        sessionStorage.removeItem(key(archiveID)); setPending(null); invalidate();
+        reviewStorage.removeItem(key(archiveID)); setPending(null); invalidate();
       }
       setError(String(e));
     } finally { inFlight.current = false; setBusy(false); }

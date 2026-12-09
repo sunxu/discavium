@@ -1,3 +1,4 @@
+import { reviewStorage } from "./recovery-storage";
 import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
 import type { ArtistCredit, Disc, Release, Track } from "./api";
@@ -42,7 +43,7 @@ function BoundTrackReview({ releaseID, binding }: { releaseID: number; binding: 
   const key = "discavium:musicbrainz-track-map:" + releaseID;
   const [pending, setPending] = useState<MapRequest | null>(() => {
     try {
-      const raw = sessionStorage.getItem(key);
+      const raw = reviewStorage.getItem(key);
       if (!raw) return null;
       const v = JSON.parse(raw) as MapRequest;
       return v.release_id === releaseID && typeof v.request_key === "string" && Number.isSafeInteger(v.binding_id) && typeof v.release_mbid === "string" && typeof v.token === "string" && Array.isArray(v.pairs) && v.pairs.length > 0 && v.pairs.length <= 32 ? v : null;
@@ -77,13 +78,13 @@ function BoundTrackReview({ releaseID, binding }: { releaseID: number; binding: 
   }
   function send(input: MapRequest) {
     void perform(async signal => {
-      sessionStorage.setItem(key, JSON.stringify(input)); setPending(input);
+      reviewStorage.setItem(key, JSON.stringify(input)); setPending(input);
       try {
         const out = await api<MapReceipt>("/musicbrainz/bound-track-confirm", "POST", input, signal);
         if (out.request_key !== input.request_key || out.preview.release.id !== releaseID || out.preview.binding_id !== input.binding_id || out.preview.source.id !== input.release_mbid || out.preview.token !== input.token || !Number.isSafeInteger(out.id) || out.id <= 0 || JSON.stringify(out.pairs) !== JSON.stringify(input.pairs)) throw new Error("对应凭据不匹配，保留原请求");
-        sessionStorage.removeItem(key); setPending(null); setPreview(undefined); setSelected([]); setRevision(v => v+1); setNotice("已收到曲目对应历史凭据 #" + out.id + "，活动状态另行读取");
+        reviewStorage.removeItem(key); setPending(null); setPreview(undefined); setSelected([]); setRevision(v => v+1); setNotice("已收到曲目对应历史凭据 #" + out.id + "，活动状态另行读取");
       } catch (e) {
-        if (e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) { sessionStorage.removeItem(key); setPending(null); setPreview(undefined); setSelected([]); setRevision(v => v+1); }
+        if (e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) { reviewStorage.removeItem(key); setPending(null); setPreview(undefined); setSelected([]); setRevision(v => v+1); }
         throw e;
       }
     });
@@ -112,7 +113,7 @@ function BoundTrackReview({ releaseID, binding }: { releaseID: number; binding: 
   </div>;
 }
 function readPending(key: string, releaseID: number): Request | null {
-  try { const raw = sessionStorage.getItem(key); if (!raw) return null; const v = JSON.parse(raw) as Request; return v.release_id === releaseID && typeof v.request_key === "string" && typeof v.release_mbid === "string" && typeof v.token === "string" ? v : null; } catch { return null; }
+  try { const raw = reviewStorage.getItem(key); if (!raw) return null; const v = JSON.parse(raw) as Request; return v.release_id === releaseID && typeof v.request_key === "string" && typeof v.release_mbid === "string" && typeof v.token === "string" ? v : null; } catch { return null; }
 }
 export function MusicBrainzBindingPanel({ releaseID, candidate, onChange }: { releaseID: number; candidate?: string; onChange: () => void }) {
   const path = "/releases/" + releaseID + "/musicbrainz-binding";
@@ -153,13 +154,13 @@ export function MusicBrainzBindingPanel({ releaseID, candidate, onChange }: { re
   }
   function send(input: Request) {
     void perform(async signal => {
-      sessionStorage.setItem(key, JSON.stringify(input)); setPending(input);
+      reviewStorage.setItem(key, JSON.stringify(input)); setPending(input);
       try {
         const out = await api<Receipt>("/musicbrainz/binding-confirm", "POST", input, signal);
         if (out.request_key !== input.request_key || out.preview.release.id !== releaseID || out.preview.source.id !== input.release_mbid || out.preview.token !== input.token || !Number.isSafeInteger(out.id) || out.id <= 0) throw new Error("绑定凭据不匹配，保留原请求");
-        sessionStorage.removeItem(key); setPending(null); setPreview(undefined); state.reload(); setRevision(v => v + 1); setNotice("已收到历史绑定凭据 #" + out.id + "，当前关系另行读取");
+        reviewStorage.removeItem(key); setPending(null); setPreview(undefined); state.reload(); setRevision(v => v + 1); setNotice("已收到历史绑定凭据 #" + out.id + "，当前关系另行读取");
       } catch (e) {
-        if (e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) { sessionStorage.removeItem(key); setPending(null); setPreview(undefined); state.reload(); }
+        if (e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) { reviewStorage.removeItem(key); setPending(null); setPreview(undefined); state.reload(); }
         throw e;
       }
     });
@@ -170,9 +171,9 @@ export function MusicBrainzBindingPanel({ releaseID, candidate, onChange }: { re
     send({ release_id: releaseID, request_key: crypto.randomUUID(), release_mbid: preview.source.id, token: preview.token });
   }
   function end(id: number) {
-    if (sessionStorage.getItem("discavium:musicbrainz-track-map:" + releaseID)) { setError("存在待恢复的曲目对应请求，请先重试原请求"); return; }
-    if (sessionStorage.getItem("discavium:musicbrainz-fields:" + releaseID)) { setError("存在待恢复的字段采用请求，请先重试原请求"); return; }
-    if (sessionStorage.getItem("discavium:musicbrainz-recording:" + releaseID)) { setError("存在待恢复的录音确认请求，请先重试原请求"); return; }
+    if (reviewStorage.getItem("discavium:musicbrainz-track-map:" + releaseID)) { setError("存在待恢复的曲目对应请求，请先重试原请求"); return; }
+    if (reviewStorage.getItem("discavium:musicbrainz-fields:" + releaseID)) { setError("存在待恢复的字段采用请求，请先重试原请求"); return; }
+    if (reviewStorage.getItem("discavium:musicbrainz-recording:" + releaseID)) { setError("存在待恢复的录音确认请求，请先重试原请求"); return; }
     if (!window.confirm("确认解除此外部身份绑定？相关活动曲目对应同时终止；已采用资料、独立确认的录音关系及历史仍保留，不会恢复旧值。")) return;
     void perform(async signal => {
       try { await api(path + "s/" + id + "/end", "POST", {}, signal); setNotice("已解除绑定"); }

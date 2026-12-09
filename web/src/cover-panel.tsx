@@ -1,3 +1,4 @@
+import { recoveryHeaders } from "./recovery-storage";
 import { useEffect, useState } from "react";
 import { api, uploadCover } from "./api";
 import type { CoverChange, CoverView, CoverSource, PictureObservation, TagReceipt, FileEntry, MetadataRawSource, ArchiveLink, Member } from "./api";
@@ -27,7 +28,7 @@ function CandidatePreview({ path, kind, source, busy, adopt }: {
     let url: string | undefined;
     async function read() {
       try {
-        const response = await fetch("/api" + path + "/preview", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Discavium-Write": "1" }, body: JSON.stringify({ kind, source }), signal: controller.signal });
+        const response = await fetch("/api" + path + "/preview", { method: "POST", credentials: "same-origin", headers: { ...recoveryHeaders(), "Content-Type": "application/json", "X-Discavium-Write": "1" }, body: JSON.stringify({ kind, source }), signal: controller.signal });
         if (!response.ok) throw new Error(response.status + " " + (await response.text()).trim());
         const sha256 = response.headers.get("X-Cover-SHA256") ?? "";
         const blob = await response.blob();
