@@ -117,13 +117,27 @@ export function ImportPage({openStorage,openArchive,openRelease,openPending,open
   function returnReview(){
     if(locked)return;
     // 仅未提交的确认草稿可返回审核；下一次按当前勾选重新冻结。
-    if(batch.clearDrafts())setConfirmation(false);
+    // 未提交的逐档案声明属于审核对象，返回时保留，不改变已审核映射。
+    const drafts=batch.drafts;
+    if(batch.clearDrafts()){
+      setRows(old=>old?.map(r=>{
+        const d=drafts.find(v=>sameSources(r,v.payload));
+        if(!d||r.status!=="ready"||!r.choice)return r;
+        const {local_match,new_release,musicbrainz,cue}=d.payload;
+        return {...r,choice:{local_match,new_release,musicbrainz,cue}};
+      })??null);
+      setConfirmation(false);
+    }
   }
   function removeSelected(i:number){
     if(locked)return;
     const draft=batch.drafts[i];if(!draft)return;
     if(!batch.removeDraft(i))return;
-    setRows(old=>old?.map(r=>sameSources(r,draft.payload)?{...r,selected:false}:r)??null);
+    setRows(old=>old?.map(r=>{
+      if(!sameSources(r,draft.payload))return r;
+      const {local_match,new_release,musicbrainz,cue}=draft.payload;
+      return {...r,selected:false,...(r.status==="ready"&&r.choice?{choice:{local_match,new_release,musicbrainz,cue}}:{})};
+    })??null);
     if(batch.drafts.length===1)setConfirmation(false);
   }
   function resetFacts(){setConfirmation(false);setHolding("unknown");setError("");}
@@ -177,7 +191,7 @@ export function ImportPage({openStorage,openArchive,openRelease,openPending,open
         {frozen ? <><p role="status">原建档请求结果未知。仅重试同一请求，不重新建档。</p><p>{frozen.name} · {frozen.sources.length} 个成员</p><Button disabled={busy} onClick={()=>void send(frozen)}>重试同一建档请求</Button></> :
         !batch.batch ? <><h3 className="mb-2 font-medium">确认 {batch.drafts.length} 份原始收藏</h3><p className="mb-3 text-sm text-muted-foreground">固定本次选择范围；未选中的候选不会提交。只有明确审核的发行目标和曲目对应才会写入。</p>
         <ImportStatistics label="确认范围统计" items={[["新登记资源",batch.drafts.length],["拟完成发行识别",ready.length],["拟固定音源",ready.reduce((n,v)=>n+(v.payload.local_match?.mappings.length??v.payload.new_release?.fixed_sources.length??v.payload.musicbrainz?.mappings.length??(v.payload.cue?cueTrackCount(v.payload.cue):0)),0)]]}/>
-        <Table headers={["原始收藏","成员","本次操作","发行归属","操作"]} rows={batch.drafts.map((v,i)=>[<div>{v.payload.name}<details><summary>冻结成员</summary><ul className="text-xs break-all">{v.paths.map(p=><li key={p}>{p}</li>)}</ul></details></div>,v.payload.sources.length,v.payload.cue?"确认 "+(v.targetLabel??"CUE 发行")+" · 所选曲目 "+cueTrackCount(v.payload.cue)+" 首":v.payload.musicbrainz?"采用 MusicBrainz 发行 · "+(v.targetLabel??"外部发行")+" · 所选音源 "+v.payload.musicbrainz.mappings.length+" 首":v.payload.new_release?"新建发行 · "+v.payload.new_release.release.title+" · 所选音源 "+v.payload.new_release.fixed_sources.length+" 首":v.payload.local_match?"确认 "+(v.targetLabel??"所选本地发行")+" · 所选音源 "+v.payload.local_match.mappings.length+" 首" :"仅登记原始资源",(v.payload.local_match||v.payload.new_release||v.payload.musicbrainz||v.payload.cue)?<select aria-label={ready.length===1?"发行归属范围":"发行归属范围："+v.payload.name+"（"+(i+1)+"）"} value={v.payload.local_match?.coverage??v.payload.new_release?.coverage??v.payload.musicbrainz?.coverage??v.payload.cue?.coverage??"unknown"} onChange={e=>batch.setDraftCoverage(v.payload.request_key,e.target.value)}><option value="unknown">未知</option><option value="partial">部分</option><option value="whole">整版</option></select>:"不适用",<Button variant="outline" onClick={()=>removeSelected(i)}>移除此项</Button>])}/>
+        <Table headers={["原始收藏","成员","本次操作","发行归属","操作"]} rows={batch.drafts.map((v,i)=>[<div>{v.payload.name}<details><summary>冻结成员</summary><ul className="text-xs break-all">{v.paths.map(p=><li key={p}>{p}</li>)}</ul></details></div>,v.payload.sources.length,v.payload.cue?"确认 "+(v.targetLabel??"CUE 发行")+" · 所选曲目 "+cueTrackCount(v.payload.cue)+" 首":v.payload.musicbrainz?"采用 MusicBrainz 发行 · "+(v.targetLabel??"外部发行")+" · 所选音源 "+v.payload.musicbrainz.mappings.length+" 首":v.payload.new_release?"新建发行 · "+v.payload.new_release.release.title+" · 所选音源 "+v.payload.new_release.fixed_sources.length+" 首":v.payload.local_match?"确认 "+(v.targetLabel??"所选本地发行")+" · 所选音源 "+v.payload.local_match.mappings.length+" 首" :"仅登记原始资源",(v.payload.local_match||v.payload.new_release||v.payload.musicbrainz||v.payload.cue)?<select aria-label={ready.length===1?"发行归属范围":"发行归属范围："+v.payload.name+"（"+(i+1)+"）"} value={v.payload.local_match?.coverage??v.payload.new_release?.coverage??v.payload.musicbrainz?.coverage??v.payload.cue?.coverage??"unknown"} onChange={e=>{const coverage=e.target.value;if(!batch.setDraftCoverage(v.payload.request_key,coverage))return;setRows(old=>old?.map(r=>sameSources(r,v.payload)&&r.choice?{...r,choice:{...(r.choice.local_match?{local_match:{...r.choice.local_match,coverage}}:{}),...(r.choice.new_release?{new_release:{...r.choice.new_release,coverage}}:{}),...(r.choice.musicbrainz?{musicbrainz:{...r.choice.musicbrainz,coverage}}:{}),...(r.choice.cue?{cue:{...r.choice.cue,coverage}}:{})}}:r)??null);}}><option value="unknown">未知</option><option value="partial">部分</option><option value="whole">整版</option></select>:"不适用",<Button variant="outline" onClick={()=>removeSelected(i)}>移除此项</Button>])}/>
         <div className="mt-3 grid gap-3 sm:grid-cols-2"><Field label="新登记资源的持有事实"><select aria-label="新登记资源的持有事实" value={holding} onChange={e=>setHolding(e.target.value)}><option value="unknown">暂不声明（未知）</option><option value="held">确认新登记资源当前持有</option></select></Field>{ready.length>0?<p className="text-sm text-muted-foreground">请在每份档案所在行分别声明发行归属。默认未知，改变一项不影响其他项。</p>:<p className="text-sm text-muted-foreground">仅登记资源，不存在发行归属范围。</p>}</div>
         <p className="text-sm text-muted-foreground">整版归属是人工声明，不代表完整原抓或独立副本。已有活动音源不会自动替换。</p>
         <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" onClick={returnReview}>返回审核</Button><Button disabled={batch.busy || !batch.drafts.length} onClick={()=>batch.startImport(holding)}>确认导入 {batch.drafts.length} 项</Button></div></> :
