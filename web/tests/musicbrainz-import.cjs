@@ -605,6 +605,16 @@ async function run() {
     const comparison=externalReview.getByRole("region",{name:"发行版本比较",exact:true});
     await comparison.getByLabel("仅显示差异").waitFor();
     assert.equal(await comparison.getByLabel("仅显示差异").isChecked(),true);
+    const requestsBeforeTaskSwitch=sourceRequests;
+    assert.equal(await externalReview.getByRole("button",{name:"搜索 MusicBrainz",exact:true}).count(),0);
+    await button(externalReview,"返回查询与选择版本").click();
+    await button(externalReview,"搜索 MusicBrainz").waitFor({state:"visible"});
+    assert.equal(await comparison.isVisible(),false);
+    await button(externalReview,"返回已选版本比较（2）").click();
+    await comparison.waitFor({state:"visible"});
+    assert.equal(sourceRequests,requestsBeforeTaskSwitch);
+    assert.equal(await comparison.getByLabel("仅显示差异").isChecked(),true);
+    console.log("V070_EXTERNAL_COMPARISON_TASK_PASS query_separate=true comparison_retained=true no_network=true");
     await comparison.getByLabel("仅显示差异").uncheck();
     await comparison.getByRole("rowheader",{name:"标题",exact:true}).waitFor();
     await workspace.getByRole("region",{name:"未登记 MusicBrainz 审核",exact:true}).waitFor({state:"visible"});
