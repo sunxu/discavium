@@ -3537,11 +3537,9 @@ async function run() {
     const artistStats = secondArtist.locator('[aria-label="艺术家登记及持有统计"] strong');
     await eventually(async () => JSON.stringify(await artistStats.allTextContents()) === JSON.stringify(["1","2","1"]), "艺术家登记和持有统计");
     await secondArtist.getByLabel("艺术家收藏筛选").selectOption("held");
-    await button(secondArtist, "打开发行版 #" + editionB.id).waitFor();
-    assert.equal(await button(secondArtist, "打开发行版 #" + standaloneA.id).count(), 0);
+    await eventually(async () => (await button(secondArtist, "打开发行版 #" + editionB.id).count()) === 1 && (await button(secondArtist, "打开发行版 #" + standaloneA.id).count()) === 0, "持有筛选仅保留明确持有版本");
     await secondArtist.getByLabel("艺术家收藏筛选").selectOption("not_held");
-    await button(secondArtist, "打开发行版 #" + standaloneA.id).waitFor();
-    assert.equal(await button(secondArtist, "打开发行版 #" + editionB.id).count(), 0);
+    await eventually(async () => (await button(secondArtist, "打开发行版 #" + standaloneA.id).count()) === 1 && (await button(secondArtist, "打开发行版 #" + editionB.id).count()) === 0, "尚无持有声明筛选");
     assert.deepEqual(await artistStats.allTextContents(), ["1","2","1"]);
     await button(secondArtist, "返回艺术家列表").click();
     assert.equal(await artists.getByLabel("艺术家排序").inputValue(), "count");

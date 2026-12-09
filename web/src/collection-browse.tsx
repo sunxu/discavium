@@ -56,7 +56,7 @@ function BrowseList<T>({ path, label, headers, cells, cursor, revision, searchab
     </form>}
     <Status error={result.error} loading={!result.data} />
     {result.data && (result.data.length ? <Table headers={headers} rows={result.data.map(cells)} /> :
-      <p role="status" className="py-6 text-center text-sm text-muted-foreground">{query ? "没有符合搜索条件的记录" : history.length > 1 ? "已到最后一页" : "暂无已登记记录"}</p>)}
+      <p role="status" className="py-6 text-center text-sm text-muted-foreground">{query ? "没有符合搜索条件的记录" : path.includes("holding=") ? "没有符合筛选条件的记录" : history.length > 1 ? "已到最后一页" : "暂无已登记记录"}</p>)}
     <div className="flex flex-wrap items-center gap-2"><Button variant="outline" disabled={history.length === 1 || !result.data} onClick={() => setHistory(v => v.slice(0, -1))}>上一页</Button>
       <span className="text-sm text-muted-foreground">第 {history.length} 页</span>
       <Button variant="outline" disabled={!result.data || result.data.length < pageSize} onClick={() => { const list = result.data; if (list?.length) setHistory(v => [...v, cursor(list[list.length - 1])]); }}>下一页</Button>
