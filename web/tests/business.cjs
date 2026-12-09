@@ -3835,6 +3835,59 @@ async function run() {
     assert.equal(await card(rp,"存储状态").count(),0);
     assert.deepEqual(await api("/collections/summary"),truth);
     console.log("V070_COLLECTION_NAVIGATION_BROWSER_PASS six_entries=true default_collection=true unified_import=true settings_storage=true related_resource=true return_release=true no_auto_write=true");
+    // 在独立测试库实际走新版导入主路径，验证两个候选、确认、丢响应与结果页。
+    const productRoot=path.join(tmp,"product-import-flow");
+    for(const name of ["Alpha","Beta"]){
+      const folder=path.join(productRoot,name);fs.mkdirSync(folder,{recursive:true});
+      fixture("01",["ALBUM="+name,"TITLE=Track "+name,"DISCNUMBER=1","TRACKNUMBER=1"],17,undefined,folder);
+    }
+    const productSnapshot=()=>["Alpha","Beta"].map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(productRoot,name,"01.flac"))).digest("hex")]);
+    const sourceBefore=productSnapshot();
+    await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+    const productStorage=card(rp,"存储状态");
+    await productStorage.getByLabel("授权根绝对路径").fill(productRoot);
+    rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+    await productStorage.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const productID=(await api("/storages?limit=500")).find(v=>v.root_path===productRoot).id;
+    const archivesBefore=await api("/archives?limit=500");
+    const releasesBefore=await api("/releases?limit=500");
+    await button(rp,"导入音乐").click();
+    await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(productID));
+    await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
+    const workspace=card(rp,"集中审核");
+    await workspace.getByRole("heading",{name:"自动候选（2）"}).waitFor();
+    await button(workspace,"审核候选 #1").click();
+    await button(workspace,"加入待确认选择").click();
+    await button(workspace,"审核候选 #2").click();
+    await button(workspace,"仅登记并进入确认").click();
+    const confirmation=card(rp,"确认导入");
+    await confirmation.getByRole("heading",{name:"确认 2 份原始收藏"}).waitFor();
+    assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
+    rp.once("dialog",d=>d.dismiss());await button(confirmation,"确认导入 2 项").click();
+    assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
+    let lostPayload;
+    await rp.route("**/api/archives/ungrouped-confirm",async route=>{
+      lostPayload=route.request().postDataJSON();
+      const response=await route.fetch();assert.equal(response.status(),200);
+      await route.abort();
+    },{times:1});
+    rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 2 项").click();
+    await confirmation.getByRole("cell",{name:"结果未知",exact:true}).waitFor();
+    await confirmation.getByRole("cell",{name:"尚未提交",exact:true}).waitFor();
+    assert.equal((await api("/archives?limit=500")).length,archivesBefore.length+1);
+    await rp.reload();await button(rp,"导入音乐").click();
+    const replay=rp.waitForRequest(req=>req.url().endsWith("/archives/ungrouped-confirm")&&req.method()==="POST");
+    await button(confirmation,"继续同一建档批次").click();
+    assert.deepEqual((await replay).postDataJSON(),lostPayload);
+    const result=card(rp,"本次导入结果");
+    await result.getByRole("cell",{name:"已登记原始资源，待识别",exact:true}).nth(1).waitFor();
+    assert.equal((await api("/archives?limit=500")).length,archivesBefore.length+2);
+    assert.deepEqual(await api("/releases?limit=500"),releasesBefore);
+    assert.deepEqual(productSnapshot(),sourceBefore);
+    assert.equal(await result.getByRole("button",{name:/继续识别 #/}).count(),2);
+    assert.equal(await rp.getByRole("list",{name:"导入步骤"}).locator("[aria-current=step]").innerText(),"4. 查看结果");
+    console.log("V070_IMPORT_CONFIRM_RESULT_PASS explicit_two=true cancel_no_write=true lost_response_replay=true unsubmitted_preserved=true real_receipts=true originals_unchanged=true");
+
   }
 
 }
