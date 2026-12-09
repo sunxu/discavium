@@ -228,6 +228,46 @@ func testAdditionalArchiveSourceCombination(t *testing.T, primary, additional st
 		}
 		t.Logf("V070_SOURCE_COMBINATION_PCM_PASS primary=%s additional=%s independent_decode=true samples=%d", primary, additional, len(want)/4)
 	})
+	if primary == "ordinary" && additional == "cue" {
+		// 两种真实确认入口在同一尚未占用的轨位竞争；只有一个事务可以成功。
+		r, err = s.CreateRelease(ctx, Release{Title: "Source race"})
+		check(t, err)
+		d, err = s.CreateDisc(ctx, Disc{ReleaseID: r.ID, Number: &one})
+		check(t, err)
+		tr, err = s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &one})
+		check(t, err)
+		ordinary := local(first, "v070-concurrent-local-0001", true)
+		sheet := cueInput(second, "v070-concurrent-cue-0001")
+		start := make(chan struct{})
+		results := make(chan error, 2)
+		go func() {
+			<-start
+			_, e := s.ConfirmLocalMatch(ctx, first.archive, ordinary)
+			results <- e
+		}()
+		go func() {
+			<-start
+			_, e := s.ConfirmCUE(ctx, sheet)
+			results <- e
+		}()
+		close(start)
+		success := 0
+		for range 2 {
+			e := <-results
+			if e == nil {
+				success++
+			} else if !errors.Is(e, ErrReleaseConflict) {
+				t.Fatal("竞争失败原因错误", e)
+			}
+		}
+		related, err := s.ArchiveReleaseLinks(ctx, r.ID, 0, 100)
+		check(t, err)
+		if success != 1 || len(related) != 1 {
+			t.Fatal("竞争未保持唯一胜者与原子归属", success, related)
+		}
+		capture()
+		t.Log("V070_SOURCE_CONCURRENT_PASS ordinary_cue=true exactly_one=true no_partial_attribution=true output_ready=true")
+	}
 	for name, want := range original {
 		got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
 		check(t, err)
