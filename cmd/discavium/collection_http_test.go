@@ -83,6 +83,17 @@ func TestCollectionHTTP(t *testing.T) {
 		t.Fatal(summary, err)
 	}
 	t.Log("V070_COLLECTION_ALBUM_HTTP_PASS pagination=true cursor_rejected=true global_stats=true")
+	w = request("GET", "/api/collections/artists?limit=1", "", "", "", 200)
+	var artists []archive.CollectionArtist
+	if err = json.Unmarshal(w.Body.Bytes(), &artists); err != nil || artists == nil || len(artists) != 0 {
+		t.Fatal(artists, err)
+	}
+	request("GET", "/api/collections/tracks?after=-1", "", "", "", 400)
+	w = request("GET", "/api/collections/tracks", "", "", "", 200)
+	var tracks []archive.CollectionTrack
+	if err = json.Unmarshal(w.Body.Bytes(), &tracks); err != nil || tracks == nil || len(tracks) != 0 {
+		t.Fatal(tracks, err)
+	}
 	request("GET", "/api/releases/1/collection", "", "", "", 200)
 	w = request("GET", "/api/releases/1/collection-archives?limit=1", "", "", "", 200)
 	var coverage []archive.HeldArchiveCoverage

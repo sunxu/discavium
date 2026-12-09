@@ -90,3 +90,67 @@ func TestCollectionAlbumRegistrationQuery(t *testing.T) {
 	}
 	t.Log("V070_COLLECTION_ALBUM_QUERY_PASS identity=true unicode=true pagination=true explicit_group=true global_stats=true held_separate=true")
 }
+
+func TestCollectionArtistTrackQuery(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	a, err := s.CreateArtist(ctx, Artist{Name: "Café"})
+	check(t, err)
+	b, err := s.CreateArtist(ctx, Artist{Name: "Café"})
+	check(t, err)
+	r1, err := s.CreateRelease(ctx, Release{Title: "Same"})
+	check(t, err)
+	r2, err := s.CreateRelease(ctx, Release{Title: "Same"})
+	check(t, err)
+	check(t, s.SetReleaseCredits(ctx, r1.ID, []ArtistCredit{{ArtistID: a.ID, CreditedName: "Alias"}}))
+	check(t, s.SetReleaseCredits(ctx, r2.ID, []ArtistCredit{{ArtistID: b.ID, CreditedName: "Other"}}))
+	got, err := s.CollectionArtists(ctx, "ＣＡＦＥ\u0301", 0, 1)
+	check(t, err)
+	if len(got) != 1 || got[0].ID != a.ID || got[0].RegisteredReleases != 1 {
+		t.Fatal("首个明确艺术家身份错误", got)
+	}
+	next, err := s.CollectionArtists(ctx, "ＣＡＦＥ\u0301", a.ID, 1)
+	check(t, err)
+	if len(next) != 1 || next[0].ID != b.ID || next[0].RegisteredReleases != 1 {
+		t.Fatal("同名身份或分页错误", next)
+	}
+	alias, err := s.CollectionArtists(ctx, "Alias", 0, 10)
+	check(t, err)
+	if len(alias) != 1 || alias[0].ID != a.ID {
+		t.Fatal("实际署名查询错误", alias)
+	}
+	title := "曲目"
+	raw := "A1"
+	d1, err := s.CreateDisc(ctx, Disc{ReleaseID: r1.ID})
+	check(t, err)
+	d2, err := s.CreateDisc(ctx, Disc{ReleaseID: r2.ID})
+	check(t, err)
+	t1, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d1.ID, Title: &title, RawNumber: &raw})
+	check(t, err)
+	t2, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d2.ID, Title: &title})
+	check(t, err)
+	first, err := s.CollectionTracks(ctx, title, 0, 1)
+	check(t, err)
+	second, err := s.CollectionTracks(ctx, title, t1.ID, 1)
+	check(t, err)
+	if len(first) != 1 || first[0].ID != t1.ID || first[0].ReleaseID != r1.ID || first[0].RawNumber == nil || *first[0].RawNumber != raw || len(second) != 1 || second[0].ID != t2.ID || second[0].ReleaseID != r2.ID {
+		t.Fatal("独立曲目身份或分页错误", first, second)
+	}
+	fromAlias, err := s.CollectionTracks(ctx, "Alias", 0, 10)
+	check(t, err)
+	if len(fromAlias) != 1 || fromAlias[0].ID != t1.ID {
+		t.Fatal("实际发行署名查询错误", fromAlias)
+	}
+	check(t, s.SetReleaseCredits(ctx, r1.ID, []ArtistCredit{}))
+	ended, err := s.CollectionTracks(ctx, "Alias", 0, 10)
+	check(t, err)
+	if len(ended) != 0 {
+		t.Fatal("历史署名误作当前事实", ended)
+	}
+	if _, err = s.CollectionTracks(ctx, "\x00", 0, 10); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("无效查询未拒绝", err)
+	}
+	t.Log("V070_COLLECTION_ARTIST_TRACK_QUERY_PASS same_name_identity=true unicode=true pagination=true active_credit=true raw_position=true")
+}
