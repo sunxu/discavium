@@ -54,7 +54,7 @@ async function prototype(browser) {
     await page.locator("#simulateUnknown").check();await act("commit").click();await shot("import-unknown",desktop,true);
     await act("retry").click();await shot("import-result",desktop,true);
     await nav("导入音乐").click();
-    if(await page.locator("#scope").count()===0)await act("newscan").click();
+    if(await page.locator("#scope").count()===0){page.once("dialog",d=>d.accept());await act("newscan").click();}
     await page.locator("#scope").selectOption("100");await act("discover").click();
     await shot("import-review-100",desktop,true);await shot("import-review-100",narrow,true);
     await nav("音乐收藏").click();

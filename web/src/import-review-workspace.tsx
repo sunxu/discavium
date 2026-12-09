@@ -93,7 +93,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked}:Prop
     try{const next=changeMembers(r,members,excluded);update(r.id,()=>next);setError("");}catch(e){setError(String(e));}
   }
   return <section aria-label="集中审核" className="space-y-3">
-    <div className="grid grid-cols-3 gap-3" aria-label="候选统计">{[["发现的资源候选",rows.length],["可集中确认",rows.filter(confirmable).length],["需要人工处理",rows.filter(r=>r.status==="review").length]].map(([label,n])=><div key={label} className="rounded-lg border border-border bg-card p-3"><strong className="block text-2xl tabular-nums">{n}</strong><span className="text-sm text-muted-foreground">{label}</span></div>)}</div>
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3" aria-label="候选统计">{[["发现的资源候选",rows.length],["可集中确认",rows.filter(confirmable).length],["需要人工处理",rows.filter(r=>r.status==="review").length]].map(([label,n])=><div key={label} className="rounded-lg border border-border bg-card p-3"><strong className="block text-2xl tabular-nums">{n}</strong><span className="text-sm text-muted-foreground">{label}</span></div>)}</div>
     <section aria-label="收藏候选" className="space-y-3 rounded-[9px] border border-border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">收藏候选 <span className="text-sm font-normal text-muted-foreground">{visible.length}/{rows.length} 项 · 已选 {selected.length} 项</span></h2><Button variant="outline" aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?"展开候选":"收起候选"}</Button></div>
       <div hidden={collapsed} className="space-y-2">
