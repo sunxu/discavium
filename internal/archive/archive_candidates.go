@@ -15,6 +15,7 @@ const maxDiscoveryLocations = 5000
 
 type ArchiveCandidate struct {
 	Name      string               `json:"name"`
+	Artist    string               `json:"artist,omitempty"`
 	StorageID int64                `json:"storage_id"`
 	Directory string               `json:"directory"`
 	Members   []Entry              `json:"members"`
@@ -93,7 +94,7 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 					name = "未命名档案"
 				}
 			}
-			out = append(out, ArchiveCandidate{Name: name, StorageID: storageID, Directory: k.directory, Members: []Entry{}, Reasons: []string{}})
+			out = append(out, ArchiveCandidate{Name: name, Artist: k.artist, StorageID: storageID, Directory: k.directory, Members: []Entry{}, Reasons: []string{}})
 			if k.kind == "tagged" {
 				tagged[k.directory] = append(tagged[k.directory], i)
 			}
