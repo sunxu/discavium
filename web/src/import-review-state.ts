@@ -1,5 +1,6 @@
 import type { FileEntry, TagField, TagNumber } from "./api";
 import type { ReviewedArchive } from "./archive-batch";
+import type { NewEditionForm } from "./ungrouped-new-release";
 
 export type CandidateCUESummary={state:string;source:{location_id:number;original_file_id:number;version_id:number};title?:string;artist?:string;declared_tracks?:number;encoding?:string;reference_states?:string[]};
 export type CandidateSuggestion={name:string;artist?:string;storage_id:number;directory:string;members:FileEntry[];reasons:string[];cue?:CandidateCUESummary};
@@ -8,7 +9,7 @@ export type ReviewTab="basic"|"members"|"edition"|"tracks";
 export type ReviewStatus="review"|"ready"|"resource"|"deferred"|"done";
 export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"musicbrainz"|"cue">;
 export type ReviewDisplay={fields:[string,string][];tracks:{source:string;target:string;selected:boolean;evidence?:string}[]};
-export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:NonNullable<ReviewChoice["local_match"]>;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;revision:number};
+export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:NonNullable<ReviewChoice["local_match"]>;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;newForm?:NewEditionForm;display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;revision:number};
 export const sourceKey=(f:FileEntry)=>[f.location_id,f.original_file_id,f.version_id].join(":");
 export const memberKey=(files:FileEntry[])=>JSON.stringify(files.map(sourceKey));
 export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&r.members.length<=200&&new Set(r.members.map(f=>f.original_file_id)).size===r.members.length&&memberKey(r.evidence.map(v=>v.file))===memberKey(r.members)&&(r.status==="ready"?!!r.choice:r.status==="resource"&&!r.choice);
@@ -31,7 +32,7 @@ export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.exc
   if(members.length>5000||(members.length>200&&members.length>=row.members.length)||new Set(all.map(v=>v.location_id)).size!==all.length)throw Error("候选成员重复或超限；超限草稿只能继续缩小");
   const fallback=row.directory==="."?"未命名档案":row.directory.split("/").pop()??"未命名档案";
   const name=row.nameEdited?row.name:fallback;
-  return {...row,name,members,excluded,reasons:["manual_members","members_need_evidence"],revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,display:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
+  return {...row,name,members,excluded,reasons:["manual_members","members_need_evidence"],revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,display:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
 }
 export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvidence[]):ReviewRow{
   if(row.revision!==revision||row.status==="done")return row;
@@ -66,12 +67,12 @@ export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?
   const count=choice?[choice.local_match,choice.new_release,choice.musicbrainz,choice.cue].filter(Boolean).length:0;
   if(count>1)throw Error("同一候选只能采用一种发行确认方式");
   const ready=!!row.evidence?.length&&memberKey(row.evidence.map(v=>v.file))===memberKey(row.members)&&count===1;
-  return {...row,choice:ready?choice:undefined,editLocal:ready?undefined:row.editLocal,editMusicBrainz:ready?undefined:row.editMusicBrainz,editCUE:ready?undefined:row.editCUE,editNew:ready?undefined:row.editNew,display:ready?display:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready&&confirmable({...row,status:"ready",choice})?row.selected:false};
+  return {...row,choice:ready?choice:undefined,editLocal:ready?undefined:row.editLocal,editMusicBrainz:ready?undefined:row.editMusicBrainz,editCUE:ready?undefined:row.editCUE,editNew:ready?undefined:row.editNew,newForm:ready?undefined:row.newForm,display:ready?display:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready&&confirmable({...row,status:"ready",choice})?row.selected:false};
 }
 // 外部取消审核必须使旧编辑器及异步回调失效，但不丢弃同一固定成员的只读证据。
 export function resetReview(row:ReviewRow,status:"review"|"resource"|"deferred"):ReviewRow{
   if(row.status==="done")return row;
-  return {...row,status,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,display:undefined,targetLabel:undefined,selected:false,revision:row.revision+1,tab:status==="review"?defaultTab(row.reasons):row.tab};
+  return {...row,status,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,display:undefined,targetLabel:undefined,selected:false,revision:row.revision+1,tab:status==="review"?defaultTab(row.reasons):row.tab};
 }
 // 明确进入本地修改模式：保留旧目标及逐项选择作为待复核草稿，不能直接提交。
 export function reopenLocalReview(row:ReviewRow):ReviewRow{
@@ -95,7 +96,7 @@ export function reopenNewReview(row:ReviewRow):ReviewRow{
 // 暂缓不是放弃：撤销提交资格，但保留待重新核验的审核草稿。
 export function toggleDeferred(row:ReviewRow):ReviewRow{
   if(row.status==="done")return row;
-  if(row.status==="deferred")return {...row,status:"review",selected:false,revision:row.revision+1,tab:row.editLocal||row.editMusicBrainz||row.editCUE||row.editNew?"tracks":row.tab};
+  if(row.status==="deferred")return {...row,status:"review",selected:false,revision:row.revision+1,tab:row.editLocal||row.editMusicBrainz||row.editCUE||row.editNew||row.newForm?"tracks":row.tab};
   const pending=row.choice?.local_match?reopenLocalReview(row):row.choice?.musicbrainz?reopenMusicBrainzReview(row):row.choice?.cue?reopenCUEReview(row):row.choice?.new_release?reopenNewReview(row):row;
   return {...pending,status:"deferred",selected:false,revision:pending.revision+1};
 }
