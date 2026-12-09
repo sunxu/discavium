@@ -2,6 +2,7 @@ package archive
 
 import (
 	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,7 +22,11 @@ func TestArchiveCandidateCUESummary(t *testing.T) {
 		check(t, os.WriteFile(full, data, 0600))
 		hashes[full] = sha256.Sum256(data)
 	}
-	text := "TITLE \"梵高先生\"\nPERFORMER \"李志\"\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n"
+	// 合成八轨 CUE 文本，只验证声明摘要；不代表原始专辑或实际音频采样。
+	text := "TITLE \"梵高先生\"\nPERFORMER \"李志\"\nFILE \"A.flac\" WAVE\n"
+	for n := 1; n <= 8; n++ {
+		text += fmt.Sprintf("TRACK %02d AUDIO\nTITLE \"合成曲目 %02d\"\nINDEX 01 00:%02d:00\n", n, n, n-1)
+	}
 	gb, err := simplifiedchinese.GB18030.NewEncoder().Bytes([]byte(text))
 	check(t, err)
 	for _, dir := range []string{"utf8", "gb"} {
@@ -46,15 +51,18 @@ func TestArchiveCandidateCUESummary(t *testing.T) {
 		}
 		seen[row.Directory] = true
 		if row.Directory == "utf8" {
-			if row.Name != "梵高先生" || row.CUE.Title != "梵高先生" || row.CUE.Artist != "李志" || row.CUE.DeclaredTracks == nil || *row.CUE.DeclaredTracks != 1 || row.CUE.State != "parsed" || len(row.CUE.References) != 1 || row.CUE.References[0] != "exact" {
+			if row.Name != "梵高先生" || row.CUE.Title != "梵高先生" || row.CUE.Artist != "李志" || row.CUE.DeclaredTracks == nil || *row.CUE.DeclaredTracks != 8 || row.CUE.State != "parsed" || len(row.CUE.References) != 1 || row.CUE.References[0] != "exact" {
 				t.Fatal("UTF-8 CUE 摘要不符", row)
 			}
 		} else if row.Directory == "gb" {
 			p, err := s.InspectUngroupedCUE(ctx, UngroupedCUERequest{CUE: row.CUE.Source, Encoding: cue.EncodingGB18030})
 			check(t, err)
 			title := uniqueCUEField(p.Document.Fields, "TITLE")
-			if title == nil || *title != "梵高先生" || len(p.Document.Tracks) != 1 || p.DecodedEncoding != cue.EncodingGB18030 {
+			if title == nil || *title != "梵高先生" || len(p.Document.Tracks) != 8 || p.DecodedEncoding != cue.EncodingGB18030 {
 				t.Fatal("明确编码后的 CUE 资料不符", p)
+			}
+			if row.CUE.State == "parsed" && (row.CUE.Title != "梵高先生" || row.CUE.Artist != "李志" || row.CUE.DeclaredTracks == nil || *row.CUE.DeclaredTracks != 8) {
+				t.Fatal("自动解码成功后的摘要不符", row)
 			}
 			if row.CUE.State != "parsed" && row.CUE.Title != "" {
 				t.Fatal("未知编码不应猜测标题", row)
