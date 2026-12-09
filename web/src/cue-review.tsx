@@ -159,6 +159,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   const [ack, setAck] = useState(false);
   const [pending, setPending] = useState(() => readCUEPending(archiveID));
   const [receipt, setReceipt] = useState<Receipt>();
+  const [attribution, setAttribution] = useState<{ id: number; releaseID: number; title: string; coverage: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
@@ -315,11 +316,28 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
     if (!window.confirm((newDraft ? "新建发行版及碟片" : "补齐已有碟片") + "，新增 " + chosenDrafts.length + " 首、关联已有 " + selected.length + " 首？所有变更同一事务确认，不修改原件或已有资料。")) return;
     void send({request_key:crypto.randomUUID(),preview:preview.request,token:preview.token,coverage,mappings:selected,registration});
   }
+  // 仅复用现有明确人工归属接口；不把已占用曲目重新映射，也不建立第二套确认任务。
+  async function confirmAttribution() {
+    const target = preview?.target;
+    if (!target || proposal || !coverage || selected.length || !target.tracks.some(v => v.active_links > 0) || pending || receipt || inFlight.current) return;
+    const range = coverage;
+    if (!window.confirm("仅确认当前档案归属于「" + target.release.title + "」？不会固定或替换任何音源，也不声明实际持有。")) return;
+    inFlight.current = true; setBusy(true); setError("");
+    try {
+      const v = await api<{ id: number }>("/releases/" + target.release.id + "/archive-links", "POST", { archive_id: archiveID, coverage: range });
+      if (!validID(v.id)) throw new Error("归属响应无效");
+      setAttribution({ id: v.id, releaseID: target.release.id, title: target.release.title, coverage: range });
+      invalidate();
+    } catch (e) {
+      setError(String(e) + "。请在目标发行版核查当前归属；不要据此改变已固定音源。");
+    } finally { inFlight.current = false; setBusy(false); }
+  }
   function confirm() {
     if (!preview?.target || !ack || !coverage || !selected.length || inFlight.current || pending || new Set(selected.map(v => v.track_id)).size !== selected.length) return;
     if (!window.confirm("确认所选 " + selected.length + " 首 CUE 固定采样关系？不修改发行资料或原件。")) return;
     void send({ request_key: crypto.randomUUID(), preview: preview.request, token: preview.token, coverage, mappings: selected });
   }
+  if (attribution) return <Card title="CUE 档案归属确认成功"><p role="status">已确认档案归属 #{attribution.id}：{attribution.title}；固定关系 0 条。</p><p className="text-sm">既有活动音源保持不变；本次仅确认人工归属，不表示完整原抓或当前持有。</p><div className="mt-2 flex flex-wrap gap-2"><Button onClick={() => openRelease(attribution.releaseID)}>查看 CUE 目标发行版</Button><Button variant="outline" onClick={() => setAttribution(undefined)}>继续审核其他 CUE</Button></div></Card>;
   if (receipt) return <Card title="CUE 分轨确认成功"><p role="status">已确认 {receipt.mappings.length} 首 CUE 分轨；档案归属 #{receipt.archive_release_link_id}。</p><p className="text-sm break-all">历史凭据：{receipt.request_key}；实际编码：{receipt.preview.decoded_encoding}。历史凭据不代表关系仍活动。</p><Table headers={["CUE 轨号", "目标曲目", "音频关系"]} rows={receipt.mappings.map(v => [v.number, v.track_id, [v.track_asset_link_id, ...(v.additional_track_asset_link_ids ?? [])].join("；")])}/><div className="mt-2 flex gap-2"><Button onClick={() => openRelease(receiptTarget(receipt)!.release.id)}>查看 CUE 目标发行版</Button><Button variant="outline" onClick={() => { setReceipt(undefined); invalidate(); }}>继续审核其他 CUE</Button></div></Card>;
   if (pending) return <Card title="已冻结 CUE 确认请求"><p className="break-all">请求键：{pending.request_key}；碟 #{pending.preview.target_disc_id}；已有 {pending.mappings.length} 首，新增 {pending.registration?.additions.length ?? 0} 首。</p><p className="text-sm">结果未知时只重试同一请求。当前标签页刷新后仍可恢复；不重新生成请求键。归属：{({unknown:"未确认",partial:"部分归属",whole:"整版全部归属"} as Record<string,string>)[pending.coverage] ?? pending.coverage}。</p><details><summary>查看原冻结请求</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(pending,null,2)}</pre></details><Button disabled={busy} onClick={() => void send(pending)}>重试同一 CUE 请求</Button><Status error={error} loading={busy}/></Card>;
   return <Card title="CUE 整轨分轨审核">
@@ -417,6 +435,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
           <p className="text-muted-foreground">分母不是完整发行参考；不据此自动声明归属、持有、完整原抓或独立副本。请按实际档案证据人工选择。整版全部归属仅为人工声明，不代表完整原抓已验证。</p>
         </div>
         <Field label="CUE 归属范围"><select aria-label="CUE 归属范围" className="rounded-md border border-border p-2" disabled={busy} value={coverage} onChange={e => {setCoverage(e.target.value);setAck(false);}}><option value="">请选择</option><option value="partial">部分归属</option><option value="unknown">未确认</option><option value="whole">整版全部归属（人工声明）</option></select></Field>
+        {!proposal && preview.target?.tracks.some(v => v.active_links > 0) && <div className="space-y-2 rounded-md border border-border p-2"><p className="text-sm">目标已有活动音源。可保留原来源，仅确认附加档案的人工归属。此操作不固定任何采样关系；如已选曲目，请先取消选择。</p><Button variant="outline" disabled={busy || !coverage || selected.length > 0} onClick={() => void confirmAttribution()}>仅确认 CUE 档案归属</Button></div>}
         <p role="status">拟确认 {selected.length + chosenDrafts.length} 首（已有目标 {selected.length} 首，新增 {chosenDrafts.length} 首），未选区间不写入。</p>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={ack} disabled={busy} onChange={e => setAck(e.target.checked)}/>{proposal ? "我已审核新建或补齐资料、采样区间及所选关系。" : "我已审核采样区间、编码和目标曲目，仅确认所选固定关系。"}</label>
         {proposal ? <Button disabled={busy || !canRegister || !ack || !coverage} onClick={confirmRegistration}>确认 CUE 建档及关联</Button> : <Button disabled={busy || !preview.target || !ack || !coverage || !selected.length} onClick={confirm}>确认所选 CUE 分轨</Button>}
