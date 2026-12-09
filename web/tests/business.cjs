@@ -1487,6 +1487,8 @@ async function run() {
   fs.mkdirSync(path.join(directoryRoot, "album", "disc2"), { recursive: true });
   fs.mkdirSync(path.join(directoryRoot, "album-other"));
   fs.mkdirSync(path.join(directoryRoot, "oversized"));
+  fs.mkdirSync(path.join(directoryRoot, "large"));
+  for (let i = 0; i < 51; i++) fs.writeFileSync(path.join(directoryRoot, "large", i + ".log"), "large-" + i);
   for (const name of ["album/a.log", "album/disc2/b.log", "album-other/c.log"]) fs.writeFileSync(path.join(directoryRoot, name), name);
   for (let i = 0; i < 201; i++) fs.writeFileSync(path.join(directoryRoot, "oversized", i + ".log"), String(i));
   const directorySnapshot = () => {
@@ -1498,7 +1500,7 @@ async function run() {
   await directoryStoragePanel.getByLabel("授权根绝对路径").fill(directoryRoot);
   page.once("dialog", dialog => dialog.accept());
   await button(directoryStoragePanel, "授权登记并扫描").click();
-  await directoryStoragePanel.getByText(/扫描完成：观察 204，未变化 0，新观察 204/).waitFor();
+  await directoryStoragePanel.getByText(/扫描完成：观察 255，未变化 0，新观察 255/).waitFor();
   const directoryStorage = (await api("/storages")).find(v => v.root_path === directoryRoot);
   assert.ok(directoryStorage);
   await button(page, "原始档案").click();
@@ -1510,6 +1512,12 @@ async function run() {
   await button(directoryPanel, "选择已预览目录并比较标签").click();
   await directoryPanel.getByText(/目录超过200个登记位置/).waitFor();
   await directoryPanel.getByRole("heading", { name: "待审核候选成员（0/200）" }).waitFor();
+  await directoryPanel.getByLabel("候选相对目录").fill("large");
+  await button(directoryPanel, "预览未归组文件").click();
+  await button(directoryPanel, "选择已预览目录并比较标签").click();
+  await directoryPanel.getByRole("heading", { name: "待审核候选成员（51/200）" }).waitFor();
+  await directoryPanel.getByRole("heading", { name: "候选证据（仅登记版本）" }).waitFor();
+  await button(directoryPanel, "清空候选").click();
   await directoryPanel.getByLabel("候选相对目录").fill("album");
   await button(directoryPanel, "预览未归组文件").click();
   const beforeDirectoryGroups = (await api("/archives")).length;
