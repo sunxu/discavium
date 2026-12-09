@@ -4501,19 +4501,24 @@ async function run() {
         await write("POST","/release-tracks",{disc_id:disc.id,number:t,title});
       }
     }
+    const cueText='TITLE "Large three disc edition"\n'+Array.from({length:60},(_,n)=>{const id=String(n+1).padStart(2,"0");return 'FILE "'+id+'.flac" WAVE\nTRACK '+id+' AUDIO\nINDEX 01 00:00:00\n';}).join("");
+    fs.writeFileSync(path.join(root,"album.cue"),cueText);
     const original=fs.readdirSync(root).map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(root,name))).digest("hex")]);
     await button(result,"继续选择并分析目录").click();
     await button(rp,"系统设置").click();await button(rp,"存储管理").click();
     await productStorage.getByLabel("授权根绝对路径").fill(root);
     rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
-    await productStorage.getByText(/扫描完成：观察 60，未变化 0，新观察 60/).waitFor();
+    await productStorage.getByText(/扫描完成：观察 61，未变化 0，新观察 61/).waitFor();
     const storage=(await api("/storages?limit=500")).find(v=>v.root_path===root).id;
     const before=await api("/archives?limit=500");
     await button(rp,"导入音乐").click();
     await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(storage));
     await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
     await candidateList(workspace).getByRole("heading",{name:/收藏候选 1\/1 项/}).waitFor();
-    await button(workspace,"发行识别").click();
+    await workspace.getByText("含 CUE · 待核查",{exact:true}).first().waitFor();
+    await button(workspace,"档案成员").click();
+    await button(workspace,"按独立音频审核").waitFor();
+    rp.once("dialog",d=>d.accept());await button(workspace,"按独立音频审核").click();
     await localReview.getByRole("status").filter({hasText:"比较 60 首"}).waitFor();
     await localReview.getByRole("checkbox",{name:"比较发行版 #"+release.id}).check();
     await button(localReview,"使用发行版 #"+release.id).click();
@@ -4523,14 +4528,14 @@ async function run() {
     await button(mapping,"确认版本与曲目对应").click();
     await selectCurrentCandidate(workspace);
     const storageKey="discavium:scope:"+await rp.locator("html").getAttribute("data-recovery-scope")+":discavium:import-workspace";
-    const saved=await rp.evaluate(key=>sessionStorage.getItem(key),storageKey);
+    const saved=await eventually(async()=>{const v=await rp.evaluate(key=>sessionStorage.getItem(key),storageKey);return v&&JSON.parse(v).format==="discavium-workspace-v1"?v:false;},"大草稿已保存");
     const compressed=JSON.parse(saved);
     assert.equal(compressed.format,"discavium-workspace-v1");
     const raw=compressed.data.replace(/"(?:\\.|[^"\\])*"|~(\d+)~/g,(m,n)=>n===undefined?m:compressed.tokens[Number(n)]);
     assert.ok(Buffer.byteLength(raw)>2*1024*1024);assert.ok(Buffer.byteLength(saved)<=2*1024*1024);
     const originalDraft=JSON.parse(raw);
-    assert.equal(originalDraft.rows[0].evidence.length,60);
-    assert.equal(originalDraft.rows[0].evidence[0].fields.ARTIST.values.length,10);
+    assert.equal(originalDraft.rows[0].evidence.length,61);
+    assert.equal(originalDraft.rows[0].evidence.find(v=>v.file.format==="flac").fields.ARTIST.values.length,10);
     assert.equal(originalDraft.rows[0].choice.local_match.mappings.length,60);
     await button(rp,"退出导入").click();await rp.reload();await button(rp,"导入音乐").click();
     await workspace.getByRole("region",{name:"已审核发行与曲目"}).waitFor();
@@ -4543,6 +4548,7 @@ async function run() {
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
     await result.getByRole("cell",{name:"已识别，已固定 60 条音源",exact:true}).waitFor();
     assert.deepEqual(fs.readdirSync(root).map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(root,name))).digest("hex")]),original);
+    console.log("V070_ORDINARY_CUE_ATTACHMENT_BROWSER_PASS flac=60 cue_preserved=true explicit_path=true");
     console.log("V070_LARGE_LOCAL_IMPORT_BROWSER_PASS tracks=60 discs=3 no_write_before_confirmation=true receipt=true originals_unchanged=true");
     }
 
