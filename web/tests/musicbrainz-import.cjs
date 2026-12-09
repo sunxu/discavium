@@ -63,7 +63,9 @@ async function run() {
     const siblingLookup = page.waitForResponse(res => res.url().endsWith("/musicbrainz/lookup") && res.request().method() === "POST");
     const siblingRefresh = refreshedMBStatus();
     await button(siblingRow, "查看外部详情：Browser External Fixture").click();
-    assert.deepEqual((await siblingLookup).request().postDataJSON(), { id: siblingID });
+    const siblingLookupResponse = await siblingLookup;
+    assert.deepEqual(siblingLookupResponse.request().postDataJSON(), { id: siblingID });
+    const siblingEdition = (await siblingLookupResponse.json()).value;
     await siblingRefresh;
     await mb.getByText("外部发行详情：Browser External Fixture", { exact: true }).waitFor();
     await button(mb, "加入版本比较（0/3）").click();
@@ -81,7 +83,9 @@ async function run() {
     const targetLookup = page.waitForResponse(res => res.url().endsWith("/musicbrainz/lookup") && res.request().method() === "POST");
     const targetRefresh = refreshedMBStatus();
     await button(rowByEdition("2020 / JP"), "查看外部详情：Browser External Fixture").click();
-    assert.deepEqual((await targetLookup).request().postDataJSON(), { id });
+    const targetLookupResponse = await targetLookup;
+    assert.deepEqual(targetLookupResponse.request().postDataJSON(), { id });
+    const targetEdition = (await targetLookupResponse.json()).value;
     await targetRefresh;
     await mb.getByText("外部发行详情：Browser External Fixture", { exact: true }).waitFor();
     await button(mb, "加入版本比较（1/3）").click();
@@ -100,7 +104,15 @@ async function run() {
     assert.deepEqual(await get("/releases"),[]);
     await compare.getByLabel("仅显示差异").uncheck();
     await compare.getByRole("cell",{name:"标题",exact:true}).waitFor();
+    const trackCompare = compare.getByRole("region",{name:"逐轨证据比较"});
+    await trackCompare.getByRole("heading",{name:"逐轨证据比较"}).waitFor();
+    const expectedPositions = new Set([siblingEdition,targetEdition].flatMap(v=>(v.media ?? []).flatMap(m=>(m.tracks ?? []).filter(t=>Number.isSafeInteger(m.position)&&m.position>0&&Number.isSafeInteger(t.position)&&t.position>0).map(t=>m.position+" / "+t.position))));
+    assert.ok(expectedPositions.size>0);
+    for(const pos of expectedPositions) await trackCompare.getByRole("cell",{name:pos,exact:true}).waitFor();
+    assert.equal(await trackCompare.getByText("未返回 / 未提供",{exact:true}).count()>=expectedPositions.size,true);
     await compare.getByLabel("仅显示差异").check();
+    assert.equal((await get("/releases")).length,0);
+    console.log("V070_MB_TRACK_COMPARISON_PASS explicit_positions=true local_unknown=true no_write=true");
     console.log("V070_MB_VERSION_COMPARISON_PASS explicit_two=true selected_identity=true preview_invalidated=true no_implicit_query=true no_write=true all_fields_toggle=true");
     await button(mb, "预览新发行资料导入").click();
     await mb.getByRole("heading", { name: "待审核的新发行资料", exact: true }).waitFor();
