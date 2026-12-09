@@ -41,7 +41,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
   const {id,revision,evidence,members}=row;
   const key=memberKey(members);
   useEffect(()=>{
-    if(!active||disabled||evidence||!members.length){setLoading(false);return;}
+    if(!active||disabled||evidence||!members.length||members.length>200){setLoading(false);return;}
     const controller=new AbortController();
     setLoading(true);setError("");
     const sources=members.map(({location_id,original_file_id,version_id})=>({location_id,original_file_id,version_id}));
@@ -59,7 +59,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
   const common={disabled,section:section as "edition"|"tracks",onShowTracks:()=>go("tracks"),onShowEdition:()=>go("edition")};
   return <div className="space-y-3">
     <Status error={error} loading={loading&&!evidence}/>
-    {!evidence&&<Button disabled={disabled||loading||!members.length} onClick={()=>setAttempt(v=>v+1)}>重新读取成员证据</Button>}
+    {members.length>200?<p role="alert">当前候选超过 200 个登记位置。成员不会被截断；请在档案成员中明确拆分，再分别审核。</p>:!evidence&&<Button disabled={disabled||loading||!members.length} onClick={()=>setAttempt(v=>v+1)}>重新读取成员证据</Button>}
     {evidence&&<><div hidden={row.tab!=="edition"&&row.tab!=="tracks"&&!(sourceType(row)==="整轨 CUE"&&row.tab==="members")}>
       {sourceType(row)==="整轨 CUE"?<UngroupedCUEReview {...common} section={row.tab==="members"?"members":section} separateMembers onAddMember={onAddMember} files={evidence.map(v=>v.file)} onDraft={(v,label)=>draft(v?{cue:v}:undefined,label)}/>:<>
       {row.tab==="edition"&&<div className="mb-3 flex flex-wrap gap-2">{([["existing","采用已有发行"],["new","审核新发行资料"],["musicbrainz","MusicBrainz 发行识别"]] as const).map(([k,label])=><Button key={k} variant={mode===k?"default":"outline"} disabled={disabled||mode===k} onClick={()=>{if(!window.confirm("切换识别方式将放弃本候选尚未提交的发行审核，是否继续？"))return;draft(undefined);setMode(k);go("edition");}}>{label}</Button>)}</div>}
@@ -141,7 +141,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       {/* 只挂载访问过的审核编辑器；隐藏时保留草稿，来源变化才按 revision 重建。 */}
       {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&sourceType(r)!=="整轨 CUE")}><EditionEditor row={r} active={r.id===id} disabled={locked||adding||r.status==="deferred"} onUpdate={fn=>update(r.id,fn)} onAddMember={source=>void addMember(r,source)}/></div>)}
       {current&&current.status!=="done"&&<>
-          <div className="flex flex-wrap gap-2 border-t border-border pt-3"><Button variant="outline" disabled={locked||current.status==="deferred"||!current!.evidence?.length||!current!.name.trim()} onClick={()=>update(current!.id,r=>({...r,status:"resource",choice:undefined,targetLabel:undefined}))}>仅登记原始资源</Button><Button variant="outline" disabled={locked} onClick={()=>update(current!.id,r=>({...r,status:r.status==="deferred"?"review":"deferred",choice:undefined,selected:false,targetLabel:undefined}))}>{current!.status==="deferred"?"恢复审核":"稍后整理"}</Button></div>
+          <div className="flex flex-wrap gap-2 border-t border-border pt-3"><Button variant="outline" disabled={locked||current.status==="deferred"||current.members.length>200||!current!.evidence?.length||!current!.name.trim()} onClick={()=>update(current!.id,r=>({...r,status:"resource",choice:undefined,targetLabel:undefined}))}>仅登记原始资源</Button><Button variant="outline" disabled={locked} onClick={()=>update(current!.id,r=>({...r,status:r.status==="deferred"?"review":"deferred",choice:undefined,selected:false,targetLabel:undefined}))}>{current!.status==="deferred"?"恢复审核":"稍后整理"}</Button></div>
       </>}
     </section>
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
