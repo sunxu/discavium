@@ -3271,6 +3271,67 @@ async function run() {
     await button(review, "结束批次并重新审核").click();
     console.log("V070_HUNDRED_ARCHIVE_BATCH_BROWSER_PASS staged=100 confirmed=100 remaining=0 cancel_no_write=true source_unchanged=true");
   }
+  {
+    const root = path.join(tmp, "import-draft-recovery");
+    fs.mkdirSync(root);
+    for (const [dir, names] of [["a", ["one.log", "two.log"]], ["b", ["three.log"]]]) {
+      fs.mkdirSync(path.join(root, dir));
+      for (const name of names) fs.writeFileSync(path.join(root, dir, name), name);
+    }
+    await button(cp, "存储管理").click();
+    const panel = card(cp, "存储状态");
+    await panel.getByLabel("授权根绝对路径").fill(root);
+    cp.once("dialog", d => d.accept());
+    await button(panel, "授权登记并扫描").click();
+    await panel.getByText(/扫描完成：观察 3，未变化 0，新观察 3/).waitFor();
+    const storage = (await api("/storages?limit=500")).find(v => v.root_path === root);
+    const groupsBefore = (await api("/archives?limit=500")).length;
+    const files = await api("/archives/ungrouped-files?storage_id=" + storage.id + "&dir=.");
+    const excluded = files.find(v => v.relative_path === "a/two.log");
+    await button(cp, "原始档案").click();
+    await button(cp, "查看未归组文件").click();
+    const review = card(cp, "未归组文件预览");
+    await review.getByLabel("候选存储").selectOption(String(storage.id));
+    await review.getByLabel("候选相对目录").fill(".");
+    await button(review, "预览未归组文件").click();
+    await button(review, "分析目录候选").click();
+    await review.getByRole("heading", { name: "自动候选（2）", exact: true }).waitFor();
+    await button(review, "审核候选 #2").click();
+    await button(review, "比较候选标签与碟轨").click();
+    await review.getByLabel("审核后档案名称").fill("Draft queued");
+    await button(review, "加入多档案审核队列").click();
+    await button(review, "审核候选 #1").click();
+    await review.getByText("查看已选成员明细（2）", { exact: true }).click();
+    await button(review, "排除成员 #" + excluded.original_file_id).click();
+    await button(review, "比较候选标签与碟轨").click();
+    await review.getByLabel("审核后档案名称").fill("Draft retained");
+    await button(cp, "存储管理").click();
+    await button(cp, "原始档案").click();
+    await button(cp, "查看未归组文件").click();
+    await review.getByRole("heading", { name: "待审核候选成员（1/200）", exact: true }).waitFor();
+    await review.getByRole("heading", { name: "暂时排除成员（1）", exact: true }).waitFor();
+    await review.getByRole("heading", { name: "多档案审核队列（1/100）", exact: true }).waitFor();
+    assert.equal(await review.getByRole("button", { name: "确认原子建档", exact: true }).count(), 0);
+    await cp.reload();
+    await button(cp, "原始档案").click();
+    await button(cp, "查看未归组文件").click();
+    await review.getByRole("heading", { name: "暂时排除成员（1）", exact: true }).waitFor();
+    await review.getByRole("heading", { name: "多档案审核队列（1/100）", exact: true }).waitFor();
+    assert.equal(await review.getByRole("button", { name: "确认原子建档", exact: true }).count(), 0);
+    await button(review, "比较候选标签与碟轨").click();
+    assert.equal(await review.getByLabel("审核后档案名称").inputValue(), "Draft retained");
+    cp.once("dialog", d => d.dismiss());
+    await button(review, "放弃当前候选草稿").click();
+    await review.getByRole("heading", { name: "暂时排除成员（1）", exact: true }).waitFor();
+    cp.once("dialog", d => d.accept());
+    await button(review, "放弃当前候选草稿").click();
+    await review.getByRole("heading", { name: "待审核候选成员（0/200）", exact: true }).waitFor();
+    await button(review, "移除队列档案 #1").click();
+    assert.equal((await api("/archives?limit=500")).length, groupsBefore);
+    assert.equal((await api("/archives/ungrouped-files?storage_id=" + storage.id + "&dir=.")).length, 3);
+    for (const file of files) assert.equal(fs.readFileSync(path.join(root, file.relative_path), "utf8"), path.basename(file.relative_path));
+    console.log("V070_IMPORT_DRAFT_RECOVERY_BROWSER_PASS navigation=true reload=true queue=true exclusions=true name=true evidence_invalidated=true explicit_discard=true no_write=true source_unchanged=true");
+  }
   await cp.close();
   console.log("CUE_BROWSER_ACCEPTANCE_PASS ambiguous=true explicit_encoding=true no_default=true cancel_no_write=true lost_ack_replay=true exact_ranges=true metadata_unchanged=true source_unchanged=true");
 

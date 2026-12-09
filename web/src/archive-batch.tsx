@@ -19,6 +19,7 @@ type Draft = { payload: ReviewedArchive; paths: string[] };
 type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number };
 type Batch = { items: BatchItem[] };
 const batchKey = "discavium:ungrouped-batch";
+const draftKey = "discavium:ungrouped-batch-draft";
 const maxArchives = 100;
 const maxBatchMembers = 5000;
 const maxBatchBytes = 2 * 1024 * 1024;
@@ -26,8 +27,12 @@ let activeBatch = false;
 export function readArchiveBatch(): Batch | null {
   try { const raw = sessionStorage.getItem(batchKey); return raw ? JSON.parse(raw) as Batch : null; } catch { return null; }
 }
+function readDrafts(): Draft[] {
+  if (readArchiveBatch()) return [];
+  try { const raw = sessionStorage.getItem(draftKey); return raw ? JSON.parse(raw) as Draft[] : []; } catch { return []; }
+}
 export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
-  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [drafts, setDrafts] = useState<Draft[]>(readDrafts);
   const [batch, setBatch] = useState<Batch | null>(readArchiveBatch);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -45,6 +50,8 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
     if (next.reduce((n, v) => n + v.payload.sources.length, 0) > maxBatchMembers || new TextEncoder().encode(JSON.stringify(next)).length > maxBatchBytes) {
       setError("审核队列超过成员或数据预算，请先确认已审核批次。"); return false;
     }
+    try { sessionStorage.setItem(draftKey, JSON.stringify(next)); }
+    catch (e) { setError("未能保存审核队列：" + String(e)); return false; }
     setError("");
     setDrafts(next);
     return true;
@@ -61,6 +68,7 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
     try {
       // 冻结整个集合；每项发送前记 unknown，确认成功后保存凭据引用。
       persist(next);
+      sessionStorage.removeItem(draftKey);
       for (let i = 0; i < next.items.length && mounted.current; i++) {
         const item = next.items[i];
         if (item.state === "success" || item.state === "rejected") continue;
@@ -94,10 +102,10 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
   const unfinished = !!batch?.items.some(v => v.state === "waiting" || v.state === "unknown");
   const panel = <div className="mt-4 space-y-2">
     <h3 className="font-medium">多档案审核队列（{batch?.items.length ?? drafts.length}/{maxArchives}）</h3>
-    <p className="text-sm text-muted-foreground">逐档案审核并加入队列（最多100个档案、5000个成员）；整批确认后逐项使用原子建档。已成功项不重做，明确拒绝项需重新审核，结果未知时暂停。未确认队列离开页面会丢弃；已确认批次离开页面后不再发送新项，当前请求可能已提交。同一标签页恢复，不是后台任务。</p>
-    {!batch && drafts.length > 0 && <><Table headers={["档案", "明确成员", "操作"]} rows={drafts.map((v, i) => [v.payload.name, v.paths.join("；"), <Button variant="outline" disabled={busy} onClick={() => setDrafts(old => old.filter((_, j) => i !== j))}>移除队列档案 #{i + 1}</Button>])} /><Button disabled={busy || selectionBusy} onClick={start}>确认整批建档</Button></>}
+    <p className="text-sm text-muted-foreground">逐档案审核并加入队列（最多100个档案、5000个成员）；整批确认后逐项使用原子建档。已成功项不重做，明确拒绝项需重新审核，结果未知时暂停。未确认队列保留在当前标签页；已确认批次离开页面后不再发送新项，当前请求可能已提交。同一标签页恢复，不是后台任务。</p>
+    {!batch && drafts.length > 0 && <><Table headers={["档案", "明确成员", "操作"]} rows={drafts.map((v, i) => [v.payload.name, v.paths.join("；"), <Button variant="outline" disabled={busy} onClick={() => { const next = drafts.filter((_, j) => i !== j); try { if (next.length) sessionStorage.setItem(draftKey, JSON.stringify(next)); else sessionStorage.removeItem(draftKey); setDrafts(next); setError(""); } catch (e) { setError(String(e)); } }}>移除队列档案 #{i + 1}</Button>])} /><Button disabled={busy || selectionBusy} onClick={start}>确认整批建档</Button></>}
     {batch && <><Table headers={["档案", "成员数", "结果", "档案 ID", "错误"]} rows={batch.items.map(v => [v.payload.name, v.payload.sources.length, ({ waiting: "待执行", unknown: "结果未知", rejected: "明确拒绝", success: "成功" })[v.state], v.archiveID ?? "—", v.error ?? "—"])} />
-    {unfinished ? <Button disabled={busy} onClick={() => void run(readArchiveBatch() ?? batch)}>继续同一建档批次</Button> : <Button disabled={busy} variant="outline" onClick={() => { try { sessionStorage.removeItem(batchKey); setBatch(null); setDrafts([]); setError(""); } catch (e) { setError(String(e)); } }}>结束批次并重新审核</Button>}</>}
+    {unfinished ? <Button disabled={busy} onClick={() => void run(readArchiveBatch() ?? batch)}>继续同一建档批次</Button> : <Button disabled={busy} variant="outline" onClick={() => { try { sessionStorage.removeItem(draftKey); sessionStorage.removeItem(batchKey); setBatch(null); setDrafts([]); setError(""); } catch (e) { setError(String(e)); } }}>结束批次并重新审核</Button>}</>}
     <Status error={error} loading={busy} />
   </div>;
   return { stage, panel, locked: busy || !!batch, hasDrafts: drafts.length > 0, full: drafts.length >= maxArchives, reserved: new Set(drafts.flatMap(v => v.payload.sources.map(s => s.original_file_id))) };
