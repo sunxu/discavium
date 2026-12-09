@@ -83,7 +83,7 @@ export function rejectedArchive(e: unknown) {
   return e instanceof APIError && [400, 403, 409, 413, 415, 422].includes(e.status);
 }
 type Draft = { payload: ReviewedArchive; paths: string[];targetLabel?:string };
-type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number; result?:{releaseID?:number;mappedTracks:number;reviewedTracks:number;holding:string} };
+type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number; result?:{releaseID?:number;mappedTracks:number;reviewedTracks:number;holding:string;coverage?:string;links?:{source:string;trackID:number;linkID:number}[]} };
 type Batch = { items: BatchItem[] };
 const batchKey = "discavium:ungrouped-batch";
 const draftKey = "discavium:ungrouped-batch-draft";
@@ -168,7 +168,15 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
           update({ ...item, state: "unknown", error: String(e) });
           break;
         }
-        update({ ...item, state: "success", archiveID: receipt.archive.id, result:{releaseID:receipt.local_match?.release_id??(receipt.cue?receiptTarget(receipt.cue)?.release.id:undefined),mappedTracks:receipt.local_match?.mappings.length??receipt.cue?.mappings?.length??0,reviewedTracks:receipt.local_match?.evidence.tracks.length??receipt.cue?.preview.tracks.filter(t=>t.number>0).length??0,holding:receipt.archive.collection_state}, error: undefined });
+        const links=(receipt.local_match?.mappings??[]).map(v=>{
+          const source=receipt.sources.find(s=>s.archive_member_id===v.archive_member_id&&s.version_id===v.content_version_id);
+          const index=item.payload.sources.findIndex(s=>s.location_id===source?.location_id&&s.version_id===source?.version_id);
+          return {source:item.paths[index]??"登记成员 #"+v.archive_member_id,trackID:v.track_id,linkID:v.track_asset_link_id};
+        });
+        for(const v of receipt.cue?.mappings??[]){
+          for(const linkID of [v.track_asset_link_id,...(v.additional_track_asset_link_ids??[])])links.push({source:"CUE 轨 "+v.number,trackID:v.track_id,linkID});
+        }
+        update({ ...item, state: "success", archiveID: receipt.archive.id, result:{releaseID:receipt.local_match?.release_id??(receipt.cue?receiptTarget(receipt.cue)?.release.id:undefined),mappedTracks:receipt.local_match?.mappings.length??receipt.cue?.mappings?.length??0,reviewedTracks:receipt.local_match?.evidence.tracks.length??receipt.cue?.preview.tracks.filter(t=>t.number>0).length??0,holding:receipt.archive.collection_state,coverage:receipt.local_match?.coverage??receipt.cue?.coverage,links}, error: undefined });
       }
     } catch (e) { setError(String(e) + "；已保存的请求不得重新生成，请核查后继续同一批次。"); }
     finally { activeBatch = false; running.current = false; if (mounted.current) { setBusy(false); onChanged(); } }
