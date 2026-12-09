@@ -25,7 +25,7 @@ function prepare(evidence:Evidence[]){
   return {discs,rows};
 }
 
-export function UngroupedNewRelease({evidence,disabled,section,onShowTracks,onShowEdition,onDraft}:{evidence:Evidence[];disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(draft:ReviewedNewRelease|undefined)=>void}){
+export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,section,onShowTracks,onShowEdition,onDraft}:{evidence:Evidence[];allowCUEAttachment?:boolean;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(draft:ReviewedNewRelease|undefined)=>void}){
   const [initial]=useState(()=>prepare(evidence));
   const albumValues=(key:string)=>[...new Set(initial.rows.flatMap(v=>v.fields[key]?.values??[]))];
   const album=(key:string)=>{const v=albumValues(key);return v.length===1?v[0]:"";};
@@ -65,7 +65,7 @@ export function UngroupedNewRelease({evidence,disabled,section,onShowTracks,onSh
       setApproved(true);setError("");
     }catch(e){setError(String(e));}
   }
-  if(!rows.length||rows.length>50||evidence.some(v=>/\.cue$/i.test(v.file.relative_path)))return <p className="text-sm text-muted-foreground">当前普通分轨证据不足、超出单次审核范围或含 CUE，不能直接录入新发行。</p>;
+  if(!rows.length||rows.length>50||(!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path))))return <p className="text-sm text-muted-foreground">当前普通分轨证据不足、超出单次审核范围或含 CUE，不能直接录入新发行。</p>;
   return <section aria-label="未登记新发行审核" className="space-y-3 border-t border-border pt-3">
     {section==="edition"?<>
       <h3 className="font-medium">审核新发行资料</h3>
