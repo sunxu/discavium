@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -155,6 +156,36 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	mux := http.NewServeMux()
 	registerRecoveryScope(mux, scope)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
+	// 真实 FLAC 观察；浏览器使用同一管理库及测试专用外部来源。
+	root := t.TempDir()
+	pcm := filepath.Join(t.TempDir(), "audio.raw")
+	if err := os.WriteFile(pcm, make([]byte, 4410*2), 0600); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(root, "01.flac")
+	encode := exec.CommandContext(ctx, "flac", "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=1", "--bps=16", "--sample-rate=44100", "-T", "ALBUM=Browser External Fixture", "-T", "TITLE=Fixture Track", "-T", "DISCNUMBER=1", "-T", "TRACKNUMBER=1", "-o", output, pcm)
+	if body, err := encode.CombinedOutput(); err != nil {
+		t.Fatal(string(body), err)
+	}
+	original, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Scan(ctx, root, false); err != nil {
+		t.Fatal(err)
+	}
+	mux.HandleFunc("GET /api/storages", func(w http.ResponseWriter, r *http.Request) {
+		items, err := s.Storages(r.Context())
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, items)
+	})
+	mux.HandleFunc("GET /api/archives", func(w http.ResponseWriter, r *http.Request) {
+		servePage(w, r, s.Groups)
+	})
+	registerArchiveRoutes(mux, s)
 	registerReleaseRoutes(mux, s)
 	registerMusicBrainzRoutes(mux, source)
 	mux.HandleFunc("POST /api/test/musicbrainz-clear-cache", func(w http.ResponseWriter, r *http.Request) {
@@ -176,7 +207,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	releases, err := s.Releases(ctx, 0, 10)
-	if err != nil || len(releases) != 2 {
+	if err != nil || len(releases) != 3 {
 		t.Fatal(releases, err)
 	}
 	receipt, err := s.MusicBrainzImportReceipt(ctx, releases[0].ID)
@@ -221,4 +252,21 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(rec, err)
 	}
 	t.Log("V050_MB_RECORDING_BROWSER_STORE_PASS shared_identity=true independent_relation=true provenance=true")
+	thirdReceipt, err := s.MusicBrainzImportReceipt(ctx, releases[2].ID)
+	if err != nil || thirdReceipt.Preview.Source.ID != source.third.Value.ID || len(thirdReceipt.Discs) != 1 || len(thirdReceipt.Discs[0].Tracks) != 1 {
+		t.Fatal(thirdReceipt, err)
+	}
+	thirdLinks, err := s.ArchiveReleaseLinks(ctx, releases[2].ID, 0, 10)
+	if err != nil || len(thirdLinks) != 1 {
+		t.Fatal(thirdLinks, err)
+	}
+	groups, err := s.Groups(ctx, 0, 10)
+	if err != nil || len(groups) != 1 || groups[0].CollectionState != "held" {
+		t.Fatal(groups, err)
+	}
+	body, err := os.ReadFile(output)
+	if err != nil || string(body) != string(original) {
+		t.Fatal("原件被修改", err)
+	}
+	t.Log("V070_ATOMIC_MB_BROWSER_STORE_PASS explicit_third=true held=true archive_link=true original_unchanged=true")
 }

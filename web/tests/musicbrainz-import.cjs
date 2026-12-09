@@ -574,9 +574,78 @@ async function run() {
     assert.equal(await page.evaluate(key => sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + key), "discavium:musicbrainz-binding:" + existing.id), null);
     assert.equal((await get("/releases")).length, 2);
     console.log("N03_BINDING_BROWSER_PASS explicit=true cancel_no_write=true candidate_reused=true lost_ack_replay=true cache_empty_replay=true no_derived_links=true field_adoption=true end_history=true metadata_kept=true no_network=true");
-    assert.equal(external, 0);
-    assert.deepEqual(errors, []);
     console.log("N03_POSITIVE_IMPORT_BROWSER_PASS explicit_confirmation=true read_only_preview=true lost_ack_replay=true cache_empty_replay=true one_release=true history=true unauthorized_links=0 no_network=true");
+
+    {
+    // 在统一导入内完成尚未登记的同名外部发行，原先取消的版本仅在此处明确采用。
+    const beforeArchives=await get("/archives"),beforeReleases=await get("/releases");
+    const beforeExternal=sourceRequests;
+    await button(page,"导入音乐").click();
+    const scopeCard=card(page,"选择要整理的音乐目录");
+    const storages=await get("/storages");assert.equal(storages.length,1);
+    await scopeCard.getByLabel("音乐目录",{exact:true}).selectOption(String(storages[0].id));
+    await button(scopeCard,"分析目录").click();
+    const workspace=card(page,"集中审核");
+    await button(workspace,"审核候选 #1").click();
+    await button(workspace,"MusicBrainz 发行识别").click();
+    const review=workspace.getByRole("region",{name:"未登记 MusicBrainz 审核"});
+    const externalReview=card(page,"MusicBrainz 普通分轨外部候选比较");
+    await externalReview.getByText(/当前：可用/).waitFor();
+    await button(externalReview,"填入原始标签查询条件（不发送）").click();
+    assert.equal(sourceRequests,beforeExternal);
+    await button(externalReview,"搜索 MusicBrainz").click();
+    const externalRow=externalReview.getByRole("row").filter({has:page.getByRole("cell",{name:"2021 / DE",exact:true})});
+    await button(externalRow,"查看外部详情：Browser External Fixture").click();
+    await button(externalReview,"审核此外部发行及对应").click();
+    const mapping=review.getByRole("region",{name:"外部发行曲目对应"});
+    await mapping.getByRole("combobox").waitFor();
+    assert.equal(await mapping.getByRole("combobox").inputValue(),"");
+    await mapping.getByRole("combobox").selectOption("88888888-8888-4888-8888-888888888888");
+    await button(mapping,"确认外部发行与曲目对应").click();
+    await button(workspace,"将已审核发行加入确认").click();
+    const confirmation=card(page,"确认导入");
+    await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
+    await confirmation.getByLabel("发行归属范围",{exact:true}).selectOption("partial");
+    assert.deepEqual(await get("/archives"),beforeArchives);
+    assert.deepEqual(await get("/releases"),beforeReleases);
+    page.once("dialog",d=>d.dismiss());await button(confirmation,"确认导入 1 项").click();
+    assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
+    let payload,receipt,finishConfirm;
+    const confirmDone=new Promise(resolve=>{finishConfirm=resolve;});
+    await page.route("**/api/musicbrainz/ungrouped-confirm",async route=>{
+      payload=route.request().postDataJSON();
+      const response=await route.fetch();assert.equal(response.status(),200);
+      receipt=await response.json();
+      await route.abort();finishConfirm();
+    },{times:1});
+    page.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
+    await confirmation.getByRole("cell",{name:"结果未知",exact:true}).waitFor();
+    // unknown 在实际请求发送前即持久化；须等待路由截获及服务端提交完成。
+    await Promise.race([confirmDone,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error("未取得实际外部确认回执")),15000);confirmDone.then(()=>clearTimeout(timer));})]);
+    await confirmation.getByRole("button",{name:"继续同一建档批次",exact:true}).waitFor();
+    assert.ok(payload&&receipt,"实际外部确认请求及服务端回执必须已取得");
+    assert.equal(payload.musicbrainz.release_mbid,siblingID);
+    assert.equal(payload.musicbrainz.mappings[0].track_mbid,"88888888-8888-4888-8888-888888888888");
+    assert.equal(receipt.musicbrainz.preview.source.id,siblingID);assert.equal(receipt.local_match.mappings.length,1);
+    assert.equal((await get("/archives")).length,beforeArchives.length+1);
+    assert.equal((await get("/releases")).length,beforeReleases.length+1);
+    assert.equal((await page.request.post(origin+"/api/test/musicbrainz-clear-cache",{headers,data:{}})).status(),204);
+    const beforeOffline=sourceRequests;
+    await page.reload();await button(page,"导入音乐").click();
+    const replay=page.waitForResponse(res=>res.url().endsWith("/musicbrainz/ungrouped-confirm")&&res.request().method()==="POST");
+    await button(confirmation,"继续同一建档批次").click();
+    const replayed=await replay;assert.equal(replayed.status(),200);
+    assert.deepEqual(replayed.request().postDataJSON(),payload);assert.deepEqual(await replayed.json(),receipt);
+    await card(page,"本次导入结果").getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).waitFor();
+    assert.equal(sourceRequests,beforeOffline);
+    assert.deepEqual(await get("/releases/"+receipt.musicbrainz.release.id+"/musicbrainz-import"),receipt.musicbrainz);
+    const actualAssets=await get("/release-tracks/"+receipt.local_match.mappings[0].track_id+"/asset-links");
+    assert.equal(actualAssets.length,1);
+    assert.equal((await get("/archives")).length,beforeArchives.length+1);
+    assert.equal((await get("/releases")).length,beforeReleases.length+1);
+    assert.equal(external,0);assert.deepEqual(errors,[]);
+    console.log("V070_ATOMIC_MB_IMPORT_BROWSER_PASS explicit_query=true no_write_preview=true explicit_track=true cancel_no_write=true lost_response_replay=true cache_empty=true no_network=true");
+    }
   } finally { await browser.close(); }
 }
 run().catch(e => { console.error(e); process.exitCode = 1; });

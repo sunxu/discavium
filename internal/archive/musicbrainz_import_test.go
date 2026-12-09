@@ -42,6 +42,28 @@ func TestReviewedMusicBrainzImport(t *testing.T) {
 	if _, err := s.ConfirmMusicBrainzImport(ctx, bad, &snapshot); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("接受未审核证据", err)
 	}
+	// 连续导入的外层事务失败时，发行、来源身份及回执必须共同回滚。
+	tx, err := s.db.BeginTx(ctx, nil)
+	check(t, err)
+	staged, err := confirmMusicBrainzImportTx(ctx, tx, input, &snapshot)
+	check(t, err)
+	if staged.Release.ID <= 0 || len(staged.Identities) == 0 {
+		t.Fatal("事务内未创建真实身份", staged)
+	}
+	check(t, tx.Rollback())
+	for _, table := range []string{"external_confirmation", "external_identity", "recording", "release_track", "disc", "release_group"} {
+		var n int
+		check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&n))
+		if n != 0 {
+			t.Fatal("外层回滚后残留外部导入事实", table, n)
+		}
+	}
+	before, err := s.Releases(ctx, 0, 10)
+	check(t, err)
+	if len(before) != 1 || before[0].ID != manualRelease.ID {
+		t.Fatal("外层回滚影响已有发行或残留新发行", before)
+	}
+	t.Log("V070_MB_OUTER_ROLLBACK_PASS external_identity=true receipt=true existing_preserved=true")
 	r, err := s.ConfirmMusicBrainzImport(ctx, input, &snapshot)
 	check(t, err)
 	if r.Release.ID == manualRelease.ID || len(r.Discs) != 1 || len(r.Discs[0].Tracks) != 1 || *r.Discs[0].Tracks[0].RawNumber != "A1" || r.Namespace != "musicbrainz" || r.License != "CC0-1.0" {
