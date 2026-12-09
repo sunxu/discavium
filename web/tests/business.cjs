@@ -4365,7 +4365,7 @@ async function run() {
     // 真实整轨 FLAC：在未建档阶段绑定 FILE、预览实际采样、登记新发行并集中确认。
     const cueImportRoot=path.join(tmp,"atomic-cue-import-flow");fs.mkdirSync(cueImportRoot);
     fixture("import-whole",["ALBUM=Continuous CUE"],47,undefined,cueImportRoot);
-    fs.writeFileSync(path.join(cueImportRoot,"import-whole.cue"),'TITLE "Continuous CUE"\nFILE "import-whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "First"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE "Second"\nINDEX 01 00:00:03\n');
+    fs.writeFileSync(path.join(cueImportRoot,"import-whole.cue"),'TITLE "Continuous CUE é"\nFILE "import-whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "First"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE "Second"\nINDEX 01 00:00:03\n');
     const cueSnapshot=()=>["import-whole.flac","import-whole.cue"].map(v=>createHash("sha256").update(fs.readFileSync(path.join(cueImportRoot,v))).digest("hex"));
     const originals=cueSnapshot();
     await button(result,"继续选择并分析目录").click();
@@ -4390,9 +4390,25 @@ async function run() {
     await shot(rp,"import-members",true);
     await shot(rp,"import-members",true,evidence.narrow);
     const review=workspace.getByRole("region",{name:"未登记 CUE 集中审核"});
-    await button(review,"读取 CUE 与 FILE 来源").click();
+    const encoding=review.getByLabel("CUE 编码",{exact:true});
     const fileBinding=review.getByLabel("绑定 FILE import-whole.flac",{exact:true});
+    await encoding.selectOption("UTF-8");
+    await button(review,"读取 CUE 与 FILE 来源").click();
+    await fileBinding.waitFor();
+    await button(candidateList(workspace),"Continuous CUE é").waitFor();
+    await encoding.selectOption("Windows-1252");
+    await button(candidateList(workspace),"atomic-cue-import-flow").waitFor();
+    await button(review,"读取 CUE 与 FILE 来源").click();
+    await button(candidateList(workspace),"Continuous CUE Ã©").waitFor();
+    await button(workspace,"基本资料").click();
+    await workspace.getByLabel("档案名称",{exact:true}).fill("Manually named original");
+    await button(workspace,"档案成员").click();
+    await encoding.selectOption("UTF-8");
+    await button(review,"读取 CUE 与 FILE 来源").click();
     await fileBinding.waitFor();assert.ok(await fileBinding.inputValue());
+    await button(candidateList(workspace),"Manually named original").waitFor();
+    assert.equal(await workspace.getByText(/CUE 标题：Continuous CUE é/).count(),1);
+    console.log("V070_CUE_ENCODING_NAME_PASS invalidated=true decoded_title_changed=true manual_name_preserved=true");
     await button(review,"继续发行识别").click();
     await button(review,"审核 CUE 新发行资料").click();
     const planned=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-cue-plan")&&res.request().method()==="POST");
@@ -4426,7 +4442,7 @@ async function run() {
     await result.getByRole("cell",{name:"已识别，已固定 2 条音源",exact:true}).waitFor();
     const releases=await api("/releases?limit=500");assert.equal(releases.length,beforeReleases.length+1);
     const created=receipt.cue.registration.target.release;
-    assert.equal(releases.find(v=>v.id===created.id).title,"Continuous CUE");
+    assert.equal(releases.find(v=>v.id===created.id).title,"Continuous CUE é");
     assert.equal((await api("/archives?limit=500")).length,beforeArchives.length+1);
     for(const m of receipt.cue.mappings){
       const links=await api("/release-tracks/"+m.track_id+"/asset-links");
