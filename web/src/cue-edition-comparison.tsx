@@ -33,6 +33,7 @@ export function CUEEditionComparison({document,query,onQuery,release,disc,onTarg
       const next=await Promise.all(selected.map(async r=>{
         const ds=await readAll<Disc>("/releases/"+r.id+"/discs");
         if(ds.some(d=>d.release_id!==r.id))throw Error("登记碟片归属已变化");
+        if(ds.length>100)throw Error("登记碟片超出比较范围，请缩小目标");
         const result=await Promise.all(ds.map(async d=>{const tracks=await readAll<Track>("/discs/"+d.id+"/tracks");if(tracks.some(t=>t.disc_id!==d.id))throw Error("登记曲目归属已变化");return {disc:d,tracks};}));
         return {release:r,discs:result};
       }));
