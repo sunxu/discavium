@@ -1,11 +1,11 @@
 import { reviewStorage } from "./recovery-storage";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, APIError } from "./api";
 import type { FileEntry, Member, MemberEvidence, ReviewedTagRelease, TagField, TagPreview, TagReceipt, TagSource, TagTrack } from "./api";
 import { memberEvidenceCells, memberEvidenceHeaders } from "./member-evidence";
 import { Field, Paged, Status, Table, tagFieldLabel, optionalNumber, optionalText, useLoad } from "./common";
-import { Button, Card, Disclosure, Input } from "./ui";
+import { ArchiveReviewNavigation, Button, Card, Disclosure, Input } from "./ui";
 import { LocalCandidates, localMatchStorageKey, readLocalMatch } from "./local-candidates";
 import type { LocalMatchReceipt, ReviewedLocalMatch } from "./local-candidates";
 import { CreditFields, creditPayload } from "./release-operations";
@@ -172,6 +172,7 @@ function ArchiveMemberPicker({ archiveID, disabled, onSubmit }: { archiveID: num
 }
 
 export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: number; openRelease: (id: number) => void }) {
+  const reviewPrefix = useId();
   const [member, setMember] = useState<Member | null>(null);
   const [memberRevision, setMemberRevision] = useState(0);
   const [audit, setAudit] = useState<SourceAudit[]>();
@@ -322,6 +323,12 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
     } finally { inFlight.current = false; setBusy(false); }
   }
   return <div className="space-y-4">
+    <ArchiveReviewNavigation prefix={reviewPrefix}/>
+    <section id={reviewPrefix+"-basic"} tabIndex={-1} aria-label="普通分轨基本资料" className="scroll-mt-3 rounded-md border border-border p-3">
+      <h3 className="font-medium">普通分轨审核摘要</h3>
+      <p className="text-sm">档案 #{archiveID} · 已选来源 {selected.length} 个 · {pending || localPending ? "请求结果待核查" : receipt || localReceipt ? "本次已取得确认凭据" : preview ? "原始标签已读取" : "待读取原始标签"}。来源范围不代表整版完整。</p>
+    </section>
+    <section id={reviewPrefix+"-members"} tabIndex={-1} aria-label="普通分轨档案成员" className="scroll-mt-3 space-y-3">
     {!receipt && !pending && !localLocked && <Card title="选择登记文件版本">
       <p className="mb-2 text-sm">优先批量选择当前档案中只有一个明确、已解析 FLAC 登记位置的成员；仅生成待审核来源，不确认发行或音频关系。多位置、缺失、异常及超限需人工处理。</p>
       <Button type="button" disabled={busy || selected.length > 0} onClick={() => void selectClearSources()}>批量选择明确音频来源</Button>
@@ -338,13 +345,22 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       <p className="mt-2 text-sm text-muted-foreground">{audit ? "未纳入的音频/未知成员：" + audit.filter(row => row.state !== "attachment" && !selected.some(s => s.archive_member_id === row.member.id)).length : "未核查全部档案成员，来源覆盖未知。"}请审核所选范围后预览。</p>
       <div className="mt-3 flex flex-wrap gap-2"><Button disabled={busy || !selected.length} onClick={() => void loadPreview()}>预览原始标签</Button><Button type="button" variant="outline" disabled={busy || !selected.length} onClick={() => { setSelected([]); setPreview(undefined); }}>清空已选来源</Button></div>
     </Card>}
-    {preview && !receipt && !localLocked && <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} submit={payload => void sendLocal(payload)} /><Disclosure title="比较普通分轨 MusicBrainz 外部发行证据" lazy><MusicBrainzQuery key={preview.tracks.map(v=>v.source.archive_member_id+":"+v.source.content_version_id).join(",")} openRelease={openRelease} selectedReleaseID={null} selectBinding={()=>{}} tagContext={{preview,disabled:busy || !!pending}} /></Disclosure><ReviewForm preview={preview} paths={selected} audit={audit} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
+
     {!pending && !receipt && !localLocked && <Disclosure title="添加或补充档案成员" lazy><ArchiveMemberPicker archiveID={archiveID} disabled={memberEditLocked} onSubmit={ids => editMembers("/archives/" + archiveID + "/members", { original_file_ids: ids })} /></Disclosure>}
     <details open={!audit && !preview && !localLocked && !receipt && !pending} className="rounded-lg border border-border p-3"><summary className="cursor-pointer font-medium">档案成员及历史记录</summary>
     <Card title={"档案成员 #" + archiveID}>
       <Paged<MemberEvidence> key={memberRevision} path={"/archives/" + archiveID + "/member-evidence"} id={v => v.id} headers={[...memberEvidenceHeaders, "操作"]} cells={v => [...memberEvidenceCells(v), <div className="flex flex-wrap gap-2"><Button disabled={!!pending || localLocked || busy || !!v.ended_at || !!receipt} variant="outline" onClick={() => setMember(v)}>{member?.id === v.id ? "已选择" : "选择成员"}</Button>{!v.ended_at && <Button variant="outline" disabled={memberEditLocked} onClick={() => { if (window.confirm("确认解除成员 #" + v.id + "？保留历史，不删除原件。")) void editMembers("/archives/" + archiveID + "/members/" + v.id + "/end", {}); }}>解除成员</Button>}</div>]} />
       <p className="text-sm text-muted-foreground">标签审核已选来源时暂停成员编辑；解除只结束指定关系，保留历史，已有固定来源不会自动改绑。</p>
     </Card></details>
+    </section>
+    <section id={reviewPrefix+"-edition"} tabIndex={-1} aria-label="普通分轨发行识别" className="scroll-mt-3 space-y-2">
+      <h3 className="font-medium">发行候选与归属审核</h3>
+      {preview && !receipt && !localLocked ? <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} submit={payload => void sendLocal(payload)} /><Disclosure title="比较普通分轨 MusicBrainz 外部发行证据" lazy><MusicBrainzQuery key={preview.tracks.map(v=>v.source.archive_member_id+":"+v.source.content_version_id).join(",")} openRelease={openRelease} selectedReleaseID={null} selectBinding={()=>{}} tagContext={{preview,disabled:busy || !!pending}} /></Disclosure></div> : <p className="text-sm text-muted-foreground">读取明确来源的原始标签后可比较候选；已冻结请求及凭据在下方查看。</p>}
+    </section>
+    <section id={reviewPrefix+"-tracks"} tabIndex={-1} aria-label="普通分轨曲目对应" className="scroll-mt-3 space-y-2">
+      <h3 className="font-medium">独立发行碟轨审核</h3>
+      {preview && !receipt && !localLocked ? <div hidden={!!pending}><ReviewForm preview={preview} paths={selected} audit={audit} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div> : <p className="text-sm text-muted-foreground">如需新建独立发行，先读取来源证据；已有发行的对应及归属在发行候选内明确确认。</p>}
+    </section>
 
     {localPending && !localReceipt && <Card title="已冻结归属请求">
       <p>请求键：{localPending.request_key}；发行版 #{localPending.release_id}；拟新增 {localPending.additions?.length ?? 0} 首；固定关系 {localPending.mappings.length + (localPending.additions?.length ?? 0)} 条。</p>

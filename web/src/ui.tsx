@@ -20,6 +20,10 @@ export function Card({ title, children }: { title: string; children: ReactNode }
   return <section className="rounded-xl border border-border bg-card p-4 shadow-sm"><h2 className="mb-3 text-lg font-semibold">{title}</h2>{children}</section>;
 }
 
+// 已登记审核共享四类区段；不卸载跨区证据、草稿、确认表单。
+export function ArchiveReviewNavigation({prefix}:{prefix:string}) {
+  return <nav aria-label="已登记档案审核导航" className="flex flex-wrap gap-2">{([["basic","基本资料"],["members","档案成员"],["edition","发行识别"],["tracks","曲目对应"]] as const).map(([key,label])=><Button key={key} type="button" variant="outline" onClick={()=>{const target=document.getElementById(prefix+"-"+key);target?.scrollIntoView({block:"start"});target?.focus({preventScroll:true});}}>{label}</Button>)}</nav>;
+}
 // 原生 details 折叠保留子组件状态；外部明确送审时可重新展开。
 export function Disclosure({ title, children, initialOpen = false, reveal, lazy = false }: { title: string; children: ReactNode; initialOpen?: boolean; reveal?: string; lazy?: boolean }) {
   const [open, setOpen] = useState(initialOpen || !!reveal);
