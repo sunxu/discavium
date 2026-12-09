@@ -10,7 +10,7 @@ import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
 import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
-import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, selectRows, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
+import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, selectRows, statusLabel, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
 import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
@@ -66,7 +66,7 @@ function ReviewedDetails({row}:{row:ReviewRow}){
     {row.tab==="tracks"&&<><h3 className="font-medium">已审核曲目对应 · {name}</h3>
       {!display&&<p>历史草稿仅保留固定选择标识，未保存当时的可读目标资料。</p>}
       <Table scrollClassName="max-h-[340px] overflow-auto" headers={["原始来源","目标曲目","审核选择","证据"]} rows={(display?.tracks??fallback).map(v=>[v.source,v.target,v.selected?"已明确选择":"未选择",v.evidence??"—"])}/>
-      {done&&receipt&&<><p>实际固定音源：{receipt.mappedTracks} 条；以下为本次提交的已核验回执，不代表后来状态。</p><Table headers={["原始来源","实际登记目标","固定音源凭据"]} rows={receipt.links.map(v=>[v.source,"曲目 #"+v.trackID,"关联 #"+v.linkID])}/></>}</>}
+      {done&&receipt&&<><p>实际固定音源：{receipt.mappedTracks} 条；以下为本次提交的已核验回执，不代表后来状态。</p>{receipt.reviewedTracks!==undefined&&<p>本次审核来源 {receipt.reviewedTracks} 首</p>}{receipt.targetTracks!==undefined&&<p>本次关联 {receipt.mappedTracks} / {receipt.targetTracks} 个登记曲位；本次未关联 {Math.max(0,receipt.targetTracks-receipt.mappedTracks)} 个登记曲位</p>}<Table headers={["原始来源","实际登记目标","固定音源凭据"]} rows={receipt.links.map(v=>[v.source,"曲目 #"+v.trackID,"关联 #"+v.linkID])}/></>}</>}
     <details><summary>固定审核证据</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(choice,null,2)}</pre></details>
   </div>;
 }
