@@ -4031,14 +4031,15 @@ async function run() {
     const releaseList = card(rp,"发行版");
     await releaseList.getByLabel("搜索发行版").fill("Same Album");
     await button(releaseList,"搜索").click();
-    const digitalRow=releaseList.getByRole("listitem").filter({has:releaseList.getByLabel("选择批次发行版 #"+editionB.id,{exact:true})});
+    // filter(has) 的内部定位器相对于每个列表项；不能包含外层卡片祖先。
+    const digitalRow=releaseList.getByRole("listitem").filter({has:rp.getByLabel("选择批次发行版 #"+editionB.id,{exact:true})});
     await digitalRow.getByText(/Alias B/).waitFor();
     await digitalRow.getByText("已声明持有 1 份",{exact:true}).waitFor();
     await digitalRow.getByText("关联 1 份原始资源",{exact:true}).waitFor();
     await digitalRow.getByText("尚无活动音频关联",{exact:true}).waitFor();
     const digitalCover=digitalRow.getByRole("img",{name:"发行版 #"+editionB.id+" 本地封面"});
     await eventually(async()=>digitalCover.evaluate(el=>el.complete&&el.naturalWidth>0),"发行列表真实封面");
-    const clearedRow=releaseList.getByRole("listitem").filter({has:releaseList.getByLabel("选择批次发行版 #"+editionA.id,{exact:true})});
+    const clearedRow=releaseList.getByRole("listitem").filter({has:rp.getByLabel("选择批次发行版 #"+editionA.id,{exact:true})});
     await clearedRow.getByText("无封面",{exact:true}).waitFor();
     await clearedRow.getByText("尚无当前持有声明",{exact:true}).waitFor();
     assert.equal(await releaseList.getByRole("table").count(),0);
