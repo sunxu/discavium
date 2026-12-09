@@ -57,6 +57,31 @@ func TestArchiveMemberHTTP(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &g); err != nil || g.ID <= 0 || g.SourceKind != "unknown" || g.CollectionState != "unknown" {
 		t.Fatal(g, err)
 	}
+	for _, tc := range []struct {
+		query string
+		code  int
+		count int
+	}{
+		{"?kind=unidentified&limit=1", 200, 1},
+		{"?kind=unidentified&after=" + strconv.FormatInt(g.ID, 10), 200, 0},
+		{"?kind=additional_source", 200, 0},
+		{"?kind=invalid", 400, 0},
+		{"?kind=unidentified&limit=501", 400, 0},
+	} {
+		r := httptest.NewRequest("GET", "/api/archives/pending"+tc.query, nil)
+		r.Host = "localhost:18590"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.code {
+			t.Fatal(tc.query, w.Code, w.Body.String())
+		}
+		if tc.code == 200 {
+			var rows []archive.Group
+			if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != tc.count || (tc.count == 1 && rows[0].ID != g.ID) {
+				t.Fatal(tc.query, rows, err)
+			}
+		}
+	}
 	memberPath := "/api/archives/" + strconv.FormatInt(g.ID, 10) + "/members"
 	id := strconv.FormatInt(files[0].OriginalFileID, 10)
 	add := `{"original_file_ids":[` + id + `]}`

@@ -12,6 +12,16 @@ import (
 )
 
 func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
+	mux.HandleFunc("GET /api/archives/pending", func(w http.ResponseWriter, r *http.Request) {
+		kind := r.URL.Query().Get("kind")
+		if kind != "unidentified" && kind != "additional_source" {
+			http.Error(w, "待审核档案分类无效", http.StatusBadRequest)
+			return
+		}
+		servePage(w, r, func(ctx context.Context, after int64, limit int) ([]archive.Group, error) {
+			return s.PendingGroups(ctx, kind, after, limit)
+		})
+	})
 	mux.HandleFunc("GET /api/archives/{id}/member-evidence", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {

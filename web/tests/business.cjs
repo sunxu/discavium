@@ -436,7 +436,8 @@ async function run() {
 
   await page.goto(origin);
   await button(page, "待办事项").click();
-  await page.getByText("服务状态：ok", { exact: true }).waitFor();
+  assert.equal((await api("/health")).status,"ok");
+  assert.equal(await card(page,"管理服务").count(),0);
   await button(page, "系统设置").click();
   const diagnostics = card(page, "运行配置与脱敏诊断");
   await diagnostics.getByText("数据库迁移版本", { exact: true }).waitFor();
@@ -3650,6 +3651,7 @@ async function run() {
     const additionalResult=card(cp,"本次导入结果");
     await additionalResult.waitFor();
     const additional = await eventually(async () => (await api("/archives?limit=500")).find(v => v.name === "V070 second archive"), "附加独立档案");
+    assert.equal((await api("/archives/pending?kind=unidentified&after="+(additional.id-1)+"&limit=1"))[0].id,additional.id);
     await button(additionalResult,"继续识别 #"+additional.id).click();
     const members = await api("/archives/" + additional.id + "/members");
     const sourcePanel = card(cp, "选择登记文件版本");
@@ -3729,7 +3731,27 @@ async function run() {
     assert.equal((await api("/releases/" + releaseID + "/archive-links")).length, 3);
     assert.deepEqual(await api("/release-tracks/" + trackID + "/asset-links"), beforeLinks);
     assert.deepEqual(fs.readdirSync(cueRoot).map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(cueRoot, name))).digest("hex")]), cueBefore);
-    console.log("V070_ADDITIONAL_SOURCE_BROWSER_PASS occupied_target=true bulk_excluded=true attach_only=true cue_attach_only=true cancel_no_write=true original_relation_unchanged=true source_unchanged=true");
+    assert.equal((await api("/archives/pending?kind=unidentified&after="+(cueArchive.id-1)+"&limit=1")).some(v=>v.id===cueArchive.id),false);
+    const extra=await api("/archives/pending?kind=additional_source&after="+(additional.id-1)+"&limit=500");
+    assert.ok(extra.some(v=>v.id===additional.id));assert.ok(extra.some(v=>v.id===cueArchive.id));
+    await button(cp,"待办事项").click();
+    const pendingExtra=card(cp,"附加音源待确认");
+    await button(pendingExtra,"查看原始资源 #"+additional.id).waitFor();
+    await button(pendingExtra,"查看原始资源 #"+cueArchive.id).waitFor();
+    const pendingUnidentified=card(cp,"尚未识别发行的原始资源");
+    await button(pendingUnidentified,"下一页").waitFor();
+    const firstTasks=await pendingUnidentified.getByRole("button",{name:/^识别发行资料 #/}).allTextContents();
+    assert.equal(firstTasks.length,5);
+    await button(pendingUnidentified,"下一页").click();
+    await eventually(async()=>{const next=await pendingUnidentified.getByRole("button",{name:/^识别发行资料 #/}).allTextContents();return next.length>0&&next.every(v=>!firstTasks.includes(v));},"待办分页身份");
+    await button(pendingUnidentified,"上一页").click();
+    await eventually(async()=>JSON.stringify(await pendingUnidentified.getByRole("button",{name:/^识别发行资料 #/}).allTextContents())===JSON.stringify(firstTasks),"返回原任务页");
+    await shot(cp,"pending-resource-tasks",true);
+    await shot(cp,"pending-resource-tasks",true,evidence.narrow);
+    await button(pendingExtra,"查看原始资源 #"+cueArchive.id).click();
+    await card(cp,"当前档案 #"+cueArchive.id).waitFor();
+    assert.deepEqual(await api("/release-tracks/" + trackID + "/asset-links"), beforeLinks);
+    console.log("V070_ADDITIONAL_SOURCE_BROWSER_PASS occupied_target=true bulk_excluded=true attach_only=true cue_attach_only=true cancel_no_write=true original_relation_unchanged=true source_unchanged=true pending_exact=true");
   }
   await cp.close();
   console.log("CUE_BROWSER_ACCEPTANCE_PASS ambiguous=true explicit_encoding=true no_default=true cancel_no_write=true lost_ack_replay=true exact_ranges=true metadata_unchanged=true source_unchanged=true");
