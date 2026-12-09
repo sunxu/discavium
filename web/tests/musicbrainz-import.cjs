@@ -863,6 +863,7 @@ async function run() {
     const targetDisc=receipt.cue.registration?.target??receipt.cue.preview.target;
     const targetDiscCount=targetDisc.tracks.length;
     const releaseCount=receipt.musicbrainz.discs.reduce((n,d)=>n+d.tracks.length,0);
+    assert.equal(receipt.cue.release_track_count,releaseCount);
     await result.getByText("目标碟 "+(targetDisc.disc.number??"未知")+"：本次关联 1 / "+targetDiscCount+" 个登记曲位",{exact:true}).waitFor();
     await result.getByText("目标碟本次未关联 "+Math.max(0,targetDiscCount-1)+" 个登记曲位",{exact:true}).waitFor();
     await result.getByText("本次关联 1 / "+releaseCount+" 个登记曲位",{exact:true}).waitFor();

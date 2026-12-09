@@ -4587,7 +4587,10 @@ async function run() {
     assert.equal(receipt.cue_review_token,plan.token);assert.equal(receipt.cue.coverage,"whole");
     assert.equal(receipt.cue.preview.request.archive_id,receipt.archive.id);
     assert.equal(receipt.cue.mappings.length,2);
+    assert.equal(receipt.cue.release_track_count,2);
     await result.getByRole("cell",{name:"已识别，已固定 2 条音源",exact:true}).waitFor();
+    await result.getByText("本次关联 2 / 2 个登记曲位",{exact:true}).waitFor();
+    await result.getByText(/目标碟 .*：本次关联 2 \/ 2 个登记曲位/).waitFor();
     const releases=await api("/releases?limit=500");assert.equal(releases.length,beforeReleases.length+1);
     const created=receipt.cue.registration.target.release;
     assert.equal(releases.find(v=>v.id===created.id).title,"Continuous CUE é");

@@ -82,7 +82,7 @@ type CUEConfirmationReceipt struct {
 	Coverage             string                 `json:"coverage"`
 	ConfirmedAt          string                 `json:"confirmed_at"`
 	Registration         *CUERegistrationResult `json:"registration,omitempty"`
-	ReleaseTrackCount    *int                  `json:"release_track_count,omitempty"`
+	ReleaseTrackCount    *int                   `json:"release_track_count,omitempty"`
 }
 
 func readCUEReceipt(ctx context.Context, db metadataReader, key, digest string) (CUEConfirmationReceipt, bool, error) {
