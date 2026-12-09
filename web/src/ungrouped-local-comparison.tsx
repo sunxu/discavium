@@ -21,7 +21,7 @@ function compatibleDate(a:string,b:string){
 }
 const tone=(s:string)=>s==="equal"||s==="position_equal"?"text-emerald-700":s==="different"||s==="ambiguous"||s==="position_absent"?"text-amber-800":"text-muted-foreground";
 
-export function UngroupedLocalComparison({evidence,disabled,active=false,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];active?:boolean;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string)=>void}) {
+export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=false,active=false,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];allowCUEAttachment?:boolean;active?:boolean;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string)=>void}) {
   const titles=new Set(evidence.flatMap(v=>v.fields?.ALBUM?.state==="single"?v.fields.ALBUM.values.map(s=>s.trim().normalize("NFC")).filter(Boolean):[]));
   const multi=evidence.some(v=>v.fields?.ALBUM?.state==="multiple");
   const [query,setQuery]=useState(!multi&&titles.size===1?[...titles][0]:"");
@@ -36,7 +36,7 @@ export function UngroupedLocalComparison({evidence,disabled,active=false,section
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const running=useRef(false);
-  const cue=evidence.some(v=>/\.cue$/i.test(v.file.relative_path));
+  const cue=!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path));
   const eligible=evidence.filter(v=>v.tag_state==="parsed").length;
   async function search() {
     if(running.current||disabled||!query.trim()||cue||eligible===0||eligible>100)return;
