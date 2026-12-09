@@ -273,7 +273,7 @@ async function run() {
   await button(ungroupedPanel, "比较候选标签与碟轨").click();
   await ungroupedPanel.getByRole("heading", { name: "候选证据（仅登记版本）" }).waitFor();
   await ungroupedPanel.getByRole("status").filter({ hasText: /下一步：核查下方候选证据/ }).waitFor();
-  assert.ok(await ungroupedPanel.getByRole("button", { name: "确认原子建档" }).evaluate(el => el.getBoundingClientRect().top) < await ungroupedPanel.getByText("登记文件列表（可逐项选择或预览所在目录）", { exact: true }).evaluate(el => el.getBoundingClientRect().top));
+  assert.ok(await ungroupedPanel.getByRole("button", { name: "确认原子建档" }).evaluate(el => el.getBoundingClientRect().top) > await ungroupedPanel.getByText("登记文件列表（可逐项选择或预览所在目录）", { exact: true }).evaluate(el => el.getBoundingClientRect().top));
   await ungroupedPanel.getByText('单值 ["Fixture A"]', { exact: true }).waitFor();
   await ungroupedPanel.getByText('单值 ["Fixture B"]', { exact: true }).waitFor();
   await ungroupedPanel.getByText("碟轨位置未知", { exact: true }).waitFor();
@@ -3122,6 +3122,16 @@ async function run() {
     await button(review, "分析目录候选").click();
     await review.getByRole("heading", { name: "自动候选（100）", exact: true }).waitFor();
     assert.equal((await api("/archives?limit=500")).length, beforeGroups);
+    await review.getByLabel("筛选候选名称或目录").fill("candidate-000");
+    await review.getByRole("status").filter({hasText:"显示 1 / 100 项"}).waitFor();
+    await button(review,"审核候选 #1").click();
+    await review.getByLabel("筛选候选名称或目录").fill("candidate-099");
+    await review.getByRole("status").filter({hasText:"筛选外已选成员 1 个"}).waitFor();
+    await review.getByRole("heading",{name:"待审核候选成员（1/200）",exact:true}).waitFor();
+    assert.equal((await api("/archives?limit=500")).length,beforeGroups);
+    await button(review,"清空候选").click();
+    await button(review,"清除候选筛选").click();
+    await review.getByRole("status").filter({hasText:"显示 100 / 100 项"}).waitFor();
     for (let i = 1; i <= 2; i++) {
       await button(review, "审核候选 #" + i).click();
       await review.getByRole("heading", { name: "待审核候选成员（1/200）", exact: true }).waitFor();
