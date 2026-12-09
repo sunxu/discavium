@@ -10,7 +10,7 @@ import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
 import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
-import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
+import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, toggleDeferred, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
 import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
@@ -89,7 +89,7 @@ function ReviewedDetails({row}:{row:ReviewRow}){
     {row.tab==="tracks"&&<><h3 className="font-medium">已审核曲目对应 · {name}</h3>
       {!display&&<p>历史草稿仅保留固定选择标识，未保存当时的可读目标资料。</p>}
       <Table scrollClassName="max-h-[340px] overflow-auto" headers={["原始来源","目标曲目","审核选择","证据"]} rows={(display?.tracks??fallback).map(v=>[v.source,v.target,v.selected?"已明确选择":"未选择",v.evidence??"—"])}/>
-      {done&&receipt&&<><p>实际固定音源：{receipt.mappedTracks} 条；以下为本次提交的已核验回执，不代表后来状态。</p>{receipt.reviewedTracks!==undefined&&<p>本次审核来源 {receipt.reviewedTracks} 首</p>}{receipt.targetTracks!==undefined&&<p>本次关联 {receipt.mappedTracks} / {receipt.targetTracks} 个登记曲位；本次未关联 {Math.max(0,receipt.targetTracks-receipt.mappedTracks)} 个登记曲位</p>}<Table headers={["原始来源","实际登记目标","固定音源凭据"]} rows={receipt.links.map(v=>[v.source,"曲目 #"+v.trackID,"关联 #"+v.linkID])}/></>}</>}
+      {done&&receipt&&<><p>实际固定音源：{receipt.mappedTracks} 条；以下为本次提交的已核验回执，不代表后来状态。</p>{receipt.reviewedTracks!==undefined&&<p>本次审核来源 {receipt.reviewedTracks} 首</p>}{receipt.targetTracks!==undefined&&<p>本次关联 {receipt.mappedTracks} / {receipt.targetTracks} 个登记曲位；本次未关联 {Math.max(0,receipt.targetTracks-receipt.mappedTracks)} 个登记曲位</p>}{receipt.targetDiscTracks!==undefined&&<p>目标碟 {receipt.targetDiscNumber??"未知"}：本次关联 {receipt.mappedTracks} / {receipt.targetDiscTracks} 个登记曲位；本次未关联 {Math.max(0,receipt.targetDiscTracks-receipt.mappedTracks)} 个登记曲位</p>}<Table headers={["原始来源","实际登记目标","固定音源凭据"]} rows={receipt.links.map(v=>[v.source,"曲目 #"+v.trackID,"关联 #"+v.linkID])}/></>}</>}
     <details><summary>固定审核证据</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(choice,null,2)}</pre></details>
   </div>;
 }
@@ -126,7 +126,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
   }
   if(row.status==="resource"||row.status==="deferred"){
     return <section aria-label="当前候选安排" className="space-y-2">
-      <p role="status">{row.status==="resource"?"仅登记原始资源，不采用发行或固定音源。":"稍后整理；当前不具备提交资格。"}</p>
+      <p role="status">{row.status==="resource"?"仅登记原始资源，不采用发行或固定音源。":"稍后整理；保留已有审核草稿，恢复后仍需重新确认。"}</p>
       {row.status==="resource"&&<Button variant="outline" disabled={disabled} onClick={()=>onUpdate(r=>resetReview(r,"review"))}>重新审核发行与曲目</Button>}
     </section>;
   }
@@ -284,7 +284,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&!hasCUE(r))}><EditionEditor row={r} active={r.id===id} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,current=>current.revision===r.revision?fn(current):current)} onAddMember={source=>void addMember(r,source)}/></div>)}
       {current&&current.status!=="done"&&<footer className="product-review-object-actions">
         <Button variant="outline" disabled={locked||current.status==="deferred"||current.members.length>200||!current.evidence?.length||!current.name.trim()} onClick={()=>update(current.id,r=>resetReview(r,"resource"))}>仅登记原始资源</Button>
-        <Button variant="outline" disabled={locked} onClick={()=>update(current.id,r=>resetReview(r,r.status==="deferred"?"review":"deferred"))}>{current.status==="deferred"?"恢复审核":"稍后整理"}</Button>
+        <Button variant="outline" disabled={locked} onClick={()=>update(current.id,r=>toggleDeferred(r))}>{current.status==="deferred"?"恢复审核":"稍后整理"}</Button>
       </footer>}
     </section>
     {error&&<p role="alert" className="product-review-warning">{error}</p>}

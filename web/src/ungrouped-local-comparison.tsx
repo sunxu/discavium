@@ -53,10 +53,12 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
       const sources=evidence.map(v=>({location_id:v.file.location_id,original_file_id:v.file.original_file_id,version_id:v.file.version_id}));
       let found=query.trim()?await api<Result>("/archives/ungrouped-local-candidates","POST",{conditions:{text:query.trim()},sources}):undefined;
       setQueryBasis("名称查询");
-      // 仅在名称没有候选时，使用唯一明确的目录号补充只读查询，不自动选择或采用。
-      if(automatic&&catalog&&(!found||!found.candidates.length)){
-        found=await api<Result>("/archives/ungrouped-local-candidates","POST",{conditions:{catalog_number:catalog},sources});
-        setQueryBasis("名称无匹配，按原始目录号补充查询："+catalog);
+      // 名称和唯一明确目录号分别提供发现证据；合并精确发行 ID，不自动采用。
+      if(catalog){
+        const byCatalog=await api<Result>("/archives/ungrouped-local-candidates","POST",{conditions:{catalog_number:catalog},sources});
+        const hadName=!!found?.candidates.length;
+        found={...byCatalog,candidates:[...new Map([...(found?.candidates??[]),...byCatalog.candidates].map(v=>[v.release.id,v])).values()]};
+        setQueryBasis((hadName?"名称与原始目录号联合查询：":"名称无匹配，按原始目录号补充查询：")+catalog);
       }
       setResult(found);
     }catch(e){setError(String(e));}
@@ -107,7 +109,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
       <Table scrollClassName="max-h-[55vh] overflow-auto" headers={["原始音频","碟 / 轨","对应目标"]} rows={target.tracks.map(v=>[<div>{value(v.source_title)}<div className="text-xs text-muted-foreground">{files.get(v.source.location_id)??"未知"}</div></div>,String(v.disc??"未知")+" / "+String(v.track??"未知"),<select aria-label={"选择目标曲目，来源 #"+v.source.location_id} className="max-w-full rounded-md border border-border p-2" disabled={disabled||!current} value={mappings[v.source.location_id]||""} onChange={e=>{setMappings(old=>({...old,[v.source.location_id]:Number(e.target.value)}));invalidate();}}><option value="">不关联</option>{options.map(({disc,track})=><option key={track.id} value={track.id} disabled={!available(track.id)||Object.entries(mappings).some(([id,n])=>Number(id)!==v.source.location_id&&n===track.id)}>碟{disc.number??"未知"} / 轨{track.number??track.raw_number??"未知"} · {track.title??"未知"}{!available(track.id)?"（已有活动音源）":""}</option>)}</select>])}/>
       <p role="status">明确选择 {chosen.length} / {target.tracks.length} 首来源；未选择的音频不会启用。计数不证明完整发行。</p>
       {!current&&<p role="alert">来源或结构证据不足，暂不可采用该版本。</p>}
-      <Button disabled={disabled||!current||approved} onClick={()=>{onAdopt({release_id:target.release.id,review_key:target.review_key!,coverage,mappings:chosen},column(target),{fields:[["发行名称",target.release.title],["日期",target.release.release_date??"未知"],["版本",target.release.edition??"未知"],["厂牌",target.release.label??"未知"],["目录号",target.release.catalog_number??"未知"],...target.fields.map(v=>[label(v.field)+" · 原始 / 目标",value(v.source)+" / "+(v.target.join("；")||"未知")] as [string,string])],tracks:target.tracks.map(v=>{const opt=options.find(o=>o.track.id===mappings[v.source.location_id]);return {source:files.get(v.source.location_id)??"未知",target:opt?"碟 "+(opt.disc.number??"未知")+" / 轨 "+(opt.track.number??opt.track.raw_number??"未知")+" · "+(opt.track.title??"未知"):"未选择",selected:!!opt,evidence:label(v.state)+" / "+label(v.title_state)};})});setApproved(true);}}>确认版本与曲目对应</Button>
+      <Button disabled={disabled||!current||approved} onClick={()=>{onAdopt({release_id:target.release.id,review_key:target.review_key!,coverage,mappings:chosen},column(target),{fields:[["发行名称",target.release.title],["日期",target.release.release_date??"未知"],["版本",target.release.edition??"未知"],["厂牌",target.release.label??"未知"],["目录号",target.release.catalog_number??"未知"],...target.fields.map(v=>[label(v.field)+" · 原始 / 目标",value(v.source)+" / "+(v.target.join("；")||"未知")] as [string,string])],tracks:target.tracks.map(v=>{const opt=options.find(o=>o.track.id===mappings[v.source.location_id]);return {source:files.get(v.source.location_id)??"未知",target:opt?"碟 "+(opt.disc.number??"未知")+" / 轨 "+(opt.track.number??opt.track.raw_number??"未知")+" · "+(opt.track.title??"未知"):"未选择",selected:!!opt,evidence:!opt?"未选择音源，不构成对应证据":opt.track.id===v.track_id?label(v.state)+" / "+label(v.title_state):"人工改选目标；原位置及标题比较不适用于此对应"};})});setApproved(true);}}>确认版本与曲目对应</Button>
       {approved&&<p role="status">发行及所选对应已审核，尚未提交。</p>}
     </section>;
   }

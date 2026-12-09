@@ -4364,13 +4364,9 @@ async function run() {
     await button(workspace,"恢复审核").click();
     assert.equal(await workspace.getByRole("region",{name:"已审核发行与曲目"}).count(),0);
     assert.equal(await candidateList(workspace).locator('tr[data-current="true"]').getByRole("checkbox").isDisabled(),true);
-    await button(workspace,"发行识别").click();
-    await localReview.getByLabel("本地候选搜索").fill("Alpha");
-    await button(localReview,"比较本地发行").click();
-    await localReview.getByRole("checkbox",{name:"比较发行版 #"+adoptedRelease.id}).check();
-    await button(localReview,"比较所选版本（1）").click();
-    await button(localReview,"使用发行版 #"+adoptedRelease.id).click();
-    await button(mapping,"批量选择明确对应").click();
+    await mapping.getByText("已恢复原目标及逐项选择；修改完成后须重新确认。",{exact:true}).waitFor();
+    assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
+    console.log("V070_DEFER_REVIEW_RESUME_PASS prior_mapping=true explicit_reconfirmation=true");
     await button(mapping,"确认版本与曲目对应").click();
     await button(rp,"退出导入").click();
     await button(rp,"导入音乐").click();

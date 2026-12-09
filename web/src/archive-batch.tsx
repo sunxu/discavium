@@ -83,7 +83,7 @@ export function rejectedArchive(e: unknown) {
   return e instanceof APIError && [400, 403, 409, 413, 415, 422].includes(e.status);
 }
 type Draft = { payload: ReviewedArchive; paths: string[];targetLabel?:string };
-type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number; result?:{releaseID?:number;mappedTracks:number;reviewedTracks:number;targetTracks?:number;holding:string;coverage?:string;links?:{source:string;trackID:number;linkID:number}[]} };
+type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number; result?:{releaseID?:number;mappedTracks:number;reviewedTracks:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;coverage?:string;links?:{source:string;trackID:number;linkID:number}[]} };
 type Batch = { items: BatchItem[] };
 const batchKey = "discavium:ungrouped-batch";
 const draftKey = "discavium:ungrouped-batch-draft";
@@ -178,8 +178,12 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
         }
         // 只统计本次核验的正式回执，不把其他档案的已有音源或整版归属声明当作本次覆盖。
         const count=receipt.local_match?.evidence.known_tracks;
-        const targetTracks=typeof count==="number"&&Number.isSafeInteger(count)&&count>=0&&receipt.local_match?.evidence.structure_state!=="over_limit"?count:undefined;
-        update({ ...item, state: "success", archiveID: receipt.archive.id, result:{releaseID:receipt.local_match?.release_id??(receipt.cue?receiptTarget(receipt.cue)?.release.id:undefined),mappedTracks:receipt.local_match?.mappings.length??receipt.cue?.mappings?.length??0,reviewedTracks:receipt.local_match?.evidence.tracks.length??receipt.cue?.preview.tracks.filter(t=>t.number>0).length??0,targetTracks,holding:receipt.archive.collection_state,coverage:receipt.local_match?.coverage??receipt.cue?.coverage,links}, error: undefined });
+        const target=receipt.cue?receiptTarget(receipt.cue):undefined;
+        const targetDiscTracks=target?.tracks.length;
+        const targetDiscNumber=target?.disc.number??undefined;
+        // 外部发行回执完整列出各碟；本地 CUE 仅返回目标碟，不能冒充整版。
+        const targetTracks=receipt.cue?(receipt.musicbrainz?.discs.reduce((n,d)=>n+d.tracks.length,0)??(receipt.cue.registration?.created_release?targetDiscTracks:undefined)):typeof count==="number"&&Number.isSafeInteger(count)&&count>=0&&receipt.local_match?.evidence.structure_state!=="over_limit"?count:undefined;
+        update({ ...item, state: "success", archiveID: receipt.archive.id, result:{releaseID:receipt.local_match?.release_id??(receipt.cue?receiptTarget(receipt.cue)?.release.id:undefined),mappedTracks:receipt.local_match?.mappings.length??receipt.cue?.mappings?.length??0,reviewedTracks:receipt.local_match?.evidence.tracks.length??receipt.cue?.preview.tracks.filter(t=>t.number>0).length??0,targetTracks,targetDiscTracks,targetDiscNumber,holding:receipt.archive.collection_state,coverage:receipt.local_match?.coverage??receipt.cue?.coverage,links}, error: undefined });
       }
     } catch (e) { setError(String(e) + "；已保存的请求不得重新生成，请核查后继续同一批次。"); }
     finally { activeBatch = false; running.current = false; if (mounted.current) { setBusy(false); onChanged(); } }

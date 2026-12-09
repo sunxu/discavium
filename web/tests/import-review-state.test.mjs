@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview} from "../src/import-review-state.ts";
+import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -191,3 +191,6 @@ test("new edition modification preserves the draft and requires fresh member evi
   assert.equal(approveChoice(fresh,{new_release:choice}).editNew,undefined);
   assert.equal(changeMembers(next,next.members).editNew,undefined);
 });
+
+
+test("defer preserves review draft without submission eligibility",()=>{const r=rows()[0],ev=acceptEvidence(r,r.revision,[evidence(r.members[0])]);const choice={release_id:3,review_key:"fixed",coverage:"partial",mappings:[]};const ready=approveChoice(ev,{local_match:choice});const paused=toggleDeferred({...ready,selected:true});assert.equal(paused.status,"deferred");assert.equal(paused.editLocal,choice);assert.equal(confirmable(paused),false);assert.equal(paused.selected,false);const resumed=toggleDeferred(paused);assert.equal(resumed.status,"review");assert.equal(resumed.editLocal,choice);assert.equal(resumed.tab,"tracks");assert.equal(confirmable(resumed),false);});
