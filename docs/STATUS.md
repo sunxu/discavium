@@ -4,6 +4,10 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 S2 四种固定音源组合及竞争保护通过。**
+
+- [#412](https://github.com/sunxu/discavium/pull/412) 首轮 [48274528293](https://github.com/sunxu/discavium/actions/runs/48274528293) 仅 gofmt 失败；修正后 PR [48275299703](https://github.com/sunxu/discavium/actions/runs/48275299703)、main [48276227652](https://github.com/sunxu/discavium/actions/runs/48276227652) 均 13/13 SUCCESS，main `17e2b8367747060f062c5fd8ddde5ab591bcb654`、tree `fb0bfd1749af95feb3b25088e7e5398034a0eaa8`。三平台普通/复合 CUE 四组合、冲突回滚、独立归属、并发唯一胜者、服务重启回执、路径大小字节及原件不变；Linux/Windows 独立 FLAC PCM 对照通过。按批准收敛范围复用现有确认、回执及同标签页恢复，不扩展跨进程恢复。S2 尚待操作衔接及正式连续识别收口，不以 Store 组合测试代替真实 Web。
+
 **2026-12-09 — v0.7.0 S3 四维收藏浏览基础通过。**
 
 - [#411](https://github.com/sunxu/discavium/pull/411) 首轮 [48272616459](https://github.com/sunxu/discavium/actions/runs/48272616459) 三平台新增归组测试误用普通更新入口失败；改用明确归组修正后 PR [48273082678](https://github.com/sunxu/discavium/actions/runs/48273082678)、main [48273817785](https://github.com/sunxu/discavium/actions/runs/48273817785) 均 13/13 SUCCESS，main `527bfb2daeba6df98849c1ba13f0c2ccc0aa1188`、tree `d58e4f64242a314651eceaea9aa2eca9922f8a9b`。三平台 Store、HTTP 与真实 Chromium 空库、同名身份、Unicode、分页、发行组/独立发行、四维详情/返回、全库登记统计、键盘/390px、只读通过（91 业务标记）。S2 最新收敛已进入 DESIGN/ROADMAP，#410 关闭未合并。S3 艺术家排序/持有、专辑展示、导航和容量兼容仍待完成，不视为全阶段通过。
