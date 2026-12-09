@@ -120,10 +120,10 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 	}
 	positions := make(map[int]map[[2]int64]bool)
 	type pendingTrack struct {
-		key           key
-		entry         Entry
-		position      [2]int64
-		positionKnown bool
+		key                                                 key
+		entry                                               Entry
+		position                                            [2]int64
+		positionKnown                                       bool
 		discMissing, trackKnown, coreIncomplete, normalized bool
 	}
 	type coreKey struct{ directory, album, artist string }
@@ -161,7 +161,9 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 					k.album, k.artist, k.date, k.label, k.catalog, k.kind = norm.NFC.String(album), norm.NFC.String(artist), single(fields, "DATE"), single(fields, "LABEL"), single(fields, "CATALOGNUMBER"), "tagged"
 					disc, track := suggestTagNumber(fields["DISCNUMBER"]), suggestTagNumber(fields["TRACKNUMBER"])
 					p := pendingTrack{key: k, entry: f, coreIncomplete: album == "" || artist == "", normalized: album != k.album || artist != k.artist, discMissing: fields["DISCNUMBER"].State == "missing", trackKnown: track.Number != nil}
-					if track.Number != nil { p.position[1] = *track.Number }
+					if track.Number != nil {
+						p.position[1] = *track.Number
+					}
 					if disc.Number != nil && track.Number != nil {
 						p.position, p.positionKnown = [2]int64{*disc.Number, *track.Number}, true
 					}
@@ -176,18 +178,30 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 	// 缺失专辑名还需要明确且相同的目录号。不能用缺失资料桥接两个身份。
 	anchors := make(map[coreKey]map[string]bool)
 	for _, p := range pending {
-		if p.coreIncomplete { continue }
+		if p.coreIncomplete {
+			continue
+		}
 		k := core(p.key)
-		if anchors[k] == nil { anchors[k] = make(map[string]bool) }
-		if p.key.catalog != "" { anchors[k][p.key.catalog] = true }
+		if anchors[k] == nil {
+			anchors[k] = make(map[string]bool)
+		}
+		if p.key.catalog != "" {
+			anchors[k][p.key.catalog] = true
+		}
 	}
 	for i := range pending {
 		p := &pending[i]
-		if !p.coreIncomplete { continue }
+		if !p.coreIncomplete {
+			continue
+		}
 		var matches []coreKey
 		for k, catalogs := range anchors {
-			if k.directory != p.key.directory || (p.key.album != "" && p.key.album != k.album) || (p.key.artist != "" && p.key.artist != k.artist) { continue }
-			if p.key.album == "" && (p.key.catalog == "" || !catalogs[p.key.catalog]) { continue }
+			if k.directory != p.key.directory || (p.key.album != "" && p.key.album != k.album) || (p.key.artist != "" && p.key.artist != k.artist) {
+				continue
+			}
+			if p.key.album == "" && (p.key.catalog == "" || !catalogs[p.key.catalog]) {
+				continue
+			}
 			matches = append(matches, k)
 		}
 		if len(matches) == 1 {
@@ -198,7 +212,9 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 	}
 	for _, p := range pending {
 		k := p.key
-		if k.kind != "tagged" { continue }
+		if k.kind != "tagged" {
+			continue
+		}
 		g := compatible[core(k)]
 		if g == nil {
 			g = &compatibility{positions: make(map[[2]int64]bool), discs: make(map[int64]bool)}
@@ -235,21 +251,29 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 				g.ambiguous = true
 			}
 		}
-		if p.positionKnown { g.discs[p.position[0]] = true }
+		if p.positionKnown {
+			g.discs[p.position[0]] = true
+		}
 	}
 	for _, p := range pending {
-		if p.key.kind != "tagged" { continue }
+		if p.key.kind != "tagged" {
+			continue
+		}
 		g := compatible[core(p.key)]
 		position, known := p.position, p.positionKnown
 		// 缺碟号但轨号明确、仅有一个已知碟时，只用于候选冲突检查；不写入或推定实际碟号。
 		if !known && p.discMissing && p.trackKnown && len(g.discs) == 1 {
-			for n := range g.discs { position[0] = n }
+			for n := range g.discs {
+				position[0] = n
+			}
 			known = true
 		}
 		if !known || g.positions[position] || identityCount[p.entry.OriginalFileID] > 1 || p.entry.ObservationState != "observed_unverified" {
 			g.ambiguous = true
 		}
-		if known { g.positions[position] = true }
+		if known {
+			g.positions[position] = true
+		}
 	}
 	// 先观察整个核心标签集合，再决定是否收敛，避免扫描顺序决定归属。
 	// 仅当所有非空可选字段相容、曲位唯一且观察无明显风险时补齐分组键。
@@ -265,7 +289,9 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 			k.date, k.label, k.catalog = g.date, g.label, g.catalog
 		}
 		i := add(k, p.entry, "directory_and_tags")
-		if p.coreIncomplete || p.normalized || !p.positionKnown { addReason(i, "core_tags_require_review") }
+		if p.coreIncomplete || p.normalized || !p.positionKnown {
+			addReason(i, "core_tags_require_review")
+		}
 		if g.ambiguous {
 			addReason(i, "grouping_requires_review")
 		} else if g.incomplete && (g.date != "" || g.label != "" || g.catalog != "") {
