@@ -2,7 +2,7 @@ import { reviewStorage } from "./recovery-storage";
 import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
 import type { Release as LocalRelease, Disc as LocalDisc, Track as LocalTrack, TagPreview, TagField } from "./api";
-import type { ArchiveSource } from "./archive-batch";
+import type { ArchiveSource, UngroupedCUEPlanRequest } from "./archive-batch";
 import { Button, Card, Input } from "./ui";
 import { Field, Status, Table, TechnicalEvidence, useLoad } from "./common";
 import { MusicBrainzFieldReview } from "./musicbrainz-fields";
@@ -25,7 +25,9 @@ type Query = { title: string; artist: string; catalog: string; barcode: string; 
 
 type ImportPreview = { evidence_key: string; fetched_at: string; source: Release; release: LocalRelease; warnings: string[] };
 export type UngroupedMBPreview={import:ImportPreview;review_key:string;sources:{source:ArchiveSource;disc:number|null;track:number|null;title:TagField;observation_state:string}[];existing_release_id?:number};
-type UngroupedMBContext={sources:ArchiveSource[];local:Partial<LocalRelease>;localArtist?:string;localTracks:LocalEvidenceTrack[];disabled:boolean;onReview:(value:UngroupedMBPreview)=>void;onInvalidate:()=>void};
+export type UngroupedCUEMBRow={cue_number?:number;external_track_id?:string;external_title?:string;cue_title?:string;samples?:number;rate?:number;external_duration_ms?:number;raw_position?:string;position_state:string;title_state:string;duration_state:string};
+export type UngroupedCUEMBPreview={import:ImportPreview;plan_token:string;review_key:string;comparisons:{medium_position:number;structure_state:string;rows:UngroupedCUEMBRow[]}[];existing_release_id?:number};
+type UngroupedMBContext={local:Partial<LocalRelease>;localArtist?:string;localTracks:LocalEvidenceTrack[];disabled:boolean;onInvalidate:()=>void}&({sources:ArchiveSource[];onReview:(value:UngroupedMBPreview)=>void;cuePlan?:never}|{cuePlan:{plan:UngroupedCUEPlanRequest;token:string};onReview:(value:UngroupedCUEMBPreview)=>void;sources?:never});
 type ImportRequest = { request_key: string; release_mbid: string; evidence_key: string };
 type ImportReceipt = { request_key: string; namespace: string; license: string; confirmed_at: string; preview: ImportPreview; release: LocalRelease; discs: { disc: LocalDisc; tracks: LocalTrack[] }[]; identities: { object_type: string; external_id: string; local_id: number; created: boolean }[] };
 const importKey = "discavium:musicbrainz-import";
@@ -292,7 +294,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     setQuery({title:tagTitle,artist:tagArtist,catalog:tagCatalog,barcode:"",offset:0});
     setSearch(undefined);setDetail(undefined);setLastQuery(undefined);setPreview(undefined);setVersions([]);
   }
-  return <Card title={cueContext ? "MusicBrainz CUE 外部候选比较" : (tagContext||ungroupedContext) ? "MusicBrainz 普通分轨外部候选比较" : "MusicBrainz 外部文字查询"}>
+  return <Card title={cueContext||ungroupedContext?.cuePlan ? "MusicBrainz CUE 外部候选比较" : (tagContext||ungroupedContext) ? "MusicBrainz 普通分轨外部候选比较" : "MusicBrainz 外部文字查询"}>
     <p className="text-sm text-muted-foreground">本地发行优先。MusicBrainz 默认可用，仅明确查询或查看外部详情时联网；无自动搜索、无封面下载。{cueContext ? "比较本身只读；固定预览后可明确进入新发行采用审核，或将候选交给所选本地发行的身份审核。只有明确操作才查询或提交；不自动建档或关联。" : ungroupedContext?"比较与采用审核均不写入；最终集中确认后登记。":"仅明确确认后导入新发行资料。"}请只填写可公开的专辑/艺术家/目录号/条码。</p>
     <Status error={status.error || error} loading={!status.data || busy} />
     {status.data && <p>当前：{status.data.enabled ? "可用" : "暂不可用"}；临时缓存 {status.data.cache_entries} 项 / {status.data.cache_bytes} B。<Button type="button" variant="outline" disabled={busy} onClick={status.reload}>刷新外部状态</Button></p>}
@@ -328,7 +330,15 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       {(detail.value.media ?? []).map((m, i) => <div key={i}><h4 className="font-medium">碟 {m.position ?? "未知"} · {m.format ?? "未知"} · 返回 {(m.tracks ?? []).length} / {m["track-count"] ?? "未知"}</h4><Table headers={["位置/原始轨号", "标题", "外部声明时长", "身份标识"]} rows={(m.tracks ?? []).map(t => [(t.position ?? "未知") + " / " + (t.number ?? "未知"), t.title ?? "未知", t.length == null ? "未知" : readableComparisonMS(t.length), <TechnicalEvidence><div>Track MBID：{t.id}</div><div>Recording MBID：{t.recording?.id ?? "未知"}</div>{t.length != null && <div>原始时长：{t.length} ms</div>}</TechnicalEvidence>])} /></div>)}
       {cueContext?.preview && <CUETrackComparison key={cueContext.preview.token + ":" + detail.value.id + ":" + detail.fetched_at} plan={cueContext.preview} detail={detail} disabled={busy || !!pending} retained={currentRetained} retain={retainComparison}/>}
       {selectedReleaseID !== null && <Button type="button" variant="outline" disabled={busy || !!pending || cueContext?.disabled} onClick={() => selectBinding(detail.value.id)}>将此 MBID 送入本地发行 #{selectedReleaseID} 身份审核</Button>}
-      {ungroupedContext && <Button type="button" variant="outline" disabled={busy||ungroupedContext.disabled} onClick={()=>{ungroupedContext.onInvalidate();const id=detail.value.id;void perform<UngroupedMBPreview>("ungrouped-preview",{release_mbid:id,sources:ungroupedContext.sources},v=>{if(v.import.source.id!==id||v.import.fetched_at!==detail.fetched_at){setError("外部详情已变化，请重新查询");return;}ungroupedContext.onReview(v);});}}>审核此外部发行及对应</Button>}
+      {ungroupedContext && <Button type="button" variant="outline" disabled={busy||ungroupedContext.disabled} onClick={()=>{
+        const context=ungroupedContext;context.onInvalidate();const id=detail.value.id;
+        if(context.cuePlan){
+          const plan=context.cuePlan;
+          void perform<UngroupedCUEMBPreview>("ungrouped-cue-preview",{release_mbid:id,...plan},v=>{if(v.import.source.id!==id||v.import.fetched_at!==detail.fetched_at||v.plan_token!==plan.token){setError("外部详情或本地采样已变化，请重新审核");return;}context.onReview(v);});
+        }else{
+          void perform<UngroupedMBPreview>("ungrouped-preview",{release_mbid:id,sources:context.sources},v=>{if(v.import.source.id!==id||v.import.fetched_at!==detail.fetched_at){setError("外部详情已变化，请重新查询");return;}context.onReview(v);});
+        }
+      }}>审核此外部发行及对应</Button>}
       {canImport && <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setPreview(undefined); void perform<ImportPreview>("import-preview", { id: detail.value.id }, v => { if (v.source.id !== detail.value.id) { setError("来源预览不匹配"); return; } setPreview(v); }); }}>{cueContext ? "进入新发行资料采用审核" : "预览新发行资料导入"}</Button>}
       {canImport && preview && <div className="space-y-2 border border-border p-3">
         <h4 className="font-medium">待审核的新发行资料</h4>

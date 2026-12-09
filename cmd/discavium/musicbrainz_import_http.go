@@ -66,6 +66,66 @@ func registerMusicBrainzImportRoutes(mux *http.ServeMux, source cachedMusicBrain
 		}
 		writeJSON(w, out)
 	})
+	mux.HandleFunc("POST /api/musicbrainz/ungrouped-cue-preview", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var input *struct {
+			Plan        archive.UngroupedCUEPlanRequest `json:"plan"`
+			Token       string                          `json:"token"`
+			ReleaseMBID string                          `json:"release_mbid"`
+		}
+		if !decodeManagementJSONLimit(w, r, &input, 32768) {
+			return
+		}
+		if input == nil || len(input.Token) != 64 || input.Plan.TargetDiscID != 0 {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		ctx, cancel := mountContext(w, r)
+		defer cancel()
+		plan, err := s.PreviewUngroupedCUEPlan(ctx, input.Plan)
+		if err != nil {
+			cueHTTPError(w, err)
+			return
+		}
+		if plan.Token != input.Token {
+			managementError(w, archive.ErrReleaseConflict)
+			return
+		}
+		var out archive.UngroupedCUEMusicBrainzPreview
+		err = source.WithCachedDetail(ctx, input.ReleaseMBID, func(detail musicbrainz.SourceResult[musicbrainz.Release]) error {
+			var e error
+			out, e = s.PreviewUngroupedCUEMusicBrainz(ctx, plan, detail)
+			return e
+		})
+		if err != nil {
+			musicBrainzImportError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("POST /api/musicbrainz/ungrouped-cue-confirm", func(w http.ResponseWriter, r *http.Request) {
+		var input *archive.ReviewedArchive
+		if !decodeManagementJSON(w, r, &input) {
+			return
+		}
+		if input == nil || input.CUE == nil || input.CUE.External == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		ctx, cancel := mountContext(w, r)
+		defer cancel()
+		out, err := s.ConfirmUngroupedArchiveWithCUEMusicBrainz(ctx, *input, source.WithCachedDetail)
+		if err != nil {
+			var sourceErr *musicbrainz.Error
+			if errors.As(err, &sourceErr) {
+				musicBrainzImportError(w, err)
+			} else {
+				cueHTTPError(w, err)
+			}
+			return
+		}
+		writeJSON(w, out)
+	})
 	mux.HandleFunc("POST /api/musicbrainz/cue-track-comparison", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var input *archive.CUEMusicBrainzComparisonRequest

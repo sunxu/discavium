@@ -22,6 +22,7 @@ type browserMusicBrainzSource struct {
 	detail  musicbrainz.SourceResult[musicbrainz.Release]
 	second  musicbrainz.SourceResult[musicbrainz.Release]
 	third   musicbrainz.SourceResult[musicbrainz.Release]
+	fourth  musicbrainz.SourceResult[musicbrainz.Release]
 }
 
 func (s *browserMusicBrainzSource) Status() musicbrainz.ServiceStatus {
@@ -56,6 +57,8 @@ func (s *browserMusicBrainzSource) Search(_ context.Context, q musicbrainz.Searc
 	detail := s.detail
 	if q.Title == s.second.Value.Title {
 		detail = s.second
+	} else if q.Title == s.fourth.Value.Title {
+		detail = s.fourth
 	}
 	if q.Title != detail.Value.Title || q.Offset != 0 {
 		return result, &musicbrainz.Error{Kind: musicbrainz.Invalid}
@@ -81,6 +84,8 @@ func (s *browserMusicBrainzSource) Lookup(_ context.Context, id string) (musicbr
 		detail = s.second
 	} else if id == s.third.Value.ID {
 		detail = s.third
+	} else if id == s.fourth.Value.ID {
+		detail = s.fourth
 	}
 	if id != detail.Value.ID {
 		return musicbrainz.SourceResult[musicbrainz.Release]{}, &musicbrainz.Error{Kind: musicbrainz.Review}
@@ -106,6 +111,9 @@ func (s *browserMusicBrainzSource) WithCachedDetail(_ context.Context, id string
 	}
 	if id == s.third.Value.ID {
 		return use(s.third)
+	}
+	if id == s.fourth.Value.ID {
+		return use(s.fourth)
 	}
 	return use(s.detail)
 }
@@ -149,6 +157,12 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	source.third.Value.Media = append([]musicbrainz.Medium(nil), source.detail.Value.Media...)
 	source.third.Value.Media[0].Tracks = append([]musicbrainz.Track(nil), source.detail.Value.Media[0].Tracks...)
 	source.third.Value.Media[0].Tracks[0].ID = "88888888-8888-4888-8888-888888888888"
+	source.fourth = source.detail
+	source.fourth.Value.ID = "99999999-9999-4999-8999-999999999999"
+	source.fourth.Value.Title = "External CUE Fixture"
+	source.fourth.Value.Media = append([]musicbrainz.Medium(nil), source.detail.Value.Media...)
+	source.fourth.Value.Media[0].Tracks = append([]musicbrainz.Track(nil), source.detail.Value.Media[0].Tracks...)
+	source.fourth.Value.Media[0].Tracks[0].ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	scope, err := s.RecoveryScope()
 	if err != nil {
 		t.Fatal(err)
@@ -172,6 +186,30 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.Scan(ctx, root, false); err != nil {
+		t.Fatal(err)
+	}
+	// 独立整轨来源，避免普通分轨夹具与 CUE 共享档案或待审核目录。
+	cueRoot := t.TempDir()
+	cueAudio := filepath.Join(cueRoot, "whole.flac")
+	cueFile := filepath.Join(cueRoot, "whole.cue")
+	cueBytes := []byte("TITLE \"External CUE Fixture\"\nPERFORMER \"Fixture Artist\"\nFILE \"whole.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"Fixture Track\"\nINDEX 01 00:00:00\n")
+	if err := os.WriteFile(cueFile, cueBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// CUE 内核当前正式支持双声道；保留 4410 个每声道采样。
+	cuePCM := filepath.Join(t.TempDir(), "cue-stereo.raw")
+	if err := os.WriteFile(cuePCM, make([]byte, 4410*2*2), 0600); err != nil {
+		t.Fatal(err)
+	}
+	encodeCUE := exec.CommandContext(ctx, "flac", "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=2", "--bps=16", "--sample-rate=44100", "-T", "ALBUM=External CUE Fixture", "-T", "ALBUMARTIST=Fixture Artist", "-o", cueAudio, cuePCM)
+	if body, err := encodeCUE.CombinedOutput(); err != nil {
+		t.Fatal(string(body), err)
+	}
+	cueOriginal, err := os.ReadFile(cueAudio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Scan(ctx, cueRoot, false); err != nil {
 		t.Fatal(err)
 	}
 	mux.HandleFunc("GET /api/storages", func(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +245,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	releases, err := s.Releases(ctx, 0, 10)
-	if err != nil || len(releases) != 3 {
+	if err != nil || len(releases) != 4 {
 		t.Fatal(releases, err)
 	}
 	receipt, err := s.MusicBrainzImportReceipt(ctx, releases[0].ID)
@@ -261,7 +299,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(thirdLinks, err)
 	}
 	groups, err := s.Groups(ctx, 0, 10)
-	if err != nil || len(groups) != 1 || groups[0].CollectionState != "held" {
+	if err != nil || len(groups) != 2 || groups[0].CollectionState != "held" || groups[1].CollectionState != "held" {
 		t.Fatal(groups, err)
 	}
 	body, err := os.ReadFile(output)
@@ -269,4 +307,19 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal("原件被修改", err)
 	}
 	t.Log("V070_ATOMIC_MB_BROWSER_STORE_PASS explicit_third=true held=true archive_link=true original_unchanged=true")
+	fourthReceipt, err := s.MusicBrainzImportReceipt(ctx, releases[3].ID)
+	if err != nil || fourthReceipt.Preview.Source.ID != source.fourth.Value.ID || len(fourthReceipt.Discs) != 1 || len(fourthReceipt.Discs[0].Tracks) != 1 {
+		t.Fatal(fourthReceipt, err)
+	}
+	fourthLinks, err := s.ArchiveReleaseLinks(ctx, releases[3].ID, 0, 10)
+	if err != nil || len(fourthLinks) != 1 || fourthLinks[0].Coverage != "whole" {
+		t.Fatal(fourthLinks, err)
+	}
+	for name, expected := range map[string][]byte{cueAudio: cueOriginal, cueFile: cueBytes} {
+		body, err := os.ReadFile(name)
+		if err != nil || string(body) != string(expected) {
+			t.Fatal("CUE 原件被修改", err)
+		}
+	}
+	t.Log("V070_ATOMIC_CUE_MB_BROWSER_STORE_PASS exact_release=true explicit_whole=true original_unchanged=true")
 }
