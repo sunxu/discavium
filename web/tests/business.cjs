@@ -169,6 +169,15 @@ async function run() {
   assert.deepEqual(await api("/archives"),[]);
   assert.equal(await card(page,"存储状态").count(),0);
   assert.equal(await card(page,"扫描任务与错误").count(),0);
+  assert.equal(await page.getByRole("list",{name:"导入步骤"}).locator("[aria-current=step]").innerText(),"2. 集中审核");
+  await button(card(page,"集中审核"),"审核候选 #1").click();
+  await button(card(page,"集中审核"),"仅登记并进入确认").waitFor();
+  await button(card(page,"集中审核"),"仅登记并进入确认").click();
+  await card(page,"确认导入").getByRole("heading",{name:"确认 1 份原始收藏"}).waitFor();
+  assert.deepEqual(await api("/archives"),[]);
+  await button(card(page,"确认导入"),"返回审核").click();
+  await button(card(page,"集中审核"),"移除选择").click();
+  assert.deepEqual(await api("/archives"),[]);
   console.log("V070_IMPORT_SCOPE_ENTRY_PASS explicit_scope=true direct_analysis=true no_scan=true no_archive_write=true settings_separate=true");
   const allFiles = await api("/files?limit=50");
   const files = allFiles.filter(v => v.format === "flac");

@@ -101,6 +101,15 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
     void run({ items: drafts.map(v => ({ ...v, state: "waiting" })) });
   }
   const unfinished = !!batch?.items.some(v => v.state === "waiting" || v.state === "unknown");
+  function removeDraft(i: number) {
+    if (busy || batch) return;
+    const next=drafts.filter((_,j)=>i!==j);
+    try { if(next.length) reviewStorage.setItem(draftKey,JSON.stringify(next)); else reviewStorage.removeItem(draftKey);setDrafts(next);setError(""); } catch(e){setError(String(e));}
+  }
+  function resetCompleted() {
+    if (busy || unfinished || !batch) return false;
+    try {reviewStorage.removeItem(draftKey);reviewStorage.removeItem(batchKey);setBatch(null);setDrafts([]);setError("");return true;} catch(e){setError(String(e));return false;}
+  }
   const panel = <div className="mt-4 space-y-2">
     <h3 className="font-medium">多档案审核队列（{batch?.items.length ?? drafts.length}/{maxArchives}）</h3>
     <p className="text-sm text-muted-foreground">逐档案审核并加入队列（最多100个档案、5000个成员）；整批确认后逐项使用原子建档。已成功项不重做，明确拒绝项需重新审核，结果未知时暂停。未确认队列保留在当前标签页；已确认批次离开页面后不再发送新项，当前请求可能已提交。同一标签页恢复，不是后台任务。</p>
@@ -109,5 +118,5 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
     {unfinished ? <Button disabled={busy} onClick={() => void run(readArchiveBatch() ?? batch)}>继续同一建档批次</Button> : <Button disabled={busy} variant="outline" onClick={() => { try { reviewStorage.removeItem(draftKey); reviewStorage.removeItem(batchKey); setBatch(null); setDrafts([]); setError(""); } catch (e) { setError(String(e)); } }}>结束批次并重新审核</Button>}</>}
     <Status error={error} loading={busy} />
   </div>;
-  return { stage, panel, locked: busy || !!batch, hasDrafts: drafts.length > 0, full: drafts.length >= maxArchives, reserved: new Set(drafts.flatMap(v => v.payload.sources.map(s => s.original_file_id))) };
+  return { stage, panel, locked: busy || !!batch, hasDrafts: drafts.length > 0, full: drafts.length >= maxArchives, reserved: new Set(drafts.flatMap(v => v.payload.sources.map(s => s.original_file_id))), drafts, batch, busy, unfinished, error, start, resume:()=>{if(batch) void run(readArchiveBatch() ?? batch);}, removeDraft, resetCompleted };
 }
