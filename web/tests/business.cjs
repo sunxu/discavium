@@ -4785,6 +4785,102 @@ async function run() {
     console.log("V070_LARGE_LOCAL_IMPORT_BROWSER_PASS tracks=60 discs=3 no_write_before_confirmation=true receipt=true originals_unchanged=true");
     }
 
+    // 不能只验证本地已有发行：100 首完整新发行走真实界面和确认事务。
+    {
+    const root=path.join(tmp,"large-new-edition-flow");fs.mkdirSync(root);
+    for(let n=1;n<=100;n++)fixture(String(n).padStart(3,"0"),["ALBUM=Large new browser album","ALBUMARTIST=Large Artist","TITLE=New track "+n,"DISCNUMBER="+Math.ceil(n/20),"TRACKNUMBER="+((n-1)%20+1)],17,undefined,root);
+    const snapshot=()=>fs.readdirSync(root).map(n=>[n,createHash("sha256").update(fs.readFileSync(path.join(root,n))).digest("hex")]);
+    const originals=snapshot();
+    await button(result,"继续选择并分析目录").click();
+    await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+    await productStorage.getByLabel("授权根绝对路径").fill(root);
+    rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+    await productStorage.getByText(/扫描完成：观察 100，未变化 0，新观察 100/).waitFor();
+    const storage=(await api("/storages?limit=500")).find(v=>v.root_path===root).id;
+    const beforeArchives=await api("/archives?limit=500"),beforeReleases=await api("/releases?limit=500");
+    await button(rp,"导入音乐").click();
+    await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(storage));
+    await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
+    await focusCandidate(workspace,0);await button(workspace,"发行识别").click();
+    await button(workspace,"审核新发行资料").click();
+    const review=workspace.getByRole("region",{name:"未登记新发行审核"});
+    await button(review,"审核新发行碟轨与对应").click();
+    assert.equal(await review.getByRole("checkbox",{name:/^固定音源 /}).count(),100);
+    await button(review,"选择固定全部已录入音源").click();
+    await review.getByRole("status").filter({hasText:"录入 100 / 100 首，固定 100 首"}).waitFor();
+    await rp.reload();await button(rp,"导入音乐").click();
+    await review.getByText("最新新发行编辑草稿已恢复，仍需明确重新确认。",{exact:true}).waitFor();
+    assert.equal(await review.getByRole("checkbox",{name:/^固定音源 /,checked:true}).count(),100);
+    await review.getByRole("checkbox",{name:/我已审核发行资料、碟轨分组/}).check();
+    await button(review,"确认新发行与曲目对应").click();
+    await confirmCurrentSelection(workspace);
+    assert.deepEqual(await api("/archives?limit=500"),beforeArchives);assert.deepEqual(await api("/releases?limit=500"),beforeReleases);
+    const confirmed=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-confirm")&&res.request().method()==="POST");
+    rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
+    const response=await confirmed;assert.equal(response.status(),200);
+    const actual=await response.json();assert.equal(actual.new_release.sources.length,100);assert.equal(actual.local_match.mappings.length,100);
+    await result.getByRole("cell",{name:"已识别，已固定 100 条音源",exact:true}).waitFor();
+    assert.deepEqual(snapshot(),originals);
+    console.log("V070_LARGE_NEW_EDITION_BROWSER_PASS tracks=100 discs=5 refresh=true actual_receipt=true originals_unchanged=true");
+    }
+
+    // 本地 CUE 已有目标碟：改选后立即刷新、继续部分覆盖，实际回执区分单碟和整版。
+    {
+    const root=path.join(tmp,"existing-cue-edit-flow");fs.mkdirSync(root);
+    fixture("whole",[],47,undefined,root);
+    fs.writeFileSync(path.join(root,"whole.cue"),'TITLE "Existing CUE browser album"\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "First"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE "Second"\nINDEX 01 00:00:03\n');
+    const snapshot=()=>fs.readdirSync(root).map(n=>createHash("sha256").update(fs.readFileSync(path.join(root,n))).digest("hex"));
+    const originals=snapshot();
+    const release=await write("POST","/releases",{title:"Existing CUE browser album"});
+    const disc=await write("POST","/discs",{release_id:release.id,number:1});
+    const first=await write("POST","/release-tracks",{disc_id:disc.id,number:1,title:"First"});
+    const second=await write("POST","/release-tracks",{disc_id:disc.id,number:2,title:"Second"});
+    await write("POST","/release-tracks",{disc_id:disc.id,number:3,title:"Uncovered"});
+    const other=await write("POST","/discs",{release_id:release.id,number:2});
+    await write("POST","/release-tracks",{disc_id:other.id,number:1,title:"Another disc"});
+    await button(result,"继续选择并分析目录").click();
+    await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+    await productStorage.getByLabel("授权根绝对路径").fill(root);
+    rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+    await productStorage.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const storage=(await api("/storages?limit=500")).find(v=>v.root_path===root).id;
+    const before=await api("/archives?limit=500");
+    await button(rp,"导入音乐").click();
+    await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(storage));
+    await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
+    await focusCandidate(workspace,0);await button(workspace,"档案成员").click();
+    const review=workspace.getByRole("region",{name:"未登记 CUE 集中审核"});
+    await button(review,"读取 CUE 与 FILE 来源").click();
+    await review.getByLabel("绑定 FILE whole.flac",{exact:true}).waitFor();
+    await button(review,"继续发行识别").click();
+    await button(review,"查询本地 CUE 发行").click();
+    await button(review,"选择 CUE 发行 #"+release.id).click();
+    await button(review,"选择 CUE 碟 #"+disc.id).click();
+    await button(review,"预览固定采样与曲目对应").click();
+    const firstSelect=review.getByLabel("CUE 目标曲目 1",{exact:true}),secondSelect=review.getByLabel("CUE 目标曲目 2",{exact:true});
+    await firstSelect.selectOption(String(first.id));await secondSelect.selectOption(String(second.id));
+    const ack=review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/});
+    await ack.check();await button(review,"确认 CUE 发行与曲目对应").click();
+    rp.once("dialog",d=>d.accept());await button(workspace,"修改 CUE 曲目对应").click();
+    await button(review,"核查并恢复原 CUE 对应").click();
+    await review.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
+    await secondSelect.selectOption("");
+    await rp.reload();await button(rp,"导入音乐").click();
+    await button(review,"核查并恢复原 CUE 对应").click();
+    await review.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
+    assert.equal(await firstSelect.inputValue(),String(first.id));assert.equal(await secondSelect.inputValue(),"");assert.equal(await ack.isChecked(),false);
+    await ack.check();await button(review,"确认 CUE 发行与曲目对应").click();
+    await confirmCurrentSelection(workspace);assert.deepEqual(await api("/archives?limit=500"),before);
+    const confirmed=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-confirm")&&res.request().method()==="POST");
+    rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
+    const response=await confirmed;assert.equal(response.status(),200);
+    const actual=await response.json();assert.equal(actual.cue.mappings.length,1);assert.equal(actual.cue.release_track_count,4);
+    await result.getByText("目标碟 1：本次关联 1 / 3 个登记曲位",{exact:true}).waitFor();
+    await result.getByText("本次关联 1 / 4 个登记曲位",{exact:true}).waitFor();
+    assert.deepEqual(snapshot(),originals);
+    console.log("V070_CUE_LOCAL_EDIT_LATEST_PASS cleared_mapping=true refresh=true target_disc=3 target_release=4 mapped=1 originals_unchanged=true");
+    }
+
 
 
   }
