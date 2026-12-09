@@ -131,7 +131,7 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 		check(t, os.WriteFile(full, data, 0600))
 		hashes[full] = sha256.Sum256(data)
 	}
-	// 无重叠曲位的不同核心标签不能证明两个独立收藏；保留一个待核查候选。
+	// 无重叠曲位的不同目录号不能证明两个独立收藏；保留一个待核查候选。
 	write("nonoverlap", "01.flac", "CAT-A", 1, nil)
 	write("nonoverlap", "02.flac", "CAT-B", 2, nil)
 	// 相同身份及重复曲位同样不能自行决定版本归属。
@@ -166,6 +166,19 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 	seen := map[int64]bool{}
 	for _, row := range rows {
 		counts[row.Directory]++
+		if row.Directory == "date-pattern" || row.Directory == "nonoverlap" || row.Directory == "duplicate" {
+			want := "optional_tags_require_review"
+			if row.Directory == "duplicate" {
+				want = "duplicate_position"
+			}
+			found := false
+			for _, reason := range row.Reasons {
+				found = found || reason == want
+			}
+			if !found {
+				t.Errorf("缺少实际审核提示 %s：%+v", want, row)
+			}
+		}
 		if row.Directory != "core-conflict" && row.Directory != "physical-ten" && row.Artist != "Artist" {
 			t.Errorf("明确专辑署名应在候选阶段显示：%+v", row)
 		}
