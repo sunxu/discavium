@@ -78,7 +78,10 @@ function saveImportDraft(draft: ImportDraft | null) {
 function readArchiveRequest(): ReviewedArchive | null {
   try { const raw = reviewStorage.getItem(archiveRequestKey); return raw ? JSON.parse(raw) as ReviewedArchive : null; } catch { return null; }
 }
-function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, openStorage }: { onConfirmed: (id: number) => void; onBatchChanged: () => void; importMode?: boolean; openStorage?: () => void }) {
+function ImportSteps({current}:{current:0|1|2|3}) {
+  return <ol aria-label="导入步骤" className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{["选择范围","集中审核","确认导入","查看结果"].map((label,i)=><li key={label} aria-current={current===i?"step":undefined} className={current===i?"rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground":"rounded-md border border-border px-3 py-2 text-sm text-muted-foreground"}>{i+1}. {label}</li>)}</ol>;
+}
+function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, openStorage, openArchive, openPending, openCollection }: { onConfirmed: (id: number) => void; onBatchChanged: () => void; importMode?: boolean; openStorage?: () => void; openArchive?: (id:number)=>void; openPending?:()=>void; openCollection?:()=>void }) {
   const storages = useLoad<{ id: number; root_path: string }[]>("/storages");
   const [restored] = useState(readImportDraft);
   const [storage, setStorage] = useState(restored?.storage ?? "");
@@ -87,6 +90,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
   const [chosen, setChosen] = useState<Map<number, FileEntry>>(() => new Map(restored?.chosen.map(v => [v.original_file_id, v])));
   const [candidates, setCandidates] = useState<ArchiveCandidate[] | null>(restored?.candidates ?? null);
   const [candidateQuery, setCandidateQuery] = useState("");
+  const [confirmation,setConfirmation]=useState(false);
   const [viewedCandidate, setViewedCandidate] = useState<ArchiveCandidate>();
   const [reviewTab, setReviewTab] = useState<"basic" | "members" | "edition" | "tracks">("members");
   const [excluded, setExcluded] = useState<Map<number, FileEntry>>(() => new Map(restored?.excluded.map(v => [v.original_file_id, v])));
@@ -138,11 +142,12 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
     if (!window.confirm("确认以当前审核的 " + evidence.length + " 个登记文件创建独立档案？不修改原件、不关联发行版。")) return;
     void send({ request_key: crypto.randomUUID(), name: archiveName, sources: evidence.map(({ file: v }) => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id })) });
   }
-  function stageArchive() {
+  function stageArchive(continueToConfirm = false) {
     if (locked || batch.full || !evidence?.length || !archiveName.trim()) return;
     const payload = { request_key: crypto.randomUUID(), name: archiveName, sources: evidence.map(({ file: v }) => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id })) };
     if (batch.stage(payload, evidence.map(({ file: v }) => "#" + v.storage_id + "/" + v.relative_path))) {
       setChosen(new Map()); setEvidence(undefined); setArchiveName(""); setError(""); setReviewTab("members");
+      if(continueToConfirm) setConfirmation(true);
     }
   }
   function toggle(file: FileEntry) {
@@ -205,6 +210,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
     if (next.size > maxReviewedArchiveMembers) { setError("候选成员超过审核预算，请明确选择成员。"); return; }
     setChosen(next); setEvidence(undefined); setError(""); setReviewTab("members");
     if (!merge) setArchiveName(candidate.name);
+    if(importMode) void inspect(next, candidate.reasons.includes("cue_review_required") || candidate.reasons.includes("manual_members") || candidate.reasons.includes("duplicate_position") ? "members" : "edition");
   }
   async function addCUECandidate(source: ArchiveSource) {
     if (locked || pending.current || chosen.size >= maxReviewedArchiveMembers || chosen.has(source.original_file_id) || batch.reserved.has(source.original_file_id) || excluded.has(source.original_file_id)) return;
@@ -236,12 +242,12 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
     } catch (e) { setError(String(e)); }
     finally { pending.current = false; setBusy(false); }
   }
-  async function inspect() {
-    if (pending.current || frozen || batch.locked || !chosen.size) return;
+  async function inspect(members=chosen, targetTab:"members"|"edition"="edition") {
+    if (pending.current || frozen || batch.locked || !members.size) return;
     pending.current = true; setBusy(true); setError(""); setEvidence(undefined);
     try {
-      const sources = Array.from(chosen.values(), v => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id }));
-      setEvidence(await api<UngroupedEvidence[]>("/archives/ungrouped-preview", "POST", { sources })); setReviewTab("edition");
+      const sources = Array.from(members.values(), v => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id }));
+      setEvidence(await api<UngroupedEvidence[]>("/archives/ungrouped-preview", "POST", { sources })); setReviewTab(targetTab);
     } catch (e) { setError(String(e) + "；请刷新登记记录并重新选择。"); }
     finally { pending.current = false; setBusy(false); }
   }
@@ -268,7 +274,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
   const visibleMemberIDs = new Set(visibleCandidates.flatMap(({candidate})=>candidate.members.map(f=>f.original_file_id)));
   const outsideFilter = candidateQuery.trim() ? Array.from(chosen.keys()).filter(id=>!visibleMemberIDs.has(id)).length : 0;
   const choosing = importMode && candidates === null && !chosen.size && !frozen && !batch.locked && !batch.hasDrafts;
-  if (choosing) return <Card title="选择要整理的音乐目录">
+  if (choosing) return <><ImportSteps current={0}/><Card title="选择要整理的音乐目录">
     <p className="mb-3 text-sm text-muted-foreground">选择已登记存储中的范围。分析只生成候选，不修改原件，不建立正式关系。</p>
     <Status error={storages.error || error} loading={!storages.data || busy} />
     {storages.data?.length === 0 ? <><p className="mb-3">尚未登记音乐存储。先授权登记并扫描音乐目录，再返回这里整理。</p><Button onClick={openStorage}>前往存储管理</Button></> : storages.data && <form className="space-y-3" onSubmit={e=>{e.preventDefault();analyzeScope();}}>
@@ -277,8 +283,31 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
       <p className="text-sm text-muted-foreground">本地目录、标签及 CUE 信息用于形成候选。MusicBrainz 查询需主动发起。</p>
       <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy || !storage || !dir.trim()}>分析目录</Button><Button type="button" variant="outline" disabled={busy} onClick={openStorage}>管理存储目录</Button></div>
     </form>}
-  </Card>;
-  return <Card title={importMode ? "集中审核" : "未归组文件预览"}>
+  </Card></>;
+  // 真实队列与回执驱动步骤；冻结或未知的请求只允许同内容恢复。
+  if(importMode && (confirmation || batch.batch || frozen)) {
+    const items=batch.batch?.items ?? [];
+    const complete=!!batch.batch && !batch.unfinished && !batch.busy;
+    const successful=items.filter(v=>v.state==="success");
+    const rejected=items.filter(v=>v.state==="rejected");
+    const unknown=items.filter(v=>v.state==="unknown");
+    const waiting=items.filter(v=>v.state==="waiting");
+    return <><ImportSteps current={complete?3:2}/>
+      <Card title={complete?"本次导入结果":"确认导入"}>
+        {frozen ? <><p role="status">原建档请求结果未知。仅重试同一请求，不重新建档。</p><p>{frozen.name} · {frozen.sources.length} 个成员</p><Button disabled={busy} onClick={()=>void send(frozen)}>重试同一建档请求</Button></> :
+        !batch.batch ? <><h3 className="mb-2 font-medium">确认 {batch.drafts.length} 份原始收藏</h3><p className="mb-3 text-sm text-muted-foreground">固定本次选择范围；未加入队列的候选不会提交。本次仅登记原始资源，不自动关联发行、音频或声明持有。</p>
+        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3"><div className="rounded-md border border-border p-3"><strong className="block text-lg">{batch.drafts.length}</strong>新登记资源</div><div className="rounded-md border border-border p-3"><strong className="block text-lg">0</strong>拟完成发行识别</div><div className="rounded-md border border-border p-3"><strong className="block text-lg">{batch.drafts.reduce((n,v)=>n+v.payload.sources.length,0)}</strong>明确成员</div></div>
+        <Table headers={["原始收藏","成员","本次操作","操作"]} rows={batch.drafts.map((v,i)=>[v.payload.name,v.payload.sources.length,"仅登记；持有未知",<Button variant="outline" onClick={()=>{batch.removeDraft(i);if(batch.drafts.length===1)setConfirmation(false);}}>移除此项</Button>])}/>
+        <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" onClick={()=>setConfirmation(false)}>返回审核</Button><Button disabled={batch.busy || !batch.drafts.length || !!chosen.size} onClick={batch.start}>确认导入 {batch.drafts.length} 项</Button></div></> :
+        <><div aria-label="导入结果统计" className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{[["登记完成",successful.length],["尚未提交",waiting.length],["待审核或继续识别",successful.length+rejected.length],["结果未知",unknown.length]].map(([label,n])=><div key={label} className="rounded-md border border-border p-3"><strong className="block text-xl tabular-nums">{n}</strong>{label}</div>)}</div>
+        <p className="mb-3 text-sm text-muted-foreground">统计仅针对本次确认的范围。仅登记资源不等同于完成识别，因此登记完成与待审核可重叠。本次未建立音频关联。</p>
+        <Table headers={["原始收藏","成员数","实际结果","后续操作"]} rows={items.map(v=>[v.payload.name,v.payload.sources.length,({waiting:"尚未提交",unknown:"结果未知",rejected:"明确拒绝："+(v.error??""),success:"已登记原始资源，待识别"})[v.state],v.archiveID!==undefined?<Button variant="outline" disabled={!complete} onClick={()=>openArchive?.(v.archiveID!)}>继续识别 #{v.archiveID}</Button>:"—"])}/>
+        {batch.unfinished && <div className="mt-3"><Button disabled={batch.busy} onClick={batch.resume}>继续同一建档批次</Button><p className="text-sm text-muted-foreground">结果未知时不发送后续项；按原请求恢复。</p></div>}
+        {complete && <div className="mt-3 flex flex-wrap gap-2"><Button onClick={openPending}>查看待办事项</Button><Button variant="outline" onClick={openCollection}>查看音乐收藏</Button><Button variant="outline" onClick={()=>{if(batch.resetCompleted()){setConfirmation(false);setCandidates(null);setFilter("");setCandidateQuery("");setExcluded(new Map());setChosen(new Map());setEvidence(undefined);setArchiveName("");}}}>继续选择并分析目录</Button></div>}</>}
+        <Status error={batch.error || error} loading={busy || batch.busy}/>
+      </Card></>;
+  }
+  return <>{importMode && <ImportSteps current={1}/>}<Card title={importMode ? "集中审核" : "未归组文件预览"}>
     <p className="mb-2 text-sm text-muted-foreground">仅显示没有活动档案成员关系的登记位置；目录及其子目录是审核候选范围，不代表同一档案或来源。观察异常及附属文件仍需审核，预览本身不创建关系。</p>
     {frozen && <div className="space-y-2"><h3 className="font-medium">已冻结建档请求</h3><p>请求键：{frozen.request_key}；档案：{frozen.name}；成员：{frozen.sources.length}。</p><p className="text-sm text-muted-foreground">结果尚未确认；只重试同一请求，不重新建档。</p><Button disabled={busy} onClick={() => void send(frozen)}>重试同一建档请求</Button><Status error={error} loading={busy} /></div>}
     {!frozen && !batch.locked && <>
@@ -291,9 +320,10 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
       <Button type="submit" variant="outline" disabled={locked || (!!storage && !dir)}>预览未归组文件</Button>
     </form>}
     {!importMode && filter && <div className="mb-3 space-y-1"><p className="text-sm text-muted-foreground">已预览范围：存储 #{new URLSearchParams(filter).get("storage_id")} / {new URLSearchParams(filter).get("dir")}（含子目录）。只生成明确候选，不证明完整档案。</p><Button type="button" variant="outline" disabled={locked || chosen.size > 0} onClick={() => void selectDirectory()}>选择已预览目录并比较标签</Button> <Button type="button" disabled={locked || chosen.size > 0} onClick={() => void discover()}>分析目录候选</Button></div>}
-    {candidates !== null && <section className="space-y-2"><h3 className="font-medium">自动候选（{candidates.length}）</h3><p className="text-sm text-muted-foreground">仅为待审核建议。明确选择成员、调整或合并后必须重新比较证据；不会自动建档。</p><div className="flex flex-wrap items-end gap-2"><Field label="筛选候选名称或目录"><Input value={candidateQuery} onChange={e=>setCandidateQuery(e.target.value)} /></Field><Button type="button" variant="outline" onClick={()=>setCandidateQuery("")}>清除候选筛选</Button><p role="status" className="text-sm">显示 {visibleCandidates.length} / {candidates.length} 项；筛选外已选成员 {outsideFilter} 个。</p></div><details open><summary>查看候选列表</summary><Table scrollClassName="max-h-[170px] md:max-h-[210px] overflow-auto" headers={["建议名称", "目录", "成员数", "证据", "操作"]} rows={visibleCandidates.map(({candidate:v,index:i}) => [v.name, v.directory, availableMembers(v).length, v.reasons.map(reason => candidateReasons[reason] ?? "需审核").join("；"), <div className="flex flex-wrap gap-1"><Button type="button" variant="outline" aria-pressed={currentCandidate?.candidate===v} onClick={()=>setViewedCandidate(v)}>查看候选 #{i+1}</Button><Button type="button" variant="outline" disabled={locked || !availableMembers(v).length} onClick={() => {setViewedCandidate(v);reviewCandidate(v, chosen.size > 0);}}>{chosen.size ? "合并候选 #" : "审核候选 #"}{i + 1}</Button></div>])} /></details>
+    {importMode && <div aria-label="本次审核统计" className="grid grid-cols-2 gap-2 sm:grid-cols-3">{[["发现的资源候选",candidates?.length??0],["已审核待确认档案",batch.drafts.length],["当前审核成员",chosen.size]].map(([label,n])=><div key={label} className="rounded-md border border-border p-3"><strong className="block text-lg tabular-nums">{n}</strong>{label}</div>)}</div>}
+    {candidates !== null && <section className="space-y-2"><h3 className="font-medium">自动候选（{candidates.length}）</h3><p className="text-sm text-muted-foreground">仅为待审核建议。明确选择成员、调整或合并后必须重新比较证据；不会自动建档。</p><div className="flex flex-wrap items-end gap-2"><Field label="筛选候选名称或目录"><Input value={candidateQuery} onChange={e=>setCandidateQuery(e.target.value)} /></Field><Button type="button" variant="outline" onClick={()=>setCandidateQuery("")}>清除候选筛选</Button><p role="status" className="text-sm">显示 {visibleCandidates.length} / {candidates.length} 项；筛选外已选成员 {outsideFilter} 个。</p></div><details open><summary>查看候选列表</summary><Table scrollClassName="max-h-[170px] md:max-h-[210px] overflow-auto" headers={["建议名称", "目录", "成员数", "证据", "操作"]} rows={visibleCandidates.map(({candidate:v,index:i}) => [v.name, v.directory, availableMembers(v).length, v.reasons.map(reason => candidateReasons[reason] ?? "需审核").join("；"), <div className="flex flex-wrap gap-1"><Button type="button" variant="outline" aria-pressed={currentCandidate?.candidate===v} onClick={()=>setViewedCandidate(v)}>查看候选 #{i+1}</Button><Button type="button" variant="outline" disabled={locked || !availableMembers(v).length || (importMode && chosen.size>0)} onClick={() => {setViewedCandidate(v);reviewCandidate(v, chosen.size > 0);}}>{chosen.size && !importMode ? "合并候选 #" : "审核候选 #"}{i + 1}</Button></div>])} /></details>
     <div className="flex flex-wrap items-center gap-2"><Button type="button" variant="outline" disabled={currentIndex<=0} onClick={()=>setViewedCandidate(visibleCandidates[currentIndex-1].candidate)}>上一项候选</Button><Button type="button" variant="outline" disabled={currentIndex<0 || currentIndex>=visibleCandidates.length-1} onClick={()=>setViewedCandidate(visibleCandidates[currentIndex+1].candidate)}>下一项候选</Button><p role="status">查看 {currentIndex<0 ? 0 : currentIndex+1} / {visibleCandidates.length} 项</p></div>
-    {currentCandidate ? <section aria-label="当前查看候选" className="space-y-2 rounded-md border border-border p-3"><h4 className="font-medium">{currentCandidate.candidate.name}</h4><p className="break-all text-sm">{currentCandidate.candidate.directory} · {currentCandidate.candidate.members.length} 个建议成员 · {availableMembers(currentCandidate.candidate).length} 个当前可选</p><p className="text-sm text-muted-foreground">仅查看建议，不改变下方正在审核的成员、已读证据或建档名称。</p><details><summary>查看建议成员路径</summary><Table scrollClassName="max-h-[170px] overflow-auto" headers={["路径","状态"]} rows={currentCandidate.candidate.members.map(f=>[f.relative_path,chosen.has(f.original_file_id)?"已选":excluded.has(f.original_file_id)?"已排除":batch.reserved.has(f.original_file_id)?"已在审核队列":"待选择"])}/></details><Button type="button" variant="outline" disabled={locked || !availableMembers(currentCandidate.candidate).length} onClick={()=>reviewCandidate(currentCandidate.candidate,chosen.size>0)}>{chosen.size?"合并当前查看候选":"审核当前查看候选"}</Button></section> : <p role="status">没有符合筛选的候选；查看详情已清除，已有审核草稿保持不变。</p>}
+    {currentCandidate ? <section aria-label="当前查看候选" className="space-y-2 rounded-md border border-border p-3"><h4 className="font-medium">{currentCandidate.candidate.name}</h4><p className="break-all text-sm">{currentCandidate.candidate.directory} · {currentCandidate.candidate.members.length} 个建议成员 · {availableMembers(currentCandidate.candidate).length} 个当前可选</p><p className="text-sm text-muted-foreground">仅查看建议，不改变下方正在审核的成员、已读证据或建档名称。</p><details><summary>查看建议成员路径</summary><Table scrollClassName="max-h-[170px] overflow-auto" headers={["路径","状态"]} rows={currentCandidate.candidate.members.map(f=>[f.relative_path,chosen.has(f.original_file_id)?"已选":excluded.has(f.original_file_id)?"已排除":batch.reserved.has(f.original_file_id)?"已在审核队列":"待选择"])}/></details><Button type="button" variant="outline" disabled={locked || !availableMembers(currentCandidate.candidate).length || (importMode && chosen.size>0)} onClick={()=>reviewCandidate(currentCandidate.candidate,chosen.size>0)}>{chosen.size&&!importMode?"合并当前查看候选":"审核当前查看候选"}</Button>{importMode && chosen.size>0 && <Button type="button" variant="outline" disabled={locked || !availableMembers(currentCandidate.candidate).length} onClick={()=>reviewCandidate(currentCandidate.candidate,true)}>明确合并至正在审核的档案</Button>}</section> : <p role="status">没有符合筛选的候选；查看详情已清除，已有审核草稿保持不变。</p>}
     </section>}
     <div aria-label="当前审核摘要" className="grid grid-cols-2 gap-2 rounded-md border border-border p-3 text-sm sm:grid-cols-4"><div>发现候选 <strong>{candidates?.length ?? "未分析"}</strong></div><div>当前成员 <strong>{chosen.size}</strong></div><div>暂时排除 <strong>{excluded.size}</strong></div><div>证据 <strong>{evidence ? "已读取" : "待审核"}</strong></div></div>
     <h3 className="my-2 font-medium">待审核候选成员（{chosen.size}/{maxReviewedArchiveMembers}）</h3>
@@ -326,11 +356,11 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
       <p className="text-sm text-muted-foreground">只展示当前候选的原始位置和标题；登记后才能选择目标发行及明确确认对应。</p>
       {evidence ? <Table scrollClassName="max-h-[60vh] overflow-auto" headers={["路径","原始碟号","原始轨号","标题","位置状态"]} rows={evidence.map(v=>[v.file.relative_path,evidenceField(v.fields?.DISCNUMBER),evidenceField(v.fields?.TRACKNUMBER),evidenceField(v.fields?.TITLE),v.duplicate_position?"重复位置，需核查":v.disc.number===null || v.track.number===null?"未知":"明确位置"])} /> : <p>尚未读取候选证据。</p>}
     </section>}
-    {evidence && <div aria-label="建档确认区" className="mt-3 flex flex-wrap items-end gap-2 border-t border-border pt-3"><Field label="审核后档案名称"><Input value={archiveName} disabled={locked} onChange={e => setArchiveName(e.target.value)} /></Field><Button disabled={locked || batch.hasDrafts || !archiveName.trim()} onClick={confirm}>确认原子建档</Button><Button variant="outline" disabled={locked || batch.full || !archiveName.trim()} onClick={stageArchive}>加入多档案审核队列</Button></div>}
+    {evidence && <div aria-label="建档确认区" className="mt-3 flex flex-wrap items-end gap-2 border-t border-border pt-3"><Field label="审核后档案名称"><Input value={archiveName} disabled={locked} onChange={e => setArchiveName(e.target.value)} /></Field>{importMode?<><Button disabled={locked || batch.full || !archiveName.trim()} onClick={()=>stageArchive(true)}>仅登记并进入确认</Button><Button variant="outline" disabled={locked || batch.full || !archiveName.trim()} onClick={()=>stageArchive()}>加入待确认选择</Button></>:<><Button disabled={locked || batch.hasDrafts || !archiveName.trim()} onClick={confirm}>确认原子建档</Button><Button variant="outline" disabled={locked || batch.full || !archiveName.trim()} onClick={()=>stageArchive()}>加入多档案审核队列</Button></>}</div>}
 
     </>}
-    {!frozen && batch.panel}
-  </Card>;
+    {!frozen && (importMode ? <div className="mt-3 space-y-2 border-t border-border pt-3"><h3 className="font-medium">已审核选择（{batch.drafts.length}）</h3>{batch.drafts.length>0 && <Table headers={["原始收藏","成员数","操作"]} rows={batch.drafts.map((v,i)=>[v.payload.name,v.payload.sources.length,<Button variant="outline" onClick={()=>batch.removeDraft(i)}>移除选择</Button>])}/>}<Status error={batch.error} loading={false}/><Button disabled={!!chosen.size || !batch.drafts.length || busy} onClick={()=>setConfirmation(true)}>核查并确认所选 {batch.drafts.length} 项</Button></div>:batch.panel)}
+  </Card></>;
 }
 
 // 两条工作流共享档案，但各自保留审核草稿和冻结请求；切换不触发提交。
@@ -509,7 +539,7 @@ function App() {
       : tab === "原始资源" ? <>{resourceReturn !== undefined && <Button className="mb-3" variant="outline" onClick={() => openRelease(resourceReturn)}>返回所属发行版</Button>}<ArchivePage openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} initialPreview={false} initialReview={fileReview} /></>
       : tab === "音乐收藏" ? <div className="space-y-4"><FirstImport openImport={openStorage} /><ReleasesPage key={(pendingReleaseFilter ?? "all") + ":" + (releaseID ?? "browse")} initialID={releaseID} initialFilter={pendingReleaseFilter} openArchive={openAssociatedArchive} /></div>
       : tab === "导入音乐" ? <div className="space-y-4"><header><h2 className="text-xl font-semibold">导入音乐</h2><p className="text-sm text-muted-foreground">发现原始收藏，识别发行资料，集中确认。不会移动或修改原始文件。</p></header>
-        {importReview ? <ArchivePage openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} initialPreview initialReview="" /> : importResult !== undefined ? <Card title="本次导入结果"><p>已登记 1 份独立原始资源，发行识别尚待完成。</p><div className="mt-3 flex flex-wrap gap-2"><Button onClick={()=>openArchive(importResult)}>继续识别已登记资源</Button><Button variant="outline" onClick={()=>{setImportResult(undefined);}}>分析其他目录</Button><Button variant="outline" onClick={()=>setTab("待办事项")}>查看待办事项</Button></div></Card> : <UngroupedPreview importMode openStorage={configureStorage} onConfirmed={setImportResult} onBatchChanged={()=>{}} />}</div>
+        {importReview ? <ArchivePage openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} initialPreview initialReview="" /> : importResult !== undefined ? <Card title="本次导入结果"><p>已登记 1 份独立原始资源，发行识别尚待完成。</p><div className="mt-3 flex flex-wrap gap-2"><Button onClick={()=>openArchive(importResult)}>继续识别已登记资源</Button><Button variant="outline" onClick={()=>{setImportResult(undefined);}}>分析其他目录</Button><Button variant="outline" onClick={()=>setTab("待办事项")}>查看待办事项</Button></div></Card> : <UngroupedPreview importMode openStorage={configureStorage} onConfirmed={setImportResult} onBatchChanged={()=>{}} openArchive={openArchive} openPending={()=>setTab("待办事项")} openCollection={()=>{setReleaseID(null);setTab("音乐收藏");}} />}</div>
       : tab === "虚拟曲库" ? <VirtualMountPage /> : <SettingsPage initialStorage={storageFromImport} returnToImport={storageFromImport ? openStorage : undefined} />}
     </main>
   </div>;
