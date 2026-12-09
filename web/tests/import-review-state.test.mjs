@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText} from "../src/import-review-state.ts";
+import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -152,4 +152,18 @@ test("review filters and counts share the effective submission eligibility",()=>
   assert.equal(all.filter(r=>effectiveReviewStatus(r)==="review"||r.status==="deferred").length,3);
   assert.equal(all.filter(confirmable).length,1);
   assert.equal(selectRows(all,new Set(all.map(r=>r.id)),true).filter(r=>r.selected).length,1);
+});
+
+test("external modification retains only a non-submittable exact review draft",()=>{
+  const r=rows()[0],ev=acceptEvidence(r,r.revision,[evidence(r.members[0])]);
+  const choice={release_mbid:"release",review_key:"review",evidence_key:"evidence",coverage:"partial",mappings:[]};
+  const ready=approveChoice(ev,{musicbrainz:choice},"version");
+  const reopened=reopenMusicBrainzReview(ready);
+  assert.equal(reopened.choice,undefined);
+  assert.equal(reopened.editMusicBrainz,choice);
+  assert.equal(reopened.tab,"tracks");
+  assert.equal(confirmable(reopened),false);
+  assert.equal(reopened.selected,false);
+  assert.equal(changeMembers(reopened,reopened.members).editMusicBrainz,undefined);
+  assert.equal(approveChoice(reopened,{musicbrainz:choice}).editMusicBrainz,undefined);
 });
