@@ -37,7 +37,7 @@ export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment
   const single=(k:string)=>{const values=[...new Set(parsed.flatMap(v=>v.fields?.[k]?.values??[]))];return values.length===1?values[0]:undefined;};
   function invalidate(){setPreview(undefined);setMappings({});setCoverage("unknown");setResumeNotice("");setApproved(false);onDraft(undefined);}
   if(!parsed.length||parsed.length>50||(!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path))))return <p className="text-sm text-muted-foreground">当前不适用于普通分轨外部发行确认；CUE 需要独立采样审核。</p>;
-  const context={sources:evidence.map(sourceOf),local:{title:single("ALBUM"),release_date:single("DATE"),label:single("LABEL"),catalog_number:single("CATALOGNUMBER")},localArtist:single("ALBUMARTIST"),localTracks:parsed.map(v=>({key:String(v.file.location_id),disc:v.disc.number,track:v.track.number,position:(v.disc.number??"未知")+" / "+(v.track.number??"未知"),title:v.fields?.TITLE?.state==="single"?v.fields.TITLE.values[0]:undefined})),disabled,onInvalidate:invalidate,onReview:(v:UngroupedMBPreview)=>{setPreview(v);setMappings({});setCoverage("unknown");setResumeNotice("");setApproved(false);onDraft(undefined);if(!v.existing_release_id)onShowTracks();}};
+  const context={sources:evidence.map(sourceOf),local:{title:single("ALBUM"),release_date:single("DATE"),label:single("LABEL"),catalog_number:single("CATALOGNUMBER")},localArtist:single("ALBUMARTIST"),localTracks:parsed.map(v=>({key:String(v.file.location_id),disc:v.disc.number,track:v.track.number,position:(v.disc.number??"未知")+" / "+(v.track.number??"未知"),title:v.fields?.TITLE?.state==="single"?v.fields.TITLE.values[0]:undefined})),disabled:disabled||resumeBusy,onInvalidate:invalidate,onReview:(v:UngroupedMBPreview)=>{setPreview(v);setMappings({});setCoverage("unknown");setResumeNotice("");setApproved(false);onDraft(undefined);if(!v.existing_release_id)onShowTracks();}};
   const options=preview?.import.source.media?.flatMap(m=>(m.tracks??[]).map(t=>({disc:m.position,track:t})))??[];
   const selected=preview?.sources.filter(v=>mappings[v.source.location_id]).map(v=>({...v.source,track_mbid:mappings[v.source.location_id]}))??[];
   const current=!!preview?.review_key&&!preview.existing_release_id&&preview.sources.every(v=>v.observation_state==="observed_unverified");
@@ -45,7 +45,7 @@ export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment
     <div hidden={section!=="edition"}><MusicBrainzQuery selectedReleaseID={null} openRelease={()=>{}} selectBinding={()=>{}} ungroupedContext={context}/>
     {preview?.existing_release_id&&<p role="status">已有本地发行版 #{preview.existing_release_id} 绑定此外部身份。请使用“采用已有发行”审核目标；不能重复新建。</p>}</div>
     {section==="tracks"&&<section aria-label="外部发行曲目对应" className="space-y-2">
-      <Button variant="outline" disabled={disabled} onClick={onShowEdition}>返回外部版本比较</Button>
+      <Button variant="outline" disabled={disabled||resumeBusy} onClick={onShowEdition}>返回外部版本比较</Button>
       {resumeNotice&&<p role="status">{resumeNotice}</p>}
       {resume&&!preview&&<Button variant="outline" disabled={disabled||resumeBusy} onClick={()=>void restore()}>核查并恢复原外部对应</Button>}
       {!preview||preview.existing_release_id?<p>先明确审核外部发行版本。</p>:<>
