@@ -117,7 +117,10 @@ type CollectionCount struct {
 
 type CollectionSummary struct {
 	ArchiveCounts          []CollectionCount `json:"archive_counts"`
+	RegisteredArtists      int64             `json:"registered_artists"`
+	RegisteredAlbums       int64             `json:"registered_albums"`
 	RegisteredReleases     int64             `json:"registered_releases"`
+	RegisteredArchives     int64             `json:"registered_archives"`
 	HeldAssociatedReleases int64             `json:"held_associated_releases"`
 }
 
@@ -139,13 +142,17 @@ func (s *Store) CollectionSummary(ctx context.Context) (CollectionSummary, error
 			return out, err
 		}
 		out.ArchiveCounts = append(out.ArchiveCounts, v)
+		out.RegisteredArchives += v.Archives
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
 		return out, err
 	}
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM release").Scan(&out.RegisteredReleases); err != nil {
+	// 专辑以明确发行组及未归组发行的独立身份计数，与持有、筛选或同名无关。
+	if err = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM artist),
+ (SELECT count(*) FROM release_group)+(SELECT count(*) FROM release WHERE group_id IS NULL),
+ (SELECT count(*) FROM release)`).Scan(&out.RegisteredArtists, &out.RegisteredAlbums, &out.RegisteredReleases); err != nil {
 		return out, err
 	}
 	if err = tx.QueryRowContext(ctx, `SELECT count(DISTINCT ar.release_id) FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id

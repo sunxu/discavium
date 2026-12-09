@@ -59,6 +59,8 @@ func TestCollectionHTTP(t *testing.T) {
 		t.Fatal(changes, err)
 	}
 	request("GET", "/api/collections/summary", "", "", "", 200)
+	request("GET", "/api/collections/albums?after=1", "", "", "", 400)
+	request("GET", "/api/collections/albums?after_kind=group", "", "", "", 400)
 	request("POST", "/api/releases", `{"title":"same","edition":"CD","catalog_number":"A-01"}`, "", "1", 201)
 	request("POST", "/api/releases", `{"title":"same","edition":"Digital","catalog_number":"B-02"}`, "", "1", 201)
 	w = request("GET", "/api/releases?q=B-02", "", "", "", 200)
@@ -66,6 +68,21 @@ func TestCollectionHTTP(t *testing.T) {
 	if err = json.Unmarshal(w.Body.Bytes(), &releases); err != nil || len(releases) != 1 || releases[0].ID != 2 {
 		t.Fatal(releases, err)
 	}
+	w = request("GET", "/api/collections/albums?q=same&limit=1", "", "", "", 200)
+	var albums []archive.CollectionAlbum
+	if err = json.Unmarshal(w.Body.Bytes(), &albums); err != nil || len(albums) != 1 || albums[0].Kind != "release" || albums[0].ID != 1 {
+		t.Fatal(albums, err)
+	}
+	w = request("GET", "/api/collections/albums?q=same&limit=1&after_kind=release&after=1", "", "", "", 200)
+	if err = json.Unmarshal(w.Body.Bytes(), &albums); err != nil || len(albums) != 1 || albums[0].ID != 2 {
+		t.Fatal(albums, err)
+	}
+	w = request("GET", "/api/collections/summary", "", "", "", 200)
+	var summary archive.CollectionSummary
+	if err = json.Unmarshal(w.Body.Bytes(), &summary); err != nil || summary.RegisteredAlbums != 2 || summary.RegisteredReleases != 2 || summary.RegisteredArchives != 1 || summary.HeldAssociatedReleases != 0 {
+		t.Fatal(summary, err)
+	}
+	t.Log("V070_COLLECTION_ALBUM_HTTP_PASS pagination=true cursor_rejected=true global_stats=true")
 	request("GET", "/api/releases/1/collection", "", "", "", 200)
 	w = request("GET", "/api/releases/1/collection-archives?limit=1", "", "", "", 200)
 	var coverage []archive.HeldArchiveCoverage
