@@ -93,8 +93,9 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
     {evidence&&<><div hidden={row.tab!=="edition"&&row.tab!=="tracks"&&!(sourceType(row)==="整轨 CUE"&&row.tab==="members")}>
       {sourceType(row)==="整轨 CUE"?<UngroupedCUEReview {...common} section={row.tab==="members"?"members":section} separateMembers onAddMember={onAddMember} files={evidence.map(v=>v.file)} onInspection={v=>onUpdate(r=>{
         if(r.revision!==revision||r.status==="done"||v&&!r.members.some(f=>f.location_id===v.source.location_id&&f.original_file_id===v.source.original_file_id&&f.version_id===v.source.version_id))return r;
-        const fallback=r.directory==="."?"未命名档案":r.directory.split("/").pop();
-        return {...r,cueSummary:v,name:v?.title&&r.name===fallback?v.title:r.name};
+        const fallback=r.directory==="."?"未命名档案":r.directory.split("/").pop()??"未命名档案";
+        const autoName=!r.nameEdited&&!r.reasons.includes("directory_and_tags")&&(r.name===fallback||r.name===r.cueSummary?.title);
+        return {...r,cueSummary:v,name:autoName?(v?.title||fallback):r.name};
       })} onDraft={(v,label)=>draft(v?{cue:v}:undefined,label)}/>:<>
       {row.tab==="edition"&&<section aria-label="发行识别方式" className="space-y-2 border-t border-border pt-3">
         <p className="text-sm text-muted-foreground">核查本地建议；不明确时调整条件、新建发行或主动查询外部资料。不会自动确认。</p>
@@ -204,7 +205,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       {current.status==="done"?<p className="product-review-success">已登记 · 不重复导入。</p>:<>
         <div role="group" aria-label="候选审核内容" className="product-review-tabs">{tabs.map(([k,label])=><Button key={k} aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
         {current.tab==="basic"&&<div className="product-review-basic">
-          <Field label="档案名称"><Input value={current.name} disabled={locked} onChange={e=>update(current.id,r=>({...r,name:e.target.value,selected:e.target.value.trim()?r.selected:false}))}/></Field>
+          <Field label="档案名称"><Input value={current.name} disabled={locked} onChange={e=>update(current.id,r=>({...r,name:e.target.value,nameEdited:true,selected:e.target.value.trim()?r.selected:false}))}/></Field>
           <dl>{[["原始署名",artist(current)||"未知"],["资源类型",sourceType(current)],["实际成员",current.members.length+" 个"],["发行审核",current.targetLabel??statusLabel[current.status]]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
           {current.evidence&&<><details><summary>原始标签摘要</summary><EvidenceTable rows={current.evidence}/></details><details><summary>查看原始字段证据</summary><Table scrollClassName="max-h-64 overflow-auto" headers={["成员","原始字段","值"]} rows={current.evidence.flatMap(v=>Object.entries(v.fields??{}).map(([k,f])=>[v.file.relative_path,k,rawField(f)]))}/></details></>}
         </div>}
