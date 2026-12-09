@@ -323,7 +323,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
   function change(key: keyof Omit<Query, "offset">, value: string) {
     if(ungroupedContext?.disabled)return;
     ungroupedContext?.onInvalidate();setQuery(old => ({ ...old, [key]: value }));
-    setVersions([]);
+    setVersions([]);setCueMedia({});
     setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined);
   }
   function chooseVersion(v: SourceResult<Release>) {
@@ -335,7 +335,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
   function prefillCUE() {
     if (!cueContext || !canPrefill || busy || pending) return;
     setQuery({title:cueContext.title,artist:cueContext.artist,catalog:"",barcode:"",offset:0});
-    setVersions([]);
+    setVersions([]);setCueMedia({});
     setSearch(undefined);setDetail(undefined);setLastQuery(undefined);setPreview(undefined);
   }
   const tagTitle = tagContext ? tagSingle(tagContext.preview,"ALBUM") ?? "" : ungroupedContext?.local.title??"";
@@ -346,7 +346,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     if (!canPrefillTags || busy || pending || tagContext?.disabled || ungroupedContext?.disabled) return;
     ungroupedContext?.onInvalidate();
     setQuery({title:tagTitle,artist:tagArtist,catalog:tagCatalog,barcode:"",offset:0});
-    setSearch(undefined);setDetail(undefined);setLastQuery(undefined);setPreview(undefined);setVersions([]);
+    setSearch(undefined);setDetail(undefined);setLastQuery(undefined);setPreview(undefined);setVersions([]);setCueMedia({});
   }
   // 导入产品按任务呈现：查询及挑选候选与并列审核是两个互斥工作区。
   // 比较时保留已获取资料，不重新查询；只有主动返回查询才展示辅助入口。
@@ -371,7 +371,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
 
     {status.data && (ungroupedContext?<p className="product-local-note">当前：{status.data.enabled?"可用":"暂不可用"}。<Button type="button" variant="outline" disabled={busy} onClick={status.reload}>刷新外部状态</Button></p>:<p>当前：{status.data.enabled ? "可用" : "暂不可用"}；临时缓存 {status.data.cache_entries} 项 / {status.data.cache_bytes} B。<Button type="button" variant="outline" disabled={busy} onClick={status.reload}>刷新外部状态</Button></p>)}
     {status.data?.enabled && <>
-      <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { ungroupedContext?.onInvalidate();setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined); setRetained([]); setVersions([]); setError(""); }}>清除当前查询结果</Button>
+      <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { ungroupedContext?.onInvalidate();setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined); setRetained([]); setVersions([]);setCueMedia({}); setError(""); }}>清除当前查询结果</Button>
       {cueContext && <Button type="button" variant="outline" disabled={busy || !!pending || !canPrefill} onClick={prefillCUE}>填入 CUE 外部查询条件（不发送）</Button>}
       {(tagContext||ungroupedContext) && <><p className="text-sm">只使用当前已审核的单值原始标签；多值或未知保持空白。外部采用不等于确认档案归属或固定音源。</p><Button type="button" variant="outline" disabled={busy || !!pending || tagContext?.disabled || ungroupedContext?.disabled || !canPrefillTags} onClick={prefillTags}>填入原始标签查询条件（不发送）</Button></>}
       <form className="my-3 grid gap-2 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); if(!ungroupedContext?.disabled)find({ ...query, offset: 0 }); }}>
