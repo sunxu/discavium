@@ -4487,6 +4487,47 @@ async function run() {
     console.log("V070_MIXED_COVERAGE_PASS whole=true partial=true unknown=true reload=true no_write_before_confirmation=true");
     }
 
+    // 三碟 60 首走完整产品路径，不能仅扩大前端比较限制而在提交时失败。
+    {
+    const root=path.join(tmp,"large-local-edition");fs.mkdirSync(root);
+    const release=await write("POST","/releases",{title:"Large three disc edition"});
+    for(let d=1;d<=3;d++){
+      const disc=await write("POST","/discs",{release_id:release.id,number:d});
+      for(let t=1;t<=20;t++){
+        const name=String((d-1)*20+t).padStart(2,"0"),title="Large track "+name;
+        fixture(name,["ALBUM=Large three disc edition","ALBUMARTIST=Large Artist","TITLE="+title,"DISCNUMBER="+d,"TRACKNUMBER="+t],17,undefined,root);
+        await write("POST","/release-tracks",{disc_id:disc.id,number:t,title});
+      }
+    }
+    const original=fs.readdirSync(root).map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(root,name))).digest("hex")]);
+    await button(result,"继续选择并分析目录").click();
+    await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+    await productStorage.getByLabel("授权根绝对路径").fill(root);
+    rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+    await productStorage.getByText(/扫描完成：观察 60，未变化 0，新观察 60/).waitFor();
+    const storage=(await api("/storages?limit=500")).find(v=>v.root_path===root).id;
+    const before=await api("/archives?limit=500");
+    await button(rp,"导入音乐").click();
+    await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(storage));
+    await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
+    await candidateList(workspace).getByRole("heading",{name:/收藏候选 1\/1 项/}).waitFor();
+    await button(workspace,"发行识别").click();
+    await localReview.getByRole("status").filter({hasText:"比较 60 首"}).waitFor();
+    await localReview.getByRole("checkbox",{name:"比较发行版 #"+release.id}).check();
+    await button(localReview,"使用发行版 #"+release.id).click();
+    assert.equal(await mapping.getByRole("combobox").count(),60);
+    await button(mapping,"批量选择明确对应").click();
+    await mapping.getByRole("status").filter({hasText:"明确选择 60 / 60 首来源"}).waitFor();
+    await button(mapping,"确认版本与曲目对应").click();
+    await confirmCurrentSelection(workspace);
+    assert.deepEqual(await api("/archives?limit=500"),before);
+    rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
+    await result.getByRole("cell",{name:"已识别，已固定 60 条音源",exact:true}).waitFor();
+    assert.deepEqual(fs.readdirSync(root).map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(root,name))).digest("hex")]),original);
+    console.log("V070_LARGE_LOCAL_IMPORT_BROWSER_PASS tracks=60 discs=3 no_write_before_confirmation=true receipt=true originals_unchanged=true");
+    }
+
+
 
   }
 
