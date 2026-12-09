@@ -7,6 +7,7 @@ import { Button, Card, Input } from "./ui";
 import { Field, Status, Table, TechnicalEvidence, useLoad } from "./common";
 import { MusicBrainzFieldReview } from "./musicbrainz-fields";
 import { MusicBrainzRecordingReview } from "./musicbrainz-recordings";
+import "./product-local-review.css";
 
 type SourceStatus = { enabled: boolean; busy: boolean; cache_entries: number; cache_bytes: number };
 type Credit = { name: string | null; joinphrase: string | null; artist: { id: string; name: string } };
@@ -146,7 +147,7 @@ function TrackComparison({values,localTracks,differences}:{values:SourceResult<R
   </section>;
 }
 
-function VersionComparison({ values, current, local, localArtist, localTracks, disabled, choose, remove }: { values: SourceResult<Release>[]; current?: string; local?: Partial<LocalRelease>; localArtist?: string; localTracks?: LocalEvidenceTrack[]; disabled: boolean; choose: (v: SourceResult<Release>) => void; remove: (id: string) => void }) {
+function VersionComparison({ values, current, local, localArtist, localTracks, disabled, choose, remove, product=false }: { values: SourceResult<Release>[]; current?: string; local?: Partial<LocalRelease>; localArtist?: string; localTracks?: LocalEvidenceTrack[]; disabled: boolean; choose: (v: SourceResult<Release>) => void; remove: (id: string) => void; product?:boolean }) {
   const [differences, setDifferences] = useState(true);
   const fields: VersionField[] = [
     {label:"标题", read:r=>r.title, local:local?.title},
@@ -171,6 +172,21 @@ function VersionComparison({ values, current, local, localArtist, localTracks, d
     const state = difference ? "已知差异" : precision ? "精度相容" : cells.some(v=>!v?.trim()) ? "未知或未比较" : "已知一致";
     return {difference, precision, row:[f.label, ...cells.map(v=>v?.trim() ? v : "未知"), state]};
   });
+  if(product){
+    const visible=rows.filter(r=>!differences||r.difference||r.precision);
+    const cellState=(base:string,target:string,field:string)=>base==="未知"||target==="未知"?"text-muted-foreground":base===target?"text-emerald-700":field==="日期"&&compatibleDate(base,target)?"text-muted-foreground":"text-amber-800";
+    return <section aria-label="发行版本比较" className="product-local-comparison">
+      <div className="product-local-toolbar"><h3>发行版本比较</h3><label><input type="checkbox" checked={differences} onChange={e=>setDifferences(e.target.checked)}/> 仅显示差异</label></div>
+      <p className="product-local-note">本地资料与外部版本并列。未知及日期精度相容不代表冲突；选择版本不写入。</p>
+      <div className="product-local-scroll product-local-fields"><table className="product-local-compare"><thead><tr><th scope="col">比较项目</th><th scope="col">本地资料</th>{values.map(v=><th scope="col" key={v.value.id}>
+        <span className="product-local-column-name">{v.value.title}</span><span className="product-local-note">{v.value.date??"未知日期"} · {v.value.country??"未知地区"}</span>
+        <Button type="button" variant={current===v.value.id?"default":"outline"} aria-pressed={current===v.value.id} disabled={disabled} onClick={()=>choose(v)}>选择此版本 {v.value.date??v.value.id}</Button>
+        <Button type="button" variant="outline" disabled={disabled} onClick={()=>remove(v.value.id)}>移除此版本 {v.value.date??v.value.id}</Button>
+        <TechnicalEvidence>{v.value.id}</TechnicalEvidence>
+      </th>)}</tr></thead><tbody>{visible.length?visible.map(r=><tr key={r.row[0]}><th scope="row">{r.row[0]}</th><td>{r.row[1]}</td>{r.row.slice(2,-1).map((v,i)=><td key={values[i].value.id} className={cellState(r.row[1],v,r.row[0])}>{v}{r.row[0]==="日期"&&compatibleDate(r.row[1],v)&&<span className="product-local-note">精度相容</span>}</td>)}</tr>):<tr><td colSpan={2+values.length}>没有已知字段差异，可切换全部字段核查未知值。</td></tr>}</tbody></table></div>
+      <div className="product-external-track-comparison"><TrackComparison values={values} localTracks={localTracks} differences={differences}/></div>
+    </section>;
+  }
   return <Card title="发行版本比较">
     <p className="text-sm text-muted-foreground">最多保留三个明确查看过的版本；选择仅切换待审核资料，不写入。未知、相容日期精度不代表冲突。</p>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={differences} onChange={e=>setDifferences(e.target.checked)} />仅显示差异</label>
@@ -294,10 +310,10 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     setQuery({title:tagTitle,artist:tagArtist,catalog:tagCatalog,barcode:"",offset:0});
     setSearch(undefined);setDetail(undefined);setLastQuery(undefined);setPreview(undefined);setVersions([]);
   }
-  return <Card title={cueContext||ungroupedContext?.cuePlan ? "MusicBrainz CUE 外部候选比较" : (tagContext||ungroupedContext) ? "MusicBrainz 普通分轨外部候选比较" : "MusicBrainz 外部文字查询"}>
+  return <Card className={ungroupedContext?"product-external-review":undefined} title={cueContext||ungroupedContext?.cuePlan ? "MusicBrainz CUE 外部候选比较" : (tagContext||ungroupedContext) ? "MusicBrainz 普通分轨外部候选比较" : "MusicBrainz 外部文字查询"}>
     <p className="text-sm text-muted-foreground">本地发行优先。MusicBrainz 默认可用，仅明确查询或查看外部详情时联网；无自动搜索、无封面下载。{cueContext ? "比较本身只读；固定预览后可明确进入新发行采用审核，或将候选交给所选本地发行的身份审核。只有明确操作才查询或提交；不自动建档或关联。" : ungroupedContext?"比较与采用审核均不写入；最终集中确认后登记。":"仅明确确认后导入新发行资料。"}请只填写可公开的专辑/艺术家/目录号/条码。</p>
     <Status error={status.error || error} loading={!status.data || busy} />
-    {status.data && <p>当前：{status.data.enabled ? "可用" : "暂不可用"}；临时缓存 {status.data.cache_entries} 项 / {status.data.cache_bytes} B。<Button type="button" variant="outline" disabled={busy} onClick={status.reload}>刷新外部状态</Button></p>}
+    {status.data && (ungroupedContext?<p className="product-local-note">MusicBrainz {status.data.enabled?"可用":"暂不可用"}。<Button type="button" variant="outline" disabled={busy} onClick={status.reload}>刷新外部状态</Button></p>:<p>当前：{status.data.enabled ? "可用" : "暂不可用"}；临时缓存 {status.data.cache_entries} 项 / {status.data.cache_bytes} B。<Button type="button" variant="outline" disabled={busy} onClick={status.reload}>刷新外部状态</Button></p>)}
     {status.data?.enabled && <>
       <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { ungroupedContext?.onInvalidate();setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined); setRetained([]); setVersions([]); setError(""); }}>清除当前查询结果</Button>
       {cueContext && <Button type="button" variant="outline" disabled={busy || !!pending || !canPrefill} onClick={prefillCUE}>填入 CUE 外部查询条件（不发送）</Button>}
@@ -320,14 +336,19 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       <div className="flex gap-2"><Button type="button" variant="outline" disabled={busy || !lastQuery || lastQuery.offset < 20} onClick={() => lastQuery && find({ ...lastQuery, offset: Math.max(0, lastQuery.offset - 20) })}>外部上一页</Button><Button type="button" variant="outline" disabled={busy || !lastQuery || search.value.releases.length < 20 || search.value.offset + search.value.releases.length >= search.value.count || search.value.offset >= 1000} onClick={() => lastQuery && find({ ...lastQuery, offset: lastQuery.offset + search.value.releases.length })}>外部下一页</Button></div>
     </>}
     {status.data?.enabled && cueContext?.preview && currentRetained.length > 0 && <RetainedCUEComparisons values={currentRetained} remove={key=>setRetained(old=>old.filter(v=>comparisonKey(v.result)!==key))} clear={()=>setRetained([])}/>}
-    {status.data?.enabled && versions.length >= 2 && (selectedReleaseID !== null ? <LocalVersionComparison key={selectedReleaseID} {...comparisonProps} releaseID={selectedReleaseID} /> : <VersionComparison {...comparisonProps} {...(ungroupedContext ? {local:ungroupedContext.local,localArtist:ungroupedContext.localArtist,localTracks:ungroupedContext.localTracks} : tagContext ? tagEvidence(tagContext.preview) : {local:{title:cueContext?.title},localArtist:cueContext?.artist})} />)}
+    {status.data?.enabled && versions.length >= 2 && (selectedReleaseID !== null ? <LocalVersionComparison key={selectedReleaseID} {...comparisonProps} releaseID={selectedReleaseID} /> : <VersionComparison {...comparisonProps} product={!!ungroupedContext} {...(ungroupedContext ? {local:ungroupedContext.local,localArtist:ungroupedContext.localArtist,localTracks:ungroupedContext.localTracks} : tagContext ? tagEvidence(tagContext.preview) : {local:{title:cueContext?.title},localArtist:cueContext?.artist})} />)}
     {status.data?.enabled && detail && <div className="mt-4 space-y-2 border-t border-border pt-3">
       <h3 className="font-medium">外部发行详情：{detail.value.title}</h3>
       <Button type="button" variant="outline" disabled={busy || !!pending || !!cueContext?.disabled || versions.some(v=>v.value.id===detail.value.id) || versions.length>=3} onClick={()=>setVersions(old=>old.length<3 && !old.some(v=>v.value.id===detail.value.id) ? [...old,detail] : old)}>加入版本比较（{versions.length}/3）</Button>
-      <p className="text-sm">来源 MusicBrainz · {detail.cached ? "临时缓存" : "查询结果"} · {detail.fetched_at} · 仅证据，未采用</p>
+      {ungroupedContext?<details className="product-external-details"><summary>查看完整外部资料及原始轨位</summary>      <p className="text-sm">来源 MusicBrainz · {detail.cached ? "临时缓存" : "查询结果"} · {detail.fetched_at} · 仅证据，未采用</p>
       <Table headers={["字段", "来源值"]} rows={[["发行 MBID", <TechnicalEvidence>{detail.value.id}</TechnicalEvidence>], ["发行组", detail.value["release-group"] ? <div>{detail.value["release-group"].title}<TechnicalEvidence>{detail.value["release-group"].id}</TechnicalEvidence></div> : "未知"], ["艺术家", credits(detail.value)], ["日期/地区", (detail.value.date ?? "未知") + " / " + (detail.value.country ?? "未知")], ["条码", detail.value.barcode ?? "未知"], ["厂牌/目录号", detail.value["label-info"]?.map(v => (v.label?.name ?? "未知") + " / " + (v["catalog-number"] ?? "未知")).join("；") || "未知"]]} />
       <p className="text-sm">仅展示返回的结构，缺失或部分数据不证明缺轨、完整性或本地持有。</p>
       {(detail.value.media ?? []).map((m, i) => <div key={i}><h4 className="font-medium">碟 {m.position ?? "未知"} · {m.format ?? "未知"} · 返回 {(m.tracks ?? []).length} / {m["track-count"] ?? "未知"}</h4><Table headers={["位置/原始轨号", "标题", "外部声明时长", "身份标识"]} rows={(m.tracks ?? []).map(t => [(t.position ?? "未知") + " / " + (t.number ?? "未知"), t.title ?? "未知", t.length == null ? "未知" : readableComparisonMS(t.length), <TechnicalEvidence><div>Track MBID：{t.id}</div><div>Recording MBID：{t.recording?.id ?? "未知"}</div>{t.length != null && <div>原始时长：{t.length} ms</div>}</TechnicalEvidence>])} /></div>)}
+</details>:<>      <p className="text-sm">来源 MusicBrainz · {detail.cached ? "临时缓存" : "查询结果"} · {detail.fetched_at} · 仅证据，未采用</p>
+      <Table headers={["字段", "来源值"]} rows={[["发行 MBID", <TechnicalEvidence>{detail.value.id}</TechnicalEvidence>], ["发行组", detail.value["release-group"] ? <div>{detail.value["release-group"].title}<TechnicalEvidence>{detail.value["release-group"].id}</TechnicalEvidence></div> : "未知"], ["艺术家", credits(detail.value)], ["日期/地区", (detail.value.date ?? "未知") + " / " + (detail.value.country ?? "未知")], ["条码", detail.value.barcode ?? "未知"], ["厂牌/目录号", detail.value["label-info"]?.map(v => (v.label?.name ?? "未知") + " / " + (v["catalog-number"] ?? "未知")).join("；") || "未知"]]} />
+      <p className="text-sm">仅展示返回的结构，缺失或部分数据不证明缺轨、完整性或本地持有。</p>
+      {(detail.value.media ?? []).map((m, i) => <div key={i}><h4 className="font-medium">碟 {m.position ?? "未知"} · {m.format ?? "未知"} · 返回 {(m.tracks ?? []).length} / {m["track-count"] ?? "未知"}</h4><Table headers={["位置/原始轨号", "标题", "外部声明时长", "身份标识"]} rows={(m.tracks ?? []).map(t => [(t.position ?? "未知") + " / " + (t.number ?? "未知"), t.title ?? "未知", t.length == null ? "未知" : readableComparisonMS(t.length), <TechnicalEvidence><div>Track MBID：{t.id}</div><div>Recording MBID：{t.recording?.id ?? "未知"}</div>{t.length != null && <div>原始时长：{t.length} ms</div>}</TechnicalEvidence>])} /></div>)}
+</>}
       {cueContext?.preview && <CUETrackComparison key={cueContext.preview.token + ":" + detail.value.id + ":" + detail.fetched_at} plan={cueContext.preview} detail={detail} disabled={busy || !!pending} retained={currentRetained} retain={retainComparison}/>}
       {selectedReleaseID !== null && <Button type="button" variant="outline" disabled={busy || !!pending || cueContext?.disabled} onClick={() => selectBinding(detail.value.id)}>将此 MBID 送入本地发行 #{selectedReleaseID} 身份审核</Button>}
       {ungroupedContext && <Button type="button" variant="outline" disabled={busy||ungroupedContext.disabled} onClick={()=>{
