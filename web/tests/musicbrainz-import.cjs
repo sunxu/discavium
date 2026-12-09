@@ -697,7 +697,15 @@ async function run() {
     await button(originalRow,"查看外部详情：External CUE Fixture").click();
     await button(externalReview,"加入版本比较（0/3）").click();
     const alternateRow=externalReview.getByRole("row").filter({has:page.getByRole("cell",{name:"2022 / JP",exact:true})});
+    const alternateLookup=page.waitForResponse(r=>r.url().endsWith("/musicbrainz/lookup")&&r.request().method()==="POST");
     await button(alternateRow,"查看外部详情：External CUE Fixture").click();
+    const alternateResponse=await alternateLookup;
+    assert.equal(alternateResponse.status(),200);
+    const alternateData=(await alternateResponse.json()).value;
+    assert.equal(alternateData.id,alternateEdition);
+    assert.equal(alternateData.media[0].tracks[0].title,"Alternate Track");
+    assert.equal(alternateData.media[1].tracks[0].title,"Fixture Track");
+    assert.equal(alternateData.media[0].tracks[0].length??null,null);
     await button(externalReview,"加入版本比较（1/3）").click();
     const compare=externalReview.getByRole("region",{name:"发行版本比较",exact:true});
     const trackCompare=compare.getByRole("region",{name:"CUE 多版本曲目对照"});
@@ -709,10 +717,15 @@ async function run() {
     const beforeCompare=sourceRequests;
     await originalDisc.selectOption("1");
     await alternateDisc.selectOption("1");
-    await trackCompare.getByText("Alternate Track",{exact:true}).waitFor();
-    await trackCompare.getByText("未知时长",{exact:true}).waitFor();
+    // 单元格同时含标题及子元素时长，按明确轨位和版本列核对完整可见内容。
+    const trackOne=trackCompare.getByRole("row").filter({has:trackCompare.getByRole("rowheader",{name:"1",exact:true})});
+    const alternateCell=trackOne.getByRole("cell").nth(2);
+    await alternateCell.waitFor();
+    assert.equal(await alternateDisc.inputValue(),"1");
+    assert.match(await alternateCell.innerText(),/^Alternate Track\s+未知时长$/);
     await alternateDisc.selectOption("2");
-    assert.equal(await trackCompare.getByText("Alternate Track",{exact:true}).count(),0);
+    assert.equal(await alternateDisc.inputValue(),"2");
+    assert.match(await alternateCell.innerText(),/^Fixture Track\s+未知时长$/);
     // 同标题但未知/不同的时长不得在默认差异视图中被隐藏。
     await trackCompare.getByText("未知时长",{exact:true}).waitFor();
     await trackCompare.getByRole("rowheader",{name:"1",exact:true}).waitFor();
