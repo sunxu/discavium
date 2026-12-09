@@ -16,7 +16,7 @@ const tabs: [ReviewTab,string][]=[["basic","基本资料"],["members","档案成
 const sourceType=(r:ReviewRow)=>r.members.some(f=>/\.cue$/i.test(f.relative_path))?"整轨 CUE":"普通资源";
 const artist=(r:ReviewRow)=>[...new Set((r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[]))].join("；");
 function rawField(field:TagField|undefined){
-  if(!field?.values?.length)return "未知";
+  if(!field||field.state==="missing"||!field.values?.length)return "未知";
   return (field.state==="single"?"单值 ":field.state==="multiple"?"多值 ":field.values.length===1?"单值 ":"多值 ")+JSON.stringify(field.values);
 }
 function EvidenceTable({rows,tracks=false}:{rows:ReviewEvidence[];tracks?:boolean}){

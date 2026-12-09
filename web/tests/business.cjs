@@ -110,6 +110,32 @@ function candidateList(scope) { return scope.getByRole("region",{name:"收藏候
 async function focusCandidate(scope,index) { await candidateList(scope).getByRole("row").nth(index+1).getByRole("button").click(); }
 async function selectCurrentCandidate(scope) { await candidateList(scope).locator('tr[data-current="true"]').getByRole("checkbox").check(); }
 async function confirmCurrentSelection(scope) { await selectCurrentCandidate(scope); await button(scope,"审核并确认所选").click(); }
+async function beginImport(page,storageID,dir="."){
+  await button(page,"导入音乐").click();
+  const scope=card(page,"选择要整理的音乐目录");
+  await scope.getByLabel("音乐目录",{exact:true}).selectOption(String(storageID));
+  await scope.getByLabel("相对目录（默认整个存储）").fill(dir);
+  await button(scope,"分析目录").click();
+  const work=importWorkspace(page);await work.waitFor();return work;
+}
+async function mergeAllImportCandidates(page,work){
+  const rows=candidateList(work).getByRole("row");
+  await rows.nth(1).waitFor();await focusCandidate(work,0);
+  await button(work,"档案成员").click();
+  while(await rows.count()>2){
+    await work.getByText("调整候选归组",{exact:true}).click();
+    await work.getByLabel("合并其他候选",{exact:true}).selectOption({index:1});
+    const n=await rows.count();
+    page.once("dialog",d=>d.accept());await button(work,"合并到当前候选").click();
+    await eventually(async()=>await rows.count()===n-1,"候选合并");
+  }
+}
+async function finishImportResult(page,discardUnsubmitted=false){
+  if(discardUnsubmitted)page.once("dialog",d=>d.accept());
+  await button(card(page,"本次导入结果"),"继续选择并分析目录").click();
+  await card(page,"选择要整理的音乐目录").waitFor();
+}
+
 const shot = (page,name,full=false,size=evidence.desktop)=>evidence.capture(page,"implementation",name,size,full);
 async function run() {
   execFileSync(process.execPath,["--experimental-strip-types","--test","web/tests/import-review-state.test.mjs"],{stdio:"inherit"});
@@ -326,20 +352,21 @@ async function run() {
   const reviewTabs=ungroupedPanel.getByRole("group",{name:"候选审核内容"});
   assert.equal(await reviewTabs.getByRole("button").count(),4);
   await button(reviewTabs,"基本资料").click();
-  await ungroupedPanel.getByText("原始标签摘要",{exact:true}).click();
-  await ungroupedPanel.getByText('单值 ["Fixture A"]',{exact:true}).waitFor();
-  await ungroupedPanel.getByText('单值 ["Fixture B"]',{exact:true}).waitFor();
-  await ungroupedPanel.getByText("碟轨位置未知",{exact:true}).waitFor();
-  await ungroupedPanel.getByText("无可用 FLAC 标签",{exact:true}).waitFor();
+  const rawSummary=ungroupedPanel.locator("details").filter({has:ungroupedPanel.locator("summary").filter({hasText:/^原始标签摘要$/})});
+  await rawSummary.locator("summary").click();
+  await rawSummary.getByText('单值 ["Fixture A"]',{exact:true}).waitFor();
+  await rawSummary.getByText('单值 ["Fixture B"]',{exact:true}).waitFor();
+  await rawSummary.getByText("碟轨位置未知",{exact:true}).waitFor();
+  await rawSummary.getByText("无可用 FLAC 标签",{exact:true}).waitFor();
   await button(reviewTabs,"曲目对应").click();
   await ungroupedPanel.getByText("原始碟轨证据",{exact:true}).click();
-  await ungroupedPanel.getByText('单值 ["A1"]',{exact:true}).waitFor();
+  await ungroupedPanel.locator("details[open]").filter({has:ungroupedPanel.locator("summary").filter({hasText:/^原始碟轨证据$/})}).getByText('单值 ["A1"]',{exact:true}).waitFor();
   await button(reviewTabs,"档案成员").focus();
   await page.keyboard.press("Enter");
   for(const file of allFiles)await ungroupedPanel.getByRole("checkbox",{name:"拆分 "+file.relative_path,exact:true}).waitFor();
   await button(reviewTabs,"基本资料").click();
-  await ungroupedPanel.getByText("原始标签摘要",{exact:true}).click();
-  await ungroupedPanel.getByText('单值 ["Fixture A"]',{exact:true}).waitFor();
+  await rawSummary.locator("summary").click();
+  await rawSummary.getByText('单值 ["Fixture A"]',{exact:true}).waitFor();
   assert.equal((await api("/archives")).length,0);
   console.log("V070_IMPORT_REVIEW_TABS_PASS four=true keyboard=true selected_members_retained=true evidence_retained=true no_write=true");
   page.once("dialog",d=>d.dismiss());await button(ungroupedPanel,"返回选择范围").click();
@@ -1411,12 +1438,15 @@ async function run() {
   await atomicStoragePanel.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
   const atomicCandidates = await api("/archives/ungrouped-files");
   assert.equal(atomicCandidates.length, 2);
-  await button(page, "原始资源").click();
-  await button(page, "查看未归组文件").click();
-  const atomicPanel = card(page, "未归组文件预览");
-  for (const file of atomicCandidates) await atomicPanel.getByLabel("候选原始文件 #" + file.original_file_id, { exact: true }).check();
-  await button(atomicPanel, "比较候选标签与碟轨").click();
-  await atomicPanel.getByLabel("审核后档案名称").fill("Atomic Fixture");
+  const atomicPanel=await beginImport(page,atomicCandidates[0].storage_id);
+  await mergeAllImportCandidates(page,atomicPanel);
+  await atomicPanel.getByText(/当前档案包含 2 个成员/).waitFor();
+  await button(atomicPanel,"基本资料").click();
+  await atomicPanel.getByLabel("档案名称",{exact:true}).fill("Atomic Fixture");
+  await button(atomicPanel,"仅登记原始资源").click();
+  await confirmCurrentSelection(atomicPanel);
+  const atomicConfirmation=card(page,"确认导入");
+  await atomicConfirmation.getByRole("heading",{name:"确认 1 份原始收藏"}).waitFor();
   let atomicPayload, atomicReceipt;
   const atomicURL = "**/api/archives/ungrouped-confirm";
   await page.route(atomicURL, async route => {
@@ -1427,18 +1457,23 @@ async function run() {
     await route.abort();
   });
   page.once("dialog", dialog => dialog.accept());
-  await button(atomicPanel, "确认原子建档").click();
-  await atomicPanel.getByRole("heading", { name: "已冻结建档请求" }).waitFor();
+  await button(atomicConfirmation,"确认导入 1 项").click();
+  await atomicConfirmation.getByRole("cell",{name:"结果未知",exact:true}).waitFor();
   await eventually(async () => atomicReceipt && (await api("/archives")).some(v => v.id === atomicReceipt.archive.id), "原子建档提交成功但 ACK 丢失");
   await page.unroute(atomicURL);
   await page.reload();
-  await button(page, "原始资源").click();
-  const retryPanel = card(page, "未归组文件预览");
-  await retryPanel.getByRole("heading", { name: "已冻结建档请求" }).waitFor();
+  await button(page,"导入音乐").click();
+  const retryPanel=card(page,"确认导入");
+  await retryPanel.getByRole("cell",{name:"结果未知",exact:true}).waitFor();
   const replayRequest = page.waitForRequest(req => req.url().endsWith("/archives/ungrouped-confirm") && req.method() === "POST");
-  await button(retryPanel, "重试同一建档请求").click();
-  assert.deepEqual((await replayRequest).postDataJSON(), atomicPayload);
-  await card(page, "档案成员 #" + atomicReceipt.archive.id).getByRole("heading", { name: "档案成员 #" + atomicReceipt.archive.id }).waitFor();
+  await button(retryPanel,"继续同一建档批次").click();
+  assert.deepEqual((await replayRequest).postDataJSON(),atomicPayload);
+  const atomicResult=card(page,"本次导入结果");
+  await atomicResult.getByRole("cell",{name:"已登记原始资源，待识别",exact:true}).waitFor();
+  await finishImportResult(page);
+  await button(page,"原始资源").click();
+  await button(page,"Atomic Fixture").click();
+  await card(page,"档案成员 #"+atomicReceipt.archive.id).waitFor();
   const atomicGroups = (await api("/archives")).filter(v => v.name === "Atomic Fixture");
   assert.equal(atomicGroups.length, 1);
   const atomicMembers = await api("/archives/" + atomicReceipt.archive.id + "/members");
@@ -1450,8 +1485,8 @@ async function run() {
   // 使用独立合成目录，逐项审核：成功、明确拒绝、成功但响应丢失。
   const batchRoot = path.join(tmp, "batch-original");
   fs.mkdirSync(batchRoot);
-  for (const name of ["a.log", "b.log", "c.log"]) fs.writeFileSync(path.join(batchRoot, name), name);
-  const batchSourceSnapshot = () => fs.readdirSync(batchRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(batchRoot, name))).digest("hex")]);
+  for(const name of ["a","b","c"]){fs.mkdirSync(path.join(batchRoot,name));fs.writeFileSync(path.join(batchRoot,name,name+".log"),name+".log");}
+  const batchSourceSnapshot=()=>["a","b","c"].map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(batchRoot,name,name+".log"))).digest("hex")]);
   const batchBefore = batchSourceSnapshot();
   await button(page, "系统设置").click();
     await button(page, "存储管理").click();
@@ -1462,27 +1497,30 @@ async function run() {
   await batchStoragePanel.getByText(/扫描完成：观察 3，未变化 0，新观察 3/).waitFor();
   const batchFiles = await api("/archives/ungrouped-files");
   assert.equal(batchFiles.length, 3);
-  await button(page, "原始资源").click();
-  await button(page, "查看未归组文件").click();
-  const archiveQueuePanel = card(page, "未归组文件预览");
-  for (const [i, name] of ["Batch First", "Batch Stale", "Batch Last"].entries()) {
-    const file = batchFiles[i];
-    const choice = archiveQueuePanel.getByLabel("候选原始文件 #" + file.original_file_id, { exact: true });
-    await choice.check();
-    await button(archiveQueuePanel, "比较候选标签与碟轨").click();
-    await archiveQueuePanel.getByLabel("审核后档案名称").fill(name);
-    await button(archiveQueuePanel, "加入多档案审核队列").click();
-    assert.equal(await choice.isDisabled(), true);
+  const batchWork=await beginImport(page,batchFiles[0].storage_id);
+  await candidateList(batchWork).getByRole("heading",{name:/收藏候选 3\/3 项/}).waitFor();
+  for(const [i,name] of ["Batch First","Batch Stale","Batch Last"].entries()){
+    await focusCandidate(batchWork,i);
+    await button(batchWork,"档案成员").click();
+    await batchWork.getByRole("checkbox",{name:"拆分 "+["a/a.log","b/b.log","c/c.log"][i],exact:true}).waitFor();
+    await button(batchWork,"基本资料").click();
+    await batchWork.getByLabel("档案名称",{exact:true}).fill(name);
+    await button(batchWork,"仅登记原始资源").click();
+    await selectCurrentCandidate(batchWork);
   }
+  await button(batchWork,"审核并确认所选").click();
+  const archiveQueuePanel=card(page,"确认导入");
+  await archiveQueuePanel.getByRole("heading",{name:"确认 3 份原始收藏"}).waitFor();
+  const batchSubmittedSources=[];
   const beforeBatchArchives = (await api("/archives")).length;
   // 另一明确管理操作先确认第二个文件，使其候选陈旧。既有接口不改写。
-  const staleResponse = await page.request.post(origin + "/api/archives/" + atomicReceipt.archive.id + "/members", { headers: { "X-Discavium-Write": "1" }, data: { original_file_ids: [batchFiles[1].original_file_id] } });
+  const staleResponse = await page.request.post(origin + "/api/archives/" + atomicReceipt.archive.id + "/members", { headers: { "X-Discavium-Write": "1" }, data: { original_file_ids: [batchFiles.find(v=>v.relative_path==="b/b.log").original_file_id] } });
   assert.equal(staleResponse.status(), 204);
   let batchLastPayload, batchLastReceipt;
   const batchRequests = [];
   await page.route(atomicURL, async route => {
     const payload = route.request().postDataJSON();
-    batchRequests.push(payload.name);
+    batchRequests.push(payload.name);batchSubmittedSources.push(...payload.sources.map(v=>v.original_file_id));
     if (payload.name !== "Batch Last") { await route.continue(); return; }
     batchLastPayload = payload;
     const res = await route.fetch();
@@ -1491,30 +1529,31 @@ async function run() {
     await route.abort();
   });
   page.once("dialog", dialog => dialog.dismiss());
-  await button(archiveQueuePanel, "确认整批建档").click();
+  await button(archiveQueuePanel,"确认导入 3 项").click();
   assert.equal((await api("/archives")).length, beforeBatchArchives);
   page.once("dialog", dialog => dialog.accept());
-  await button(archiveQueuePanel, "确认整批建档").click();
-  await archiveQueuePanel.getByRole("row").filter({ hasText: "Batch First" }).getByText("成功", { exact: true }).waitFor();
-  await archiveQueuePanel.getByRole("row").filter({ hasText: "Batch Stale" }).getByText("明确拒绝", { exact: true }).waitFor();
+  await button(archiveQueuePanel,"确认导入 3 项").click();
+  await archiveQueuePanel.getByRole("row").filter({hasText:"Batch First"}).getByText("已登记原始资源，待识别",{exact:true}).waitFor();
+  await archiveQueuePanel.getByRole("row").filter({hasText:"Batch Stale"}).getByText(/^明确拒绝：/).waitFor();
   await eventually(async () => batchLastReceipt && (await api("/archives")).some(v => v.id === batchLastReceipt.archive.id), "批次末项丢失 ACK");
   await eventually(async () => !(await button(archiveQueuePanel, "继续同一建档批次").isDisabled()), "批次暂停");
-  assert.deepEqual(batchRequests, ["Batch First", "Batch Stale", "Batch Last"]);
+  assert.deepEqual(batchRequests,["Batch First","Batch Stale","Batch Last"]);
+  assert.equal(batchSubmittedSources.length,3);assert.equal(new Set(batchSubmittedSources).size,3);
   assert.equal((await api("/archives")).length, beforeBatchArchives + 2);
   await page.unroute(atomicURL);
   await page.reload();
-  await button(page, "原始资源").click();
-  const resumedQueue = card(page, "未归组文件预览");
+  await button(page,"导入音乐").click();
+  const resumedQueue=card(page,"确认导入");
   await resumedQueue.getByRole("row").filter({ hasText: "Batch Last" }).getByText("结果未知", { exact: true }).waitFor();
   const batchReplay = [];
   await page.route(atomicURL, async route => { batchReplay.push(route.request().postDataJSON()); await route.continue(); });
   await button(resumedQueue, "继续同一建档批次").click();
-  await resumedQueue.getByRole("row").filter({ hasText: "Batch Last" }).getByText("成功", { exact: true }).waitFor();
+  await card(page,"本次导入结果").getByRole("row").filter({hasText:"Batch Last"}).getByText("已登记原始资源，待识别",{exact:true}).waitFor();
   assert.deepEqual(batchReplay, [batchLastPayload]);
   await page.unroute(atomicURL);
   assert.equal((await api("/archives")).length, beforeBatchArchives + 2);
   assert.equal((await api("/archives/ungrouped-files")).length, 0);
-  await button(resumedQueue, "结束批次并重新审核").click();
+  await finishImportResult(page,true);
   assert.deepEqual(batchSourceSnapshot(), batchBefore);
   assert.deepEqual(snapshot(), before);
   console.log("N01_MULTI_ARCHIVE_BROWSER_PASS explicit_queue=true duplicate_excluded=true partial_rejection=true lost_ack_replay=true successful_items_skipped=true source_unchanged=true");

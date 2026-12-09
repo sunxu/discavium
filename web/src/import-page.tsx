@@ -63,7 +63,7 @@ export function ImportPage({openStorage,openArchive,openPending,openCollection}:
   useEffect(()=>{
     const next={storage,dir,rows};memory={scope:document.documentElement.dataset.recoveryScope??"",draft:next};
     try{
-      if(rows===null)reviewStorage.removeItem(key);
+      if(rows===null){reviewStorage.removeItem(key);reviewStorage.removeItem(oldDraftKey);}
       else{
         const data=JSON.stringify(next);
         if(new TextEncoder().encode(data).length>2*1024*1024)throw Error("草稿超过保存预算");
