@@ -137,7 +137,9 @@ func readUngroupedLocalInput(ctx context.Context, tx *sql.Tx, sources []Ungroupe
 			continue
 		}
 		if row.TagState != "parsed" {
-			if row.File.Format == "flac" {
+			// 未解析的音频可能是 CUE 声明来源，不能按普通附属资料忽略。
+			switch row.File.Format {
+			case "flac", "wav", "wave", "aiff", "aif", "ape", "wv", "alac", "m4a", "mp3", "ogg", "opus", "aac", "wma", "dsf", "dff", "tak", "tta", "mka":
 				independent = false
 			}
 			input.ignored++
