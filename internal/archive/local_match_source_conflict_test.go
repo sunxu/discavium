@@ -135,6 +135,12 @@ func TestReviewedLocalMatchExistingSourceGuard(t *testing.T) {
 		if len(p.Candidates) != 1 || len(p.Candidates[0].EvidenceKey) != 64 {
 			t.Fatal("缺少本地候选", p)
 		}
+		if key == "active-source-second-0001" {
+			active := p.Candidates[0].ActiveTracks
+			if len(active) != 1 || active[0].TrackID != track.ID || active[0].ReusableSource != nil {
+				t.Fatal("另一档案的活动音源未明确阻止", active)
+			}
+		}
 		return receipt.Archive.ID, ReviewedLocalMatch{RequestKey: key, ReleaseID: r.ID, Coverage: "whole", EvidenceKey: p.Candidates[0].EvidenceKey, Sources: []TagSource{src}, Mappings: []ReviewedLocalTrack{{TagSource: src, TrackID: track.ID}}}
 	}
 	a, first := makeInput(files[0], "active-source-first-0001")
