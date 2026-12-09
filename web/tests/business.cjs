@@ -4402,7 +4402,7 @@ async function run() {
     const adoptReplay=rp.waitForRequest(req=>req.url().endsWith("/archives/ungrouped-confirm")&&req.method()==="POST");
     await button(confirmation,"继续同一建档批次").click();
     assert.deepEqual((await adoptReplay).postDataJSON(),adoptPayload);
-    await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).waitFor();
+    await result.getByRole("cell",{name:"已识别，已固定 1 首曲目",exact:true}).waitFor();
     const adoptedArchives=await api("/archives?limit=500");
     assert.equal(adoptedArchives.length,adoptBefore.length+1);
     const actualLinks=await api(linksPath);assert.equal(actualLinks.length,1);assert.equal(actualLinks[0].coverage,"partial");
@@ -4412,7 +4412,7 @@ async function run() {
     await button(result,"查看发行资料").click();
     await card(rp,"发行版 #"+adoptedRelease.id).waitFor();
     await button(rp,"导入音乐").click();
-    await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).waitFor();
+    await result.getByRole("cell",{name:"已识别，已固定 1 首曲目",exact:true}).waitFor();
     console.log("V070_IMPORT_RECEIPT_NAVIGATION_PASS exact_release=true preserved_result=true");
     console.log("V070_ATOMIC_LOCAL_IMPORT_BROWSER_PASS pre_registration=true explicit_mapping=true cancel_no_write=true holding=true coverage=true actual_receipt=true lost_response_replay=true originals_unchanged=true");
 
@@ -4483,7 +4483,7 @@ async function run() {
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
     const response=await newResponse;assert.equal(response.status(),200);
     const actual=await response.json();
-    await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).waitFor();
+    await result.getByRole("cell",{name:"已识别，已固定 1 首曲目",exact:true}).waitFor();
     assert.equal((await api("/archives?limit=500")).length,oldArchives.length+1);
     const newReleases=await api("/releases?limit=500");assert.equal(newReleases.length,oldReleases.length+1);
     const createdRelease=newReleases.find(v=>v.id===actual.new_release.release_id);
@@ -4588,7 +4588,7 @@ async function run() {
     assert.equal(receipt.cue.preview.request.archive_id,receipt.archive.id);
     assert.equal(receipt.cue.mappings.length,2);
     assert.equal(receipt.cue.release_track_count,2);
-    await result.getByRole("cell",{name:"已识别，已固定 2 条音源",exact:true}).waitFor();
+    await result.getByRole("cell",{name:"已识别，已固定 2 首曲目",exact:true}).waitFor();
     await result.getByText("本次关联 2 / 2 个登记曲位",{exact:true}).waitFor();
     await result.getByText(/目标碟 .*：本次关联 2 \/ 2 个登记曲位/).waitFor();
     const releases=await api("/releases?limit=500");assert.equal(releases.length,beforeReleases.length+1);
@@ -4675,8 +4675,8 @@ async function run() {
     for(const entry of entries)assert.equal(await confirmation.getByRole("combobox",{name:new RegExp("^发行归属范围："+entry.name)}).inputValue(),entry.coverage);
     assert.deepEqual(await api("/archives?limit=500"),before);
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 3 项").click();
-    await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).nth(1).waitFor();
-    await result.getByRole("cell",{name:"已识别，已固定 10 条音源",exact:true}).waitFor();
+    await result.getByRole("cell",{name:"已识别，已固定 1 首曲目",exact:true}).nth(1).waitFor();
+    await result.getByRole("cell",{name:"已识别，已固定 10 首曲目",exact:true}).waitFor();
     const partialRow=result.getByRole("row").filter({hasText:"Coverage B"});
     assert.equal(await partialRow.count(),1,await result.innerText());
     console.log("R10 actual receipt row: "+await partialRow.innerText());
@@ -4779,7 +4779,7 @@ async function run() {
     await button(workspace,"审核并确认所选").click();
     assert.deepEqual(await api("/archives?limit=500"),before);
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
-    await result.getByRole("cell",{name:"已识别，已固定 60 条音源",exact:true}).waitFor();
+    await result.getByRole("cell",{name:"已识别，已固定 60 首曲目",exact:true}).waitFor();
     assert.deepEqual(fs.readdirSync(root).map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(root,name))).digest("hex")]),original);
     console.log("V070_ORDINARY_CUE_ATTACHMENT_BROWSER_PASS flac=60 cue_preserved=true explicit_path=true");
     console.log("V070_LARGE_LOCAL_IMPORT_BROWSER_PASS tracks=60 discs=3 no_write_before_confirmation=true receipt=true originals_unchanged=true");
@@ -4819,7 +4819,7 @@ async function run() {
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
     const response=await confirmed;assert.equal(response.status(),200);
     const actual=await response.json();assert.equal(actual.new_release.sources.length,100);assert.equal(actual.local_match.mappings.length,100);
-    await result.getByRole("cell",{name:"已识别，已固定 100 条音源",exact:true}).waitFor();
+    await result.getByRole("cell",{name:"已识别，已固定 100 首曲目",exact:true}).waitFor();
     assert.deepEqual(snapshot(),originals);
     console.log("V070_LARGE_NEW_EDITION_BROWSER_PASS tracks=100 discs=5 refresh=true actual_receipt=true originals_unchanged=true");
     }

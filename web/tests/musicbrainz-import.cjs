@@ -689,7 +689,7 @@ async function run() {
     await button(confirmation,"继续同一建档批次").click();
     const replayed=await replay;assert.equal(replayed.status(),200);
     assert.deepEqual(replayed.request().postDataJSON(),payload);assert.deepEqual(await replayed.json(),receipt);
-    await card(page,"本次导入结果").getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).waitFor();
+    await card(page,"本次导入结果").getByRole("cell",{name:"已识别，已固定 1 首曲目",exact:true}).waitFor();
     assert.equal(sourceRequests,beforeOffline);
     assert.deepEqual(await get("/releases/"+receipt.musicbrainz.release.id+"/musicbrainz-import"),receipt.musicbrainz);
     const actualAssets=await get("/release-tracks/"+receipt.local_match.mappings[0].track_id+"/asset-links");
@@ -859,7 +859,7 @@ async function run() {
     await button(confirmation,"继续同一建档批次").click();
     const replayed=await replay;assert.equal(replayed.status(),200);
     assert.deepEqual(replayed.request().postDataJSON(),payload);assert.deepEqual(await replayed.json(),receipt);
-    await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).waitFor();
+    await result.getByRole("cell",{name:"已识别，已固定 1 首曲目",exact:true}).waitFor();
     const targetDisc=receipt.cue.registration?.target??receipt.cue.preview.target;
     const targetDiscCount=targetDisc.tracks.length;
     const releaseCount=receipt.musicbrainz.discs.reduce((n,d)=>n+d.tracks.length,0);
@@ -925,7 +925,7 @@ async function run() {
     page.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
     const response=await confirmed;assert.equal(response.status(),200);
     const receipt=await response.json();assert.equal(receipt.local_match.mappings.length,60);assert.equal(receipt.musicbrainz.discs.length,3);
-    await result.getByRole("cell",{name:"已识别，已固定 60 条音源",exact:true}).waitFor();
+    await result.getByRole("cell",{name:"已识别，已固定 60 首曲目",exact:true}).waitFor();
     assert.equal(external,0);assert.deepEqual(errors,[]);
     console.log("V070_LARGE_EXTERNAL_EDITION_BROWSER_PASS tracks=60 discs=3 refresh=true actual_receipt=true no_network=true");
     }

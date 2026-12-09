@@ -54,7 +54,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
       let found=query.trim()?await api<Result>("/archives/ungrouped-local-candidates","POST",{conditions:{text:query.trim()},sources}):undefined;
       setQueryBasis("名称查询");
       // 名称和唯一明确目录号分别提供发现证据；合并精确发行 ID，不自动采用。
-      if(catalog){
+      if(automatic&&catalog){
         const byCatalog=await api<Result>("/archives/ungrouped-local-candidates","POST",{conditions:{catalog_number:catalog},sources});
         const hadName=!!found?.candidates.length;
         found={...byCatalog,candidates:[...new Map([...(found?.candidates??[]),...byCatalog.candidates].map(v=>[v.release.id,v])).values()]};
@@ -162,7 +162,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
     </div>
     <form className="product-local-query" onSubmit={e=>{e.preventDefault();void search();}}>
       <Field label="本地候选搜索"><Input value={query} disabled={busy||disabled} onChange={e=>{setQuery(e.target.value);setResult(undefined);setSelected([]);setCompareTask(false);setError("");clearTarget();}}/></Field>
-      <Button type="submit" disabled={busy||disabled||!query.trim()}>比较本地发行</Button>
+      <Button type="submit" disabled={busy||disabled||!query.trim()}>比较本地发行</Button>{catalog&&<Button type="button" variant="outline" disabled={busy||disabled} onClick={()=>void search(true)}>补充原始目录号 {catalog}</Button>}
     </form>
     <Status error={error} loading={busy}/>{resumeNotice&&<p role="status">{resumeNotice}</p>}
     </>}

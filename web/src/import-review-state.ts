@@ -104,9 +104,30 @@ export function toggleDeferred(row:ReviewRow):ReviewRow{
 export function selectRows(rows:ReviewRow[],ids:Set<string>,selected:boolean):ReviewRow[]{
   return rows.map(r=>ids.has(r.id)?{...r,selected:selected&&confirmable(r)}:r);
 }
+// 批次内已知的目标竞争必须在写入之前解决；服务端仍独立保护活动音源。
+export function batchTargetConflicts(rows:ReviewRow[]):string[]{
+  const owners=new Map<string,ReviewRow>(), messages=new Set<string>();
+  for(const r of rows.filter(r=>r.selected&&r.status==="ready")){
+    const c=r.choice, keys:string[]=[];
+    for(const m of [...(c?.local_match?.mappings??[]),...(c?.cue?.mappings??[])])keys.push("本地目标曲目 #"+m.track_id);
+    if(c?.cue?.plan.target_disc_id)for(const a of c.cue.registration?.additions??[])if(a.number!=null)keys.push("目标碟 #"+c.cue.plan.target_disc_id+" 新增轨位 "+a.number);
+    const ext=c?.musicbrainz??c?.cue?.external;
+    // 外部路径均创建尚未登记的发行身份，第二次创建即使没有固定音源也会冲突。
+    if(ext)keys.push("外部发行 "+ext.release_mbid);
+    for(const k of new Set(keys)){
+      const first=owners.get(k);
+      if(first&&first.id!==r.id)messages.add(first.name+"（"+first.directory+"）与 "+r.name+"（"+r.directory+"）："+k+" 竞争");
+      else owners.set(k,r);
+    }
+  }
+  return [...messages];
+}
+export const hasReviewWork=(r:ReviewRow)=>!!(r.choice||r.editLocal||r.editMusicBrainz||r.editCUE||r.editNew||r.newForm||r.cueForm||r.display);
 export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:ReviewedArchive;paths:string[];targetLabel?:string}[]{
   const selected=rows.filter(r=>r.selected);
   if(!selected.length)throw Error("请选择已审核候选");
+  const conflicts=batchTargetConflicts(rows);
+  if(conflicts.length)throw Error("批次目标竞争，请取消其中一项选择或调整对应："+conflicts.join("；"));
   const seen=new Set<number>();
   if(selected.length>100)throw Error("单次最多确认 100 项");
   return selected.map(r=>{

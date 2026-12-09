@@ -10,7 +10,7 @@ import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
 import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
-import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, toggleDeferred, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
+import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, batchTargetConflicts, hasReviewWork, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, toggleDeferred, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
 import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
@@ -187,6 +187,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
   const current=rows.find(r=>r.id===id);
   const index=visible.findIndex(r=>r.id===id);
   const selected=rows.filter(r=>r.selected);
+  const conflicts=batchTargetConflicts(rows);
   const visibleIDs=new Set(visible.map(r=>r.id));
   const outside=selected.filter(r=>!visibleIDs.has(r.id)).length;
   useEffect(()=>{if(id){setVisited(v=>v.includes(id)?v:[...v,id]);setFocus(id);}else setFocus(undefined);},[id]);
@@ -283,14 +284,15 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       {/* 隐藏保留各候选的证据及草稿，成员修订变化才销毁对应编辑器。 */}
       {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&!hasCUE(r))}><EditionEditor row={r} active={r.id===id} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,current=>current.revision===r.revision?fn(current):current)} onAddMember={source=>void addMember(r,source)}/></div>)}
       {current&&current.status!=="done"&&<footer className="product-review-object-actions">
-        <Button variant="outline" disabled={locked||current.status==="deferred"||current.members.length>200||!current.evidence?.length||!current.name.trim()} onClick={()=>update(current.id,r=>resetReview(r,"resource"))}>仅登记原始资源</Button>
+        <Button variant="outline" disabled={locked||current.status==="deferred"||current.members.length>200||!current.evidence?.length||!current.name.trim()} onClick={()=>{if(!hasReviewWork(current)||window.confirm("仅登记资源将放弃当前发行、曲目对应及未确认编辑草稿。是否继续？"))update(current.id,r=>resetReview(r,"resource"));}}>仅登记原始资源</Button>
         <Button variant="outline" disabled={locked} onClick={()=>update(current.id,r=>toggleDeferred(r))}>{current.status==="deferred"?"恢复审核":"稍后整理"}</Button>
       </footer>}
     </section>
     {error&&<p role="alert" className="product-review-warning">{error}</p>}
     <footer className="product-review-batch">
       <div className="product-review-actions"><Button variant="outline" disabled={locked} onClick={onBack}>返回选择范围</Button><span>已选择 <strong>{selected.length}</strong> 项{outside?"（含 "+outside+" 个筛选外项目）":""}</span></div>
-      <Button disabled={locked||!selected.length} onClick={confirm}>审核并确认所选</Button>
+      {conflicts.length>0&&<div role="alert" className="product-review-warning"><strong>批次目标竞争</strong><p>请选择一份固定音源；另一份可取消选择、清空对应后确认归属或仅登记资源。不会自动更改任何审核。</p><ul className="max-h-32 overflow-auto">{conflicts.map(v=><li key={v}>{v}</li>)}</ul></div>}
+      <Button disabled={locked||!selected.length||conflicts.length>0} onClick={confirm}>审核并确认所选</Button>
     </footer>
   </section>;
 }
