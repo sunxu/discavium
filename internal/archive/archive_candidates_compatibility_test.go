@@ -74,6 +74,9 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 	seen := map[int64]bool{}
 	for _, row := range rows {
 		counts[row.Directory]++
+		if row.Artist != "Artist" {
+			t.Errorf("明确专辑署名应在候选阶段显示：%+v", row)
+		}
 		hasA, hasB := false, false
 		for _, member := range row.Members {
 			members[row.Directory]++
