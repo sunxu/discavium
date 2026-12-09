@@ -12,7 +12,7 @@ export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:strin
 export const sourceKey=(f:FileEntry)=>[f.location_id,f.original_file_id,f.version_id].join(":");
 export const memberKey=(files:FileEntry[])=>JSON.stringify(files.map(sourceKey));
 export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&r.members.length<=200&&new Set(r.members.map(f=>f.original_file_id)).size===r.members.length&&memberKey(r.evidence.map(v=>v.file))===memberKey(r.members)&&(r.status==="ready"?!!r.choice:r.status==="resource"&&!r.choice);
-export const reviewStatusText=(r:ReviewRow)=>r.status==="ready"&&!confirmable(r)?"需解决成员冲突":r.status==="resource"&&!confirmable(r)?"需核查成员":statusLabel[r.status];
+export const reviewStatusText=(r:ReviewRow)=>r.status==="ready"&&!confirmable(r)?(new Set(r.members.map(f=>f.original_file_id)).size!==r.members.length?"需解决成员冲突":"需重新核查成员"):r.status==="resource"&&!confirmable(r)?"需核查成员":statusLabel[r.status];
 export const statusLabel:Record<ReviewStatus,string>={review:"需审核",ready:"可确认",resource:"仅登记资源",deferred:"稍后整理",done:"已登记"};
 export const defaultTab=(reasons:string[]):ReviewTab=>reasons.some(v=>["cue_review_required","manual_members","duplicate_position","grouping_requires_review","optional_tags_require_review","core_tags_require_review"].includes(v))?"members":"edition";
 export function createReviewRows(suggestions:CandidateSuggestion[]):ReviewRow[]{
@@ -20,7 +20,7 @@ export function createReviewRows(suggestions:CandidateSuggestion[]):ReviewRow[]{
 }
 export function visibleRows(rows:ReviewRow[],query:string,status:ReviewStatus|"all"){
   const needle=query.trim().normalize("NFKC").toLowerCase();
-  return rows.filter(r=>(status==="all"||r.status===status)&&[r.name,r.directory,r.candidateArtist??"",r.cueSummary?.title??"",r.cueSummary?.artist??"",...(r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[])].join(" ").normalize("NFKC").toLowerCase().includes(needle));
+  return rows.filter(r=>(status==="all"||(r.status==="ready"&&!confirmable(r)?"review":r.status)===status)&&[r.name,r.directory,r.candidateArtist??"",r.cueSummary?.title??"",r.cueSummary?.artist??"",...(r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[])].join(" ").normalize("NFKC").toLowerCase().includes(needle));
 }
 export const visibleFocus=(rows:ReviewRow[],id:string|undefined)=>rows.find(v=>v.id===id)?.id??rows[0]?.id;
 export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.excluded):ReviewRow{
