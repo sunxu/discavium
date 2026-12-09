@@ -244,7 +244,7 @@ func TestCollectionHTTPManagementCapacity(t *testing.T) {
 		var tracks []archive.CollectionTrack
 		get("/api/collections/tracks?q="+search+cursor, &tracks, 200)
 		var releases []archive.Release
-		get("/api/releases?q="+search+cursor, &releases, 200)
+		get("/api/releases/query?q="+search+cursor, &releases, 200)
 		want := int(min(limit, total-after))
 		if len(albums) != want || len(tracks) != want || len(releases) != want {
 			t.Fatal("十万 HTTP 分页缺项", after, len(albums), len(tracks), len(releases))
