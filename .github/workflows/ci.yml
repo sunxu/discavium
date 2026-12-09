@@ -357,6 +357,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: discavium-ci-smoke
       - name: 独立 Business Chromium 验收
+        env:
+          DISCAVIUM_SCREENSHOT_DIR: ${{ github.event_name == 'pull_request' && format('{0}/discavium-ui-evidence', runner.temp) || '' }}
         run: |
           set -euxo pipefail
           start=$SECONDS
@@ -367,6 +369,14 @@ jobs:
           grep -q "^CUE_HTOA_BROWSER_PASS " "$RUNNER_TEMP/discavium-common-business.log"
           python3 scripts/ci-web-test.py business "$RUNNER_TEMP/discavium-common-business.log"
           echo "CI_PHASE phase=common_business elapsed_seconds=$((SECONDS-start)) exit=0"
+      - name: 保存原型及真实页面截图（含失败前证据）
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ui-screenshots-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/discavium-ui-evidence/
+          if-no-files-found: warn
+          retention-days: 14
   common-musicbrainz:
     needs: scope
     if: needs.scope.outputs.full == 'true'
