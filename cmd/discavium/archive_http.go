@@ -69,6 +69,25 @@ func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
 		}
 		writeJSON(w, rows)
 	})
+	mux.HandleFunc("POST /api/archives/ungrouped-local-candidates", func(w http.ResponseWriter, r *http.Request) {
+		var req *struct {
+			Sources []archive.UngroupedSource `json:"sources"`
+			Conditions archive.ReleaseQuery `json:"conditions"`
+		}
+		if !decodeManagementJSON(w, r, &req) {
+			return
+		}
+		if req == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		result, err := s.UngroupedLocalCandidates(r.Context(), req.Sources, req.Conditions)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, result)
+	})
 	mux.HandleFunc("POST /api/archives/ungrouped-confirm", func(w http.ResponseWriter, r *http.Request) {
 		var req *archive.ReviewedArchive
 		if !decodeManagementJSON(w, r, &req) {

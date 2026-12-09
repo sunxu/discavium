@@ -13,6 +13,7 @@ import { CollectionBrowse, CollectionHeader, type CollectionDimension } from "./
 import { TagReviewWorkflow } from "./tag-review";
 import { CUEReview, readCUEPending } from "./cue-review";
 import { UngroupedCUEPanel } from "./ungrouped-cue";
+import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import type { ArchiveSource } from "./archive-batch";
 import { MusicBrainzQuery, MusicBrainzImportHistory } from "./musicbrainz-query";
 import { MusicBrainzBindingPanel } from "./musicbrainz-binding";
@@ -348,7 +349,8 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
     </div>
     <Status error={error} loading={busy} />
     {reviewTab==="edition" && <section aria-label="发行识别审核" className="space-y-2">
-    {!evidence && <p className="text-sm text-muted-foreground">请先选择成员并比较候选标签。未登记档案不能确认发行归属；仅登记后可继续识别。</p>}
+    {!evidence && <p className="text-sm text-muted-foreground">请先选择成员并比较候选标签。</p>}
+    {importMode && evidence && <UngroupedLocalComparison key={evidence.map(v=>v.file.location_id+":"+v.file.version_id).join(",")} evidence={evidence} disabled={locked}/> }
     {evidence && <><h3 className="my-2 font-medium">候选证据（仅登记版本）</h3><p className="text-sm text-muted-foreground">逐项比较原始标签，缺失不补猜；重复碟轨位置只是冲突提示，非自动拆分或归属。候选集合不证明完整档案或现场可读。</p><Table headers={["路径", "观察", "专辑", "专辑艺术家", "标题", "碟号", "轨号", "提示"]} rows={evidence.map(v => [v.file.relative_path, v.file.observation_state, evidenceField(v.fields?.ALBUM), evidenceField(v.fields?.ALBUMARTIST), evidenceField(v.fields?.TITLE), evidenceField(v.fields?.DISCNUMBER), evidenceField(v.fields?.TRACKNUMBER), v.tag_state !== "parsed" ? "无可用 FLAC 标签" : v.duplicate_position ? "重复碟轨位置" : v.disc.number === null || v.track.number === null ? "碟轨位置未知" : "有明确碟轨编号"])} /></>}
     </section>}
     {reviewTab==="tracks" && <section aria-label="曲目对应审核" className="space-y-2">

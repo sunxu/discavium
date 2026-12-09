@@ -234,6 +234,25 @@ func TestUngroupedEvidenceHTTP(t *testing.T) {
 	stale := source
 	stale.VersionID++
 	post(body(stale), "1", 409)
+	localPost := func(src archive.UngroupedSource, intent string, want int) {
+		t.Helper()
+		data, err := json.Marshal(map[string]any{"sources": []archive.UngroupedSource{src}, "conditions": map[string]string{"text": "Album"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", "/api/archives/ungrouped-local-candidates", strings.NewReader(string(data)))
+		r.Host = "localhost:18590"
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Discavium-Write", intent)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%d != %d: %s", w.Code, want, w.Body.String())
+		}
+	}
+	localPost(source, "", 403)
+	localPost(source, "1", 400)
+	localPost(stale, "1", 409)
 	w := post(body(source), "1", 200)
 	var rows []archive.UngroupedEvidence
 	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 1 || rows[0].TagState != "not_available" || rows[0].File.VersionID != f.VersionID {

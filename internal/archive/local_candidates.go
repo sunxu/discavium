@@ -185,25 +185,11 @@ func localSourceDigest(preview ArchiveTagPreview) (string, error) {
 
 func readLocalCandidate(ctx context.Context, tx *sql.Tx, preview ArchiveTagPreview, sourceDigest string, release Release) (LocalReleaseCandidate, error) {
 	var candidate LocalReleaseCandidate
-	credits, err := readCredits(ctx, tx, release.ID, "release", "release_artist_credit", "release_id")
+	fields, credits, err := readLocalFieldEvidence(ctx, tx, preview.Fields, release)
 	if err != nil {
 		return candidate, err
 	}
-	names := []string{}
-	for _, credit := range credits {
-		names = append(names, credit.CreditedName)
-	}
-	candidate = LocalReleaseCandidate{
-		Release: release,
-		Fields: []LocalFieldEvidence{
-			localField("ALBUM", preview.Fields["ALBUM"], []string{release.Title}),
-			localField("ALBUMARTIST", preview.Fields["ALBUMARTIST"], names),
-			localField("DATE", preview.Fields["DATE"], localOptional(release.Date)),
-			localField("LABEL", preview.Fields["LABEL"], localOptional(release.Label)),
-			localField("CATALOGNUMBER", preview.Fields["CATALOGNUMBER"], localOptional(release.CatalogNumber)),
-		},
-		Tracks: []LocalTrackEvidence{},
-	}
+	candidate = LocalReleaseCandidate{Release: release, Fields: fields, Tracks: []LocalTrackEvidence{}}
 	structure, err := compareLocalStructure(ctx, tx, preview, &candidate)
 	if err != nil || candidate.StructureState == "over_limit" {
 		return candidate, err
@@ -230,6 +216,24 @@ func readLocalCandidate(ctx context.Context, tx *sql.Tx, preview ArchiveTagPrevi
 		return LocalReleaseCandidate{}, err
 	}
 	return candidate, nil
+}
+
+func readLocalFieldEvidence(ctx context.Context, tx *sql.Tx, fields map[string]TagField, release Release) ([]LocalFieldEvidence, []ArtistCredit, error) {
+	credits, err := readCredits(ctx, tx, release.ID, "release", "release_artist_credit", "release_id")
+	if err != nil {
+		return nil, nil, err
+	}
+	names := []string{}
+	for _, credit := range credits {
+		names = append(names, credit.CreditedName)
+	}
+	return []LocalFieldEvidence{
+		localField("ALBUM", fields["ALBUM"], []string{release.Title}),
+		localField("ALBUMARTIST", fields["ALBUMARTIST"], names),
+		localField("DATE", fields["DATE"], localOptional(release.Date)),
+		localField("LABEL", fields["LABEL"], localOptional(release.Label)),
+		localField("CATALOGNUMBER", fields["CATALOGNUMBER"], localOptional(release.CatalogNumber)),
+	}, credits, nil
 }
 
 // 仅在已核查的有界发行结构内汇总活动关系。相同普通分轨的单一关系可重放，
@@ -339,7 +343,30 @@ func localEvidenceCounts(c LocalReleaseCandidate) (equal, different int) {
 	return
 }
 
+type localPositionSource struct {
+	Disc, Track *int64
+	Duplicate bool
+	Title TagField
+	Observation string
+}
+
 func compareLocalStructure(ctx context.Context, db metadataQuerier, preview ArchiveTagPreview, candidate *LocalReleaseCandidate) ([]localDiscEvidence, error) {
+	sources := make([]localPositionSource, 0, len(preview.Tracks))
+	for _, v := range preview.Tracks {
+		sources = append(sources, localPositionSource{Disc: v.Disc.Number, Track: v.Track.Number, Duplicate: v.Duplicate, Title: v.Fields["TITLE"], Observation: v.Observation})
+	}
+	structure, err := compareLocalPositions(ctx, db, sources, candidate)
+	if err != nil {
+		return nil, err
+	}
+	for i := range candidate.Tracks {
+		candidate.Tracks[i].Source = preview.Tracks[i].Source
+	}
+	return structure, nil
+}
+
+// 共用纯位置比较；登记成员身份仅由正式档案入口填入，未登记入口使用自己的真实来源类型。
+func compareLocalPositions(ctx context.Context, db metadataQuerier, sources []localPositionSource, candidate *LocalReleaseCandidate) ([]localDiscEvidence, error) {
 	// 候选结构最多50碟/100轨；超限明确保留未知，不使用部分数据推断缺轨。
 	discs, err := readDiscs(ctx, db, candidate.Release.ID, 0, 51)
 	if err != nil {
@@ -379,20 +406,20 @@ func compareLocalStructure(ctx context.Context, db metadataQuerier, preview Arch
 			positions[key] = append(positions[key], track)
 		}
 	}
-	for _, source := range preview.Tracks {
-		row := LocalTrackEvidence{Source: source.Source, Disc: source.Disc.Number, Track: source.Track.Number, State: "unknown", Title: "unknown", SourceTitle: source.Fields["TITLE"], Observed: source.Observation}
+	for _, source := range sources {
+		row := LocalTrackEvidence{Disc: source.Disc, Track: source.Track, State: "unknown", Title: "unknown", SourceTitle: source.Title, Observed: source.Observation}
 		if source.Duplicate {
 			row.State = "ambiguous"
-		} else if source.Disc.Number != nil && source.Track.Number != nil {
-			tracks := positions[[2]int64{*source.Disc.Number, *source.Track.Number}]
+		} else if source.Disc != nil && source.Track != nil {
+			tracks := positions[[2]int64{*source.Disc, *source.Track}]
 			switch {
-			case len(tracks) > 1 || discCounts[*source.Disc.Number] > 1:
+			case len(tracks) > 1 || discCounts[*source.Disc] > 1:
 				row.State = "ambiguous"
 			case len(tracks) == 1:
 				row.State = "position_equal"
 				row.TrackID = &tracks[0].ID
 				row.TargetTitle = tracks[0].Title
-				row.Title = localField("TITLE", source.Fields["TITLE"], localOptional(tracks[0].Title)).State
+				row.Title = localField("TITLE", source.Title, localOptional(tracks[0].Title)).State
 				candidate.MatchedTracks++
 			case !unknownTarget && candidate.KnownTracks > 0:
 				row.State = "position_absent"
@@ -401,7 +428,7 @@ func compareLocalStructure(ctx context.Context, db metadataQuerier, preview Arch
 		candidate.Tracks = append(candidate.Tracks, row)
 	}
 	candidate.StructureState = "partial_or_unknown"
-	if !unknownTarget && candidate.KnownTracks > 0 && candidate.MatchedTracks == candidate.KnownTracks && candidate.MatchedTracks == len(preview.Tracks) {
+	if !unknownTarget && candidate.KnownTracks > 0 && candidate.MatchedTracks == candidate.KnownTracks && candidate.MatchedTracks == len(sources) {
 		candidate.StructureState = "positions_equal"
 	}
 	return structure, nil
