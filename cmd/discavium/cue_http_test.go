@@ -202,3 +202,65 @@ func TestCUEHTTP(t *testing.T) {
 	}
 	t.Log("CUE_HTTP_ACCEPTANCE_PASS preview=true explicit_encoding=true ambiguity=true same_origin=true bounded_json=true stale_token=true idempotent=true snapshot_ready=2 source_unchanged=true")
 }
+
+func TestUngroupedCUEHTTP(t *testing.T) {
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := t.TempDir()
+	audio, err := hex.DecodeString("664c614380000022024c024c0000000000000ac442f0000006e400000000000000000000000000000000fff8701000024b1100000100ffffd197fff8701001024b7a00000200fffe6036fff8701002024bc700000300fffde2d3")
+	must(err)
+	raw := []byte("FILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n")
+	must(os.WriteFile(filepath.Join(root, "A.flac"), audio, 0600))
+	must(os.WriteFile(filepath.Join(root, "A.cue"), raw, 0600))
+	s, err := archive.Open(ctx, t.TempDir())
+	must(err)
+	defer s.Close()
+	_, err = s.Scan(ctx, root, false)
+	must(err)
+	files, err := s.ListUngrouped(ctx, 0, "", 0, 100)
+	must(err)
+	var input archive.UngroupedCUERequest
+	for _, f := range files {
+		if f.Path == "A.cue" {
+			input.CUE = archive.UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}
+		}
+	}
+	mux := http.NewServeMux()
+	registerCUERoutes(mux, s)
+	h := localAPIHandler(mux, "localhost:18590", "localhost:18590")
+	post := func(value any, intent string, want int) []byte {
+		t.Helper()
+		body, err := json.Marshal(value)
+		must(err)
+		r := httptest.NewRequest("POST", "/api/archives/ungrouped-cue-inspect", bytes.NewReader(body))
+		r.Host = "localhost:18590"
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Discavium-Write", intent)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%d != %d: %s", w.Code, want, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+	post(input, "", 403)
+	post(nil, "1", 400)
+	var p archive.UngroupedCUEEvidence
+	must(json.Unmarshal(post(input, "1", 200), &p))
+	if len(p.Files) != 1 || p.Files[0].State != "exact" || len(p.Files[0].Candidates) != 1 {
+		t.Fatal(p)
+	}
+	input.CUE.VersionID++
+	post(input, "1", 409)
+	groups, err := s.Groups(ctx, 0, 100)
+	must(err)
+	if len(groups) != 0 {
+		t.Fatal("检查创建了档案", groups)
+	}
+	t.Log("V070_UNGROUPED_CUE_HTTP_PASS explicit=true exact=true stale_rejected=true read_only=true")
+}
