@@ -3944,7 +3944,7 @@ async function run() {
     await groupRow.getByText("登记 2 版",{exact:true}).waitFor();
     await groupRow.getByText("关联 1 份原始资源",{exact:true}).waitFor();
     await groupRow.getByText("已声明持有 1 版",{exact:true}).waitFor();
-    await shot(rp,"collection-albums");await shot(rp,"collection-albums",true,evidence.narrow);
+    await shot(rp,"collection-albums");
     await albums.getByRole("listitem").filter({has: button(rp, "打开独立发行 #" + standaloneB.id)}).getByText("无封面", {exact:true}).waitFor();
     await eventually(async () => button(albums, "下一页").isEnabled(), "全量专辑分页");
     await button(albums, "下一页").click();
