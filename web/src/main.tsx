@@ -14,6 +14,7 @@ import { CollectionBrowse, CollectionHeader, CollectionTabs, CollectionEmpty, ty
 import { TagReviewWorkflow } from "./tag-review";
 import { CUEReview, readCUEPending } from "./cue-review";
 import { UngroupedCUEPanel } from "./ungrouped-cue";
+import { ImportPage } from "./import-page";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
 import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
@@ -576,7 +577,7 @@ function App() {
       : tab === "原始资源" ? <>{resourceReturn !== undefined && <Button className="mb-3" variant="outline" onClick={() => openRelease(resourceReturn)}>返回所属发行版</Button>}<ArchivePage openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} initialPreview={false} initialReview={fileReview} /></>
       : tab === "音乐收藏" ? <div className="space-y-4"><ReleasesPage openImport={openStorage} openResources={()=>{setArchiveID(null);setFileReview("");setUngroupedPreview(false);setResourceReturn(undefined);setTab("原始资源");}} key={(pendingReleaseFilter ?? "all") + ":" + (releaseID ?? "browse")} initialID={releaseID} initialFilter={pendingReleaseFilter} openArchive={openAssociatedArchive} /></div>
       : tab === "导入音乐" ? <div className="space-y-4"><header><h2 className="text-xl font-semibold">导入音乐</h2><p className="text-sm text-muted-foreground">发现原始收藏，识别发行资料，集中确认。不会移动或修改原始文件。</p></header>
-        {importReview ? <ArchivePage openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} initialPreview initialReview="" /> : importResult !== undefined ? <Card title="本次导入结果"><p>已登记 1 份独立原始资源，发行识别尚待完成。</p><div className="mt-3 flex flex-wrap gap-2"><Button onClick={()=>openArchive(importResult)}>继续识别已登记资源</Button><Button variant="outline" onClick={()=>{setImportResult(undefined);}}>分析其他目录</Button><Button variant="outline" onClick={()=>setTab("待办事项")}>查看待办事项</Button></div></Card> : <UngroupedPreview importMode openStorage={configureStorage} onConfirmed={setImportResult} onBatchChanged={()=>{}} openArchive={openArchive} openPending={()=>setTab("待办事项")} openCollection={()=>{setReleaseID(null);setTab("音乐收藏");}} />}</div>
+        {importReview ? <ArchivePage openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} initialPreview initialReview="" /> : importResult !== undefined ? <Card title="本次导入结果"><p>已登记 1 份独立原始资源，发行识别尚待完成。</p><div className="mt-3 flex flex-wrap gap-2"><Button onClick={()=>openArchive(importResult)}>继续识别已登记资源</Button><Button variant="outline" onClick={()=>{setImportResult(undefined);}}>分析其他目录</Button><Button variant="outline" onClick={()=>setTab("待办事项")}>查看待办事项</Button></div></Card> : <ImportPage openStorage={configureStorage} openArchive={openArchive} openPending={()=>setTab("待办事项")} openCollection={()=>{setReleaseID(null);setTab("音乐收藏");}} />}</div>
       : tab === "虚拟曲库" ? <VirtualMountPage /> : <SettingsPage initialStorage={storageFromImport} returnToImport={storageFromImport ? openStorage : undefined} />}
     </main>
   </div>;

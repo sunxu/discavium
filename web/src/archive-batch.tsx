@@ -185,9 +185,13 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
   function startImport(holding:string,coverage:string){startWithFacts(holding,coverage);}
   const unfinished = !!batch?.items.some(v => v.state === "waiting" || v.state === "unknown");
   function removeDraft(i: number) {
-    if (busy || batch) return;
+    if (busy || batch || running.current || activeBatch) return false;
     const next=drafts.filter((_,j)=>i!==j);
-    try { if(next.length) reviewStorage.setItem(draftKey,JSON.stringify(next)); else reviewStorage.removeItem(draftKey);setDrafts(next);setError(""); } catch(e){setError(String(e));}
+    try { if(next.length) reviewStorage.setItem(draftKey,JSON.stringify(next)); else reviewStorage.removeItem(draftKey);setDrafts(next);setError("");return true; } catch(e){setError(String(e));return false;}
+  }
+  function clearDrafts(){
+    if(busy||batch||running.current||activeBatch)return false;
+    try{reviewStorage.removeItem(draftKey);setDrafts([]);setError("");return true;}catch(e){setError(String(e));return false;}
   }
   function resetCompleted() {
     if (busy || unfinished || !batch) return false;
@@ -201,5 +205,5 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
     {unfinished ? <Button disabled={busy} onClick={() => void run(readArchiveBatch() ?? batch)}>继续同一建档批次</Button> : <Button disabled={busy} variant="outline" onClick={() => { try { reviewStorage.removeItem(draftKey); reviewStorage.removeItem(batchKey); setBatch(null); setDrafts([]); setError(""); } catch (e) { setError(String(e)); } }}>结束批次并重新审核</Button>}</>}
     <Status error={error} loading={busy} />
   </div>;
-  return { stage, stageSelection, panel, locked: busy || !!batch, hasDrafts: drafts.length > 0, full: drafts.length >= maxArchives, reserved: new Set(drafts.flatMap(v => v.payload.sources.map(s => s.original_file_id))), drafts, batch, busy, unfinished, error, start, startImport, resume:()=>{if(batch) void run(readArchiveBatch() ?? batch);}, removeDraft, resetCompleted };
+  return { stage, stageSelection, panel, locked: busy || !!batch, hasDrafts: drafts.length > 0, full: drafts.length >= maxArchives, reserved: new Set(drafts.flatMap(v => v.payload.sources.map(s => s.original_file_id))), drafts, batch, busy, unfinished, error, start, startImport, resume:()=>{if(batch) void run(readArchiveBatch() ?? batch);}, removeDraft, clearDrafts, resetCompleted };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { FileEntry } from "./api";
 import { Button, Input } from "./ui";
@@ -26,7 +26,7 @@ function MemberTable({row,disabled,onChange,onSplit,others,onMerge}:{row:ReviewR
   </div>;
 }
 function EditionEditor({row,disabled,active,onUpdate}:{row:ReviewRow;disabled:boolean;active:boolean;onUpdate:(fn:(r:ReviewRow)=>ReviewRow)=>void}){
-  const [mode,setMode]=useState<"existing"|"new"|"musicbrainz">("existing");
+  const [mode,setMode]=useState<"existing"|"new"|"musicbrainz">(row.choice?.new_release?"new":row.choice?.musicbrainz?"musicbrainz":"existing");
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
   const [attempt,setAttempt]=useState(0);
@@ -66,6 +66,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked}:Prop
   const [filter,setFilter]=useState<ReviewStatus|"all">("all");
   const [focus,setFocus]=useState<string>();
   const [collapsed,setCollapsed]=useState(false);
+  const list=useRef<HTMLDivElement>(null);
   const [visited,setVisited]=useState<string[]>([]);
   const [error,setError]=useState("");
   const visible=visibleRows(rows,query,filter);
@@ -76,6 +77,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked}:Prop
   const visibleIDs=new Set(visible.map(r=>r.id));
   const outside=selected.filter(r=>!visibleIDs.has(r.id)).length;
   useEffect(()=>{if(id){setVisited(v=>v.includes(id)?v:[...v,id]);setFocus(id);}else setFocus(undefined);},[id]);
+  useEffect(()=>{const box=list.current,row=box?.querySelector<HTMLElement>('tr[data-current="true"]');if(collapsed||!box||!row)return;const a=row.getBoundingClientRect(),b=box.getBoundingClientRect();if(a.top<b.top)box.scrollTop-=b.top-a.top;else if(a.bottom>b.bottom)box.scrollTop+=a.bottom-b.bottom;},[id,collapsed]);
   function update(rowID:string,fn:(r:ReviewRow)=>ReviewRow){onRows(old=>old.map(r=>r.id===rowID?fn(r):r));}
   function select(row:ReviewRow,value:boolean){onRows(old=>selectRows(old,new Set([row.id]),value));}
   function confirm(){
@@ -97,7 +99,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked}:Prop
       <div hidden={collapsed} className="space-y-2">
         <div className="flex flex-wrap items-center gap-2"><select aria-label="候选状态" value={filter} onChange={e=>setFilter(e.target.value as ReviewStatus|"all")}><option value="all">全部</option>{Object.entries(statusLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><Input aria-label="搜索候选" placeholder="搜索专辑、艺术家" className="min-w-0 flex-1" value={query} onChange={e=>setQuery(e.target.value)}/></div>
         <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={locked} onClick={()=>onRows(old=>selectRows(old,visibleIDs,true))}>选择筛选中可确认项</Button><Button variant="outline" disabled={locked} onClick={()=>onRows(old=>selectRows(old,new Set(old.map(r=>r.id)),false))}>清除全部选择</Button></div>
-        <div className="max-h-[170px] overflow-auto md:max-h-[210px]"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-card"><tr>{["选中","专辑 / 艺术家","来源","状态"].map(v=><th key={v} className="p-2 font-medium">{v}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.id} className={"border-t border-border "+(r.id===id?"bg-muted":"")}><td className="p-2"><input type="checkbox" aria-label={"选择 "+r.name+" "+r.id} checked={r.selected} disabled={locked||!confirmable(r)} onChange={e=>select(r,e.target.checked)}/></td><td className="p-2"><button type="button" className="text-left font-medium text-primary hover:underline" aria-current={r.id===id?"true":undefined} onClick={()=>setFocus(r.id)}>{r.name}</button>{artist(r)&&<p className="text-xs text-muted-foreground">{artist(r)}</p>}</td><td className="p-2">{sourceType(r)}<div className="text-xs text-muted-foreground">{r.members.length} 个成员</div></td><td className="p-2">{statusLabel[r.status]}</td></tr>)}</tbody></table>{!visible.length&&<p className="p-4 text-sm text-muted-foreground">没有符合条件的候选。</p>}</div>
+        <div ref={list} className="max-h-[170px] overflow-auto md:max-h-[210px]"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-card"><tr>{["选中","专辑 / 艺术家","来源","状态"].map(v=><th key={v} className="p-2 font-medium">{v}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.id} data-current={r.id===id} className={"border-t border-border "+(r.id===id?"bg-muted":"")}><td className="p-2"><input type="checkbox" aria-label={"选择 "+r.name+" "+r.id} checked={r.selected} disabled={locked||!confirmable(r)} onChange={e=>select(r,e.target.checked)}/></td><td className="p-2"><button type="button" className="text-left font-medium text-primary hover:underline" aria-current={r.id===id?"true":undefined} onClick={()=>setFocus(r.id)}>{r.name}</button>{artist(r)&&<p className="text-xs text-muted-foreground">{artist(r)}</p>}</td><td className="p-2">{sourceType(r)}<div className="text-xs text-muted-foreground">{r.members.length} 个成员</div></td><td className="p-2">{statusLabel[r.status]}</td></tr>)}</tbody></table>{!visible.length&&<p className="p-4 text-sm text-muted-foreground">没有符合条件的候选。</p>}</div>
       </div>
     </section>
     <section aria-label="候选审核工作区" className="space-y-3 rounded-[9px] border border-border bg-card p-4">
@@ -113,7 +115,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked}:Prop
       {/* 只挂载访问过的审核编辑器；隐藏时保留草稿，来源变化才按 revision 重建。 */}
       {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||r.tab==="members"}><EditionEditor row={r} active={r.id===id} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,fn)}/></div>)}
       {current&&current.status!=="done"&&<>
-          <div className="flex flex-wrap gap-2 border-t border-border pt-3"><Button variant="outline" disabled={locked||!current!.evidence?.length||!current!.name.trim()} onClick={()=>update(current!.id,r=>({...r,status:"resource",choice:undefined,targetLabel:undefined}))}>仅登记原始资源</Button><Button variant="outline" disabled={locked} onClick={()=>update(current!.id,r=>({...r,status:r.status==="deferred"?"review":"deferred",choice:undefined,selected:false,targetLabel:undefined}))}>{current!.status==="deferred"?"恢复审核":"稍后整理"}</Button></div>
+          <div className="flex flex-wrap gap-2 border-t border-border pt-3"><Button variant="outline" disabled={locked||current.status==="deferred"||!current!.evidence?.length||!current!.name.trim()} onClick={()=>update(current!.id,r=>({...r,status:"resource",choice:undefined,targetLabel:undefined}))}>仅登记原始资源</Button><Button variant="outline" disabled={locked} onClick={()=>update(current!.id,r=>({...r,status:r.status==="deferred"?"review":"deferred",choice:undefined,selected:false,targetLabel:undefined}))}>{current!.status==="deferred"?"恢复审核":"稍后整理"}</Button></div>
       </>}
     </section>
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
