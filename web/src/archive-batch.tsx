@@ -6,18 +6,32 @@ import { Button } from "./ui";
 import { Status, Table } from "./common";
 
 export type ArchiveSource = Pick<FileEntry, "location_id" | "original_file_id" | "version_id">;
-export type ReviewedArchive = { request_key: string; name: string; sources: ArchiveSource[] };
-type ArchiveCreationReceipt = { request_key: string; archive: Archive; confirmed_at: string; sources: (ArchiveSource & { archive_member_id: number })[] };
+export type ReviewedUngroupedMatch = {release_id:number;review_key:string;coverage:string;mappings:(ArchiveSource & {track_id:number})[]};
+export type ReviewedArchive = { request_key: string; name: string; sources: ArchiveSource[]; holding?:string; local_match?:ReviewedUngroupedMatch };
+type LocalImportReceipt = {request_key:string;archive_id:number;release_id:number;archive_release_link_id:number;coverage:string;evidence:{tracks:unknown[]};mappings:{archive_member_id:number;content_version_id:number;track_id:number;track_asset_link_id:number}[];added_tracks?:unknown[]};
+type ArchiveCreationReceipt = { request_key: string; archive: Archive; confirmed_at: string; sources: (ArchiveSource & { archive_member_id: number })[];local_match?:LocalImportReceipt };
 export async function confirmArchive(payload: ReviewedArchive) {
   const value = await api<ArchiveCreationReceipt>("/archives/ungrouped-confirm", "POST", payload);
   if (value.request_key !== payload.request_key || !Number.isSafeInteger(value.archive.id) || value.archive.id <= 0 || value.archive.name !== payload.name.trim() || value.sources.length !== payload.sources.length || value.sources.some((v, i) => v.location_id !== payload.sources[i].location_id || v.original_file_id !== payload.sources[i].original_file_id || v.version_id !== payload.sources[i].version_id || v.archive_member_id <= 0)) throw new Error("建档凭据不匹配，保留原请求重试");
+  if(value.archive.collection_state !== (payload.holding || "unknown")) throw new Error("持有事实回执不匹配，保留原请求重试");
+  const requested=payload.local_match, actual=value.local_match;
+  if(!!requested !== !!actual) throw new Error("发行归属回执不匹配，保留原请求重试");
+  if(requested && actual) {
+    const validID=(id:number)=>Number.isSafeInteger(id)&&id>0;
+    if(actual.request_key!==payload.request_key||actual.archive_id!==value.archive.id||actual.release_id!==requested.release_id||actual.coverage!==requested.coverage||!validID(actual.archive_release_link_id)||!Array.isArray(actual.evidence?.tracks)||!Array.isArray(actual.mappings)||actual.mappings.length!==requested.mappings.length||actual.added_tracks?.length) throw new Error("发行归属或曲目回执不匹配，保留原请求重试");
+    for(let i=0;i<requested.mappings.length;i++){
+      const v=requested.mappings[i], a=actual.mappings[i];
+      const member=value.sources.find(s=>s.location_id===v.location_id&&s.original_file_id===v.original_file_id&&s.version_id===v.version_id);
+      if(!member||a.archive_member_id!==member.archive_member_id||a.content_version_id!==v.version_id||a.track_id!==v.track_id||!validID(a.track_asset_link_id)) throw new Error("固定音源回执不匹配，保留原请求重试");
+    }
+  }
   return value;
 }
 export function rejectedArchive(e: unknown) {
   return e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status);
 }
 type Draft = { payload: ReviewedArchive; paths: string[] };
-type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number };
+type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number; result?:{releaseID?:number;mappedTracks:number;reviewedTracks:number;holding:string} };
 type Batch = { items: BatchItem[] };
 const batchKey = "discavium:ungrouped-batch";
 const draftKey = "discavium:ungrouped-batch-draft";
@@ -90,16 +104,21 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
           update({ ...item, state: "unknown", error: String(e) });
           break;
         }
-        update({ ...item, state: "success", archiveID: receipt.archive.id, error: undefined });
+        update({ ...item, state: "success", archiveID: receipt.archive.id, result:{releaseID:receipt.local_match?.release_id,mappedTracks:receipt.local_match?.mappings.length??0,reviewedTracks:receipt.local_match?.evidence.tracks.length??0,holding:receipt.archive.collection_state}, error: undefined });
       }
     } catch (e) { setError(String(e) + "；已保存的请求不得重新生成，请核查后继续同一批次。"); }
     finally { activeBatch = false; running.current = false; if (mounted.current) { setBusy(false); onChanged(); } }
   }
-  function start() {
+  function startWithFacts(holding?:string,coverage?:string) {
     if (running.current || activeBatch || selectionBusy || batch || !drafts.length) return;
-    if (!window.confirm("确认按所列成员创建 " + drafts.length + " 个独立档案？逐项提交，不自动归属发行版。")) return;
-    void run({ items: drafts.map(v => ({ ...v, state: "waiting" })) });
+    const items:BatchItem[]=drafts.map(v=>({...v,state:"waiting",payload:{...v.payload,...(holding?{holding}:{}),...(v.payload.local_match?{local_match:{...v.payload.local_match,coverage:coverage??v.payload.local_match.coverage}}:{})}}));
+    const recognized=items.filter(v=>v.payload.local_match).length;
+    const message=recognized?"确认登记 "+items.length+" 份原始收藏，其中 "+recognized+" 项按已审核目标确认发行归属，固定所选 "+items.reduce((n,v)=>n+(v.payload.local_match?.mappings.length??0),0)+" 条音频关系？":"确认按所列成员创建 "+items.length+" 个独立档案？逐项提交，不自动归属发行版。";
+    if (!window.confirm(message)) return;
+    void run({items});
   }
+  function start() {startWithFacts();}
+  function startImport(holding:string,coverage:string){startWithFacts(holding,coverage);}
   const unfinished = !!batch?.items.some(v => v.state === "waiting" || v.state === "unknown");
   function removeDraft(i: number) {
     if (busy || batch) return;
@@ -118,5 +137,5 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
     {unfinished ? <Button disabled={busy} onClick={() => void run(readArchiveBatch() ?? batch)}>继续同一建档批次</Button> : <Button disabled={busy} variant="outline" onClick={() => { try { reviewStorage.removeItem(draftKey); reviewStorage.removeItem(batchKey); setBatch(null); setDrafts([]); setError(""); } catch (e) { setError(String(e)); } }}>结束批次并重新审核</Button>}</>}
     <Status error={error} loading={busy} />
   </div>;
-  return { stage, panel, locked: busy || !!batch, hasDrafts: drafts.length > 0, full: drafts.length >= maxArchives, reserved: new Set(drafts.flatMap(v => v.payload.sources.map(s => s.original_file_id))), drafts, batch, busy, unfinished, error, start, resume:()=>{if(batch) void run(readArchiveBatch() ?? batch);}, removeDraft, resetCompleted };
+  return { stage, panel, locked: busy || !!batch, hasDrafts: drafts.length > 0, full: drafts.length >= maxArchives, reserved: new Set(drafts.flatMap(v => v.payload.sources.map(s => s.original_file_id))), drafts, batch, busy, unfinished, error, start, startImport, resume:()=>{if(batch) void run(readArchiveBatch() ?? batch);}, removeDraft, resetCompleted };
 }

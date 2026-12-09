@@ -11,9 +11,11 @@ import (
 )
 
 type ReviewedArchive struct {
-	RequestKey string            `json:"request_key"`
-	Name       string            `json:"name"`
-	Sources    []UngroupedSource `json:"sources"`
+	RequestKey string                  `json:"request_key"`
+	Name       string                  `json:"name"`
+	Sources    []UngroupedSource       `json:"sources"`
+	Holding    string                  `json:"holding,omitempty"`
+	LocalMatch *ReviewedUngroupedMatch `json:"local_match,omitempty"`
 }
 
 type ArchiveCreationSource struct {
@@ -26,6 +28,7 @@ type ArchiveCreationReceipt struct {
 	Archive     Group                   `json:"archive"`
 	ConfirmedAt string                  `json:"confirmed_at"`
 	Sources     []ArchiveCreationSource `json:"sources"`
+	LocalMatch  *LocalMatchReceipt      `json:"local_match,omitempty"`
 }
 
 // ConfirmUngroupedArchive 只接受用户明确确认的集合，不从目录或标签推断成员。
@@ -34,6 +37,9 @@ func (s *Store) ConfirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 	var out ArchiveCreationReceipt
 	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey ||
 		strings.TrimSpace(input.Name) == "" || len(strings.TrimSpace(input.Name)) > 4096 || len(input.Sources) < 1 || len(input.Sources) > maxReviewedArchiveMembers {
+		return out, ErrInvalidReleaseData
+	}
+	if input.Holding != "" && input.Holding != "unknown" && input.Holding != "held" {
 		return out, ErrInvalidReleaseData
 	}
 	seen := make(map[int64]bool)
@@ -87,6 +93,14 @@ func (s *Store) ConfirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 			return out, ErrReleaseConflict
 		}
 	}
+	var adopted *ungroupedLocalInput
+	if input.LocalMatch != nil {
+		v, err := validateUngroupedMatch(ctx, tx, input.Sources, *input.LocalMatch)
+		if err != nil {
+			return out, err
+		}
+		adopted = &v
+	}
 	group, err := createGroup(ctx, tx, input.Name)
 	if err != nil {
 		return out, err
@@ -103,9 +117,27 @@ func (s *Store) ConfirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 		}
 		out.Sources = append(out.Sources, ArchiveCreationSource{UngroupedSource: source, MemberID: id})
 	}
+	if input.Holding == "held" {
+		revision := int64(0)
+		v, err := setArchiveCollectionTx(ctx, tx, group.ID, CollectionUpdate{SourceKind: group.SourceKind, CollectionState: "held", ExpectedRevision: &revision})
+		if err != nil {
+			return ArchiveCreationReceipt{}, err
+		}
+		out.Archive.CollectionState = v.CollectionState
+	}
+	if adopted != nil {
+		v, err := confirmUngroupedMatchTx(ctx, tx, out, *adopted, *input.LocalMatch)
+		if err != nil {
+			return ArchiveCreationReceipt{}, err
+		}
+		out.LocalMatch = &v
+	}
 	raw, err = json.Marshal(out)
 	if err != nil {
 		return ArchiveCreationReceipt{}, err
+	}
+	if len(raw) > maxLocalEvidenceBytes {
+		return ArchiveCreationReceipt{}, ErrInvalidReleaseData
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO archive_creation(request_key,request_hash,archive_id,receipt_json,confirmed_at) VALUES(?,?,?,?,?)", input.RequestKey, digest, group.ID, string(raw), out.ConfirmedAt); err != nil {
 		return ArchiveCreationReceipt{}, err

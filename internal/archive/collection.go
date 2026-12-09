@@ -46,23 +46,31 @@ func (s *Store) ArchiveCollection(ctx context.Context, id int64) (ArchiveCollect
 
 // 来源及持有状态由明确人工确认；不会依据文件、标签、归属或虚拟播放推断。
 func (s *Store) SetArchiveCollection(ctx context.Context, id int64, v CollectionUpdate) (ArchiveCollection, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ArchiveCollection{}, err
+	}
+	defer tx.Rollback()
+	out, err := setArchiveCollectionTx(ctx, tx, id, v)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func setArchiveCollectionTx(ctx context.Context, tx *sql.Tx, id int64, v CollectionUpdate) (ArchiveCollection, error) {
 	var out ArchiveCollection
 	if id <= 0 || v.ExpectedRevision == nil || *v.ExpectedRevision < 0 ||
 		(v.SourceKind != "unknown" && v.SourceKind != "rip" && v.SourceKind != "digital") ||
 		(v.CollectionState != "unknown" && v.CollectionState != "held" && v.CollectionState != "former" && v.CollectionState != "lost") {
 		return out, ErrInvalidReleaseData
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
-	out, err = readArchiveCollection(tx.QueryRowContext(ctx, collectionQuery, id))
+	out, err := readArchiveCollection(tx.QueryRowContext(ctx, collectionQuery, id))
 	if err != nil {
 		return out, err
 	}
 	if out.SourceKind == v.SourceKind && out.CollectionState == v.CollectionState {
-		return out, tx.Commit()
+		return out, nil
 	}
 	if out.Revision != *v.ExpectedRevision {
 		return out, ErrReleaseConflict
@@ -80,9 +88,6 @@ func (s *Store) SetArchiveCollection(ctx context.Context, id int64, v Collection
 		return out, err
 	}
 	if err = exactlyOne(res); err != nil {
-		return out, err
-	}
-	if err = tx.Commit(); err != nil {
 		return out, err
 	}
 	out.SourceKind, out.CollectionState, out.Revision = v.SourceKind, v.CollectionState, revision
