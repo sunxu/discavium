@@ -4,6 +4,10 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 S1 大档案有界审核切片通过。**
+
+- [#403](https://github.com/sunxu/discavium/pull/403) PR [48257892644](https://github.com/sunxu/discavium/actions/runs/48257892644)、main [48258341791](https://github.com/sunxu/discavium/actions/runs/48258341791) 均 13/13 SUCCESS，main `09525135ae284be305894ec5e3b8240eb96e34a9`、tree `7f321055b76666dbe9509c891131e1d511e99ec8`。Store 200 成员确认、201 拒绝、陈旧及重放、HTTP 51 成员与 Chromium 正反例实际通过。自动归组、百级集中审核与后续识别尚未完成；不视为 S1 整体验收。
+
 **2026-12-09 — v0.7.0 S0 独立管理库安全边界已验收。**
 
 - 授权 [#401](https://github.com/sunxu/discavium/pull/401) 的 PR 48255515007 与 main 48256265687 均 13/13 SUCCESS；独立管理库 [#402](https://github.com/sunxu/discavium/pull/402) PR [48257000539](https://github.com/sunxu/discavium/actions/runs/48257000539)、main [48257424695](https://github.com/sunxu/discavium/actions/runs/48257424695) 均 13/13 SUCCESS，main `2b903017c08a024434fb2c8df2c8ff34ec445695`、tree `7bffe0d22efa9c44116a4c972e5abd5a7db3827d`。Schema 37、application_id=0x44535637；三平台实际 V070_OLD_GENERATION_REJECT_PASS，当前库初始化、重启、备份、隔离恢复及旧库/旧备份原样拒绝通过。历史资产未改写；S1 业务候选仍需独立验收，真人任务和冷 L4 NOT_RUN。

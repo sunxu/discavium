@@ -37,6 +37,20 @@ func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
 			return s.ListUngrouped(ctx, storageID, dir, after, limit)
 		})
 	})
+	mux.HandleFunc("GET /api/archives/ungrouped-candidates", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		id, err := strconv.ParseInt(q.Get("storage_id"), 10, 64)
+		if err != nil || id <= 0 || !fs.ValidPath(q.Get("dir")) {
+			http.Error(w, "storage_id 或 dir 无效", http.StatusBadRequest)
+			return
+		}
+		rows, err := s.ArchiveCandidates(r.Context(), id, q.Get("dir"))
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, rows)
+	})
 	mux.HandleFunc("POST /api/archives/ungrouped-preview", func(w http.ResponseWriter, r *http.Request) {
 		var req *struct {
 			Sources []archive.UngroupedSource `json:"sources"`
