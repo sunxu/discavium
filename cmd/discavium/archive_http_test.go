@@ -311,3 +311,56 @@ func TestAtomicArchiveHTTP(t *testing.T) {
 		t.Fatal(groups, err)
 	}
 }
+
+func TestArchiveCandidatesHTTP(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	for _, name := range []string{"album", "album-other"} {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "rip.log"), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := archive.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	scan, err := s.Scan(ctx, root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	registerArchiveRoutes(mux, s)
+	h := localAPIHandler(mux, "localhost:18590", "localhost:18590")
+	get := func(query string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest("GET", "/api/archives/ungrouped-candidates"+query, nil)
+		r.Host = "localhost:18590"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%d != %d: %s", w.Code, want, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	scope := "?storage_id=" + strconv.FormatInt(scan.StorageID, 10)
+	get("", 400)
+	get(scope+"&dir=../", 400)
+	var rows []archive.ArchiveCandidate
+	if err := json.Unmarshal([]byte(get(scope+"&dir=album", 200)), &rows); err != nil || len(rows) != 1 || rows[0].Directory != "album" || len(rows[0].Members) != 1 {
+		t.Fatal(rows, err)
+	}
+	f := rows[0].Members[0]
+	_, err = s.ConfirmUngroupedArchive(ctx, archive.ReviewedArchive{RequestKey: "archive-candidate-http-0001", Name: "Album", Sources: []archive.UngroupedSource{{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(get(scope+"&dir=album", 200)), &rows); err != nil || len(rows) != 0 {
+		t.Fatal("已确认成员仍进入候选", rows, err)
+	}
+	t.Log("V070_ARCHIVE_CANDIDATES_HTTP_PASS exact_scope=true invalid_rejected=true registered_excluded=true")
+}

@@ -18,19 +18,22 @@ func TestArchiveCandidates(t *testing.T) {
 		check(t, os.WriteFile(full, data, 0600))
 		original[name] = data
 	}
-	track := func(album, title string) []byte {
-		return tagFixture(t, []string{"ALBUM=" + album, "ALBUMARTIST=Artist", "TITLE=" + title, "DISCNUMBER=1", "TRACKNUMBER=1"})
+	track := func(album, title string, number int) []byte {
+		return tagFixture(t, []string{"ALBUM=" + album, "ALBUMARTIST=Artist", "TITLE=" + title, "DISCNUMBER=1", fmt.Sprintf("TRACKNUMBER=%d", number)})
 	}
 	for i := 0; i < 100; i++ {
 		dir := fmt.Sprintf("album-%03d", i)
-		write(dir+"/track.flac", track("Same name", dir))
+		for n := 1; n <= 6; n++ {
+			name := fmt.Sprintf("%s/%02d.flac", dir, n)
+			write(name, track("Same name", name, n))
+		}
 	}
-	write("mixed/a.flac", track("A", "one"))
-	write("mixed/b.flac", track("B", "two"))
+	write("mixed/a.flac", track("A", "one", 1))
+	write("mixed/b.flac", track("B", "two", 1))
 	write("mixed/cover.jpg", []byte("cover"))
-	write("multi/CD1/a.flac", track("Multi", "disc1"))
-	write("multi/CD2/b.flac", track("Multi", "disc2"))
-	write("cue/album.flac", track("CUE", "whole"))
+	write("multi/CD1/a.flac", track("Multi", "disc1", 1))
+	write("multi/CD2/b.flac", track("Multi", "disc2", 1))
+	write("cue/album.flac", track("CUE", "whole", 1))
 	write("cue/album.cue", []byte("FILE \"album.flac\" WAVE"))
 	s, err := Open(ctx, t.TempDir())
 	check(t, err)
@@ -47,6 +50,9 @@ func TestArchiveCandidates(t *testing.T) {
 	for _, r := range rows {
 		if r.Name == "" || len(r.Reasons) == 0 || len(r.Members) == 0 {
 			t.Fatal("候选证据缺失", r)
+		}
+		if len(r.Directory) >= 6 && r.Directory[:6] == "album-" && len(r.Members) != 6 {
+			t.Fatal("分页边界拆散档案", r)
 		}
 		if r.Directory == "mixed" {
 			mixed++
@@ -106,5 +112,5 @@ func TestArchiveCandidates(t *testing.T) {
 			t.Fatal("原件改变", name)
 		}
 	}
-	t.Log("V070_ARCHIVE_CANDIDATES_PASS distinct_directories=100 mixed=true multidisc_review=true cue_review=true registered_excluded=true source_unchanged=true")
+	t.Log("V070_ARCHIVE_CANDIDATES_PASS distinct_directories=100 across_pages=true mixed=true multidisc_review=true cue_review=true registered_excluded=true source_unchanged=true")
 }
