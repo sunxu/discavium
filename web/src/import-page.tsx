@@ -147,7 +147,7 @@ export function ImportPage({openStorage,openArchive,openRelease,openPending,open
     if(!batch.resetCompleted())return;
     setRows(old=>old?.map(r=>{
       const item=items.find(v=>sameSources(r,v.payload));
-      return !item?r:item.state==="success"?{...r,status:"done",selected:false}: {...r,status:"review",selected:false,choice:undefined,evidence:undefined,targetLabel:undefined,revision:r.revision+1};
+      return !item?r:item.state==="success"?{...r,status:"done",selected:false,choice:(item.payload.local_match||item.payload.new_release||item.payload.musicbrainz||item.payload.cue)?{local_match:item.payload.local_match,new_release:item.payload.new_release,musicbrainz:item.payload.musicbrainz,cue:item.payload.cue}:undefined,completion:item.archiveID&&item.result?{archiveID:item.archiveID,releaseID:item.result.releaseID,coverage:item.result.coverage,mappedTracks:item.result.mappedTracks,holding:item.result.holding,links:item.result.links??[]}:undefined}: {...r,status:"review",selected:false,choice:undefined,display:undefined,evidence:undefined,targetLabel:undefined,revision:r.revision+1};
     })??null);resetFacts();
   }
   function newScan(){
