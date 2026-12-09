@@ -4,15 +4,20 @@ import { api, APIError } from "./api";
 import type { Archive, FileEntry, ArtistCredit, Release, Disc, Track, TagReceipt } from "./api";
 import { Button } from "./ui";
 import { Status, Table } from "./common";
+import { receiptMatches, receiptTarget } from "./cue-review";
+import type { Request as CUERequest, RegistrationInput as CUERegistrationInput, Mapping as CUEMapping, Receipt as CUEReceipt } from "./cue-review";
 
 export type ArchiveSource = Pick<FileEntry, "location_id" | "original_file_id" | "version_id">;
 export type ReviewedUngroupedMatch = {release_id:number;review_key:string;coverage:string;mappings:(ArchiveSource & {track_id:number})[]};
 export type ReviewedNewRelease = {release:Omit<Release,"id">;credits:ArtistCredit[];discs:{disc:Omit<Disc,"id"|"release_id">;tracks:{track:Omit<Track,"id"|"disc_id">;source:ArchiveSource;credits:ArtistCredit[]}[]}[];coverage:string;fixed_sources:ArchiveSource[]};
 export type ReviewedUngroupedMusicBrainz={release_mbid:string;evidence_key:string;review_key:string;coverage:string;mappings:(ArchiveSource&{track_mbid:string})[]};
-export type ReviewedArchive = { request_key: string; name: string; sources: ArchiveSource[]; holding?:string; local_match?:ReviewedUngroupedMatch;new_release?:ReviewedNewRelease;musicbrainz?:ReviewedUngroupedMusicBrainz };
+export type UngroupedCUEPlanRequest={cue:ArchiveSource;audio:ArchiveSource;additional_audio?:ArchiveSource[];target_disc_id:number;mode:number;encoding:string;show_short_htoa:boolean};
+export type ReviewedUngroupedCUE={plan:UngroupedCUEPlanRequest;token:string;coverage:string;mappings:CUEMapping[];registration?:CUERegistrationInput};
+export const cueTrackCount=(v:ReviewedUngroupedCUE)=>v.mappings.length+(v.registration?.additions.length??0);
+export type ReviewedArchive = { request_key: string; name: string; sources: ArchiveSource[]; holding?:string; local_match?:ReviewedUngroupedMatch;new_release?:ReviewedNewRelease;musicbrainz?:ReviewedUngroupedMusicBrainz;cue?:ReviewedUngroupedCUE };
 type LocalImportReceipt = {request_key:string;archive_id:number;release_id:number;archive_release_link_id:number;coverage:string;evidence:{tracks:unknown[]};mappings:{archive_member_id:number;content_version_id:number;track_id:number;track_asset_link_id:number}[];added_tracks?:unknown[]};
 type MBImportReceipt={request_key:string;preview:{evidence_key:string;source:{id:string}};release:Release;discs:{disc:Disc;tracks:Track[]}[];identities:{object_type:string;external_id:string;local_id:number;created:boolean}[]};
-type ArchiveCreationReceipt = { request_key: string; archive: Archive; confirmed_at: string; sources: (ArchiveSource & { archive_member_id: number })[];local_match?:LocalImportReceipt;new_release?:TagReceipt;musicbrainz?:MBImportReceipt };
+type ArchiveCreationReceipt = { request_key: string; archive: Archive; confirmed_at: string; sources: (ArchiveSource & { archive_member_id: number })[];local_match?:LocalImportReceipt;new_release?:TagReceipt;musicbrainz?:MBImportReceipt;cue?:CUEReceipt;cue_review_token?:string };
 export async function confirmArchive(payload: ReviewedArchive) {
   const value = await api<ArchiveCreationReceipt>(payload.musicbrainz?"/musicbrainz/ungrouped-confirm":"/archives/ungrouped-confirm", "POST", payload);
   if (value.request_key !== payload.request_key || !Number.isSafeInteger(value.archive.id) || value.archive.id <= 0 || value.archive.name !== payload.name.trim() || value.sources.length !== payload.sources.length || value.sources.some((v, i) => v.location_id !== payload.sources[i].location_id || v.original_file_id !== payload.sources[i].original_file_id || v.version_id !== payload.sources[i].version_id || v.archive_member_id <= 0)) throw new Error("建档凭据不匹配，保留原请求重试");
@@ -43,6 +48,15 @@ export async function confirmArchive(payload: ReviewedArchive) {
       return {...source,track_id:target[0].local_id};
     })};
   }
+  const cue=payload.cue, cr=value.cue;
+  if(!!cue!==!!cr)throw new Error("CUE 确认凭据不匹配，保留原请求重试");
+  if(cue&&cr){
+    if(requested||value.cue_review_token!==cue.token)throw new Error("CUE 审核摘要不匹配");
+    const bind=(v:ArchiveSource)=>{const m=memberFor(v);if(!m)throw new Error("CUE 来源回执不匹配");return {member_id:m.archive_member_id,location_id:v.location_id,version_id:v.version_id};};
+    const plan=cue.plan;
+    const request:CUERequest={archive_id:value.archive.id,target_disc_id:plan.target_disc_id,cue:bind(plan.cue),audio:bind(plan.audio),additional_audio:(plan.additional_audio??[]).map(bind),mode:plan.mode,encoding:plan.encoding,show_short_htoa:plan.show_short_htoa};
+    if(!/^[0-9a-f]{64}$/.test(cr.preview.token)||!receiptMatches(cr,{request_key:payload.request_key,preview:request,token:cr.preview.token,coverage:cue.coverage,mappings:cue.mappings,registration:cue.registration}))throw new Error("CUE 正式采样与曲目回执不匹配，保留原请求重试");
+  }
   const actual=value.local_match;
   if(!!requested !== !!actual) throw new Error("发行归属回执不匹配，保留原请求重试");
   if(requested && actual) {
@@ -56,7 +70,7 @@ export async function confirmArchive(payload: ReviewedArchive) {
   return value;
 }
 export function rejectedArchive(e: unknown) {
-  return e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status);
+  return e instanceof APIError && [400, 403, 409, 413, 415, 422].includes(e.status);
 }
 type Draft = { payload: ReviewedArchive; paths: string[];targetLabel?:string };
 type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number; result?:{releaseID?:number;mappedTracks:number;reviewedTracks:number;holding:string} };
@@ -132,16 +146,16 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
           update({ ...item, state: "unknown", error: String(e) });
           break;
         }
-        update({ ...item, state: "success", archiveID: receipt.archive.id, result:{releaseID:receipt.local_match?.release_id,mappedTracks:receipt.local_match?.mappings.length??0,reviewedTracks:receipt.local_match?.evidence.tracks.length??0,holding:receipt.archive.collection_state}, error: undefined });
+        update({ ...item, state: "success", archiveID: receipt.archive.id, result:{releaseID:receipt.local_match?.release_id??(receipt.cue?receiptTarget(receipt.cue)?.release.id:undefined),mappedTracks:receipt.local_match?.mappings.length??receipt.cue?.mappings?.length??0,reviewedTracks:receipt.local_match?.evidence.tracks.length??receipt.cue?.preview.tracks.filter(t=>t.number>0).length??0,holding:receipt.archive.collection_state}, error: undefined });
       }
     } catch (e) { setError(String(e) + "；已保存的请求不得重新生成，请核查后继续同一批次。"); }
     finally { activeBatch = false; running.current = false; if (mounted.current) { setBusy(false); onChanged(); } }
   }
   function startWithFacts(holding?:string,coverage?:string) {
     if (running.current || activeBatch || selectionBusy || batch || !drafts.length) return;
-    const items:BatchItem[]=drafts.map(v=>({...v,state:"waiting",payload:{...v.payload,...(holding?{holding}:{}),...(v.payload.local_match?{local_match:{...v.payload.local_match,coverage:coverage??v.payload.local_match.coverage}}:{}),...(v.payload.new_release?{new_release:{...v.payload.new_release,coverage:coverage??v.payload.new_release.coverage}}:{}),...(v.payload.musicbrainz?{musicbrainz:{...v.payload.musicbrainz,coverage:coverage??v.payload.musicbrainz.coverage}}:{})}}));
-    const recognized=items.filter(v=>v.payload.local_match||v.payload.new_release||v.payload.musicbrainz).length;
-    const message=recognized?"确认登记 "+items.length+" 份原始收藏，其中 "+recognized+" 项按已审核目标确认发行归属，固定所选 "+items.reduce((n,v)=>n+(v.payload.local_match?.mappings.length??v.payload.new_release?.fixed_sources.length??v.payload.musicbrainz?.mappings.length??0),0)+" 条音频关系？":"确认按所列成员创建 "+items.length+" 个独立档案？逐项提交，不自动归属发行版。";
+    const items:BatchItem[]=drafts.map(v=>({...v,state:"waiting",payload:{...v.payload,...(holding?{holding}:{}),...(v.payload.local_match?{local_match:{...v.payload.local_match,coverage:coverage??v.payload.local_match.coverage}}:{}),...(v.payload.new_release?{new_release:{...v.payload.new_release,coverage:coverage??v.payload.new_release.coverage}}:{}),...(v.payload.musicbrainz?{musicbrainz:{...v.payload.musicbrainz,coverage:coverage??v.payload.musicbrainz.coverage}}:{}),...(v.payload.cue?{cue:{...v.payload.cue,coverage:coverage??v.payload.cue.coverage}}:{})}}));
+    const recognized=items.filter(v=>v.payload.local_match||v.payload.new_release||v.payload.musicbrainz||v.payload.cue).length;
+    const message=recognized?"确认登记 "+items.length+" 份原始收藏，其中 "+recognized+" 项按已审核目标确认发行归属，固定所选 "+items.reduce((n,v)=>n+(v.payload.local_match?.mappings.length??v.payload.new_release?.fixed_sources.length??v.payload.musicbrainz?.mappings.length??(v.payload.cue?cueTrackCount(v.payload.cue):0)),0)+" 条音频关系？":"确认按所列成员创建 "+items.length+" 个独立档案？逐项提交，不自动归属发行版。";
     if (!window.confirm(message)) return;
     void run({items});
   }

@@ -2,9 +2,11 @@ package archive
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/sunxu/discavium/internal/cue"
@@ -62,4 +64,71 @@ func TestInspectUngroupedCUE(t *testing.T) {
 		}
 	}
 	t.Log("V070_UNGROUPED_CUE_PASS read_only=true exact=true unsafe_rejected=true stale_rejected=true registered_excluded=true source_unchanged=true")
+}
+
+func TestUngroupedCUEPlanReadOnly(t *testing.T) {
+	ctx := t.Context()
+	s, registered, root, _, audio, raw := cueAuthorizedFixtureText(t, cue.EncodingUTF8, "TITLE \"Album\"\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"First\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Second\"\nINDEX 01 00:00:01\n")
+	prior, err := s.PreviewCUERegistration(ctx, registered)
+	check(t, err)
+	check(t, s.EndMember(ctx, registered.ArchiveID, registered.CUE.MemberID))
+	check(t, s.EndMember(ctx, registered.ArchiveID, registered.Audio.MemberID))
+	files, err := s.ListUngrouped(ctx, 0, "", 0, 100)
+	check(t, err)
+	req := UngroupedCUEPlanRequest{Mode: cue.AppendGap}
+	for _, f := range files {
+		source := UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}
+		switch f.Path {
+		case "A.cue":
+			req.CUE = source
+		case "A.flac":
+			req.Audio = source
+		}
+	}
+	p, err := s.PreviewUngroupedCUEPlan(ctx, req)
+	check(t, err)
+	if p.Token == prior.Preview.Token || len(p.Token) != 64 || p.CUESHA256 != prior.Preview.CUESHA256 || len(p.AudioEvidence) != 1 ||
+		p.AudioEvidence[0].FrameEvidenceSHA256 != prior.Preview.FrameEvidenceSHA256 || !reflect.DeepEqual(p.Samples, prior.Preview.Tracks) || !reflect.DeepEqual(p.Tracks, prior.Tracks) || p.DraftRelease.Title != "Album" {
+		t.Fatal("未登记采样与正式预览证据不一致", p)
+	}
+	encoded, err := json.Marshal(p)
+	check(t, err)
+	if bytes.Contains(encoded, []byte("\"member_id\"")) || bytes.Contains(encoded, []byte("\"archive_id\"")) {
+		t.Fatal("未登记计划暴露正式成员请求", string(encoded))
+	}
+	again, err := s.PreviewUngroupedCUEPlan(ctx, req)
+	check(t, err)
+	if !reflect.DeepEqual(p, again) {
+		t.Fatal("相同固定来源预览不确定")
+	}
+	bad := req
+	bad.Audio.VersionID++
+	if _, err := s.PreviewUngroupedCUEPlan(ctx, bad); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("陈旧来源未拒绝", err)
+	}
+	bad = req
+	bad.AdditionalAudio = []UngroupedSource{req.Audio}
+	if _, err := s.PreviewUngroupedCUEPlan(ctx, bad); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("重复来源未拒绝", err)
+	}
+	for _, table := range []string{"release", "audio_asset", "track_asset_link", "archive_creation", "cue_confirmation"} {
+		var n int
+		check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&n))
+		if n != 0 {
+			t.Fatal("只读预览产生业务写入", table, n)
+		}
+	}
+	groups, err := s.Groups(ctx, 0, 100)
+	check(t, err)
+	if len(groups) != 1 {
+		t.Fatal("预览创建临时档案", groups)
+	}
+	for name, want := range map[string][]byte{"A.flac": audio, "A.cue": raw} {
+		got, err := os.ReadFile(filepath.Join(root, name))
+		check(t, err)
+		if !bytes.Equal(got, want) {
+			t.Fatal("原件变化", name)
+		}
+	}
+	t.Log("V070_UNGROUPED_CUE_PLAN_PASS real_samples=true shared_frame_evidence=true no_member_id=true distinct_token=true stale_rejected=true no_write=true originals_unchanged=true")
 }

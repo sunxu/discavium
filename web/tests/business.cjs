@@ -4051,6 +4051,77 @@ async function run() {
     assert.deepEqual(newSnapshot(),newBefore);
     console.log("V070_ATOMIC_NEW_EDITION_BROWSER_PASS before_registration=true explicit_new=true duplicate_rejected=true independent_fixed_subset=true cancel_no_write=true real_provenance=true originals_unchanged=true");
 
+    {
+    // 真实整轨 FLAC：在未建档阶段绑定 FILE、预览实际采样、登记新发行并集中确认。
+    const cueImportRoot=path.join(tmp,"atomic-cue-import-flow");fs.mkdirSync(cueImportRoot);
+    fixture("import-whole",["ALBUM=Continuous CUE"],47,undefined,cueImportRoot);
+    fs.writeFileSync(path.join(cueImportRoot,"import-whole.cue"),'TITLE "Continuous CUE"\nFILE "import-whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "First"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE "Second"\nINDEX 01 00:00:03\n');
+    const cueSnapshot=()=>["import-whole.flac","import-whole.cue"].map(v=>createHash("sha256").update(fs.readFileSync(path.join(cueImportRoot,v))).digest("hex"));
+    const originals=cueSnapshot();
+    await button(result,"继续选择并分析目录").click();
+    await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+    await productStorage.getByLabel("授权根绝对路径").fill(cueImportRoot);
+    rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+    await productStorage.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const cueStorage=(await api("/storages?limit=500")).find(v=>v.root_path===cueImportRoot).id;
+    const beforeArchives=await api("/archives?limit=500"),beforeReleases=await api("/releases?limit=500");
+    await button(rp,"导入音乐").click();
+    await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(cueStorage));
+    await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
+    // 无 ALBUMARTIST 的整轨与 CUE 附属资料是两个待审核建议；
+    // 明确合并实际成员，并等待异步证据完成，不能假定第一项已经包含 CUE。
+    await workspace.getByRole("heading",{name:"自动候选（2）",exact:true}).waitFor();
+    await button(workspace,"审核候选 #1").click();
+    await workspace.getByLabel("审核后档案名称").waitFor();
+    await button(workspace,"下一项候选").click();
+    await button(workspace,"明确合并至正在审核的档案").click();
+    await workspace.getByRole("heading",{name:"待审核候选成员（2/200）",exact:true}).waitFor();
+    await workspace.getByLabel("审核后档案名称").waitFor();
+    await button(workspace,"发行识别").click();
+    const review=workspace.getByRole("region",{name:"未登记 CUE 集中审核"});
+    await button(review,"读取 CUE 与 FILE 来源").click();
+    const fileBinding=review.getByLabel("绑定 FILE import-whole.flac",{exact:true});
+    await fileBinding.waitFor();assert.ok(await fileBinding.inputValue());
+    await button(review,"审核 CUE 新发行资料").click();
+    const planned=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-cue-plan")&&res.request().method()==="POST");
+    await button(review,"预览固定采样与曲目对应").click();
+    const planResponse=await planned;assert.equal(planResponse.status(),200);
+    const plan=await planResponse.json();
+    assert.equal(plan.samples[0].samples,1764);assert.equal(plan.samples[1].samples,2646);
+    assert.ok(plan.token);assert.ok(!JSON.stringify(plan).includes('"member_id"'));
+    const first=review.getByRole("checkbox",{name:"登记并固定 CUE 曲目 1",exact:true});
+    const second=review.getByRole("checkbox",{name:"登记并固定 CUE 曲目 2",exact:true});
+    assert.equal(await first.isChecked(),false);assert.equal(await second.isChecked(),false);
+    await first.check();await second.check();
+    const ack=review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/});
+    await ack.check();await button(review,"确认 CUE 发行与曲目对应").click();
+    await button(workspace,"将已审核发行加入确认").click();
+    await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
+    await confirmation.getByLabel("发行归属范围",{exact:true}).selectOption("whole");
+    assert.deepEqual(await api("/archives?limit=500"),beforeArchives);
+    assert.deepEqual(await api("/releases?limit=500"),beforeReleases);
+    rp.once("dialog",d=>d.dismiss());await button(confirmation,"确认导入 1 项").click();
+    assert.deepEqual(await api("/archives?limit=500"),beforeArchives);assert.deepEqual(await api("/releases?limit=500"),beforeReleases);
+    const confirmed=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-confirm")&&res.request().method()==="POST");
+    rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
+    const response=await confirmed;assert.equal(response.status(),200);
+    const receipt=await response.json();
+    assert.equal(receipt.cue_review_token,plan.token);assert.equal(receipt.cue.coverage,"whole");
+    assert.equal(receipt.cue.preview.request.archive_id,receipt.archive.id);
+    assert.equal(receipt.cue.mappings.length,2);
+    await result.getByRole("cell",{name:"已识别，已固定 2 条音源",exact:true}).waitFor();
+    const releases=await api("/releases?limit=500");assert.equal(releases.length,beforeReleases.length+1);
+    const created=receipt.cue.registration.target.release;
+    assert.equal(releases.find(v=>v.id===created.id).title,"Continuous CUE");
+    assert.equal((await api("/archives?limit=500")).length,beforeArchives.length+1);
+    for(const m of receipt.cue.mappings){
+      const links=await api("/release-tracks/"+m.track_id+"/asset-links");
+      assert.equal(links.length,1);assert.equal(links[0].id,m.track_asset_link_id);
+    }
+    assert.deepEqual(cueSnapshot(),originals);
+    console.log("V070_ATOMIC_CUE_IMPORT_BROWSER_PASS pre_registration=true exact_samples=true explicit_new=true cancel_no_write=true actual_member_ids=true whole_explicit=true original_unchanged=true");
+    }
+
   }
 
 }

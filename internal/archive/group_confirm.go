@@ -20,6 +20,7 @@ type ReviewedArchive struct {
 	LocalMatch  *ReviewedUngroupedMatch       `json:"local_match,omitempty"`
 	NewRelease  *ReviewedUngroupedRelease     `json:"new_release,omitempty"`
 	MusicBrainz *ReviewedUngroupedMusicBrainz `json:"musicbrainz,omitempty"`
+	CUE         *ReviewedUngroupedCUE         `json:"cue,omitempty"`
 }
 
 type ArchiveCreationSource struct {
@@ -28,13 +29,15 @@ type ArchiveCreationSource struct {
 }
 
 type ArchiveCreationReceipt struct {
-	RequestKey  string                    `json:"request_key"`
-	Archive     Group                     `json:"archive"`
-	ConfirmedAt string                    `json:"confirmed_at"`
-	Sources     []ArchiveCreationSource   `json:"sources"`
-	LocalMatch  *LocalMatchReceipt        `json:"local_match,omitempty"`
-	NewRelease  *TagImportReceipt         `json:"new_release,omitempty"`
-	MusicBrainz *MusicBrainzImportReceipt `json:"musicbrainz,omitempty"`
+	RequestKey     string                    `json:"request_key"`
+	Archive        Group                     `json:"archive"`
+	ConfirmedAt    string                    `json:"confirmed_at"`
+	Sources        []ArchiveCreationSource   `json:"sources"`
+	LocalMatch     *LocalMatchReceipt        `json:"local_match,omitempty"`
+	NewRelease     *TagImportReceipt         `json:"new_release,omitempty"`
+	MusicBrainz    *MusicBrainzImportReceipt `json:"musicbrainz,omitempty"`
+	CUE            *CUEConfirmationReceipt   `json:"cue,omitempty"`
+	CUEReviewToken string                    `json:"cue_review_token,omitempty"`
 }
 
 // ConfirmUngroupedArchive 只接受用户明确确认的集合，不从目录或标签推断成员。
@@ -60,7 +63,13 @@ func (s *Store) confirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 	if input.Holding != "" && input.Holding != "unknown" && input.Holding != "held" {
 		return out, ErrInvalidReleaseData
 	}
-	if (input.LocalMatch != nil && input.NewRelease != nil) || (input.MusicBrainz != nil && (input.LocalMatch != nil || input.NewRelease != nil)) {
+	choices := 0
+	for _, chosen := range []bool{input.LocalMatch != nil, input.NewRelease != nil, input.MusicBrainz != nil, input.CUE != nil} {
+		if chosen {
+			choices++
+		}
+	}
+	if choices > 1 {
 		return out, ErrInvalidReleaseData
 	}
 	seen := make(map[int64]bool)
@@ -76,24 +85,62 @@ func (s *Store) confirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 	}
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
+	if input.CUE == nil {
+		return s.confirmUngroupedArchivePrepared(ctx, input, snapshot, digest, nil)
+	}
+	// 已提交的历史先于采样和成员现状核对；无原件或后续解除仍可重放。
+	if old, found, err := readArchiveCreationReceipt(ctx, s.db, input.RequestKey, digest); found || err != nil {
+		return old, err
+	}
+	err = s.withUngroupedCUEWork(ctx, input.Sources, *input.CUE, func(work ungroupedCUEWork) error {
+		var err error
+		out, err = s.confirmUngroupedArchivePrepared(ctx, input, snapshot, digest, &work)
+		return err
+	})
+	if err != nil {
+		return ArchiveCreationReceipt{}, err
+	}
+	return out, nil
+}
+
+func readArchiveCreationReceipt(ctx context.Context, db metadataReader, key, digest string) (ArchiveCreationReceipt, bool, error) {
+	var out ArchiveCreationReceipt
+	var existingHash, receipt string
+	err := db.QueryRowContext(ctx, "SELECT request_hash,receipt_json FROM archive_creation WHERE request_key=?", key).Scan(&existingHash, &receipt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, false, nil
+	}
+	if err != nil {
+		return out, false, err
+	}
+	if existingHash != digest {
+		return out, false, ErrReleaseConflict
+	}
+	if err = json.Unmarshal([]byte(receipt), &out); err != nil {
+		return ArchiveCreationReceipt{}, false, err
+	}
+	return out, true, nil
+}
+
+func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input ReviewedArchive, snapshot *musicbrainz.SourceResult[musicbrainz.Release], digest string, work *ungroupedCUEWork) (ArchiveCreationReceipt, error) {
+	var out ArchiveCreationReceipt
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return out, err
 	}
 	defer tx.Rollback()
-	var existingHash, receipt string
-	err = tx.QueryRowContext(ctx, "SELECT request_hash,receipt_json FROM archive_creation WHERE request_key=?", input.RequestKey).Scan(&existingHash, &receipt)
-	switch {
-	case err == nil:
-		if existingHash != digest {
+	if old, found, err := readArchiveCreationReceipt(ctx, tx, input.RequestKey, digest); err != nil {
+		return out, err
+	} else if found {
+		return old, tx.Commit()
+	}
+	if input.CUE != nil {
+		if work == nil {
 			return out, ErrReleaseConflict
 		}
-		if err = json.Unmarshal([]byte(receipt), &out); err != nil {
-			return ArchiveCreationReceipt{}, err
+		if err := work.recheck(ctx, tx); err != nil {
+			return out, err
 		}
-		return out, tx.Commit()
-	case !errors.Is(err, sql.ErrNoRows):
-		return out, err
 	}
 	// 必须仍是所选位置的当前未归组观察，存储扫描已完成且无冲突；
 	// 仅登记事实核对，不打开原件、不宣称现场可读或全量字节验证。
@@ -183,7 +230,15 @@ func (s *Store) confirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 		}
 		out.MusicBrainz, out.LocalMatch = &mb, &local
 	}
-	raw, err = json.Marshal(out)
+	if work != nil {
+		v, err := s.confirmUngroupedCUETx(ctx, tx, out, *input.CUE, *work)
+		if err != nil {
+			return ArchiveCreationReceipt{}, err
+		}
+		out.CUE = &v
+		out.CUEReviewToken = input.CUE.Token
+	}
+	raw, err := json.Marshal(out)
 	if err != nil {
 		return ArchiveCreationReceipt{}, err
 	}
