@@ -159,16 +159,16 @@ function CUEVersionTrackComparison({values,localTracks,differences,disabled}:{va
   const rows=numbers.map(n=>{
     const local=known.filter(t=>t.track===n);
     const targets=columns.map(ts=>ts.filter(t=>t.position===n));
-    // 当前只读表未取得服务端采样时长判定；标题一致也不能隐藏时长差异或未知。
-    const equal=false;
+    // 仅过滤标题及显示精度下的已知时长均一致的行；不是服务端采样匹配结论。
+    const equal=local.length===1&&!!title(local[0].title)&&!!local[0].duration&&local[0].duration!=="未知"&&targets.every((ts,i)=>!!selected[i]&&ts.length===1&&title(ts[0].title)===title(local[0].title)&&ts[0].length!=null&&readableComparisonMS(ts[0].length)===local[0].duration);
     return {n,local,targets,equal};
   });
   return <section aria-label="CUE 多版本曲目对照" className="space-y-2">
     <div className="product-local-toolbar"><h3>曲序与曲名比较</h3><span>CUE 全局轨号 / 目标碟内轨位</span></div>
-    <p className="product-local-note">明确选择每个版本的目标碟后才比较位置；不推断 CUE 碟号、不确认音频关系。即使标题一致，也保留时长尚未审核的曲目；时长及采样对应以随后服务端审核为准。</p>
+    <p className="product-local-note">明确选择每个版本的目标碟后才比较位置；不推断 CUE 碟号、不确认音频关系。标题一致但时长不同或未知的曲目仍保留；时长及采样对应以随后服务端审核为准。</p>
     <div className="product-local-scroll product-local-tracks"><table className="product-local-compare"><thead><tr><th scope="col">CUE 轨号</th><th scope="col">原始曲目</th>{values.map((v,i)=><th key={v.value.id} scope="col"><span className="product-local-column-name">{v.value.date??"未知日期"} · {v.value.country??"未知地区"}</span><select aria-label={"比较 CUE 目标碟 "+v.value.id} disabled={disabled} value={selected[i]?.position??""} onChange={e=>setChosen(old=>({...old,[v.value.id]:Number(e.target.value)}))}><option value="">选择目标碟</option>{media[i].map(m=><option key={m.position} value={m.position!}>碟 {m.position} · {m["track-count"]??"未知"} 轨</option>)}</select></th>)}</tr></thead>
     <tbody>{rows.filter(r=>!differences||!r.equal).map(r=><tr key={r.n}><th scope="row">{r.n}</th><td>{r.local.length===1?r.local[0].title||"未知":r.local.length?"重复轨号":"无此声明轨号"}<span className="product-local-note">{r.local.length===1?r.local[0].duration??"未知时长":""}</span></td>{r.targets.map((ts,i)=><td key={values[i].value.id} className={r.local.length===1&&ts.length===1&&title(r.local[0].title)&&title(ts[0].title)?title(r.local[0].title)===title(ts[0].title)?"text-emerald-700":"text-amber-800":"text-muted-foreground"}>{!selected[i]?"尚未选择目标碟":ts.length===1?ts[0].title||"未知":ts.length?"重复位置":"未返回此轨位"}{ts.length===1&&<span className="product-local-note">{ts[0].length==null?"未知时长":readableComparisonMS(ts[0].length)}</span>}</td>)}</tr>)}
-    {rows.every(r=>differences&&r.equal)&&<tr><td colSpan={2+values.length}>没有可按明确轨号并列的曲目。</td></tr>}</tbody></table></div>
+    {rows.every(r=>differences&&r.equal)&&<tr><td colSpan={2+values.length}>当前未见显示精度下的已知标题或时长差异；可切换全部曲目。</td></tr>}</tbody></table></div>
   </section>;
 }
 
