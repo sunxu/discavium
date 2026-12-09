@@ -2124,7 +2124,11 @@ async function run() {
   const tenMembers = (await api("/archives/" + tenArchive.id + "/members?limit=50")).filter(v => !v.ended_at);
   assert.equal(tenMembers.length, 12);
   await finishImportResult(cross);
-  await button(cross,"原始资源").click();await button(cross,"Beta2 Ten Track Archive").click();await openArchiveReview(cross);
+  await button(cross,"原始资源").click();await button(cross,"Beta2 Ten Track Archive").click();
+  await card(cross,"当前档案 #"+tenArchive.id).getByText(/12 个活动成员/).waitFor();
+  assert.equal(await cross.getByRole("region",{name:"档案审核工作区"}).count(),0);
+  await shot(cross,"resources-ten-track-detail",true);await shot(cross,"resources-ten-track-detail",true,evidence.narrow);
+  await openArchiveReview(cross);
   const tenSource = card(cross, "选择登记文件版本");
   const queryFor = (url, file) => url.pathname === "/api/files" && url.searchParams.get("original_file_id") === String(file.original_file_id) && url.searchParams.get("limit") === "51";
   // 仅在只读响应边界模拟缺失、多位置、超限；不伪造后端成功，不提交任何模拟来源。
@@ -3756,7 +3760,15 @@ async function run() {
     await shot(cp,"pending-resource-tasks",true);
     await shot(cp,"pending-resource-tasks",true,evidence.narrow);
     await button(pendingExtra,"查看原始资源 #"+cueArchive.id).click();
-    await card(cp,"当前档案 #"+cueArchive.id).waitFor();
+    const extraSummary=card(cp,"当前档案 #"+cueArchive.id);
+    await extraSummary.getByText("附加音源待确认 · 保留原固定来源",{exact:true}).waitFor();
+    assert.equal(await card(cp,"档案收藏事实").count(),0);
+    assert.equal(await cp.getByRole("region",{name:"档案审核工作区"}).count(),0);
+    await shot(cp,"resources-additional-detail",true);await shot(cp,"resources-additional-detail",true,evidence.narrow);
+    await openArchiveReview(cp);
+    await card(cp,"档案收藏事实").waitFor();
+    await button(cp,"收起档案整理与审核").click();
+    assert.equal(await cp.getByRole("region",{name:"档案审核工作区"}).count(),0);
     assert.deepEqual(await api("/release-tracks/" + trackID + "/asset-links"), beforeLinks);
     console.log("V070_ADDITIONAL_SOURCE_BROWSER_PASS occupied_target=true bulk_excluded=true attach_only=true cue_attach_only=true cancel_no_write=true original_relation_unchanged=true source_unchanged=true pending_exact=true");
   }
@@ -4063,7 +4075,8 @@ async function run() {
     await button(rp,"导入音乐").click();
     await card(rp,"选择要整理的音乐目录").waitFor();
     assert.equal(await card(rp,"存储状态").count(),0);
-    await shot(rp,"import-scope");
+    await button(card(rp,"选择要整理的音乐目录"),"前往存储管理").waitFor();
+    await shot(rp,"import-scope-empty");
     assert.deepEqual(await api("/collections/summary"),truth);
     console.log("V070_COLLECTION_NAVIGATION_BROWSER_PASS six_entries=true default_collection=true unified_import=true settings_storage=true related_resource=true return_release=true no_auto_write=true");
     // 在独立测试库实际走新版导入主路径，验证两个候选、确认、丢响应与结果页。
@@ -4089,7 +4102,10 @@ async function run() {
     const releasesBefore=await api("/releases?limit=500");
     await button(rp,"导入音乐").click();
     await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(productID));
-    await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
+    const analyze=button(card(rp,"选择要整理的音乐目录"),"分析目录");
+    await eventually(async()=>await analyze.isEnabled(),"实际目录可分析");
+    await shot(rp,"import-scope");await shot(rp,"import-scope",true,evidence.narrow);
+    await analyze.click();
     const workspace=importWorkspace(rp);
     await candidateList(workspace).getByRole("heading",{name:/收藏候选 2\/2 项/}).waitFor();
     await focusCandidate(workspace,0);
