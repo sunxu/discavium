@@ -4172,8 +4172,8 @@ async function run() {
     for(const v of productEditions) await localReview.getByRole("checkbox",{name:"比较发行版 #"+v.id}).check();
     const comparison=localReview.getByRole("region",{name:"候选版本并列比较"});
     await comparison.waitFor();
-    await comparison.getByText("Only in second edition",{exact:true}).waitFor();
-    await comparison.getByText("无此对应的本地来源",{exact:true}).first().waitFor();
+    await comparison.getByRole("cell").filter({hasText:"Only in second edition"}).waitFor();
+    await comparison.getByText("未见明确本地位置对应",{exact:true}).first().waitFor();
     await shot(rp,"import-local-edition",true);
     assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
     assert.deepEqual(await api("/releases?limit=500"),releasesBefore);
