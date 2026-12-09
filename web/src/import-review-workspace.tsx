@@ -3,6 +3,8 @@ import { api } from "./api";
 import type { FileEntry, TagField } from "./api";
 import type { ArchiveSource } from "./archive-batch";
 import { Button, Input } from "./ui";
+import { ImportStatistics } from "./product-import";
+import "./product-review-workspace.css";
 import { Field, Status, Table } from "./common";
 import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
@@ -128,34 +130,70 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
     if(locked||busyAdding.current||r.status==="done")return;
     try{const next=changeMembers(r,members,excluded);update(r.id,()=>next);setError("");}catch(e){setError(String(e));}
   }
-  return <section aria-label="集中审核" className="space-y-3">
-    <div className="grid grid-cols-3 gap-2 sm:gap-3" aria-label="候选统计">{[["发现的资源候选",rows.length],["可集中确认",rows.filter(confirmable).length],["需要人工处理",rows.filter(r=>r.status==="review").length]].map(([label,n])=><div key={label} className="min-w-0 rounded-lg border border-border bg-card p-2 sm:p-3"><strong className="block text-xl sm:text-2xl tabular-nums">{n}</strong><span className="break-words text-xs sm:text-sm text-muted-foreground">{label}</span></div>)}</div>
-    <section aria-label="收藏候选" className="space-y-3 rounded-[9px] border border-border bg-card p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">收藏候选 <span className="text-sm font-normal text-muted-foreground">{visible.length}/{rows.length} 项 · 已选 {selected.length} 项</span></h2><Button variant="outline" aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?"展开候选":"收起候选"}</Button></div>
-      <div hidden={collapsed} className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2"><select aria-label="候选状态" value={filter} onChange={e=>setFilter(e.target.value as ReviewStatus|"all")}><option value="all">全部</option>{Object.entries(statusLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><Input aria-label="搜索候选" placeholder="搜索专辑、艺术家" className="min-w-0 flex-1" value={query} onChange={e=>setQuery(e.target.value)}/></div>
-        <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={locked} onClick={()=>onRows(old=>selectRows(old,visibleIDs,true))}>选择筛选中可确认项</Button><Button variant="outline" disabled={locked} onClick={()=>onRows(old=>selectRows(old,new Set(old.map(r=>r.id)),false))}>清除全部选择</Button></div>
-        <div ref={list} className="max-h-[170px] overflow-auto md:max-h-[210px]"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-card"><tr>{["选中","专辑 / 艺术家","来源","状态"].map(v=><th key={v} className="p-2 font-medium">{v}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.id} data-current={r.id===id} className={"border-t border-border "+(r.id===id?"bg-muted":"")}><td className="p-2"><input type="checkbox" aria-label={"选择 "+r.name+" "+r.id} checked={r.selected} disabled={locked||!confirmable(r)} onChange={e=>select(r,e.target.checked)}/></td><td className="p-2"><button type="button" className="text-left font-medium text-primary hover:underline" aria-current={r.id===id?"true":undefined} onClick={()=>setFocus(r.id)}>{r.name}</button>{artist(r)&&<p className="text-xs text-muted-foreground">{artist(r)}</p>}</td><td className="p-2">{sourceType(r)}<div className="text-xs text-muted-foreground">{r.members.length} 个成员{cueSummaryText(r)&&<div>{cueSummaryText(r)}</div>}</div></td><td className="p-2">{statusLabel[r.status]}</td></tr>)}</tbody></table>{!visible.length&&<p className="p-4 text-sm text-muted-foreground">没有符合条件的候选。</p>}</div>
+  const pending=rows.filter(r=>r.status==="review"||r.status==="deferred").length;
+  const currentTracks=current?.cueSummary?.declared_tracks??(current?.evidence?.some(v=>v.tag_state==="parsed")?current.evidence.filter(v=>v.tag_state==="parsed").length:undefined);
+  const reasons:Record<string,string>={grouping_requires_review:"归组证据存在冲突或歧义",optional_tags_require_review:"部分原始标签缺失，需核查归组",duplicate_position:"存在重复碟轨位置",duplicate_identity:"存在重复原始身份",observation_requires_review:"来源观察需复核",attachment_unresolved:"附属资料归属待审核",unresolved_metadata:"原始资料不足",position_unknown:"存在未知曲位",member_budget_requires_review:"成员超出单次审核范围"};
+  return <section aria-label="集中审核" className="product-review">
+    <ImportStatistics label="候选统计" items={[["发现的资源候选",rows.length],["可集中确认",rows.filter(confirmable).length],["需要人工处理",pending]]}/>
+    <section aria-label="收藏候选" className="product-review-picker">
+      <header className="product-review-toolbar">
+        <h2>收藏候选 <span>{visible.length}/{rows.length} 项 · 已选 {selected.length} 项</span></h2>
+        <Button variant="outline" aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?"展开候选":"收起候选"}</Button>
+      </header>
+      <div hidden={collapsed}>
+        <div className="product-review-controls">
+          <Input aria-label="搜索候选" placeholder="搜索专辑、艺术家" value={query} onChange={e=>setQuery(e.target.value)}/>
+          <select aria-label="候选状态" value={filter} onChange={e=>setFilter(e.target.value as ReviewStatus|"all")}><option value="all">全部</option>{Object.entries(statusLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
+          <Button variant="outline" disabled={locked||!visible.some(confirmable)} onClick={()=>onRows(old=>selectRows(old,visibleIDs,true))}>选择筛选中可确认项</Button>
+          <Button variant="outline" disabled={locked||!selected.length} onClick={()=>onRows(old=>selectRows(old,new Set(old.map(r=>r.id)),false))}>清除全部选择</Button>
+        </div>
+        <div ref={list} className="product-review-scroll">
+          <table><thead><tr>{["选中","专辑 / 艺术家","来源","状态"].map(v=><th scope="col" key={v}>{v}</th>)}</tr></thead>
+          <tbody>{visible.map(r=><tr key={r.id} data-current={r.id===id}>
+            <td><input type="checkbox" aria-label={"选择 "+r.name+" "+r.id} checked={r.selected} disabled={locked||!confirmable(r)} onChange={e=>select(r,e.target.checked)}/></td>
+            <td><button type="button" className="product-review-link" aria-current={r.id===id?"true":undefined} onClick={()=>setFocus(r.id)}>{r.name}</button><span>{artist(r)||"署名未知"}</span></td>
+            <td>{sourceType(r)}<span>{r.members.length} 个成员</span></td>
+            <td className={r.status==="ready"||r.status==="done"?"product-review-success":r.status==="review"?"product-review-warning":""}>{statusLabel[r.status]}</td>
+          </tr>)}</tbody></table>
+          {!visible.length&&<p className="product-review-empty">没有符合条件的候选。</p>}
+        </div>
       </div>
     </section>
-    <section aria-label="候选审核工作区" className="space-y-3 rounded-[9px] border border-border bg-card p-4">
-      {current?<><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-muted-foreground">候选审核 · {index+1} / {visible.length}</span><div className="flex gap-2"><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div></div>
-        <div><p className="text-sm text-muted-foreground">{statusLabel[current.status]} · {sourceType(current)}</p><h2 className="text-xl font-semibold">{current.name}</h2>{artist(current)&&<p>{artist(current)}</p>}<p className="mt-2 break-all rounded-md bg-muted px-3 py-2 text-sm">{current.directory} · {current.members.length} 个成员</p>{cueSummaryText(current)&&<p className="mt-2 text-sm text-muted-foreground">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}</div>
-        <div role="group" aria-label="候选审核内容" className="grid grid-cols-4 gap-1 sm:flex sm:gap-2">{tabs.map(([k,label])=><Button key={k} className="min-w-0 whitespace-nowrap px-1 text-xs sm:px-3 sm:text-sm" aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
-        {current.status==="done"?<p>已登记 · 不重复导入。</p>:<>
-          {current.tab==="basic"&&<div className="space-y-3"><Field label="档案名称"><Input value={current.name} disabled={locked} onChange={e=>update(current.id,r=>({...r,name:e.target.value,selected:e.target.value.trim()?r.selected:false}))}/></Field><dl className="grid gap-2 sm:grid-cols-2 text-sm"><div><dt className="text-muted-foreground">原始署名</dt><dd>{artist(current)||"未知"}</dd></div><div><dt className="text-muted-foreground">资源类型</dt><dd>{sourceType(current)}</dd></div><div><dt className="text-muted-foreground">实际成员</dt><dd>{current.members.length} 个</dd></div><div><dt className="text-muted-foreground">发行审核</dt><dd>{current.targetLabel??statusLabel[current.status]}</dd></div></dl>{current.evidence&&<><details><summary>原始标签摘要</summary><EvidenceTable rows={current.evidence}/></details><details><summary>查看原始字段证据</summary><Table scrollClassName="max-h-64 overflow-auto" headers={["成员","原始字段","值"]} rows={current.evidence.flatMap(v=>Object.entries(v.fields??{}).map(([k,f])=>[v.file.relative_path,k,rawField(f)]))}/></details></>}</div>}
-          {current.tab==="tracks"&&current.evidence&&<details><summary>原始碟轨证据</summary><EvidenceTable rows={current.evidence} tracks/></details>}
-          {current.tab==="members"&&<MemberTable key={current.id+":"+current.revision} row={current} disabled={locked} onChange={(members,excluded)=>memberChange(current,members,excluded)} others={rows.filter(r=>r.id!==current.id&&r.status!=="done")} onMerge={sourceID=>regroup(()=>mergeRows(rows,current.id,sourceID))} onSplit={(ids,name)=>regroup(()=>splitRow(rows,current.id,ids,crypto.randomUUID(),name))}/>}
-
-        </>}
-      </>:<p className="text-sm text-muted-foreground">没有可操作的候选详情。</p>}
-      {/* 只挂载访问过的审核编辑器；隐藏时保留草稿，来源变化才按 revision 重建。 */}
-      {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&sourceType(r)!=="整轨 CUE")}><EditionEditor row={r} active={r.id===id} disabled={locked||adding||r.status==="deferred"} onUpdate={fn=>update(r.id,fn)} onAddMember={source=>void addMember(r,source)}/></div>)}
-      {current&&current.status!=="done"&&<>
-          <div className="flex flex-wrap gap-2 border-t border-border pt-3"><Button variant="outline" disabled={locked||current.status==="deferred"||current.members.length>200||!current!.evidence?.length||!current!.name.trim()} onClick={()=>update(current!.id,r=>({...r,status:"resource",choice:undefined,targetLabel:undefined}))}>仅登记原始资源</Button><Button variant="outline" disabled={locked} onClick={()=>update(current!.id,r=>({...r,status:r.status==="deferred"?"review":"deferred",choice:undefined,selected:false,targetLabel:undefined}))}>{current!.status==="deferred"?"恢复审核":"稍后整理"}</Button></div>
+    <section aria-label="候选审核工作区" className="product-review-detail">
+      {current?<><header className="product-review-toolbar">
+        <span>候选审核 · {index+1} / {visible.length}</span>
+        <div className="product-review-actions"><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div>
+      </header>
+      <div className="product-review-object">
+        <div className="product-review-toolbar"><span className={current.status==="review"?"product-review-warning":current.status==="ready"||current.status==="done"?"product-review-success":""}>{statusLabel[current.status]}</span><span>{sourceType(current)}</span></div>
+        <h2>{current.name}</h2><p>{artist(current)||"署名未知"}</p>
+        <p className="product-review-muted">{current.members.length} 个成员 · {currentTracks===undefined?"曲目数未知":current.cueSummary?.declared_tracks!==undefined?"声明 "+currentTracks+" 轨":"已读取 "+currentTracks+" 个 FLAC 标签"}</p>
+        <p className="product-review-path">{current.directory}</p>
+        {current.reasons.filter(v=>reasons[v]).length>0&&current.status==="review"&&<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>}
+        {cueSummaryText(current)&&<p className="product-review-muted">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}
+      </div>
+      {current.status==="done"?<p className="product-review-success">已登记 · 不重复导入。</p>:<>
+        <div role="group" aria-label="候选审核内容" className="product-review-tabs">{tabs.map(([k,label])=><Button key={k} aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
+        {current.tab==="basic"&&<div className="product-review-basic">
+          <Field label="档案名称"><Input value={current.name} disabled={locked} onChange={e=>update(current.id,r=>({...r,name:e.target.value,selected:e.target.value.trim()?r.selected:false}))}/></Field>
+          <dl>{[["原始署名",artist(current)||"未知"],["资源类型",sourceType(current)],["实际成员",current.members.length+" 个"],["发行审核",current.targetLabel??statusLabel[current.status]]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+          {current.evidence&&<><details><summary>原始标签摘要</summary><EvidenceTable rows={current.evidence}/></details><details><summary>查看原始字段证据</summary><Table scrollClassName="max-h-64 overflow-auto" headers={["成员","原始字段","值"]} rows={current.evidence.flatMap(v=>Object.entries(v.fields??{}).map(([k,f])=>[v.file.relative_path,k,rawField(f)]))}/></details></>}
+        </div>}
+        {current.tab==="members"&&<MemberTable key={current.id+":"+current.revision} row={current} disabled={locked} onChange={(members,excluded)=>memberChange(current,members,excluded)} others={rows.filter(r=>r.id!==current.id&&r.status!=="done")} onMerge={sourceID=>regroup(()=>mergeRows(rows,current.id,sourceID))} onSplit={(ids,name)=>regroup(()=>splitRow(rows,current.id,ids,crypto.randomUUID(),name))}/>}
+        {current.tab==="tracks"&&current.evidence&&<details><summary>原始碟轨证据</summary><EvidenceTable rows={current.evidence} tracks/></details>}
       </>}
+      </>:<p className="product-review-empty">没有可操作的候选详情。</p>}
+      {/* 隐藏保留各候选的证据及草稿，成员修订变化才销毁对应编辑器。 */}
+      {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&sourceType(r)!=="整轨 CUE")}><EditionEditor row={r} active={r.id===id} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,fn)} onAddMember={source=>void addMember(r,source)}/></div>)}
+      {current&&current.status!=="done"&&<footer className="product-review-object-actions">
+        <Button variant="outline" disabled={locked||current.status==="deferred"||current.members.length>200||!current.evidence?.length||!current.name.trim()} onClick={()=>update(current.id,r=>({...r,status:"resource",choice:undefined,targetLabel:undefined}))}>仅登记原始资源</Button>
+        <Button variant="outline" disabled={locked} onClick={()=>update(current.id,r=>({...r,status:r.status==="deferred"?"review":"deferred",choice:undefined,selected:false,targetLabel:undefined}))}>{current.status==="deferred"?"恢复审核":"稍后整理"}</Button>
+      </footer>}
     </section>
-    {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-[9px] border border-border bg-card p-3"><div className="flex flex-wrap items-center gap-3"><Button variant="outline" disabled={locked||adding} onClick={onBack}>返回选择范围</Button><span>已选择 <strong>{selected.length}</strong> 项{outside?"（含 "+outside+" 个筛选外项目）":""}</span></div><Button disabled={locked||adding||!selected.length} onClick={confirm}>审核并确认所选</Button></div>
+    {error&&<p role="alert" className="product-review-warning">{error}</p>}
+    <footer className="product-review-batch">
+      <div className="product-review-actions"><Button variant="outline" disabled={locked} onClick={onBack}>返回选择范围</Button><span>已选择 <strong>{selected.length}</strong> 项{outside?"（含 "+outside+" 个筛选外项目）":""}</span></div>
+      <Button disabled={locked||!selected.length} onClick={confirm}>审核并确认所选</Button>
+    </footer>
   </section>;
 }
