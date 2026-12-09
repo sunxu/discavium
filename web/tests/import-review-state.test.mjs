@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember} from "../src/import-review-state.ts";
+import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -74,4 +74,28 @@ test("explicit FILE member transfer invalidates affected rows only",()=>{
   assert.throws(()=>addReviewedMember(original,original[0].id,0,{...file(2),version_id:99}));
   assert.throws(()=>addReviewedMember([original[0],{...original[1],status:"done"}],original[0].id,0,file(2)));
   assert.throws(()=>addReviewedMember([original[0],{...original[1],members:[],excluded:[file(2)]}],original[0].id,0,file(2)));
+});
+
+test("duplicate original locations can be corrected without losing the other location",()=>{
+  const a=file(1),b={...file(2),original_file_id:1},r={...rows()[0],members:[a,b]};
+  const ready={...r,evidence:[evidence(a),evidence(b)],status:"resource",selected:true};
+  assert.equal(confirmable(ready),false);
+  assert.throws(()=>freezeSelection([ready]));
+  const excluded=changeMembers(r,[a],[b]);
+  assert.deepEqual(excluded.members,[a]);assert.deepEqual(excluded.excluded,[b]);
+  const restored=changeMembers(excluded,[a,b],[]);
+  assert.deepEqual(restored.members,[a,b]);
+  const split=splitRow([restored],r.id,new Set([2]),"copy","Copy");
+  assert.deepEqual(split[0].members,[a]);assert.deepEqual(split[1].members,[b]);
+  assert.throws(()=>changeMembers(r,[a,a],[]));
+});
+test("member change re-evaluates automatic names but preserves manual names",()=>{
+  const r={...rows()[0],name:"Old album",reasons:["directory_and_tags"]};
+  const f=file(8);
+  const next=changeMembers(r,[f]);
+  assert.equal(next.name,"dir");
+  const ev={...evidence(f),fields:{ALBUM:{state:"single",values:["New album"]}}};
+  assert.equal(acceptEvidence(next,next.revision,[ev]).name,"New album");
+  const manual=changeMembers({...r,name:"User name",nameEdited:true},[f]);
+  assert.equal(acceptEvidence(manual,manual.revision,[ev]).name,"User name");
 });
