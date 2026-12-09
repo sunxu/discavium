@@ -7,7 +7,7 @@ export type ReviewEvidence={file:FileEntry;fields:Record<string,TagField>|null;d
 export type ReviewTab="basic"|"members"|"edition"|"tracks";
 export type ReviewStatus="review"|"ready"|"resource"|"deferred"|"done";
 export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"musicbrainz"|"cue">;
-export type ReviewRow={id:string;name:string;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;targetLabel?:string;revision:number};
+export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;targetLabel?:string;revision:number};
 export const sourceKey=(f:FileEntry)=>[f.location_id,f.original_file_id,f.version_id].join(":");
 export const memberKey=(files:FileEntry[])=>JSON.stringify(files.map(sourceKey));
 export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&r.members.length<=200&&memberKey(r.evidence.map(v=>v.file))===memberKey(r.members)&&(r.status==="ready"?!!r.choice:r.status==="resource"&&!r.choice);
@@ -25,7 +25,9 @@ export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.exc
   if(row.status==="done")throw Error("已登记候选不可修改");
   const all=[...members,...excluded];
   if(members.length>5000||(members.length>200&&members.length>=row.members.length)||new Set(all.map(v=>v.original_file_id)).size!==all.length)throw Error("候选成员重复或超限；超限草稿只能继续缩小");
-  return {...row,members,excluded,revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
+  const fallback=row.directory==="."?"未命名档案":row.directory.split("/").pop()??"未命名档案";
+  const name=!row.nameEdited&&!row.reasons.includes("directory_and_tags")&&row.cueSummary?.title===row.name?fallback:row.name;
+  return {...row,name,members,excluded,revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
 }
 export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvidence[]):ReviewRow{
   if(row.revision!==revision||row.status==="done")return row;
@@ -92,6 +94,6 @@ export function splitRow(rows:ReviewRow[],id:string,ids:Set<number>,newID:string
   const selected=row.members.filter(f=>ids.has(f.original_file_id));
   if(!selected.length||selected.length>=row.members.length||selected.length!==ids.size)throw Error("请选择当前候选的一部分成员");
   const original=changeMembers(row,row.members.filter(f=>!ids.has(f.original_file_id)));
-  const split=changeMembers({...row,id:newID,name:name.trim(),excluded:[],reasons:["manual_members"]},selected,[]);
+  const split=changeMembers({...row,id:newID,name:name.trim(),nameEdited:true,excluded:[],reasons:["manual_members"]},selected,[]);
   return rows.flatMap(r=>r.id===id?[original,split]:[r]);
 }
