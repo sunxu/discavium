@@ -292,15 +292,15 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
     {Array.from(chosen.values()).filter(f => /\.cue$/i.test(f.relative_path)).map(f => <UngroupedCUEPanel key={f.location_id + ":" + f.version_id + ":" + Array.from(chosen.values(), v => v.location_id + "/" + v.version_id).join(",")} file={f} selected={new Set(chosen.keys())} disabled={locked} add={source => void addCUECandidate(source)} />)}
     </div>
     <Status error={error} loading={busy} />
-    <section hidden={reviewTab!=="edition"} aria-label="发行识别审核" className="space-y-2">
+    {reviewTab==="edition" && <section aria-label="发行识别审核" className="space-y-2">
     {!evidence && <p className="text-sm text-muted-foreground">请先选择成员并比较候选标签。未登记档案不能确认发行归属；仅登记后可继续识别。</p>}
     {evidence && <><h3 className="my-2 font-medium">候选证据（仅登记版本）</h3><p className="text-sm text-muted-foreground">逐项比较原始标签，缺失不补猜；重复碟轨位置只是冲突提示，非自动拆分或归属。候选集合不证明完整档案或现场可读。</p><Table headers={["路径", "观察", "专辑", "专辑艺术家", "标题", "碟号", "轨号", "提示"]} rows={evidence.map(v => [v.file.relative_path, v.file.observation_state, evidenceField(v.fields?.ALBUM), evidenceField(v.fields?.ALBUMARTIST), evidenceField(v.fields?.TITLE), evidenceField(v.fields?.DISCNUMBER), evidenceField(v.fields?.TRACKNUMBER), v.tag_state !== "parsed" ? "无可用 FLAC 标签" : v.duplicate_position ? "重复碟轨位置" : v.disc.number === null || v.track.number === null ? "碟轨位置未知" : "有明确碟轨编号"])} /></>}
-    </section>
-    <section hidden={reviewTab!=="tracks"} aria-label="曲目对应审核" className="space-y-2">
+    </section>}
+    {reviewTab==="tracks" && <section aria-label="曲目对应审核" className="space-y-2">
       <h3 className="font-medium">原始碟轨证据</h3>
       <p className="text-sm text-muted-foreground">只展示当前候选的原始位置和标题；登记后才能选择目标发行及明确确认对应。</p>
       {evidence ? <Table scrollClassName="max-h-[60vh] overflow-auto" headers={["路径","原始碟号","原始轨号","标题","位置状态"]} rows={evidence.map(v=>[v.file.relative_path,evidenceField(v.fields?.DISCNUMBER),evidenceField(v.fields?.TRACKNUMBER),evidenceField(v.fields?.TITLE),v.duplicate_position?"重复位置，需核查":v.disc.number===null || v.track.number===null?"未知":"明确位置"])} /> : <p>尚未读取候选证据。</p>}
-    </section>
+    </section>}
     {evidence && <div aria-label="建档确认区" className="mt-3 flex flex-wrap items-end gap-2 border-t border-border pt-3"><Field label="审核后档案名称"><Input value={archiveName} disabled={locked} onChange={e => setArchiveName(e.target.value)} /></Field><Button disabled={locked || batch.hasDrafts || !archiveName.trim()} onClick={confirm}>确认原子建档</Button><Button variant="outline" disabled={locked || batch.full || !archiveName.trim()} onClick={stageArchive}>加入多档案审核队列</Button></div>}
 
     </>}
