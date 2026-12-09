@@ -88,6 +88,10 @@ func TestCollectionHTTP(t *testing.T) {
 	if err = json.Unmarshal(w.Body.Bytes(), &artists); err != nil || artists == nil || len(artists) != 0 {
 		t.Fatal(artists, err)
 	}
+	request("GET", "/api/collections/artists?sort=invalid", "", "", "", 400)
+	request("GET", "/api/collections/artists?sort=count", "", "", "", 200)
+	request("GET", "/api/collections/artists/0", "", "", "", 400)
+	request("GET", "/api/collections/artists/999", "", "", "", 404)
 	request("GET", "/api/collections/tracks?after=-1", "", "", "", 400)
 	w = request("GET", "/api/collections/tracks", "", "", "", 200)
 	var tracks []archive.CollectionTrack

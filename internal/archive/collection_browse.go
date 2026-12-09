@@ -71,16 +71,30 @@ type CollectionArtist struct {
 	RegisteredReleases int64 `json:"registered_releases"`
 }
 
-func (s *Store) CollectionArtists(ctx context.Context, query string, after int64, limit int) ([]CollectionArtist, error) {
+func (s *Store) CollectionArtists(ctx context.Context, query, sort string, after int64, limit int) ([]CollectionArtist, error) {
 	if !validReleasePage(after, limit) || len(query) > 4096 || !utf8.ValidString(query) || strings.ContainsRune(query, 0) {
 		return nil, ErrInvalidReleaseData
 	}
+	// 排序值相同时使用明确身份作为稳定平局键；不在客户端对局部分页排序。
+	var order, boundary string
+	switch sort {
+	case "", "id":
+		order, boundary = "c.id", "c.id>k.id"
+	case "name":
+		order, boundary = "c.sort_name,c.id", "(c.sort_name>k.sort_name OR (c.sort_name=k.sort_name AND c.id>k.id))"
+	case "count":
+		order, boundary = "c.registered_releases DESC,c.sort_name,c.id", "(c.registered_releases<k.registered_releases OR (c.registered_releases=k.registered_releases AND (c.sort_name>k.sort_name OR (c.sort_name=k.sort_name AND c.id>k.id))))"
+	default:
+		return nil, ErrInvalidReleaseData
+	}
 	q := releaseComparisonText(strings.TrimSpace(query))
-	rows, err := s.db.QueryContext(ctx, `SELECT a.id,a.name,
- (SELECT count(DISTINCT c.release_id) FROM release_artist_credit c WHERE c.artist_id=a.id AND c.ended_at IS NULL)
- FROM artist a WHERE a.id>? AND (?='' OR instr(discavium_release_text(a.name),?)>0
- OR EXISTS(SELECT 1 FROM release_artist_credit c WHERE c.artist_id=a.id AND c.ended_at IS NULL AND instr(discavium_release_text(c.credited_name),?)>0))
- ORDER BY a.id LIMIT ?`, after, q, q, q, limit)
+	rows, err := s.db.QueryContext(ctx, `WITH candidates AS (
+ SELECT a.id,a.name,discavium_release_text(a.name) AS sort_name,
+ (SELECT count(DISTINCT c.release_id) FROM release_artist_credit c WHERE c.artist_id=a.id AND c.ended_at IS NULL) AS registered_releases
+ FROM artist a WHERE (?='' OR instr(discavium_release_text(a.name),?)>0
+ OR EXISTS(SELECT 1 FROM release_artist_credit c WHERE c.artist_id=a.id AND c.ended_at IS NULL AND instr(discavium_release_text(c.credited_name),?)>0)))
+ SELECT c.id,c.name,c.registered_releases FROM candidates c LEFT JOIN candidates k ON k.id=?
+ WHERE (?=0 OR (k.id IS NOT NULL AND `+boundary+`)) ORDER BY `+order+` LIMIT ?`, q, q, q, after, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +108,33 @@ func (s *Store) CollectionArtists(ctx context.Context, query string, after int64
 		out = append(out, v)
 	}
 	return out, rows.Err()
+}
+
+type CollectionArtistSummary struct {
+	Artist
+	HeldAlbums         int64 `json:"held_albums"`
+	RegisteredReleases int64 `json:"registered_releases"`
+	RelatedArchives    int64 `json:"related_archives"`
+}
+
+// CollectionArtistSummary 只使用当前明确署名、活动归属和人工持有事实。
+func (s *Store) CollectionArtistSummary(ctx context.Context, id int64) (CollectionArtistSummary, error) {
+	var out CollectionArtistSummary
+	if id <= 0 {
+		return out, ErrInvalidReleaseData
+	}
+	err := s.db.QueryRowContext(ctx, `WITH related AS (
+ SELECT DISTINCT r.id,r.group_id FROM release r JOIN release_artist_credit c ON c.release_id=r.id
+ WHERE c.artist_id=? AND c.ended_at IS NULL),
+ held AS (SELECT r.id,r.group_id FROM related r WHERE EXISTS(
+ SELECT 1 FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id
+ WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state='held'))
+ SELECT a.id,a.name,
+ (SELECT count(DISTINCT group_id) FROM held)+(SELECT count(*) FROM held WHERE group_id IS NULL),
+ (SELECT count(*) FROM related),
+ (SELECT count(DISTINCT ar.archive_id) FROM related r JOIN archive_release_link ar ON ar.release_id=r.id AND ar.ended_at IS NULL)
+ FROM artist a WHERE a.id=?`, id, id).Scan(&out.ID, &out.Name, &out.HeldAlbums, &out.RegisteredReleases, &out.RelatedArchives)
+	return out, err
 }
 
 // CollectionTrack 按独立发行轨位浏览，不把同名曲目、录音或音源合并。

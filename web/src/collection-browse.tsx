@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import type { CollectionSummary, CollectionArtist, CollectionAlbum, CollectionTrack, Release } from "./api";
+import type { CollectionSummary, CollectionArtist, CollectionArtistSummary, CollectionAlbum, CollectionTrack, Release } from "./api";
 import { useLoad, Status, Table } from "./common";
 import { Button, Input, Card } from "./ui";
 import { TrackDetail } from "./release-operations";
@@ -42,6 +42,7 @@ function BrowseList<T>({ path, label, headers, cells, cursor, revision, searchab
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const [history, setHistory] = useState<Cursor[]>([first]);
+  useEffect(() => { setHistory([first]); }, [path]);
   const after = history[history.length - 1];
   const url = path + (path.includes("?") ? "&" : "?") + "limit=" + pageSize + "&after=" + after.id +
     (after.kind ? "&after_kind=" + after.kind : "") + (searchable && query ? "&q=" + encodeURIComponent(query) : "") + "&revision=" + revision;
@@ -55,12 +56,19 @@ function BrowseList<T>({ path, label, headers, cells, cursor, revision, searchab
     </form>}
     <Status error={result.error} loading={!result.data} />
     {result.data && (result.data.length ? <Table headers={headers} rows={result.data.map(cells)} /> :
-      <p role="status" className="py-6 text-center text-sm text-muted-foreground">{query ? "没有符合搜索条件的记录" : history.length > 1 ? "已到最后一页" : "暂无已登记记录"}</p>)}
+      <p role="status" className="py-6 text-center text-sm text-muted-foreground">{query ? "没有符合搜索条件的记录" : path.includes("holding=") ? "没有符合筛选条件的记录" : history.length > 1 ? "已到最后一页" : "暂无已登记记录"}</p>)}
     <div className="flex flex-wrap items-center gap-2"><Button variant="outline" disabled={history.length === 1 || !result.data} onClick={() => setHistory(v => v.slice(0, -1))}>上一页</Button>
       <span className="text-sm text-muted-foreground">第 {history.length} 页</span>
       <Button variant="outline" disabled={!result.data || result.data.length < pageSize} onClick={() => { const list = result.data; if (list?.length) setHistory(v => [...v, cursor(list[list.length - 1])]); }}>下一页</Button>
       <Button variant="outline" onClick={result.reload}>刷新</Button></div>
   </div>;
+}
+
+function ArtistSummary({ id, revision }: { id: number; revision: number }) {
+  const result = useLoad<CollectionArtistSummary>("/collections/artists/" + id + "?revision=" + revision);
+  const stats = [["已声明持有专辑", result.data?.held_albums], ["已登记发行版", result.data?.registered_releases], ["关联原始资源", result.data?.related_archives]] as const;
+  return <><Status error={result.error} loading={!result.data} /><div className="my-3 grid grid-cols-2 gap-2 sm:grid-cols-3" aria-label="艺术家登记及持有统计">
+    {stats.map(([label, value]) => <div className="rounded-md border border-border p-3" key={label}><strong className="block text-lg">{value ?? "—"}</strong><span className="text-sm">{label}</span></div>)}</div></>;
 }
 
 function RelatedReleases({ path, openRelease, revision }: { path: string; openRelease: (id: number) => void; revision: number }) {
@@ -71,15 +79,17 @@ function RelatedReleases({ path, openRelease, revision }: { path: string; openRe
 export function CollectionBrowse({ dimension, revision, openRelease, onChange }: { dimension: CollectionDimension; revision: number; openRelease: (id: number) => void; onChange: () => void }) {
   const [visited, setVisited] = useState<CollectionDimension[]>([]);
   const [artist, setArtist] = useState<CollectionArtist>();
+  const [artistSort, setArtistSort] = useState("name");
+  const [artistHolding, setArtistHolding] = useState("");
   const [album, setAlbum] = useState<CollectionAlbum>();
   const [track, setTrack] = useState<CollectionTrack>();
   useEffect(() => { setVisited(v => v.includes(dimension) ? v : [...v, dimension]); }, [dimension]);
   const show = (v: CollectionDimension) => dimension === v || visited.includes(v);
   return <>
     {show("artist") && <div hidden={dimension !== "artist"} role="tabpanel" id="collection-panel-artist" aria-labelledby="collection-tab-artist" className="space-y-3">
-      <div hidden={!!artist}><Card title="艺术家浏览"><BrowseList<CollectionArtist> path="/collections/artists" label="搜索艺术家" revision={revision} cursor={v => ({ id: v.id })} headers={["艺术家", "登记发行版数", "身份"]} cells={v => [
-        <Button variant="outline" aria-label={"打开艺术家 #" + v.id} onClick={() => setArtist(v)}>{v.name}</Button>, v.registered_releases, "#" + v.id]} /></Card></div>
-      {artist && <Card title={"艺术家 #" + artist.id}><Button variant="outline" onClick={() => setArtist(undefined)}>返回艺术家列表</Button><h3 className="my-3 text-lg font-semibold break-words">{artist.name}</h3><p className="text-sm text-muted-foreground">明确发行署名关联，按登记身份浏览；不按同名合并。</p><RelatedReleases key={artist.id} path={"/releases/query?artist_id=" + artist.id} openRelease={openRelease} revision={revision} /></Card>}
+      <div hidden={!!artist}><Card title="艺术家浏览"><label className="mb-3 flex items-center gap-2 text-sm"><span>艺术家排序</span><select value={artistSort} onChange={e => setArtistSort(e.target.value)}><option value="name">按名称</option><option value="count">按发行版数量</option></select></label><BrowseList<CollectionArtist> path={"/collections/artists?sort=" + artistSort} label="搜索艺术家" revision={revision} cursor={v => ({ id: v.id })} headers={["艺术家", "登记发行版数", "身份"]} cells={v => [
+        <Button variant="outline" aria-label={"打开艺术家 #" + v.id} onClick={() => { setArtistHolding(""); setArtist(v); }}>{v.name}</Button>, v.registered_releases, "#" + v.id]} /></Card></div>
+      {artist && <Card title={"艺术家 #" + artist.id}><Button variant="outline" onClick={() => setArtist(undefined)}>返回艺术家列表</Button><h3 className="my-3 text-lg font-semibold break-words">{artist.name}</h3><p className="text-sm text-muted-foreground">明确发行署名关联，按登记身份浏览；不按同名合并。</p><ArtistSummary id={artist.id} revision={revision} /><label className="my-3 flex items-center gap-2 text-sm"><span>艺术家收藏筛选</span><select value={artistHolding} onChange={e => setArtistHolding(e.target.value)}><option value="">全部</option><option value="held">已声明持有</option><option value="not_held">尚无当前持有声明</option></select></label><RelatedReleases key={artist.id} path={"/releases/query?artist_id=" + artist.id + (artistHolding ? "&holding=" + artistHolding : "")} openRelease={openRelease} revision={revision} /></Card>}
     </div>}
     {show("album") && <div hidden={dimension !== "album"} role="tabpanel" id="collection-panel-album" aria-labelledby="collection-tab-album" className="space-y-3">
       <div hidden={!!album}><Card title="专辑浏览"><BrowseList<CollectionAlbum> path="/collections/albums" label="搜索专辑" revision={revision} cursor={v => ({ id: v.id, kind: v.kind })} headers={["专辑", "登记发行版数", "身份"]} cells={v => [

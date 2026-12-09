@@ -4,6 +4,10 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 S3 四维收藏浏览基础通过。**
+
+- [#411](https://github.com/sunxu/discavium/pull/411) 首轮 [48272616459](https://github.com/sunxu/discavium/actions/runs/48272616459) 三平台新增归组测试误用普通更新入口失败；改用明确归组修正后 PR [48273082678](https://github.com/sunxu/discavium/actions/runs/48273082678)、main [48273817785](https://github.com/sunxu/discavium/actions/runs/48273817785) 均 13/13 SUCCESS，main `527bfb2daeba6df98849c1ba13f0c2ccc0aa1188`、tree `d58e4f64242a314651eceaea9aa2eca9922f8a9b`。三平台 Store、HTTP 与真实 Chromium 空库、同名身份、Unicode、分页、发行组/独立发行、四维详情/返回、全库登记统计、键盘/390px、只读通过（91 业务标记）。S2 最新收敛已进入 DESIGN/ROADMAP，#410 关闭未合并。S3 艺术家排序/持有、专辑展示、导航和容量兼容仍待完成，不视为全阶段通过。
+
 **2026-12-09 — v0.7.0 S2 管理实例恢复域安全基础通过。**
 
 - [#409](https://github.com/sunxu/discavium/pull/409) PR [48270035371](https://github.com/sunxu/discavium/actions/runs/48270035371)、main [48270580859](https://github.com/sunxu/discavium/actions/runs/48270580859) 均 13/13 SUCCESS，main `30c5a8f9bc63c5f720b3011f0474b00b8eb28927`、tree `4352bcc396cc38513d0aeae2c020d520d00b70cc`。管理实例隔离、旧页面请求拒绝、同库重启及独立恢复、真实丢响应重放通过，90 项业务 marker。#410 首轮 [48271229548](https://github.com/sunxu/discavium/actions/runs/48271229548) Scope Node 语法检查失败（测试局部名称重复），未合并。Owner 于 2026-12-09 批准 S2 收敛及 S2/S3 并行推进；#410 已关闭未合并，保留历史分支。按 DESIGN/ROADMAP 最新裁决，保持已提交事实、事务、固定来源、幂等回执及同标签页恢复，不扩大跨进程持久恢复。E01/E02 必要验收仍待完成。S3 独立查询及浏览不依赖 #410。

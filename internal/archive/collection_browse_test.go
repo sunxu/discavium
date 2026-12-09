@@ -105,17 +105,17 @@ func TestCollectionArtistTrackQuery(t *testing.T) {
 	check(t, err)
 	check(t, s.SetReleaseCredits(ctx, r1.ID, []ArtistCredit{{ArtistID: a.ID, CreditedName: "Alias"}}))
 	check(t, s.SetReleaseCredits(ctx, r2.ID, []ArtistCredit{{ArtistID: b.ID, CreditedName: "Other"}}))
-	got, err := s.CollectionArtists(ctx, "ＣＡＦＥ\u0301", 0, 1)
+	got, err := s.CollectionArtists(ctx, "ＣＡＦＥ\u0301", "", 0, 1)
 	check(t, err)
 	if len(got) != 1 || got[0].ID != a.ID || got[0].RegisteredReleases != 1 {
 		t.Fatal("首个明确艺术家身份错误", got)
 	}
-	next, err := s.CollectionArtists(ctx, "ＣＡＦＥ\u0301", a.ID, 1)
+	next, err := s.CollectionArtists(ctx, "ＣＡＦＥ\u0301", "", a.ID, 1)
 	check(t, err)
 	if len(next) != 1 || next[0].ID != b.ID || next[0].RegisteredReleases != 1 {
 		t.Fatal("同名身份或分页错误", next)
 	}
-	alias, err := s.CollectionArtists(ctx, "Alias", 0, 10)
+	alias, err := s.CollectionArtists(ctx, "Alias", "", 0, 10)
 	check(t, err)
 	if len(alias) != 1 || alias[0].ID != a.ID {
 		t.Fatal("实际署名查询错误", alias)
@@ -152,4 +152,91 @@ func TestCollectionArtistTrackQuery(t *testing.T) {
 		t.Fatal("无效查询未拒绝", err)
 	}
 	t.Log("V070_COLLECTION_ARTIST_TRACK_QUERY_PASS same_name_identity=true unicode=true pagination=true active_credit=true raw_position=true")
+}
+
+func TestCollectionArtistSort(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	z, err := s.CreateArtist(ctx, Artist{Name: "Zulu"})
+	check(t, err)
+	a, err := s.CreateArtist(ctx, Artist{Name: "Alpha"})
+	check(t, err)
+	another, err := s.CreateArtist(ctx, Artist{Name: "Alpha"})
+	check(t, err)
+	r, err := s.CreateRelease(ctx, Release{Title: "Registered"})
+	check(t, err)
+	check(t, s.SetReleaseCredits(ctx, r.ID, []ArtistCredit{{ArtistID: z.ID, CreditedName: z.Name}}))
+	for _, v := range []struct {
+		sort string
+		want []int64
+	}{{"name", []int64{a.ID, another.ID, z.ID}}, {"count", []int64{z.ID, a.ID, another.ID}}} {
+		var got []int64
+		var after int64
+		for range 3 {
+			p, err := s.CollectionArtists(ctx, "", v.sort, after, 1)
+			check(t, err)
+			if len(p) != 1 {
+				t.Fatal("排序分页缺项", p)
+			}
+			after = p[0].ID
+			got = append(got, after)
+		}
+		p, err := s.CollectionArtists(ctx, "", v.sort, after, 1)
+		check(t, err)
+		if len(p) != 0 || !reflect.DeepEqual(got, v.want) {
+			t.Fatal("排序跨页错误", v.sort, got)
+		}
+	}
+	if _, err = s.CollectionArtists(ctx, "", "invalid", 0, 1); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("非法排序未拒绝", err)
+	}
+	t.Log("V070_ARTIST_SORT_PASS name=true count=true pagination=true same_name=true")
+}
+
+func TestCollectionArtistHoldingSummary(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	a, err := s.CreateArtist(ctx, Artist{Name: "Artist"})
+	check(t, err)
+	g, err := s.CreateReleaseGroup(ctx, ReleaseGroup{Title: "Two editions"})
+	check(t, err)
+	first, err := s.CreateRelease(ctx, Release{Title: "CD", GroupID: &g.ID})
+	check(t, err)
+	second, err := s.CreateRelease(ctx, Release{Title: "Digital", GroupID: &g.ID})
+	check(t, err)
+	third, err := s.CreateRelease(ctx, Release{Title: "Standalone"})
+	check(t, err)
+	for _, r := range []Release{first, second, third} {
+		check(t, s.SetReleaseCredits(ctx, r.ID, []ArtistCredit{{ArtistID: a.ID, CreditedName: a.Name}}))
+	}
+	held, err := s.CreateGroup(ctx, "Held archive")
+	check(t, err)
+	zero := int64(0)
+	_, err = s.SetArchiveCollection(ctx, held.ID, CollectionUpdate{SourceKind: "rip", CollectionState: "held", ExpectedRevision: &zero})
+	check(t, err)
+	for _, r := range []Release{first, second} {
+		_, err = s.ConfirmArchiveRelease(ctx, held.ID, r.ID, "partial")
+		check(t, err)
+	}
+	unknown, err := s.CreateGroup(ctx, "Unknown archive")
+	check(t, err)
+	_, err = s.ConfirmArchiveRelease(ctx, unknown.ID, third.ID, "partial")
+	check(t, err)
+	summary, err := s.CollectionArtistSummary(ctx, a.ID)
+	check(t, err)
+	if summary.HeldAlbums != 1 || summary.RegisteredReleases != 3 || summary.RelatedArchives != 2 {
+		t.Fatal("按明确发行组、资源与持有去重错误", summary)
+	}
+	yes, err := s.QueryReleases(ctx, ReleaseQuery{ArtistID: a.ID, Holding: "held"}, 0, 10)
+	check(t, err)
+	no, err := s.QueryReleases(ctx, ReleaseQuery{ArtistID: a.ID, Holding: "not_held"}, 0, 10)
+	check(t, err)
+	if len(yes) != 2 || len(no) != 1 || no[0].ID != third.ID {
+		t.Fatal("持有筛选错误", yes, no)
+	}
+	t.Log("V070_ARTIST_HOLDING_PASS held_album_distinct=true archive_distinct=true unknown_not_held=true")
 }
