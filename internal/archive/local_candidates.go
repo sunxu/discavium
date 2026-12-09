@@ -36,6 +36,12 @@ type LocalTrackAddition struct {
 	DeclaredTotal *int64       `json:"declared_total"`
 }
 
+// LocalActiveTrack 是目标曲目的当前活动关系摘要，不是另一个选源入口。
+type LocalActiveTrack struct {
+	TrackID        int64      `json:"track_id"`
+	ReusableSource *TagSource `json:"reusable_source,omitempty"`
+}
+
 type LocalReleaseCandidate struct {
 	Release        Release              `json:"release"`
 	Fields         []LocalFieldEvidence `json:"fields"`
@@ -47,6 +53,7 @@ type LocalReleaseCandidate struct {
 	TargetDiscs    []localDiscEvidence  `json:"target_discs,omitempty"`
 	Additions      []LocalTrackAddition `json:"additions,omitempty"`
 	AdditionKey    string               `json:"addition_key,omitempty"`
+	ActiveTracks   []LocalActiveTrack   `json:"active_tracks,omitempty"`
 }
 
 const maxLocalEvidenceBytes = 8 << 20
@@ -201,13 +208,18 @@ func readLocalCandidate(ctx context.Context, tx *sql.Tx, preview ArchiveTagPrevi
 	if err != nil || candidate.StructureState == "over_limit" {
 		return candidate, err
 	}
+	candidate.ActiveTracks, err = readLocalActiveTracks(ctx, tx, release.ID, preview.ArchiveID)
+	if err != nil {
+		return LocalReleaseCandidate{}, err
+	}
 	// 摘要只标识证据，不是授权或相似度；确认必须同事务重算。
 	raw, err := json.Marshal(struct {
 		Source    string              `json:"source"`
 		Target    Release             `json:"target"`
 		Credits   []ArtistCredit      `json:"credits"`
 		Structure []localDiscEvidence `json:"structure"`
-	}{sourceDigest, release, credits, structure})
+		Active    []LocalActiveTrack  `json:"active,omitempty"`
+	}{sourceDigest, release, credits, structure, candidate.ActiveTracks})
 	if err != nil {
 		return candidate, err
 	}
@@ -218,6 +230,37 @@ func readLocalCandidate(ctx context.Context, tx *sql.Tx, preview ArchiveTagPrevi
 		return LocalReleaseCandidate{}, err
 	}
 	return candidate, nil
+}
+
+// 仅在已核查的有界发行结构内汇总活动关系。相同普通分轨的单一关系可重放，
+// 其他档案、复合区间及多个活动关系不作为可选择的固定音源。
+func readLocalActiveTracks(ctx context.Context, tx *sql.Tx, releaseID, archiveID int64) ([]LocalActiveTrack, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT l.track_id,count(*),min(ar.archive_id),min(l.archive_member_id),min(a.content_version_id),
+ max(EXISTS(SELECT 1 FROM cue_confirmation_track c WHERE c.track_asset_link_id=l.id))
+ FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id
+ JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
+ JOIN release_track t ON t.id=l.track_id JOIN disc d ON d.id=t.disc_id
+ WHERE d.release_id=? AND l.ended_at IS NULL
+ GROUP BY l.track_id ORDER BY l.track_id`, releaseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []LocalActiveTrack
+	for rows.Next() {
+		var v LocalActiveTrack
+		var count, owner int64
+		var source TagSource
+		var cue bool
+		if err = rows.Scan(&v.TrackID, &count, &owner, &source.MemberID, &source.VersionID, &cue); err != nil {
+			return nil, err
+		}
+		if count == 1 && owner == archiveID && !cue {
+			v.ReusableSource = &source
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 // 补齐证据独立于旧归属摘要，保持旧版待重试请求及历史兼容。

@@ -4,6 +4,10 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 S1 档案管理核心阶段验收通过。**
+
+- [#407](https://github.com/sunxu/discavium/pull/407) PR [48265025402](https://github.com/sunxu/discavium/actions/runs/48265025402)、main [48266438040](https://github.com/sunxu/discavium/actions/runs/48266438040) 均 13/13 SUCCESS，main `6f18377baaec77a60c9ef394aad9bf7b300c55fc`、tree `fc3a539e464c4f287775ed52e4e63f7c8d50f730`。真实 Chromium 导航、reload、草稿/排除/名称/队列、旧证据失效、明确放弃且不写业务、原件不变通过，88 项业务 marker。结合 #403–406 的实际有界 E03 正反例、100 候选集中建档及部分确认，S1 核心阶段门槛通过。跨浏览器进程恢复、E01、完整统一 Web 与真人任务仍 NOT_RUN，进入 S2，不视为产品验收或发布授权。
+
 **2026-12-09 — v0.7.0 S1 建档前 CUE、成员纠错与百级集中确认通过。**
 
 - [#405](https://github.com/sunxu/discavium/pull/405) 首轮 [48260203036](https://github.com/sunxu/discavium/actions/runs/48260203036) 浏览器入口未打开失败，修复后 PR [48260689266](https://github.com/sunxu/discavium/actions/runs/48260689266)、main [48261140121](https://github.com/sunxu/discavium/actions/runs/48261140121) 均 13/13 SUCCESS；三平台 Store/HTTP、实际 Chromium 建档前 CUE 明确来源及旧证据失效通过。
