@@ -733,7 +733,7 @@ async function run() {
     }
     const editionButtons=compare.getByRole("button",{name:/^选择此版本 2020/});
     assert.equal(await editionButtons.count(),2);
-    const names=await editionButtons.allTextContents();
+    const names=await editionButtons.evaluateAll(nodes=>nodes.map(n=>n.getAttribute("aria-label")??n.textContent));
     assert.notEqual(names[0],names[1]);
     assert.ok(names.some(n=>n.includes("FIX-CD-DVD")&&n.includes("DVD")));
     assert.ok(names.some(n=>n.includes("FIX-CD")&&!n.includes("FIX-CD-DVD")));
@@ -779,7 +779,10 @@ async function run() {
     console.log("V070_CUE_PRODUCT_COMPARISON_PASS two_editions=true explicit_discs=true unknown_duration=true local_only_switch=true no_write=true");
     await button(externalReview,"审核此外部发行及对应").click();
     const mapping=cueReview.getByRole("region",{name:"CUE 外部发行曲目对应"});
-    await mapping.getByLabel("MusicBrainz 目标碟").selectOption("1");
+    await mapping.getByLabel("MusicBrainz 目标碟").waitFor();
+    assert.equal(await mapping.getByLabel("MusicBrainz 目标碟").inputValue(),"1");
+    await mapping.getByText(/FIX-CD · 1111111111111/).waitFor();
+    console.log("V070_CUE_MEDIUM_HANDOFF_PASS validated_suggestion=true explicit_mapping_required=true");
     const selected=mapping.getByRole("checkbox",{name:"固定外部 CUE 曲目 1",exact:true});
     assert.equal(await selected.isChecked(),false);await selected.check();
     await mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/}).check();
@@ -789,6 +792,7 @@ async function run() {
     const confirmation=card(page,"确认导入");
     await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
     await confirmation.getByLabel("发行归属范围",{exact:true}).selectOption("whole");
+    await confirmation.getByText(/FIX-CD · 1111111111111.*碟 1/).waitFor();
     assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
     page.once("dialog",d=>d.dismiss());await button(confirmation,"确认导入 1 项").click();
     assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
