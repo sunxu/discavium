@@ -10,7 +10,7 @@ import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
 import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
-import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, selectRows, statusLabel, visibleFocus, visibleRows } from "./import-review-state";
+import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, selectRows, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
 import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
@@ -112,7 +112,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
     const count=choice.local_match?.mappings.length??choice.new_release?.fixed_sources.length??choice.musicbrainz?.mappings.length??(choice.cue?(choice.cue.external?.mappings.length??(choice.cue.mappings.length+(choice.cue.registration?.additions.length??0))):0);
     return <section aria-label="已审核发行与曲目" className="space-y-2">
       <h3 className="font-medium">{row.targetLabel??choice.new_release?.release.title??"已明确选择的发行"}</h3>
-      <p role="status">发行及所选对应已审核，尚未提交。明确选择 {count} 条音源关系。</p>
+      <p role="status">发行及所选对应已审核，尚未提交。明确选择 {count} 条音源关系。{!confirmable(row)&&" 当前成员尚不满足提交条件，请核查档案成员。"}</p>
       <ReviewedDetails row={row}/>
       <Button variant="outline" disabled={disabled} onClick={()=>{if(window.confirm("进入修改模式将暂时撤销提交资格；本地对应将保留为待核查选择。是否继续？"))onUpdate(r=>r.choice?.local_match?reopenLocalReview(r):resetReview(r,"review"));}}>{choice.local_match?"修改本地曲目对应":"重新审核发行与曲目"}</Button>
     </section>;
@@ -197,7 +197,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
   }
   const pending=rows.filter(r=>r.status==="review"||r.status==="deferred").length;
   const currentTracks=current?.cueSummary?.declared_tracks??(current?.evidence?.some(v=>v.tag_state==="parsed")?current.evidence.filter(v=>v.tag_state==="parsed").length:undefined);
-  const reasons:Record<string,string>={grouping_requires_review:"同目录存在独立收藏或曲位歧义，需核查成员",optional_tags_require_review:"发行资料存在差异或缺失，在发行识别中核查",core_tags_require_review:"原始标签存在差异、缺失或未知曲位，不代表独立收藏",duplicate_position:"存在重复碟轨位置",duplicate_identity:"存在重复原始身份",observation_requires_review:"来源观察需复核",attachment_unresolved:"附属资料归属待审核",unresolved_metadata:"原始资料不足",position_unknown:"存在未知曲位",member_budget_requires_review:"成员超出单次审核范围"};
+  const reasons:Record<string,string>={members_need_evidence:"成员已调整，待重新读取证据",grouping_requires_review:"同目录存在独立收藏或曲位歧义，需核查成员",optional_tags_require_review:"发行资料存在差异或缺失，在发行识别中核查",core_tags_require_review:"原始标签存在差异、缺失或未知曲位，不代表独立收藏",duplicate_position:"存在重复碟轨位置",duplicate_identity:"存在重复原始身份",observation_requires_review:"来源观察需复核",attachment_unresolved:"附属资料归属待审核",unresolved_metadata:"原始资料不足",position_unknown:"存在未知曲位",member_budget_requires_review:"成员超出单次审核范围"};
   return <section aria-label="集中审核" className="product-review">
     <ImportStatistics label="候选统计" items={[["发现的资源候选",rows.length],["可集中确认",rows.filter(confirmable).length],["需要人工处理",pending]]}/>
     <section aria-label="收藏候选" className="product-review-picker">
@@ -220,7 +220,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
             <td><input type="checkbox" aria-label={"选择 "+r.name+" "+r.id} checked={r.selected} disabled={locked||!confirmable(r)} onChange={e=>select(r,e.target.checked)}/></td>
             <td><button type="button" className="product-review-link" aria-current={r.id===id?"true":undefined} onClick={()=>setFocus(r.id)}>{r.name}</button><span>{artist(r)||"署名未知"}</span></td>
             <td>{sourceType(r)}<span>{r.members.length} 个成员</span></td>
-            <td className={r.status==="ready"||r.status==="done"?"product-review-success":r.status==="review"?"product-review-warning":""}>{statusLabel[r.status]}</td>
+            <td className={confirmable(r)&&r.status==="ready"||r.status==="done"?"product-review-success":r.status==="review"?"product-review-warning":""}>{reviewStatusText(r)}</td>
           </tr>)}</tbody></table>
           {!visible.length&&<p className="product-review-empty">没有符合条件的候选。</p>}
         </div>
@@ -232,7 +232,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
         <div className="product-review-actions"><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div>
       </header>
       <div className="product-review-object">
-        <div className="product-review-toolbar"><span className={current.status==="review"?"product-review-warning":current.status==="ready"||current.status==="done"?"product-review-success":""}>{statusLabel[current.status]}</span><span>{sourceType(current)}</span></div>
+        <div className="product-review-toolbar"><span className={current.status==="review"?"product-review-warning":confirmable(current)&&current.status==="ready"||current.status==="done"?"product-review-success":""}>{reviewStatusText(current)}</span><span>{sourceType(current)}</span></div>
         <h2>{current.name}</h2><p>{artist(current)||"署名未知"}</p>
         <p className="product-review-muted">{current.members.length} 个成员 · {currentTracks===undefined?"曲目数未知":current.cueSummary?.declared_tracks!==undefined?"声明 "+currentTracks+" 轨":"已读取 "+currentTracks+" 个 FLAC 标签"}</p>
         <p className="product-review-path">{current.directory}</p>
@@ -250,7 +250,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
         </section>:<>
         {current.tab==="basic"&&<div className="product-review-basic">
           <Field label="档案名称"><Input value={current.name} disabled={locked} onChange={e=>update(current.id,r=>({...r,name:e.target.value,nameEdited:true,selected:e.target.value.trim()?r.selected:false}))}/></Field>
-          <dl>{[["原始署名",artist(current)||"未知"],["资源类型",sourceType(current)],["实际成员",current.members.length+" 个"],["发行审核",current.targetLabel??statusLabel[current.status]]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+          <dl>{[["原始署名",artist(current)||"未知"],["资源类型",sourceType(current)],["实际成员",current.members.length+" 个"],["发行审核",current.targetLabel??reviewStatusText(current)]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
           {current.evidence&&<><details><summary>原始标签摘要</summary><EvidenceTable rows={current.evidence}/></details><details><summary>查看原始字段证据</summary><Table scrollClassName="max-h-64 overflow-auto" headers={["成员","原始字段","值"]} rows={current.evidence.flatMap(v=>Object.entries(v.fields??{}).map(([k,f])=>[v.file.relative_path,k,rawField(f)]))}/></details></>}
         </div>}
         {current.tab==="members"&&<MemberTable key={current.id+":"+current.revision} row={current} disabled={locked} onChange={(members,excluded)=>memberChange(current,members,excluded)} others={rows.filter(r=>r.id!==current.id&&r.status!=="done")} onMerge={sourceID=>regroup(()=>mergeRows(rows,current.id,sourceID))} onSplit={(ids,name)=>regroup(()=>splitRow(rows,current.id,ids,crypto.randomUUID(),name))}/>}
