@@ -1,3 +1,4 @@
+import type { ReviewDisplay } from "./import-review-state";
 import { useState, useRef, useEffect } from "react";
 import { api } from "./api";
 import type { Disc, FileEntry, Release, TagField, Track } from "./api";
@@ -21,7 +22,7 @@ function compatibleDate(a:string,b:string){
 }
 const tone=(s:string)=>s==="equal"||s==="position_equal"?"text-emerald-700":s==="different"||s==="ambiguous"||s==="position_absent"?"text-amber-800":"text-muted-foreground";
 
-export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=false,active=false,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];allowCUEAttachment?:boolean;active?:boolean;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string)=>void}) {
+export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=false,active=false,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];allowCUEAttachment?:boolean;active?:boolean;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string,display?:ReviewDisplay)=>void}) {
   const titles=new Set(evidence.flatMap(v=>v.fields?.ALBUM?.state==="single"?v.fields.ALBUM.values.map(s=>s.trim().normalize("NFC")).filter(Boolean):[]));
   const multi=evidence.some(v=>v.fields?.ALBUM?.state==="multiple");
   const [query,setQuery]=useState(!multi&&titles.size===1?[...titles][0]:"");
@@ -76,7 +77,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
       <Table scrollClassName="max-h-[55vh] overflow-auto" headers={["原始音频","碟 / 轨","对应目标"]} rows={target.tracks.map(v=>[<div>{value(v.source_title)}<div className="text-xs text-muted-foreground">{files.get(v.source.location_id)??"未知"}</div></div>,String(v.disc??"未知")+" / "+String(v.track??"未知"),<select aria-label={"选择目标曲目，来源 #"+v.source.location_id} className="max-w-full rounded-md border border-border p-2" disabled={disabled||!current} value={mappings[v.source.location_id]||""} onChange={e=>{setMappings(old=>({...old,[v.source.location_id]:Number(e.target.value)}));invalidate();}}><option value="">不关联</option>{options.map(({disc,track})=><option key={track.id} value={track.id} disabled={!available(track.id)||Object.entries(mappings).some(([id,n])=>Number(id)!==v.source.location_id&&n===track.id)}>碟{disc.number??"未知"} / 轨{track.number??track.raw_number??"未知"} · {track.title??"未知"}{!available(track.id)?"（已有活动音源）":""}</option>)}</select>])}/>
       <p role="status">明确选择 {chosen.length} / {target.tracks.length} 首来源；未选择的音频不会启用。计数不证明完整发行。</p>
       {!current&&<p role="alert">来源或结构证据不足，暂不可采用该版本。</p>}
-      <Button disabled={disabled||!current||approved} onClick={()=>{onAdopt({release_id:target.release.id,review_key:target.review_key!,coverage:"unknown",mappings:chosen},column(target));setApproved(true);}}>确认版本与曲目对应</Button>
+      <Button disabled={disabled||!current||approved} onClick={()=>{onAdopt({release_id:target.release.id,review_key:target.review_key!,coverage:"unknown",mappings:chosen},column(target),{fields:[["发行名称",target.release.title],["日期",target.release.release_date??"未知"],["版本",target.release.edition??"未知"],["厂牌",target.release.label??"未知"],["目录号",target.release.catalog_number??"未知"],...target.fields.map(v=>[label(v.field)+" · 原始 / 目标",value(v.source)+" / "+(v.target.join("；")||"未知")] as [string,string])],tracks:target.tracks.map(v=>{const opt=options.find(o=>o.track.id===mappings[v.source.location_id]);return {source:files.get(v.source.location_id)??"未知",target:opt?"碟 "+(opt.disc.number??"未知")+" / 轨 "+(opt.track.number??opt.track.raw_number??"未知")+" · "+(opt.track.title??"未知"):"未选择",selected:!!opt,evidence:label(v.state)+" / "+label(v.title_state)};})});setApproved(true);}}>确认版本与曲目对应</Button>
       {approved&&<p role="status">发行及所选对应已审核，尚未提交。</p>}
     </section>;
   }
