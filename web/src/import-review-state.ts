@@ -7,7 +7,8 @@ export type ReviewEvidence={file:FileEntry;fields:Record<string,TagField>|null;d
 export type ReviewTab="basic"|"members"|"edition"|"tracks";
 export type ReviewStatus="review"|"ready"|"resource"|"deferred"|"done";
 export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"musicbrainz"|"cue">;
-export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;targetLabel?:string;revision:number};
+export type ReviewDisplay={fields:[string,string][];tracks:{source:string;target:string;selected:boolean;evidence?:string}[]};
+export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;revision:number};
 export const sourceKey=(f:FileEntry)=>[f.location_id,f.original_file_id,f.version_id].join(":");
 export const memberKey=(files:FileEntry[])=>JSON.stringify(files.map(sourceKey));
 export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&r.members.length<=200&&new Set(r.members.map(f=>f.original_file_id)).size===r.members.length&&memberKey(r.evidence.map(v=>v.file))===memberKey(r.members)&&(r.status==="ready"?!!r.choice:r.status==="resource"&&!r.choice);
@@ -27,7 +28,7 @@ export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.exc
   if(members.length>5000||(members.length>200&&members.length>=row.members.length)||new Set(all.map(v=>v.location_id)).size!==all.length)throw Error("候选成员重复或超限；超限草稿只能继续缩小");
   const fallback=row.directory==="."?"未命名档案":row.directory.split("/").pop()??"未命名档案";
   const name=row.nameEdited?row.name:fallback;
-  return {...row,name,members,excluded,reasons:[...new Set([...row.reasons.filter(v=>v!=="directory_and_tags"),"manual_members"])],revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
+  return {...row,name,members,excluded,reasons:[...new Set([...row.reasons.filter(v=>v!=="directory_and_tags"),"manual_members"])],revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,display:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
 }
 export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvidence[]):ReviewRow{
   if(row.revision!==revision||row.status==="done")return row;
@@ -38,17 +39,17 @@ export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvid
   const suggested=albums.length===1?albums[0]:row.cueSummary?.title;
   return {...row,evidence,name:!row.nameEdited&&row.reasons.includes("manual_members")&&suggested?suggested:row.name,candidateArtist:artists.length?artists.join("；"):row.candidateArtist,reasons:albums.length===1?[...new Set([...row.reasons,"directory_and_tags"])]:row.reasons};
 }
-export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?:string):ReviewRow{
+export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?:string,display?:ReviewDisplay):ReviewRow{
   if(row.status==="done"||row.status==="deferred")return row;
   const count=choice?[choice.local_match,choice.new_release,choice.musicbrainz,choice.cue].filter(Boolean).length:0;
   if(count>1)throw Error("同一候选只能采用一种发行确认方式");
   const ready=!!row.evidence?.length&&memberKey(row.evidence.map(v=>v.file))===memberKey(row.members)&&count===1;
-  return {...row,choice:ready?choice:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready?row.selected:false};
+  return {...row,choice:ready?choice:undefined,display:ready?display:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready?row.selected:false};
 }
 // 外部取消审核必须使旧编辑器及异步回调失效，但不丢弃同一固定成员的只读证据。
 export function resetReview(row:ReviewRow,status:"review"|"resource"|"deferred"):ReviewRow{
   if(row.status==="done")return row;
-  return {...row,status,choice:undefined,targetLabel:undefined,selected:false,revision:row.revision+1,tab:status==="review"?defaultTab(row.reasons):row.tab};
+  return {...row,status,choice:undefined,display:undefined,targetLabel:undefined,selected:false,revision:row.revision+1,tab:status==="review"?defaultTab(row.reasons):row.tab};
 }
 export function selectRows(rows:ReviewRow[],ids:Set<string>,selected:boolean):ReviewRow[]{
   return rows.map(r=>ids.has(r.id)?{...r,selected:selected&&confirmable(r)}:r);
