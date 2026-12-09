@@ -108,6 +108,36 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 		hashes[full] = sha256.Sum256(data)
 	}
 
+	// 保留已授权诊断中的异常形态，不提交真实名称、路径、原始标签值或音乐文件。
+	// 五首相同日期、三首另一日期、一首更早日期、一首无效日期；其余核心资料相同。
+	dates := []string{"2001", "0", "1999", "2001", "2001", "2004", "2004", "2004", "2001", "2001"}
+	for n, date := range dates {
+		full := filepath.Join(root, "date-pattern", fmt.Sprintf("%02d.flac", n+1))
+		check(t, os.MkdirAll(filepath.Dir(full), 0700))
+		tags := []string{"ALBUM=Date pattern album", "ALBUMARTIST=Artist", "ARTIST=Artist", fmt.Sprintf("TITLE=Track %d", n+1), "DISCNUMBER=1", fmt.Sprintf("TRACKNUMBER=%02d", n+1), "TOTALDISCS=1", "TOTALTRACKS=10", "DATE=" + date}
+		data := tagFixture(t, tags)
+		check(t, os.WriteFile(full, data, 0600))
+		hashes[full] = sha256.Sum256(data)
+	}
+	for _, name := range []string{"cover.jpg", "rip.log", "offset.log", "track.lrc", "playlist.m3u", "album.cue"} {
+		full := filepath.Join(root, "date-pattern", name)
+		data := []byte(name)
+		if name == "album.cue" {
+			data = []byte("TITLE \"Date pattern album\"\nPERFORMER \"Artist\"\n")
+			for n := 1; n <= 10; n++ {
+				data = append(data, []byte(fmt.Sprintf("FILE \"%02d.flac\" WAVE\nTRACK %02d AUDIO\nINDEX 01 00:00:00\n", n, n))...)
+			}
+		}
+		check(t, os.WriteFile(full, data, 0600))
+		hashes[full] = sha256.Sum256(data)
+	}
+	// 无重叠曲位的不同核心标签不能证明两个独立收藏；保留一个待核查候选。
+	write("nonoverlap", "01.flac", "CAT-A", 1, nil)
+	write("nonoverlap", "02.flac", "CAT-B", 2, nil)
+	// 相同身份及重复曲位同样不能自行决定版本归属。
+	write("duplicate", "01.flac", "CAT-A", 1, nil)
+	write("duplicate", "02.flac", "CAT-A", 1, nil)
+
 	// 不完整标签不能成为连接两个明确冲突版本的桥梁。
 	write("conflict", "a.flac", "CAT-A", 1, nil)
 	write("conflict", "b.flac", "CAT-B", 1, nil)
@@ -170,6 +200,10 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 	if counts["core-compatible"] != 1 || members["core-compatible"] != 10 || counts["core-conflict"] != 1 || members["core-conflict"] != 3 {
 		t.Errorf("核心标签差异不应独立决定档案身份：候选=%v 成员=%v", counts, members)
 	}
+	if counts["date-pattern"] != 1 || members["date-pattern"] != 16 || counts["nonoverlap"] != 1 || members["nonoverlap"] != 2 || counts["duplicate"] != 1 || members["duplicate"] != 2 {
+		t.Fatal("物理收藏保留或歧义处理不符", counts, members)
+	}
+	t.Log("V070_PHYSICAL_DATE_PATTERN_PASS tracks=10 attachments=6 date_conflict=true one_candidate=true nonoverlap_preserved=true duplicate_review=true")
 	if counts["physical-ten"] != 1 || members["physical-ten"] != 17 {
 		t.Fatal("十轨及七张图片必须保留为一份物理收藏建议", counts, members)
 	}
