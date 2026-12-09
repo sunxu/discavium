@@ -80,9 +80,9 @@ export function UngroupedCUEReview({files,disabled,section,onShowTracks,onShowEd
     }catch(e){setError(String(e));}finally{running.current=false;setBusy(false);}
   }
   const activeMappings=plan?.tracks.filter(t=>mappings[t.number]>0).map(t=>({number:t.number,track_id:mappings[t.number]}))??[];
-  const activeAdditions=plan?.tracks.filter(t=>additions[t.number]&&t.draft).map(t=>({...t.draft!,title:titles[t.number]?.trim()||null}))??[];
-  const activeFields=plan?.initial_fields.filter(v=>!v.track_number?kind==="new":activeAdditions.some(t=>t.number===v.track_number))??[];
-  const activeCredits=plan?.initial_credits.filter(v=>!v.track_number?kind==="new":activeAdditions.some(t=>t.number===v.track_number))??[];
+  const activeAdditions=plan?.tracks.filter(t=>additions[t.number]&&t.draft).map(t=>({...t.draft!,title:(initial[t.number+":title"]?titles[t.number]:titles[t.number]?.trim())||null}))??[];
+  const activeFields=(plan?.initial_fields??[]).filter(v=>!v.track_number?kind==="new":activeAdditions.some(t=>t.number===v.track_number))??[];
+  const activeCredits=(plan?.initial_credits??[]).filter(v=>!v.track_number?kind==="new":activeAdditions.some(t=>t.number===v.track_number))??[];
   function approve(){
     if(locked||!plan||!ack||approved)return;
     setError("");
@@ -91,7 +91,7 @@ export function UngroupedCUEReview({files,disabled,section,onShowTracks,onShowEd
     if(activeAdditions.length){
       registration={additions:activeAdditions,adopted_fields:activeFields.filter(v=>initial[fieldKey(v)]).map(({track_number,field,lines,values})=>({track_number,field,lines,...(values?{values}:{})})),adopted_credits:activeCredits.filter(v=>Number(credits[v.track_number])>0).map(v=>({...v,artist_id:Number(credits[v.track_number])}))};
       if(kind==="new"){
-        registration.new_release={...plan.draft_release!,title:title.trim(),release_date:date.trim()||null};
+        registration.new_release={...plan.draft_release!,title:initial["0:title"]?title:title.trim(),release_date:date.trim()||null};
         registration.new_disc={...plan.draft_disc!,number:discNumber?Number(discNumber):null,raw_number:discNumber||null};
       }
     }
