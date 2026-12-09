@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,6 +25,7 @@ type browserMusicBrainzSource struct {
 	third   musicbrainz.SourceResult[musicbrainz.Release]
 	fourth  musicbrainz.SourceResult[musicbrainz.Release]
 	fifth   musicbrainz.SourceResult[musicbrainz.Release]
+	large   musicbrainz.SourceResult[musicbrainz.Release]
 }
 
 func (s *browserMusicBrainzSource) Status() musicbrainz.ServiceStatus {
@@ -60,6 +62,8 @@ func (s *browserMusicBrainzSource) Search(_ context.Context, q musicbrainz.Searc
 		detail = s.second
 	} else if q.Title == s.fourth.Value.Title {
 		detail = s.fourth
+	} else if q.Title == s.large.Value.Title {
+		detail = s.large
 	}
 	if q.Title != detail.Value.Title || q.Offset != 0 {
 		return result, &musicbrainz.Error{Kind: musicbrainz.Invalid}
@@ -93,6 +97,8 @@ func (s *browserMusicBrainzSource) Lookup(_ context.Context, id string) (musicbr
 		detail = s.fourth
 	} else if id == s.fifth.Value.ID {
 		detail = s.fifth
+	} else if id == s.large.Value.ID {
+		detail = s.large
 	}
 	if id != detail.Value.ID {
 		return musicbrainz.SourceResult[musicbrainz.Release]{}, &musicbrainz.Error{Kind: musicbrainz.Review}
@@ -124,6 +130,9 @@ func (s *browserMusicBrainzSource) WithCachedDetail(_ context.Context, id string
 	}
 	if id == s.fifth.Value.ID {
 		return use(s.fifth)
+	}
+	if id == s.large.Value.ID {
+		return use(s.large)
 	}
 	return use(s.detail)
 }
@@ -191,6 +200,18 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		{Position: &two, Format: &dvdFormat, TrackCount: &one, Tracks: []musicbrainz.Track{{ID: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", Position: &one, Title: &trackTitle}}},
 	}
 
+	source.large = musicbrainz.SourceResult[musicbrainz.Release]{FetchedAt: "2026-01-01T00:00:00Z", Value: musicbrainz.Release{ID: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", Title: "Large external browser album"}}
+	for i := 0; i < 60; i++ {
+		if i%20 == 0 {
+			position, count := i/20+1, 20
+			source.large.Value.Media = append(source.large.Value.Media, musicbrainz.Medium{Position: &position, TrackCount: &count})
+		}
+		position, number, title := i%20+1, fmt.Sprint(i%20+1), fmt.Sprintf("Large track %d", i+1)
+		id := fmt.Sprintf("ffffffff-ffff-4fff-8fff-%012d", i+1)
+		recording := musicbrainz.Recording{ID: fmt.Sprintf("eeeeeeee-eeee-4eee-8eee-%012d", i+1), Title: title}
+		source.large.Value.Media[i/20].Tracks = append(source.large.Value.Media[i/20].Tracks, musicbrainz.Track{ID: id, Position: &position, Number: &number, Title: &title, Recording: &recording})
+	}
+
 	scope, err := s.RecoveryScope()
 	if err != nil {
 		t.Fatal(err)
@@ -240,6 +261,23 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	if _, err := s.Scan(ctx, cueRoot, false); err != nil {
 		t.Fatal(err)
 	}
+	largeRoot := t.TempDir()
+	largeOriginals := make(map[string][]byte)
+	for i := 0; i < 60; i++ {
+		name := filepath.Join(largeRoot, fmt.Sprintf("%03d.flac", i+1))
+		encode := exec.CommandContext(ctx, "flac", "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=1", "--bps=16", "--sample-rate=44100", "-T", "ALBUM=Large external browser album", "-T", fmt.Sprintf("TITLE=Large track %d", i+1), "-T", fmt.Sprintf("DISCNUMBER=%d", i/20+1), "-T", fmt.Sprintf("TRACKNUMBER=%d", i%20+1), "-o", name, pcm)
+		if body, err := encode.CombinedOutput(); err != nil {
+			t.Fatal(string(body), err)
+		}
+		body, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		largeOriginals[name] = body
+	}
+	if _, err := s.Scan(ctx, largeRoot, false); err != nil {
+		t.Fatal(err)
+	}
 	mux.HandleFunc("GET /api/storages", func(w http.ResponseWriter, r *http.Request) {
 		items, err := s.Storages(r.Context())
 		if err != nil {
@@ -273,7 +311,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	releases, err := s.Releases(ctx, 0, 10)
-	if err != nil || len(releases) != 4 {
+	if err != nil || len(releases) != 5 {
 		t.Fatal(releases, err)
 	}
 	receipt, err := s.MusicBrainzImportReceipt(ctx, releases[0].ID)
@@ -327,7 +365,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(thirdLinks, err)
 	}
 	groups, err := s.Groups(ctx, 0, 10)
-	if err != nil || len(groups) != 2 || groups[0].CollectionState != "held" || groups[1].CollectionState != "held" {
+	if err != nil || len(groups) != 3 || groups[0].CollectionState != "held" || groups[1].CollectionState != "held" || groups[2].CollectionState != "held" {
 		t.Fatal(groups, err)
 	}
 	body, err := os.ReadFile(output)
@@ -350,4 +388,26 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		}
 	}
 	t.Log("V070_ATOMIC_CUE_MB_BROWSER_STORE_PASS exact_release=true explicit_whole=true original_unchanged=true")
+	largeReceipt, err := s.MusicBrainzImportReceipt(ctx, releases[4].ID)
+	if err != nil || largeReceipt.Preview.Source.ID != source.large.Value.ID || len(largeReceipt.Discs) != 3 {
+		t.Fatal(largeReceipt, err)
+	}
+	for _, d := range largeReceipt.Discs {
+		if len(d.Tracks) != 20 {
+			t.Fatal(d)
+		}
+		for _, track := range d.Tracks {
+			links, err := s.TrackAssetLinks(ctx, track.ID, 0, 10)
+			if err != nil || len(links) != 1 {
+				t.Fatal(track, links, err)
+			}
+		}
+	}
+	for name, expected := range largeOriginals {
+		body, err := os.ReadFile(name)
+		if err != nil || string(body) != string(expected) {
+			t.Fatal("大专辑原件被修改", name, err)
+		}
+	}
+	t.Log("V070_LARGE_EXTERNAL_BROWSER_STORE_PASS tracks=60 discs=3 originals_unchanged=true")
 }
