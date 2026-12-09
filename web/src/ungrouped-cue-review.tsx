@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { CandidateCUESummary } from "./import-review-state";
 import { api } from "./api";
 import type { Disc, FileEntry, Release, Track } from "./api";
 import type { ArchiveSource, ReviewedUngroupedCUE, UngroupedCUEPlanRequest } from "./archive-batch";
@@ -17,7 +18,7 @@ const source=(v:FileEntry):ArchiveSource=>({location_id:v.location_id,original_f
 const equal=(a:ArchiveSource,b:ArchiveSource)=>a.location_id===b.location_id&&a.original_file_id===b.original_file_id&&a.version_id===b.version_id;
 const fieldKey=(v:CUEInitialField)=>v.track_number+":"+v.field;
 
-export function UngroupedCUEReview({files,disabled,section,separateMembers=false,onAddMember,onShowTracks,onShowEdition,onDraft}:{files:FileEntry[];disabled:boolean;section:"members"|"edition"|"tracks";separateMembers?:boolean;onAddMember?:(source:ArchiveSource)=>void;onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string)=>void}){
+export function UngroupedCUEReview({files,disabled,section,separateMembers=false,onAddMember,onShowTracks,onShowEdition,onDraft,onInspection}:{files:FileEntry[];disabled:boolean;section:"members"|"edition"|"tracks";separateMembers?:boolean;onAddMember?:(source:ArchiveSource)=>void;onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string)=>void;onInspection?:(v:CandidateCUESummary|undefined)=>void}){
   const cues=files.filter(v=>/\.cue$/i.test(v.relative_path));
   const [cueID,setCueID]=useState(cues.length===1?String(cues[0].location_id):"");
   const [encoding,setEncoding]=useState("");
@@ -67,6 +68,8 @@ export function UngroupedCUEReview({files,disabled,section,separateMembers=false
       const v=await api<InspectionResult>("/archives/ungrouped-cue-inspect","POST",req);
       if(!equal(v.request.cue,req.cue)||(v.request.encoding??"")!==encoding||!(/^[0-9a-f]{64}$/.test(v.cue_sha256)))throw Error("CUE 资料身份不匹配");
       setInspection(v);
+      const single=(key:string)=>{const values=[...new Set(v.document.fields.filter(f=>f.key===key).map(f=>f.value))];return values.length===1&&values[0].trim()?values[0]:undefined;};
+      onInspection?.({source:req.cue,state:v.document.issues.length?"document_requires_review":"parsed",encoding:v.decoded_encoding,title:single("TITLE"),artist:single("PERFORMER"),declared_tracks:v.document.tracks.length||undefined,reference_states:v.files.map(f=>f.state)});
       setBindings(Object.fromEntries(v.files.flatMap((f,i)=>{const opts=candidates(f);return f.state==="exact"&&opts.length===1?[[i,String(opts[0].source.location_id)]]:[];})));
       const titles=[...new Set(v.document.fields.filter(f=>f.key==="TITLE").map(f=>f.value))];setQuery(titles.length===1?titles[0]:"");
     }catch(e){setError(String(e));}finally{running.current=false;setBusy(false);}
@@ -120,8 +123,8 @@ export function UngroupedCUEReview({files,disabled,section,separateMembers=false
       <h3 className="font-medium">CUE 来源与 FILE 绑定</h3>
       <p className="text-sm text-muted-foreground">仅使用当前审核成员；先核对每个 FILE 引用，再选择目标发行及碟片。采样规划不写入。</p>
       <fieldset disabled={locked} className="grid gap-2 sm:grid-cols-2">
-        <Field label="CUE 文件"><select aria-label="CUE 文件" value={cueID} onChange={e=>{setCueID(e.target.value);setInspection(undefined);setBindings({});invalidate();}}><option value="">明确选择</option>{cues.map(v=><option key={v.location_id} value={v.location_id}>{v.relative_path}</option>)}</select></Field>
-        <Field label="CUE 编码"><select aria-label="CUE 编码" value={encoding} onChange={e=>{setEncoding(e.target.value);setInspection(undefined);setBindings({});invalidate();}}><option value="">自动（歧义时明确选择）</option>{cueEncodings.map(v=><option key={v}>{v}</option>)}</select></Field>
+        <Field label="CUE 文件"><select aria-label="CUE 文件" value={cueID} onChange={e=>{setCueID(e.target.value);onInspection?.(undefined);setInspection(undefined);setBindings({});invalidate();}}><option value="">明确选择</option>{cues.map(v=><option key={v.location_id} value={v.location_id}>{v.relative_path}</option>)}</select></Field>
+        <Field label="CUE 编码"><select aria-label="CUE 编码" value={encoding} onChange={e=>{setEncoding(e.target.value);onInspection?.(undefined);setInspection(undefined);setBindings({});invalidate();}}><option value="">自动（歧义时明确选择）</option>{cueEncodings.map(v=><option key={v}>{v}</option>)}</select></Field>
         <Button disabled={!cue} onClick={()=>void inspect()}>读取 CUE 与 FILE 来源</Button>
         <Field label="CUE 间隙策略"><select aria-label="CUE 间隙策略" value={mode} onChange={e=>{setMode(Number(e.target.value));invalidate();}}><option value={0}>追加到前一轨（默认）</option><option value={1}>附加到后一轨</option><option value={2}>排除间隙</option></select></Field>
       </fieldset>
