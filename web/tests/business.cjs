@@ -4491,10 +4491,11 @@ async function run() {
     for(const [name,coverage] of [["Coverage A","whole"],["Coverage B","partial"],["Coverage C","unknown"]]){
       const dir=path.join(root,name);fs.mkdirSync(dir);
       const count=coverage==="partial"?10:1;
+      const alternate=coverage==="unknown";
       for(let n=1;n<=count;n++){
-        fixture(String(n).padStart(2,"0"),["ALBUM="+name,"ALBUMARTIST=Coverage Artist","TITLE="+name+" "+n,"DISCNUMBER=1","TRACKNUMBER="+n],17,undefined,dir);
+        fixture(String(n).padStart(2,"0"),["ALBUM="+name,"ALBUMARTIST=Coverage Artist","TITLE="+name+" "+n,"DISCNUMBER=1","TRACKNUMBER="+n,...(alternate?["CATALOGNUMBER=LOCAL-ALTERNATE-001"]:[])],17,undefined,dir);
       }
-      const release=await write("POST","/releases",{title:name});
+      const release=await write("POST","/releases",alternate?{title:"Alternate published title",catalog_number:"LOCAL-ALTERNATE-001"}:{title:name});
       const disc=await write("POST","/discs",{release_id:release.id,number:1});
       for(let n=1;n<=count;n++)await write("POST","/release-tracks",{disc_id:disc.id,number:n,title:name+" "+n});
       if(coverage==="partial"){
@@ -4518,8 +4519,14 @@ async function run() {
     for(const entry of entries){
       await button(candidateList(workspace),entry.name).click();
       await button(workspace,"发行识别").click();
-      await localReview.getByLabel("本地候选搜索").fill(entry.name);
-      await button(localReview,"比较本地发行").click();
+      if(entry.coverage==="unknown"){
+        await localReview.getByText("名称无匹配，按原始目录号补充查询：LOCAL-ALTERNATE-001",{exact:true}).waitFor();
+        await localReview.getByText("Alternate published title",{exact:true}).waitFor();
+        console.log("V070_LOCAL_CATALOG_FALLBACK_PASS title_mismatch=true exact_catalog=true read_only=true");
+      }else{
+        await localReview.getByLabel("本地候选搜索").fill(entry.name);
+        await button(localReview,"比较本地发行").click();
+      }
       await localReview.getByRole("checkbox",{name:"比较发行版 #"+entry.release.id}).check();
       await button(localReview,"使用发行版 #"+entry.release.id).click();
       await button(mapping,"批量选择明确对应").click();
