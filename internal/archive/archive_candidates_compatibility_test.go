@@ -52,6 +52,15 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 	write("conflict", "unknown.flac", "", 2, nil)
 	// 同名及相容标签也不能跨目录自动归组。
 	write("independent", "01.flac", "CAT-A", 1, nil)
+	// 同一日期的不同精度可以相容，但粗粒度年份不能连接不同月份。
+	write("date-compatible", "01.flac", "CAT-A", 1, []string{"DATE=2021"})
+	write("date-compatible", "02.flac", "CAT-A", 2, []string{"DATE=2021-05"})
+	write("date-compatible", "03.flac", "CAT-A", 3, []string{"DATE=2021-05-01"})
+	write("date-conflict", "01.flac", "CAT-A", 1, []string{"DATE=2021-05"})
+	write("date-conflict", "02.flac", "CAT-A", 2, []string{"DATE=2021"})
+	write("date-conflict", "03.flac", "CAT-A", 3, []string{"DATE=2021-06"})
+	write("date-invalid", "01.flac", "CAT-A", 1, []string{"DATE=2021"})
+	write("date-invalid", "02.flac", "CAT-A", 2, []string{"DATE=2021-02-30"})
 
 	s, err := Open(ctx, t.TempDir())
 	check(t, err)
@@ -89,6 +98,9 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 	}
 	if counts["conflict"] < 2 || members["conflict"] != 3 || counts["independent"] != 1 || members["independent"] != 1 || len(seen) != len(hashes) {
 		t.Errorf("冲突、独立目录或成员覆盖不符：候选=%v 成员=%v", counts, members)
+	}
+	if counts["date-compatible"] != 1 || members["date-compatible"] != 3 || counts["date-conflict"] != 3 || members["date-conflict"] != 3 || counts["date-invalid"] != 2 || members["date-invalid"] != 2 {
+		t.Errorf("日期精度相容或冲突归组不符：候选=%v 成员=%v", counts, members)
 	}
 	groups, err := s.Groups(ctx, 0, 100)
 	check(t, err)
