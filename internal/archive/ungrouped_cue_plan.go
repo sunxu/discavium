@@ -156,7 +156,7 @@ func (s *Store) previewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPla
 		out = UngroupedCUEPlan{
 			Request: req, Token: hex.EncodeToString(sum[:]), DecodedEncoding: p.DecodedEncoding, CUESHA256: p.CUESHA256,
 			AudioEvidence: append([]CUEAudioEvidence{{p.AudioPath, p.FrameEvidenceSHA256}}, p.AdditionalEvidence...),
-			Rate: p.Rate, Bits: p.Bits, Samples: p.Tracks, Hidden: p.Hidden, Indexes: p.Indexes, Target: p.Target,
+			Rate:          p.Rate, Bits: p.Bits, Samples: p.Tracks, Hidden: p.Hidden, Indexes: p.Indexes, Target: p.Target,
 			Document: proposal.Document, DraftRelease: proposal.DraftRelease, DraftDisc: proposal.DraftDisc,
 			Tracks: proposal.Tracks, InitialFields: proposal.InitialFields, InitialCredits: proposal.InitialCredits,
 		}
