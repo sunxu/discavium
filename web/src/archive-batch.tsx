@@ -173,16 +173,25 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
     } catch (e) { setError(String(e) + "；已保存的请求不得重新生成，请核查后继续同一批次。"); }
     finally { activeBatch = false; running.current = false; if (mounted.current) { setBusy(false); onChanged(); } }
   }
-  function startWithFacts(holding?:string,coverage?:string) {
+  // 归属是每个待确认档案的独立事实，写入尚未发送的草稿；已冻结请求不可改变。
+  function setDraftCoverage(key:string,coverage:string) {
+    if(!["unknown","partial","whole"].includes(coverage)||running.current||activeBatch||batch||busy)return false;
+    return stageSelection(drafts.map(v=>{
+      if(v.payload.request_key!==key)return v;
+      const p=v.payload;
+      return {...v,payload:{...p,...(p.local_match?{local_match:{...p.local_match,coverage}}:{}),...(p.new_release?{new_release:{...p.new_release,coverage}}:{}),...(p.musicbrainz?{musicbrainz:{...p.musicbrainz,coverage}}:{}),...(p.cue?{cue:{...p.cue,coverage}}:{})}};
+    }));
+  }
+  function startWithFacts(holding?:string) {
     if (running.current || activeBatch || selectionBusy || batch || !drafts.length) return;
-    const items:BatchItem[]=drafts.map(v=>({...v,state:"waiting",payload:{...v.payload,...(holding?{holding}:{}),...(v.payload.local_match?{local_match:{...v.payload.local_match,coverage:coverage??v.payload.local_match.coverage}}:{}),...(v.payload.new_release?{new_release:{...v.payload.new_release,coverage:coverage??v.payload.new_release.coverage}}:{}),...(v.payload.musicbrainz?{musicbrainz:{...v.payload.musicbrainz,coverage:coverage??v.payload.musicbrainz.coverage}}:{}),...(v.payload.cue?{cue:{...v.payload.cue,coverage:coverage??v.payload.cue.coverage}}:{})}}));
+    const items:BatchItem[]=drafts.map(v=>({...v,state:"waiting",payload:{...v.payload,...(holding?{holding}:{})}}));
     const recognized=items.filter(v=>v.payload.local_match||v.payload.new_release||v.payload.musicbrainz||v.payload.cue).length;
     const message=recognized?"确认登记 "+items.length+" 份原始收藏，其中 "+recognized+" 项按已审核目标确认发行归属，固定所选 "+items.reduce((n,v)=>n+(v.payload.local_match?.mappings.length??v.payload.new_release?.fixed_sources.length??v.payload.musicbrainz?.mappings.length??(v.payload.cue?cueTrackCount(v.payload.cue):0)),0)+" 条音频关系？":"确认按所列成员创建 "+items.length+" 个独立档案？逐项提交，不自动归属发行版。";
     if (!window.confirm(message)) return;
     void run({items});
   }
   function start() {startWithFacts();}
-  function startImport(holding:string,coverage:string){startWithFacts(holding,coverage);}
+  function startImport(holding:string){startWithFacts(holding);}
   const unfinished = !!batch?.items.some(v => v.state === "waiting" || v.state === "unknown");
   function removeDraft(i: number) {
     if (busy || batch || running.current || activeBatch) return false;
@@ -205,5 +214,5 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
     {unfinished ? <Button disabled={busy} onClick={() => void run(readArchiveBatch() ?? batch)}>继续同一建档批次</Button> : <Button disabled={busy} variant="outline" onClick={() => { try { reviewStorage.removeItem(draftKey); reviewStorage.removeItem(batchKey); setBatch(null); setDrafts([]); setError(""); } catch (e) { setError(String(e)); } }}>结束批次并重新审核</Button>}</>}
     <Status error={error} loading={busy} />
   </div>;
-  return { stage, stageSelection, panel, locked: busy || !!batch, hasDrafts: drafts.length > 0, full: drafts.length >= maxArchives, reserved: new Set(drafts.flatMap(v => v.payload.sources.map(s => s.original_file_id))), drafts, batch, busy, unfinished, error, start, startImport, resume:()=>{if(batch) void run(readArchiveBatch() ?? batch);}, removeDraft, clearDrafts, resetCompleted };
+  return { stage, stageSelection, panel, locked: busy || !!batch, hasDrafts: drafts.length > 0, full: drafts.length >= maxArchives, reserved: new Set(drafts.flatMap(v => v.payload.sources.map(s => s.original_file_id))), drafts, batch, busy, unfinished, error, start, startImport, setDraftCoverage, resume:()=>{if(batch) void run(readArchiveBatch() ?? batch);}, removeDraft, clearDrafts, resetCompleted };
 }
