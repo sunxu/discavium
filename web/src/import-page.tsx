@@ -65,7 +65,7 @@ export function PendingImportTasks({openImport}:{openImport:(rowID?:string)=>voi
   </section>;
 }
 
-export function ImportPage({openStorage,openArchive,openPending,openCollection,initialFocus}:{openStorage:()=>void;openArchive:(id:number)=>void;openPending:()=>void;openCollection:()=>void;initialFocus?:string}){
+export function ImportPage({openStorage,openArchive,openRelease,openPending,openCollection,initialFocus}:{openStorage:()=>void;openArchive:(id:number)=>void;openRelease:(id:number)=>void;openPending:()=>void;openCollection:()=>void;initialFocus?:string}){
   const [restored]=useState(readWorkspace);
   const [storage,setStorage]=useState(restored.storage);
   const [dir,setDir]=useState(restored.dir);
@@ -183,7 +183,7 @@ export function ImportPage({openStorage,openArchive,openPending,openCollection,i
         <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" onClick={returnReview}>返回审核</Button><Button disabled={batch.busy || !batch.drafts.length} onClick={()=>batch.startImport(holding)}>确认导入 {batch.drafts.length} 项</Button></div></> :
         <><ImportStatistics label="导入结果统计" columns={4} items={[["登记完成",successful.length+outsideDone.length],["尚未提交",waiting.length+outsideReady.length],["待审核或继续识别",deferred.length+rejected.length+outsideReview.length],["结果未知",unknown.length]]}/>
         <p className="mb-3 text-sm text-muted-foreground">统计包含当前分析范围；本次未选中的候选不会提交，也不会丢弃。仅登记资源不等同于完成识别，登记完成与待审核可重叠。本次实际确认发行归属 {identified.length} 项，固定 {identified.reduce((n,v)=>n+(v.result?.mappedTracks??0),0)} 条音频关系。</p>
-        <Table headers={["原始收藏","成员数","实际结果","后续操作"]} rows={[...items.map(v=>[v.payload.name,v.payload.sources.length,({waiting:"尚未提交",unknown:"结果未知",rejected:"明确拒绝："+(v.error??""),success:v.result?.releaseID?(v.result.mappedTracks?"已识别，已固定 "+v.result.mappedTracks+" 条音源":"已登记并归属，音源待审核"):"已登记原始资源，待识别"})[v.state],v.archiveID!==undefined?<Button variant="outline" disabled={!complete} onClick={()=>openArchive?.(v.archiveID!)}>继续识别 #{v.archiveID}</Button>:"—"]),...outside.map(r=>[r.name,r.members.length,r.status==="done"?"已登记，本次未重复导入":confirmable(r)?"尚未提交":"待审核或稍后整理","—"])]}/>
+        <Table headers={["原始收藏","成员数","实际结果","后续操作"]} rows={[...items.map(v=>[v.payload.name,v.payload.sources.length,({waiting:"尚未提交",unknown:"结果未知",rejected:"明确拒绝："+(v.error??""),success:v.result?.releaseID?(v.result.mappedTracks?"已识别，已固定 "+v.result.mappedTracks+" 条音源":"已登记并归属，音源待审核"):"已登记原始资源，待识别"})[v.state],v.archiveID!==undefined?<div className="flex flex-wrap gap-2">{v.result?.releaseID&&<Button variant="outline" disabled={!complete} onClick={()=>openRelease(v.result!.releaseID!)}>查看发行资料</Button>}<Button variant="outline" disabled={!complete} onClick={()=>openArchive(v.archiveID!)}>{v.result?.releaseID?"查看原始档案":"继续识别 #"+v.archiveID}</Button></div>:"—"]),...outside.map(r=>[r.name,r.members.length,r.status==="done"?"已登记，本次未重复导入":confirmable(r)?"尚未提交":"待审核或稍后整理","—"])]}/>
         {batch.unfinished && <div className="mt-3"><Button disabled={batch.busy} onClick={batch.resume}>继续同一建档批次</Button><p className="text-sm text-muted-foreground">结果未知时不发送后续项；按原请求恢复。</p></div>}
         {complete && <div className="mt-3 flex flex-wrap gap-2">{remaining>0&&<Button onClick={continueRemaining}>继续整理剩余候选</Button>}<Button onClick={openPending}>查看待办事项</Button><Button variant="outline" onClick={openCollection}>查看音乐收藏</Button><Button variant="outline" onClick={newScan}>继续选择并分析目录</Button></div>}</>}
         <Status error={batch.error || error} loading={busy || batch.busy}/>
