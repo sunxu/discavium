@@ -70,7 +70,7 @@ export async function confirmArchive(payload: ReviewedArchive) {
   return value;
 }
 export function rejectedArchive(e: unknown) {
-  return e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status);
+  return e instanceof APIError && [400, 403, 409, 413, 415, 422].includes(e.status);
 }
 type Draft = { payload: ReviewedArchive; paths: string[];targetLabel?:string };
 type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number; result?:{releaseID?:number;mappedTracks:number;reviewedTracks:number;holding:string} };

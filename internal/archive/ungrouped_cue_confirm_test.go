@@ -100,3 +100,92 @@ func TestUngroupedCUEAtomicImport(t *testing.T) {
 	}
 	t.Log("V070_ATOMIC_CUE_IMPORT_PASS real_member_ids=true exact_samples=true rollback=true held=true whole_explicit=true replay_without_source=true original_unchanged=true")
 }
+
+func TestUngroupedCUEAdoptExistingEdition(t *testing.T) {
+	ctx := t.Context()
+	s, registered, _, _, audio, raw := cueAuthorizedFixtureText(t, cue.EncodingUTF8, "TITLE \"Album\"\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"First\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Second\"\nINDEX 01 00:00:01\n")
+	release, err := s.CreateRelease(ctx, Release{Title: "Album"})
+	check(t, err)
+	one, two := int64(1), int64(2)
+	disc, err := s.CreateDisc(ctx, Disc{ReleaseID: release.ID, Number: &one})
+	check(t, err)
+	firstTitle, secondTitle := "First", "Second"
+	first, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: &one, Title: &firstTitle})
+	check(t, err)
+	second, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: &two, Title: &secondTitle})
+	check(t, err)
+	registered.TargetDiscID = disc.ID
+	p, err := s.PreviewCUE(ctx, registered)
+	check(t, err)
+	original, err := s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: "existing-cue-original-01", Preview: registered, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: first.ID}}})
+	check(t, err)
+	observe := func() UngroupedCUEPlanRequest {
+		t.Helper()
+		root := t.TempDir()
+		check(t, os.WriteFile(filepath.Join(root, "A.flac"), audio, 0600))
+		check(t, os.WriteFile(filepath.Join(root, "A.cue"), raw, 0600))
+		_, err := s.Scan(ctx, root, false)
+		check(t, err)
+		files, err := s.ListUngrouped(ctx, 0, "", 0, 100)
+		check(t, err)
+		if len(files) != 2 {
+			t.Fatal(files)
+		}
+		req := UngroupedCUEPlanRequest{Mode: cue.AppendGap, TargetDiscID: disc.ID}
+		for _, f := range files {
+			source := UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}
+			if f.Path == "A.cue" {
+				req.CUE = source
+			} else if f.Path == "A.flac" {
+				req.Audio = source
+			}
+		}
+		return req
+	}
+	req := observe()
+	plan, err := s.PreviewUngroupedCUEPlan(ctx, req)
+	check(t, err)
+	if plan.Target == nil || plan.Tracks[0].State != "occupied" || plan.Tracks[1].State != "existing" {
+		t.Fatal(plan)
+	}
+	input := ReviewedArchive{RequestKey: "existing-cue-second-01", Name: "Second copy", Sources: []UngroupedSource{req.CUE, req.Audio}, CUE: &ReviewedUngroupedCUE{Plan: req, Token: plan.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: first.ID}}}}
+	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("已有活动音源未保护", err)
+	}
+	groups, err := s.Groups(ctx, 0, 10)
+	check(t, err)
+	if len(groups) != 1 {
+		t.Fatal("失败残留档案", groups)
+	}
+	input.CUE.Mappings = []CUETrackMapping{{Number: 2, TrackID: second.ID}}
+	receipt, err := s.ConfirmUngroupedArchive(ctx, input)
+	check(t, err)
+	if receipt.CUE == nil || len(receipt.CUE.Mappings) != 1 || receipt.CUE.Mappings[0].TrackID != second.ID || receipt.CUE.Preview.Target.Release.ID != release.ID {
+		t.Fatal(receipt)
+	}
+	req = observe()
+	plan, err = s.PreviewUngroupedCUEPlan(ctx, req)
+	check(t, err)
+	input = ReviewedArchive{RequestKey: "existing-cue-third-01", Name: "Additional copy", Sources: []UngroupedSource{req.CUE, req.Audio}, CUE: &ReviewedUngroupedCUE{Plan: req, Token: plan.Token, Coverage: "unknown"}}
+	receipt, err = s.ConfirmUngroupedArchive(ctx, input)
+	check(t, err)
+	if receipt.CUE == nil || len(receipt.CUE.Mappings) != 0 || receipt.CUE.Preview.Target.Release.ID != release.ID {
+		t.Fatal("仅归属建立音源或错误目标", receipt)
+	}
+	links, err := s.ArchiveReleaseLinks(ctx, release.ID, 0, 10)
+	check(t, err)
+	if len(links) != 3 {
+		t.Fatal(links)
+	}
+	var count int
+	check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM track_asset_link WHERE ended_at IS NULL").Scan(&count))
+	if count != 2 {
+		t.Fatal("活动音源数量变化", count)
+	}
+	var active bool
+	check(t, s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM track_asset_link WHERE id=? AND ended_at IS NULL)", original.Mappings[0].LinkID).Scan(&active))
+	if !active {
+		t.Fatal("既有音源被替换")
+	}
+	t.Log("V070_ATOMIC_CUE_EXISTING_PASS occupied_rejected=true independent_track=true affiliation_only=true original_relation_preserved=true")
+}
