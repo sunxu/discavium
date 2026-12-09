@@ -1,0 +1,150 @@
+import { useEffect, useRef, useState } from "react";
+import { api } from "./api";
+import type { FileEntry, TagField } from "./api";
+import type { ArchiveSource } from "./archive-batch";
+import { Button, Input } from "./ui";
+import { Field, Status, Table } from "./common";
+import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
+import { UngroupedNewRelease } from "./ungrouped-new-release";
+import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
+import { UngroupedCUEReview } from "./ungrouped-cue-review";
+import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, selectRows, statusLabel, visibleFocus, visibleRows } from "./import-review-state";
+import type { ReviewChoice, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
+
+type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
+const tabs: [ReviewTab,string][]=[["basic","基本资料"],["members","档案成员"],["edition","发行识别"],["tracks","曲目对应"]];
+const sourceType=(r:ReviewRow)=>r.members.some(f=>/\.cue$/i.test(f.relative_path))?"整轨 CUE":"普通资源";
+const artist=(r:ReviewRow)=>[...new Set((r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[]))].join("；");
+function rawField(field:TagField|undefined){
+  if(!field||field.state==="missing"||!field.values?.length)return "未知";
+  return (field.state==="single"?"单值 ":field.state==="multiple"?"多值 ":field.values.length===1?"单值 ":"多值 ")+JSON.stringify(field.values);
+}
+function EvidenceTable({rows,tracks=false}:{rows:ReviewEvidence[];tracks?:boolean}){
+  return <Table scrollClassName="max-h-[340px] overflow-auto" headers={tracks?["成员","原始碟号","原始轨号","标题","位置状态"]:["成员","专辑","专辑艺术家","标题","提示"]} rows={rows.map(v=>tracks?[v.file.relative_path,rawField(v.fields?.DISCNUMBER),rawField(v.fields?.TRACKNUMBER),rawField(v.fields?.TITLE),v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"]:[v.file.relative_path,rawField(v.fields?.ALBUM),rawField(v.fields?.ALBUMARTIST),rawField(v.fields?.TITLE),v.tag_state!=="parsed"?"无可用 FLAC 标签":v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"])}/>;
+}
+function MemberTable({row,disabled,onChange,onSplit,others,onMerge}:{row:ReviewRow;disabled:boolean;onChange:(members:FileEntry[],excluded:FileEntry[])=>void;onSplit:(ids:Set<number>,name:string)=>void;others:ReviewRow[];onMerge:(id:string)=>void}){
+  const [splitIDs,setSplitIDs]=useState<Set<number>>(new Set());
+  const [splitName,setSplitName]=useState("");
+  const [mergeID,setMergeID]=useState("");
+  return <div className="space-y-3">
+    <p className="text-sm text-muted-foreground">当前档案包含 {row.members.length} 个成员。仅调整审核范围，不移动或修改原件。</p>
+    <Table scrollClassName="max-h-[340px] overflow-auto" headers={["拆分选择","成员","格式","操作"]} rows={row.members.map(f=>[<input type="checkbox" aria-label={"拆分 "+f.relative_path} checked={splitIDs.has(f.original_file_id)} disabled={disabled} onChange={e=>setSplitIDs(old=>{const next=new Set(old);if(e.target.checked)next.add(f.original_file_id);else next.delete(f.original_file_id);return next;})}/>,<span className="break-all">{f.relative_path}</span>,f.format||"未知",<Button variant="outline" disabled={disabled} onClick={()=>onChange(row.members.filter(v=>v.original_file_id!==f.original_file_id),[...row.excluded,f])}>排除</Button>])}/>
+    <details><summary>调整候选归组</summary><div className="mt-2 flex flex-wrap items-end gap-2"><Field label="拆分后的档案名称"><Input value={splitName} disabled={disabled} onChange={e=>setSplitName(e.target.value)}/></Field><Button variant="outline" disabled={disabled||!splitIDs.size||splitIDs.size>=row.members.length||!splitName.trim()} onClick={()=>onSplit(splitIDs,splitName)}>拆分所选成员</Button></div><div className="mt-2 flex flex-wrap items-end gap-2"><Field label="合并其他候选"><select aria-label="合并其他候选" value={mergeID} disabled={disabled} onChange={e=>setMergeID(e.target.value)}><option value="">选择候选</option>{others.map(r=><option key={r.id} value={r.id}>{r.name} · {r.members.length} 个成员</option>)}</select></Field><Button variant="outline" disabled={disabled||!mergeID} onClick={()=>onMerge(mergeID)}>合并到当前候选</Button></div></details>
+    {!!row.excluded.length&&<details><summary>已排除成员（{row.excluded.length}）</summary><Table headers={["成员","操作"]} rows={row.excluded.map(f=>[f.relative_path,<Button variant="outline" disabled={disabled||row.members.length>=200} onClick={()=>onChange([...row.members,f],row.excluded.filter(v=>v.original_file_id!==f.original_file_id))}>恢复</Button>])}/></details>}
+  </div>;
+}
+function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow;disabled:boolean;active:boolean;onUpdate:(fn:(r:ReviewRow)=>ReviewRow)=>void;onAddMember:(source:ArchiveSource)=>void}){
+  const [mode,setMode]=useState<"existing"|"new"|"musicbrainz">(row.choice?.new_release?"new":row.choice?.musicbrainz?"musicbrainz":"existing");
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState("");
+  const [attempt,setAttempt]=useState(0);
+  const {id,revision,evidence,members}=row;
+  const key=memberKey(members);
+  useEffect(()=>{
+    if(!active||disabled||evidence||!members.length||members.length>200){setLoading(false);return;}
+    const controller=new AbortController();
+    setLoading(true);setError("");
+    const sources=members.map(({location_id,original_file_id,version_id})=>({location_id,original_file_id,version_id}));
+    void api<ReviewEvidence[]>("/archives/ungrouped-preview","POST",{sources},controller.signal).then(values=>{
+      if(controller.signal.aborted)return;
+      if(memberKey(values.map(v=>v.file))!==key)throw Error("当前成员证据不一致");
+      onUpdate(r=>r.id===id?acceptEvidence(r,revision,values):r);
+    }).catch(e=>{if(!controller.signal.aborted)setError(String(e));}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return ()=>controller.abort();
+    // revision + key identify the exact request; callbacks only apply to that row and revision.
+  },[id,revision,key,active,disabled,evidence,attempt]);
+  const draft=(value:ReviewChoice|undefined,label?:string)=>onUpdate(r=>r.revision===revision?approveChoice(r,value,label):r);
+  const go=(tab:ReviewTab)=>onUpdate(r=>({...r,tab}));
+  const section=row.tab==="tracks"?"tracks":"edition";
+  const common={disabled,section:section as "edition"|"tracks",onShowTracks:()=>go("tracks"),onShowEdition:()=>go("edition")};
+  return <div className="space-y-3">
+    <Status error={error} loading={loading&&!evidence}/>
+    {members.length>200?<p role="alert">当前候选超过 200 个登记位置。成员不会被截断；请在档案成员中明确拆分，再分别审核。</p>:!evidence&&<Button disabled={disabled||loading||!members.length} onClick={()=>setAttempt(v=>v+1)}>重新读取成员证据</Button>}
+    {evidence&&<><div hidden={row.tab!=="edition"&&row.tab!=="tracks"&&!(sourceType(row)==="整轨 CUE"&&row.tab==="members")}>
+      {sourceType(row)==="整轨 CUE"?<UngroupedCUEReview {...common} section={row.tab==="members"?"members":section} separateMembers onAddMember={onAddMember} files={evidence.map(v=>v.file)} onDraft={(v,label)=>draft(v?{cue:v}:undefined,label)}/>:<>
+      {row.tab==="edition"&&<div className="mb-3 flex flex-wrap gap-2">{([["existing","采用已有发行"],["new","审核新发行资料"],["musicbrainz","MusicBrainz 发行识别"]] as const).map(([k,label])=><Button key={k} variant={mode===k?"default":"outline"} disabled={disabled||mode===k} onClick={()=>{if(!window.confirm("切换识别方式将放弃本候选尚未提交的发行审核，是否继续？"))return;draft(undefined);setMode(k);go("edition");}}>{label}</Button>)}</div>}
+      {mode==="existing"?<UngroupedLocalComparison {...common} evidence={evidence} onAdopt={v=>draft(v?{local_match:v}:undefined)} />:mode==="new"?<UngroupedNewRelease {...common} evidence={evidence} onDraft={v=>draft(v?{new_release:v}:undefined)} />:<UngroupedMusicBrainzReview {...common} evidence={evidence} onDraft={(v,label)=>draft(v?{musicbrainz:v}:undefined,label)}/>}
+      </>}
+    </div></>}
+  </div>;
+}
+
+export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:externalLocked,initialFocus}:Props){
+  const [query,setQuery]=useState("");
+  const [filter,setFilter]=useState<ReviewStatus|"all">("all");
+  const [focus,setFocus]=useState<string|undefined>(initialFocus);
+  const [collapsed,setCollapsed]=useState(false);
+  const list=useRef<HTMLDivElement>(null);
+  const [visited,setVisited]=useState<string[]>([]);
+  const [error,setError]=useState("");
+  const [adding,setAdding]=useState(false);
+  const locked=externalLocked||adding;
+  const latest=useRef(rows);latest.current=rows;
+  const busyAdding=useRef(false);
+  const visible=visibleRows(rows,query,filter);
+  const id=visibleFocus(visible,focus);
+  const current=rows.find(r=>r.id===id);
+  const index=visible.findIndex(r=>r.id===id);
+  const selected=rows.filter(r=>r.selected);
+  const visibleIDs=new Set(visible.map(r=>r.id));
+  const outside=selected.filter(r=>!visibleIDs.has(r.id)).length;
+  useEffect(()=>{if(id){setVisited(v=>v.includes(id)?v:[...v,id]);setFocus(id);}else setFocus(undefined);},[id]);
+  useEffect(()=>{const box=list.current,row=box?.querySelector<HTMLElement>('tr[data-current="true"]');if(collapsed||!box||!row)return;const a=row.getBoundingClientRect(),b=box.getBoundingClientRect();if(a.top<b.top)box.scrollTop-=b.top-a.top;else if(a.bottom>b.bottom)box.scrollTop+=a.bottom-b.bottom;},[id,collapsed]);
+  function update(rowID:string,fn:(r:ReviewRow)=>ReviewRow){if(busyAdding.current)return;onRows(old=>old.map(r=>r.id===rowID?fn(r):r));}
+  function select(row:ReviewRow,value:boolean){if(busyAdding.current)return;onRows(old=>selectRows(old,new Set([row.id]),value));}
+  function confirm(){
+    if(locked||busyAdding.current||!selected.length)return;
+    try{setError("");onConfirm(freezeSelection(rows));}catch(e){setError(String(e));}
+  }
+  function regroup(fn:()=>ReviewRow[]){
+    if(locked||busyAdding.current||!window.confirm("调整归组将使涉及候选的原审核证据及确认选择失效，是否继续？"))return;
+    try{const next=fn();onRows(()=>next);setError("");}catch(e){setError(String(e));}
+  }
+  async function addMember(r:ReviewRow,source:ArchiveSource){
+    if(locked||busyAdding.current||r.status==="done"||r.status==="deferred"||!window.confirm("将明确选中的 FILE 登记来源加入当前候选，并使涉及候选的旧审核失效，是否继续？"))return;
+    busyAdding.current=true;setAdding(true);setError("");
+    try{
+      const values=await api<ReviewEvidence[]>("/archives/ungrouped-preview","POST",{sources:[source]});
+      const f=values[0]?.file;
+      if(values.length!==1||!f||f.location_id!==source.location_id||f.original_file_id!==source.original_file_id||f.version_id!==source.version_id)throw Error("建议成员登记身份已变化");
+      const before=latest.current;
+      const next=addReviewedMember(before,r.id,r.revision,f);
+      onRows(old=>old===before?next:old);
+    }catch(e){setError(String(e));}
+    finally{busyAdding.current=false;setAdding(false);}
+  }
+  function memberChange(r:ReviewRow,members:FileEntry[],excluded:FileEntry[]){
+    if(locked||busyAdding.current||r.status==="done")return;
+    try{const next=changeMembers(r,members,excluded);update(r.id,()=>next);setError("");}catch(e){setError(String(e));}
+  }
+  return <section aria-label="集中审核" className="space-y-3">
+    <div className="grid grid-cols-3 gap-2 sm:gap-3" aria-label="候选统计">{[["发现的资源候选",rows.length],["可集中确认",rows.filter(confirmable).length],["需要人工处理",rows.filter(r=>r.status==="review").length]].map(([label,n])=><div key={label} className="min-w-0 rounded-lg border border-border bg-card p-2 sm:p-3"><strong className="block text-xl sm:text-2xl tabular-nums">{n}</strong><span className="break-words text-xs sm:text-sm text-muted-foreground">{label}</span></div>)}</div>
+    <section aria-label="收藏候选" className="space-y-3 rounded-[9px] border border-border bg-card p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">收藏候选 <span className="text-sm font-normal text-muted-foreground">{visible.length}/{rows.length} 项 · 已选 {selected.length} 项</span></h2><Button variant="outline" aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?"展开候选":"收起候选"}</Button></div>
+      <div hidden={collapsed} className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2"><select aria-label="候选状态" value={filter} onChange={e=>setFilter(e.target.value as ReviewStatus|"all")}><option value="all">全部</option>{Object.entries(statusLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><Input aria-label="搜索候选" placeholder="搜索专辑、艺术家" className="min-w-0 flex-1" value={query} onChange={e=>setQuery(e.target.value)}/></div>
+        <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={locked} onClick={()=>onRows(old=>selectRows(old,visibleIDs,true))}>选择筛选中可确认项</Button><Button variant="outline" disabled={locked} onClick={()=>onRows(old=>selectRows(old,new Set(old.map(r=>r.id)),false))}>清除全部选择</Button></div>
+        <div ref={list} className="max-h-[170px] overflow-auto md:max-h-[210px]"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-card"><tr>{["选中","专辑 / 艺术家","来源","状态"].map(v=><th key={v} className="p-2 font-medium">{v}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.id} data-current={r.id===id} className={"border-t border-border "+(r.id===id?"bg-muted":"")}><td className="p-2"><input type="checkbox" aria-label={"选择 "+r.name+" "+r.id} checked={r.selected} disabled={locked||!confirmable(r)} onChange={e=>select(r,e.target.checked)}/></td><td className="p-2"><button type="button" className="text-left font-medium text-primary hover:underline" aria-current={r.id===id?"true":undefined} onClick={()=>setFocus(r.id)}>{r.name}</button>{artist(r)&&<p className="text-xs text-muted-foreground">{artist(r)}</p>}</td><td className="p-2">{sourceType(r)}<div className="text-xs text-muted-foreground">{r.members.length} 个成员</div></td><td className="p-2">{statusLabel[r.status]}</td></tr>)}</tbody></table>{!visible.length&&<p className="p-4 text-sm text-muted-foreground">没有符合条件的候选。</p>}</div>
+      </div>
+    </section>
+    <section aria-label="候选审核工作区" className="space-y-3 rounded-[9px] border border-border bg-card p-4">
+      {current?<><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-muted-foreground">候选审核 · {index+1} / {visible.length}</span><div className="flex gap-2"><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div></div>
+        <div><p className="text-sm text-muted-foreground">{statusLabel[current.status]} · {sourceType(current)}</p><h2 className="text-xl font-semibold">{current.name}</h2>{artist(current)&&<p>{artist(current)}</p>}<p className="mt-2 break-all rounded-md bg-muted px-3 py-2 text-sm">{current.directory} · {current.members.length} 个成员</p></div>
+        <div role="group" aria-label="候选审核内容" className="grid grid-cols-4 gap-1 sm:flex sm:gap-2">{tabs.map(([k,label])=><Button key={k} className="min-w-0 whitespace-nowrap px-1 text-xs sm:px-3 sm:text-sm" aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
+        {current.status==="done"?<p>已登记 · 不重复导入。</p>:<>
+          {current.tab==="basic"&&<div className="space-y-3"><Field label="档案名称"><Input value={current.name} disabled={locked} onChange={e=>update(current.id,r=>({...r,name:e.target.value,selected:e.target.value.trim()?r.selected:false}))}/></Field><dl className="grid gap-2 sm:grid-cols-2 text-sm"><div><dt className="text-muted-foreground">原始署名</dt><dd>{artist(current)||"未知"}</dd></div><div><dt className="text-muted-foreground">资源类型</dt><dd>{sourceType(current)}</dd></div><div><dt className="text-muted-foreground">实际成员</dt><dd>{current.members.length} 个</dd></div><div><dt className="text-muted-foreground">发行审核</dt><dd>{current.targetLabel??statusLabel[current.status]}</dd></div></dl>{current.evidence&&<><details><summary>原始标签摘要</summary><EvidenceTable rows={current.evidence}/></details><details><summary>查看原始字段证据</summary><Table scrollClassName="max-h-64 overflow-auto" headers={["成员","原始字段","值"]} rows={current.evidence.flatMap(v=>Object.entries(v.fields??{}).map(([k,f])=>[v.file.relative_path,k,rawField(f)]))}/></details></>}</div>}
+          {current.tab==="tracks"&&current.evidence&&<details><summary>原始碟轨证据</summary><EvidenceTable rows={current.evidence} tracks/></details>}
+          {current.tab==="members"&&<MemberTable key={current.id+":"+current.revision} row={current} disabled={locked} onChange={(members,excluded)=>memberChange(current,members,excluded)} others={rows.filter(r=>r.id!==current.id&&r.status!=="done")} onMerge={sourceID=>regroup(()=>mergeRows(rows,current.id,sourceID))} onSplit={(ids,name)=>regroup(()=>splitRow(rows,current.id,ids,crypto.randomUUID(),name))}/>}
+
+        </>}
+      </>:<p className="text-sm text-muted-foreground">没有可操作的候选详情。</p>}
+      {/* 只挂载访问过的审核编辑器；隐藏时保留草稿，来源变化才按 revision 重建。 */}
+      {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&sourceType(r)!=="整轨 CUE")}><EditionEditor row={r} active={r.id===id} disabled={locked||adding||r.status==="deferred"} onUpdate={fn=>update(r.id,fn)} onAddMember={source=>void addMember(r,source)}/></div>)}
+      {current&&current.status!=="done"&&<>
+          <div className="flex flex-wrap gap-2 border-t border-border pt-3"><Button variant="outline" disabled={locked||current.status==="deferred"||current.members.length>200||!current!.evidence?.length||!current!.name.trim()} onClick={()=>update(current!.id,r=>({...r,status:"resource",choice:undefined,targetLabel:undefined}))}>仅登记原始资源</Button><Button variant="outline" disabled={locked} onClick={()=>update(current!.id,r=>({...r,status:r.status==="deferred"?"review":"deferred",choice:undefined,selected:false,targetLabel:undefined}))}>{current!.status==="deferred"?"恢复审核":"稍后整理"}</Button></div>
+      </>}
+    </section>
+    {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-[9px] border border-border bg-card p-3"><div className="flex flex-wrap items-center gap-3"><Button variant="outline" disabled={locked||adding} onClick={onBack}>返回选择范围</Button><span>已选择 <strong>{selected.length}</strong> 项{outside?"（含 "+outside+" 个筛选外项目）":""}</span></div><Button disabled={locked||adding||!selected.length} onClick={confirm}>审核并确认所选</Button></div>
+  </section>;
+}

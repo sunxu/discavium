@@ -1,0 +1,77 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember} from "../src/import-review-state.ts";
+const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
+const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
+const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
+test("focus and filter never alter selection; no match clears focus",()=>{
+  const original=rows().map(r=>({...r,evidence:[evidence(r.members[0])],status:"resource"}));
+  const selected=selectRows(original,new Set([original[0].id,original[2].id]),true);
+  const visible=visibleRows(selected,"Album 2","all");
+  assert.equal(visibleFocus(visible,selected[0].id),selected[1].id);
+  assert.equal(visibleFocus([] ,selected[0].id),undefined);
+  assert.equal(selected.filter(r=>r.selected).length,2);
+});
+test("member change revokes readiness, rejects stale evidence",()=>{
+  let r=rows()[0];r=acceptEvidence(r,r.revision,[evidence(r.members[0])]);
+  r={...r,status:"resource",selected:true};
+  const next=changeMembers(r,[file(9)]);
+  assert.equal(next.status,"review");assert.equal(next.selected,false);
+  assert.equal(acceptEvidence(next,r.revision,r.evidence),next);
+  assert.throws(()=>acceptEvidence(next,next.revision,r.evidence));
+});
+test("only explicitly ready rows are selected; duplicate original cannot freeze",()=>{
+  const original=rows();
+  assert.equal(selectRows(original,new Set([original[0].id]),true)[0].selected,false);
+  const r={...original[0],evidence:[evidence(original[0].members[0])],status:"resource",selected:true};
+  const frozen=freezeSelection([r,...original.slice(1)]);
+  assert.equal(frozen.length,1);assert.equal(frozen[0].payload.sources[0].original_file_id,1);
+  assert.equal(frozen[0].payload.local_match,undefined);
+  assert.throws(()=>freezeSelection([r,{...r,id:"another"}]));
+  assert.throws(()=>approveChoice(r,{local_match:{},cue:{}}));
+});
+
+test("merge and split revoke only affected evidence and selections",()=>{
+  const original=rows().map(r=>({...r,evidence:[evidence(r.members[0])],status:"resource",selected:true}));
+  const merged=mergeRows(original,original[0].id,original[1].id);
+  assert.equal(merged.length,2);assert.equal(merged[0].members.length,2);
+  assert.equal(merged[0].selected,false);assert.equal(merged[0].evidence,undefined);
+  assert.equal(merged[1],original[2]);
+  const split=splitRow(merged,merged[0].id,new Set([2]),"new","New name");
+  assert.equal(split.length,3);assert.equal(split[0].members[0].original_file_id,1);
+  assert.equal(split[1].members[0].original_file_id,2);assert.equal(split[1].status,"review");
+  assert.equal(split[2],original[2]);
+  assert.throws(()=>splitRow(merged,merged[0].id,new Set([1,2]),"new","New"));
+  assert.throws(()=>mergeRows(original,original[0].id,original[0].id));
+});
+
+test("100 candidates: filtered selection stays distinct from current focus",()=>{
+  const all=createReviewRows(Array.from({length:100},(_,i)=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i+1)],reasons:[]}))).map(r=>({...r,evidence:[evidence(r.members[0])],status:"resource"}));
+  const selected=selectRows(all,new Set(all.map(r=>r.id)),true);
+  assert.equal(freezeSelection(selected).length,100);
+  const visible=visibleRows(selected,"Album 99","all");
+  assert.equal(visible.length,1);assert.equal(visibleFocus(visible,selected[0].id),selected[99].id);
+  assert.equal(selected.filter(r=>r.selected).length,100);
+  assert.throws(()=>freezeSelection([...selected,{...selected[0],id:"extra",members:[file(101)],evidence:[evidence(file(101))]}]));
+});
+test("stale or mismatched member evidence and deferred approvals cannot freeze",()=>{
+  const r=rows()[0];
+  const stale={...r,evidence:[evidence(file(9))],status:"resource",selected:true};
+  assert.throws(()=>freezeSelection([stale]));
+  assert.throws(()=>freezeSelection([]));
+  const deferred={...r,evidence:[evidence(r.members[0])],status:"deferred"};
+  assert.equal(approveChoice(deferred,{cue:{}}),deferred);
+  assert.throws(()=>changeMembers(r,r.members,[r.members[0]]));
+});
+
+test("explicit FILE member transfer invalidates affected rows only",()=>{
+  const original=rows().map(r=>({...r,evidence:[evidence(r.members[0])],status:"resource",selected:true}));
+  const result=addReviewedMember(original,original[0].id,0,file(2));
+  assert.equal(result.length,2);assert.equal(result[0].members.length,2);
+  assert.equal(result[0].selected,false);assert.equal(result[0].evidence,undefined);
+  assert.equal(result[1],original[2]);
+  assert.throws(()=>addReviewedMember(original,original[0].id,1,file(2)));
+  assert.throws(()=>addReviewedMember(original,original[0].id,0,{...file(2),version_id:99}));
+  assert.throws(()=>addReviewedMember([original[0],{...original[1],status:"done"}],original[0].id,0,file(2)));
+  assert.throws(()=>addReviewedMember([original[0],{...original[1],members:[],excluded:[file(2)]}],original[0].id,0,file(2)));
+});
