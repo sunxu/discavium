@@ -174,6 +174,14 @@ function CUEVersionTrackComparison({values,localTracks,differences,disabled}:{va
 
 function VersionComparison({ values, current, local, localArtist, localTracks, disabled, choose, remove, product=false, cueProduct=false }: { values: SourceResult<Release>[]; current?: string; local?: Partial<LocalRelease>; localArtist?: string; localTracks?: LocalEvidenceTrack[]; disabled: boolean; choose: (v: SourceResult<Release>) => void; remove: (id: string) => void; product?:boolean; cueProduct?:boolean }) {
   const [differences, setDifferences] = useState(true);
+  // 同日版本不能使用相同的操作名称；优先显示已知介质、目录号及地区。
+  const editionLabel=(r:Release)=>{
+    const date=r.date??"未知日期";
+    if(values.filter(v=>(v.value.date??"未知日期")===date).length<2)return r.date??r.id;
+    const feature=(v:Release)=>[v.date??"未知日期",v.country,joined(v.media?.map(m=>m.format)),joined(v["label-info"]?.map(x=>x["catalog-number"])),v.barcode,v.disambiguation].filter(Boolean).join(" · ");
+    const label=feature(r);
+    return values.filter(v=>feature(v.value)===label).length>1?label+" · "+r.id:label;
+  };
   const fields: VersionField[] = [
     {label:"标题", read:r=>r.title, local:local?.title},
     {label:"署名", read:r=>r["artist-credit"]?.length ? credits(r) : undefined, local:localArtist},
@@ -204,9 +212,9 @@ function VersionComparison({ values, current, local, localArtist, localTracks, d
       <div className="product-local-toolbar"><h3>发行版本比较</h3><label><input type="checkbox" checked={differences} onChange={e=>setDifferences(e.target.checked)}/> 仅显示差异</label></div>
       <p className="product-local-note">本地资料与外部版本并列。未知及日期精度相容不代表冲突；选择版本不写入。</p>
       <div className="product-local-scroll product-local-fields"><table className="product-local-compare"><thead><tr><th scope="col">比较项目</th><th scope="col">本地资料</th>{values.map(v=><th scope="col" key={v.value.id}>
-        <span className="product-local-column-name">{v.value.title}</span><span className="product-local-note">{v.value.date??"未知日期"} · {v.value.country??"未知地区"}</span>
-        <Button type="button" variant={current===v.value.id?"default":"outline"} aria-pressed={current===v.value.id} disabled={disabled} onClick={()=>choose(v)}>选择此版本 {v.value.date??v.value.id}</Button>
-        <Button type="button" variant="outline" disabled={disabled} onClick={()=>remove(v.value.id)}>移除此版本 {v.value.date??v.value.id}</Button>
+        <span className="product-local-column-name">{v.value.title}</span><span className="product-local-note">{[v.value.date??"未知日期",v.value.country??"未知地区",joined(v.value.media?.map(m=>m.format)),joined(v.value["label-info"]?.map(x=>x["catalog-number"]))].filter(Boolean).join(" · ")}</span>
+        <Button type="button" variant={current===v.value.id?"default":"outline"} aria-pressed={current===v.value.id} disabled={disabled} onClick={()=>choose(v)}>选择此版本 {editionLabel(v.value)}</Button>
+        <Button type="button" variant="outline" disabled={disabled} onClick={()=>remove(v.value.id)}>移除此版本 {editionLabel(v.value)}</Button>
         <TechnicalEvidence>{v.value.id}</TechnicalEvidence>
       </th>)}</tr></thead><tbody>{visible.length?visible.map(r=><tr key={r.row[0]}><th scope="row">{r.row[0]}</th><td>{r.row[1]}</td>{r.row.slice(2,-1).map((v,i)=><td key={values[i].value.id} className={cellState(r.row[1],v,r.row[0])}>{v}{r.row[0]==="日期"&&compatibleDate(r.row[1],v)&&<span className="product-local-note">精度相容</span>}</td>)}</tr>):<tr><td colSpan={2+values.length}>没有已知字段差异，可切换全部字段核查未知值。</td></tr>}</tbody></table></div>
       <div className="product-external-track-comparison">{cueProduct&&localTracks?<CUEVersionTrackComparison values={values} localTracks={localTracks} differences={differences} disabled={disabled}/>:<TrackComparison values={values} localTracks={localTracks} differences={differences}/>}</div>
@@ -215,7 +223,7 @@ function VersionComparison({ values, current, local, localArtist, localTracks, d
   return <Card title="发行版本比较">
     <p className="text-sm text-muted-foreground">最多保留三个明确查看过的版本；选择仅切换待审核资料，不写入。未知、相容日期精度不代表冲突。</p>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={differences} onChange={e=>setDifferences(e.target.checked)} />仅显示差异</label>
-    <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead><tr className="border-b border-border"><th className="p-2">比较项目</th><th className="p-2">本地资料</th>{values.map(v=><th key={v.value.id} className="min-w-36 p-2 align-top"><div className="break-words">{v.value.title}</div><div className="text-xs font-normal">{v.value.date ?? "未知"} · {v.value.country ?? "未知"}</div><TechnicalEvidence>{v.value.id}</TechnicalEvidence><Button type="button" variant={current===v.value.id?"default":"outline"} aria-pressed={current===v.value.id} disabled={disabled} onClick={()=>choose(v)}>选择此版本 {v.value.date ?? v.value.id}</Button><Button type="button" variant="outline" disabled={disabled} onClick={()=>remove(v.value.id)}>移除此版本 {v.value.date ?? v.value.id}</Button></th>)}<th className="p-2">比较状态</th></tr></thead><tbody>{rows.filter(r=>!differences || r.difference || r.precision).map(r=><tr key={r.row[0]} className="border-b border-border">{r.row.map((v,i)=><td key={i} className="p-2 break-words">{v}</td>)}</tr>)}</tbody></table></div>
+    <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead><tr className="border-b border-border"><th className="p-2">比较项目</th><th className="p-2">本地资料</th>{values.map(v=><th key={v.value.id} className="min-w-36 p-2 align-top"><div className="break-words">{v.value.title}</div><div className="text-xs font-normal">{v.value.date ?? "未知"} · {v.value.country ?? "未知"}</div><TechnicalEvidence>{v.value.id}</TechnicalEvidence><Button type="button" variant={current===v.value.id?"default":"outline"} aria-pressed={current===v.value.id} disabled={disabled} onClick={()=>choose(v)}>选择此版本 {editionLabel(v.value)}</Button><Button type="button" variant="outline" disabled={disabled} onClick={()=>remove(v.value.id)}>移除此版本 {editionLabel(v.value)}</Button></th>)}<th className="p-2">比较状态</th></tr></thead><tbody>{rows.filter(r=>!differences || r.difference || r.precision).map(r=><tr key={r.row[0]} className="border-b border-border">{r.row.map((v,i)=><td key={i} className="p-2 break-words">{v}</td>)}</tr>)}</tbody></table></div>
     {differences && !rows.some(r=>r.difference || r.precision) && <p className="text-sm text-muted-foreground">没有已知字段差异；可切换全部字段核查未知值。</p>}
     <TrackComparison values={values} localTracks={localTracks} differences={differences}/>
   </Card>;
