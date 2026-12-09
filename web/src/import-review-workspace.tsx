@@ -43,7 +43,7 @@ function MemberTable({row,disabled,onChange,onSplit,others,onMerge}:{row:ReviewR
   </div>;
 }
 function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow;disabled:boolean;active:boolean;onUpdate:(fn:(r:ReviewRow)=>ReviewRow)=>void;onAddMember:(source:ArchiveSource)=>void}){
-  const [mode,setMode]=useState<"existing"|"new"|"musicbrainz">(row.choice?.new_release?"new":row.choice?.musicbrainz?"musicbrainz":"existing");
+  const [mode,setMode]=useState<"choose"|"existing"|"new"|"musicbrainz">(row.choice?.new_release?"new":row.choice?.musicbrainz?"musicbrainz":row.choice?.local_match?"existing":"choose");
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
   const [attempt,setAttempt]=useState(0);
@@ -66,6 +66,11 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
   const go=(tab:ReviewTab)=>onUpdate(r=>({...r,tab}));
   const section=row.tab==="tracks"?"tracks":"edition";
   const common={disabled,section:section as "edition"|"tracks",onShowTracks:()=>go("tracks"),onShowEdition:()=>go("edition")};
+  function selectMode(next:typeof mode){
+    if(disabled||mode===next)return;
+    if(mode!=="choose"&&!window.confirm("切换识别方式将放弃本候选尚未提交的发行审核，是否继续？"))return;
+    draft(undefined);setMode(next);go("edition");
+  }
   return <div className="space-y-3">
     <Status error={error} loading={loading&&!evidence}/>
     {members.length>200?<p role="alert">当前候选超过 200 个登记位置。成员不会被截断；请在档案成员中明确拆分，再分别审核。</p>:!evidence&&<Button disabled={disabled||loading||!members.length} onClick={()=>setAttempt(v=>v+1)}>重新读取成员证据</Button>}
@@ -75,8 +80,14 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
         const fallback=r.directory==="."?"未命名档案":r.directory.split("/").pop();
         return {...r,cueSummary:v,name:v?.title&&r.name===fallback?v.title:r.name};
       })} onDraft={(v,label)=>draft(v?{cue:v}:undefined,label)}/>:<>
-      {row.tab==="edition"&&<div className="mb-3 flex flex-wrap gap-2">{([["existing","采用已有发行"],["new","审核新发行资料"],["musicbrainz","MusicBrainz 发行识别"]] as const).map(([k,label])=><Button key={k} variant={mode===k?"default":"outline"} disabled={disabled||mode===k} onClick={()=>{if(!window.confirm("切换识别方式将放弃本候选尚未提交的发行审核，是否继续？"))return;draft(undefined);setMode(k);go("edition");}}>{label}</Button>)}</div>}
-      {mode==="existing"?<UngroupedLocalComparison {...common} evidence={evidence} onAdopt={v=>draft(v?{local_match:v}:undefined)} />:mode==="new"?<UngroupedNewRelease {...common} evidence={evidence} onDraft={v=>draft(v?{new_release:v}:undefined)} />:<UngroupedMusicBrainzReview {...common} evidence={evidence} onDraft={(v,label)=>draft(v?{musicbrainz:v}:undefined,label)}/>}
+      {row.tab==="edition"&&<section aria-label="发行识别方式" className="space-y-2 border-t border-border pt-3">
+        <h3 className="font-medium">发行识别</h3>
+        <p className="text-sm text-muted-foreground">{row.choice?"已审核发行资料，尚未提交。":"尚未确认发行版本。使用本地资料，或按需查询 MusicBrainz。"}</p>
+        <div className="flex flex-wrap gap-2"><Button variant={mode==="musicbrainz"?"default":"outline"} disabled={disabled} aria-pressed={mode==="musicbrainz"} onClick={()=>selectMode("musicbrainz")}>MusicBrainz 发行识别</Button><Button variant={mode==="existing"||mode==="new"?"default":"outline"} disabled={disabled} aria-pressed={mode==="existing"||mode==="new"} onClick={()=>{if(mode!=="existing"&&mode!=="new")selectMode("existing");}}>使用本地资料</Button></div>
+        {(mode==="existing"||mode==="new")&&<div className="flex flex-wrap gap-2 border-t border-border pt-2" aria-label="本地发行方式"><Button variant={mode==="existing"?"default":"outline"} disabled={disabled||mode==="existing"} onClick={()=>selectMode("existing")}>采用已有发行</Button><Button variant={mode==="new"?"default":"outline"} disabled={disabled||mode==="new"} onClick={()=>selectMode("new")}>审核新发行资料</Button></div>}
+      </section>}
+      {mode==="choose"?(section==="tracks"?<section className="space-y-2"><p className="text-sm text-muted-foreground">先在发行识别中明确选择目标版本。</p><Button variant="outline" onClick={()=>go("edition")}>返回发行识别</Button></section>:null):mode==="existing"?<UngroupedLocalComparison {...common} evidence={evidence} onAdopt={v=>draft(v?{local_match:v}:undefined)} />:mode==="new"?<UngroupedNewRelease {...common} evidence={evidence} onDraft={v=>draft(v?{new_release:v}:undefined)} />:<UngroupedMusicBrainzReview {...common} evidence={evidence} onDraft={(v,label)=>draft(v?{musicbrainz:v}:undefined,label)}/>}
+
       </>}
     </div></>}
   </div>;
