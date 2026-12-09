@@ -4583,7 +4583,18 @@ async function run() {
     await shot(rp,"import-completed-mapping-receipt",true);
     assert.deepEqual(await api("/archives?limit=500"),after);
     console.log("V070_COMPLETED_MAPPING_RECEIPT_PASS actual_links=10 reviewed_targets=10 coverage=partial no_write=true");
-    rp.once("dialog",d=>d.accept());await button(workspace,"返回选择范围").click();
+    await button(candidateList(workspace),"Pending untouched").click();
+    await button(workspace,"仅登记原始资源").click();
+    await selectCurrentCandidate(workspace);
+    await button(workspace,"审核并确认所选").click();
+    rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
+    await result.getByRole("cell",{name:"已登记原始资源，待识别",exact:true}).waitFor();
+    const previous=result.getByRole("row").filter({hasText:"Coverage B"});
+    await previous.getByText("已登记，仍待继续识别",{exact:true}).waitFor();
+    await previous.getByText("此前关联 10 / 24 个登记曲位",{exact:true}).waitFor();
+    assert.equal((await api("/archives?limit=500")).length,after.length+1);
+    console.log("V070_CROSS_BATCH_COVERAGE_PASS previous_partial_retained=true new_resource_pending=true no_duplicate=true");
+    await button(result,"继续选择并分析目录").click();
     }
 
     // 三碟 60 首走完整产品路径，不能仅扩大前端比较限制而在提交时失败。
