@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -104,4 +105,51 @@ func TestUngroupedNewReleaseAtomicImport(t *testing.T) {
 		}
 	}
 	t.Log("V070_ATOMIC_NEW_EDITION_PASS rollback=true stale_rejected=true duplicate_rejected=true explicit_fixed_subset=true provenance=true replay=true original_unchanged=true")
+}
+
+// 三碟 60 首采用真实登记来源，验证完整事务，而不是只扩大 UI 上限。
+func TestUngroupedNewReleaseSixtyTracks(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	for i := 0; i < 60; i++ {
+		data := tagFixture(t, []string{"ALBUM=Large new edition", fmt.Sprintf("TITLE=Track %d", i+1), fmt.Sprintf("DISCNUMBER=%d", i/20+1), fmt.Sprintf("TRACKNUMBER=%d", i%20+1)})
+		check(t, os.WriteFile(filepath.Join(root, fmt.Sprintf("%02d.flac", i)), data, 0600))
+	}
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	_, err = s.Scan(ctx, root, false)
+	check(t, err)
+	files, err := s.ListUngrouped(ctx, 0, "", 0, 100)
+	check(t, err)
+	if len(files) != 60 {
+		t.Fatal(len(files))
+	}
+	draft := ReviewedUngroupedRelease{Release: Release{Title: "Large new edition"}, Coverage: "whole"}
+	var sources []UngroupedSource
+	for i, f := range files {
+		source := UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}
+		sources = append(sources, source)
+		draft.FixedSources = append(draft.FixedSources, source)
+		if i%20 == 0 {
+			n := int64(i/20 + 1)
+			draft.Discs = append(draft.Discs, ReviewedUngroupedNewDisc{Disc: Disc{Number: &n}})
+		}
+		n := int64(i%20 + 1)
+		draft.Discs[i/20].Tracks = append(draft.Discs[i/20].Tracks, ReviewedUngroupedNewTrack{Track: ReleaseTrack{Number: &n}, Source: source})
+	}
+	input := ReviewedArchive{RequestKey: "large-new-edition-60", Name: "Large new archive", Sources: sources, Holding: "held", NewRelease: &draft}
+	receipt, err := s.ConfirmUngroupedArchive(ctx, input)
+	check(t, err)
+	if receipt.NewRelease == nil || receipt.LocalMatch == nil || len(receipt.NewRelease.Sources) != 60 || len(receipt.LocalMatch.Mappings) != 60 {
+		t.Fatal(receipt)
+	}
+	replay, err := s.ConfirmUngroupedArchive(ctx, input)
+	check(t, err)
+	want, _ := json.Marshal(receipt)
+	got, _ := json.Marshal(replay)
+	if !bytes.Equal(want, got) {
+		t.Fatal("同键重放不一致")
+	}
+	t.Log("V070_LARGE_NEW_EDITION_PASS tracks=60 discs=3 atomic=true replay=true")
 }

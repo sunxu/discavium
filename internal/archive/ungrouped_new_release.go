@@ -27,7 +27,7 @@ type ReviewedUngroupedRelease struct {
 
 func validateUngroupedNewRelease(ctx context.Context, tx *sql.Tx, sources []UngroupedSource, draft ReviewedUngroupedRelease) (ungroupedLocalInput, error) {
 	var out ungroupedLocalInput
-	if draft.Release.ID != 0 || len(draft.Discs) == 0 || len(draft.Discs) > 50 || len(draft.FixedSources) > 50 ||
+	if draft.Release.ID != 0 || len(draft.Discs) == 0 || len(draft.Discs) > 50 || len(draft.FixedSources) > maxUngroupedLocalTracks ||
 		(draft.Coverage != "unknown" && draft.Coverage != "partial" && draft.Coverage != "whole") {
 		return out, ErrInvalidReleaseData
 	}
@@ -107,7 +107,7 @@ func confirmUngroupedNewReleaseTx(ctx context.Context, tx *sql.Tx, created Archi
 		}
 		reviewed.Discs = append(reviewed.Discs, d)
 	}
-	id, err := confirmTagReleaseTx(ctx, tx, created.Archive.ID, reviewed)
+	id, err := confirmTagReleaseTxBounded(ctx, tx, created.Archive.ID, reviewed, maxUngroupedLocalTracks)
 	if err != nil {
 		return tag, local, err
 	}

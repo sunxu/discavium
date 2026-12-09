@@ -58,6 +58,10 @@ func (s *Store) ConfirmTagRelease(ctx context.Context, archiveID int64, input Re
 }
 
 func confirmTagReleaseTx(ctx context.Context, tx *sql.Tx, archiveID int64, input ReviewedTagRelease) (int64, error) {
+	return confirmTagReleaseTxBounded(ctx, tx, archiveID, input, 50)
+}
+
+func confirmTagReleaseTxBounded(ctx context.Context, tx *sql.Tx, archiveID int64, input ReviewedTagRelease, maxTracks int) (int64, error) {
 	if archiveID <= 0 || len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey || len(input.Discs) == 0 || len(input.Discs) > 50 || input.Release.ID != 0 {
 		return 0, ErrInvalidReleaseData
 	}
@@ -68,7 +72,7 @@ func confirmTagReleaseTx(ctx context.Context, tx *sql.Tx, archiveID int64, input
 			return 0, ErrInvalidReleaseData
 		}
 		count += len(disc.Tracks)
-		if count > 50 {
+		if count > maxTracks {
 			return 0, ErrInvalidReleaseData
 		}
 		for _, track := range disc.Tracks {

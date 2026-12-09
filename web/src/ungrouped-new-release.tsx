@@ -83,7 +83,7 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
       setApproved(true);setError("");
     }catch(e){setError(String(e));}
   }
-  if(!rows.length||rows.length>50||(!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path))))return <p className="text-sm text-muted-foreground">当前普通分轨证据不足、超出单次审核范围或含 CUE，不能直接录入新发行。</p>;
+  if(!rows.length||rows.length>100||(!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path))))return <p className="text-sm text-muted-foreground">当前普通分轨证据不足、超出单次审核范围或含 CUE，不能直接录入新发行。</p>;
   return <section aria-label="未登记新发行审核" className="space-y-3 border-t border-border pt-3">
     {resume&&<p role="status">{restored?"原新发行资料及选择已恢复，仍需明确重新确认。":"原录入来源证据已变化，旧选择未恢复，请重新审核。"}</p>}
     {section==="edition"?<>
