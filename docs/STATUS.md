@@ -4,6 +4,13 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 E04 容量门槛收敛及 S5 冷验收证据。**
+
+- Owner 已批准按 ROADMAP 收敛 E04：本代十万首 Store/HTTP 管理查询与持有统计必验；十万首原件扫描、固定音源冷准备/实挂延期至虚拟曲库专项，不改旧库、不重建原件。此前 S3 的完整容量 HOLD 按最新授权缩小为本版管理容量门槛，延期事项不记 PASS。
+- [#426](https://github.com/sunxu/discavium/pull/426) [PR 48293220470](https://github.com/sunxu/discavium/actions/runs/48293220470) L3-Full 13/13 SUCCESS，实际 checkout `90c9a9a7d192564f0906b6b5347fd8b89b808f82`、tree `902579bab589d3e56c1422871f39ed718a4e1f12`，合并 main `83990dd8c9ba144d73e8095d878e6fe70781c924` 同树。三平台 V070_COLLECTION_HTTP_CAPACITY_PASS：十万发行/独立专辑/曲目、125000 活动归属、50000 持有发行、完整分页/Unicode/身份/去重/历史排除/全库统计；Linux 3157ms/macOS 1889ms/Windows 2121ms（HTTP handler 查询合计，非网络/扫描，最大三页合计17/10/10ms）。临时合成管理库无物理原件或固定音源。既有 Store、93/19 Chromium、独立 PCM 及实挂回归通过。独立 [main 48294861255](https://github.com/sunxu/discavium/actions/runs/48294861255) 尚须完成核查。
+- 前一候选 `4ba917d1fd7ea0a01ebf7774da3d8da53bfb7f45`（tree `8d9d3e1fe8bb9590b8ef917fcc6bd3d996613537`）[冷 L4 48291042991](https://github.com/sunxu/discavium/actions/runs/48291042991) 13/13 SUCCESS，172秒，四 Common 冷缓存、93/19 Chromium、独立 PCM、Linux/Windows D03/C3 smoke、三平台候选及漏洞扫描实际通过；#424 独立主线 48289551703 已通过。三附件 16279630011/16278855379/16279865042 实际下载，ZIP SHA-256/CRC、manifest、二进制摘要及 Go Build Info、120 份许可摘要逐项核验通过，Go 1.26.11/CGO=0/embedded_web=true/modified=false；保留至2026-12-16。只代表前一固定候选，#426 增加测试/文档后仍需在最终基线完成冷 L4。
+- 真人任务独立验收仍 NOT_RUN；本机 FSKit、真实公网 MusicBrainz 及延期大容量实挂不外推。最终候选及发布裁决未完成；不自动发布、部署、切换实例或启动下一版本。
+
 **2026-12-09 — v0.7.0 S4 交互建设集中复核，进入 S5 验收准备。**
 
 - 版本比较与候选工作区：[#417](https://github.com/sunxu/discavium/pull/417) PR 48282273251/main 48282763102；[#418](https://github.com/sunxu/discavium/pull/418) PR 48282953476/main 48283533130；[#419](https://github.com/sunxu/discavium/pull/419) PR 48283650146/main 48284450528；[#420](https://github.com/sunxu/discavium/pull/420) PR 48284734424/main 48285798183，均 L3-Web SUCCESS。明确外部版本选择、候选筛选与底部确认、普通分轨本地原始证据预填、逐轨位置对照、未知不补猜、无隐式查询或写入。
