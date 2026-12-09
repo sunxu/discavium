@@ -120,10 +120,12 @@ function TrackComparison({values,localTracks,differences}:{values:SourceResult<R
     const comparable=cells.every((cell,i)=>i===0 && !localTracks || cell.length===1 && !!cell[0].title?.trim());
     const known=cells.filter(cell=>cell.length===1 && !!cell[0].title?.trim()).map(cell=>cell[0].title!.trim().normalize("NFC"));
     const distinct=new Set(known);
-    const state=cells.some(cell=>cell.length>1)?"重复位置，需核查":distinct.size>1?"标题差异":!comparable?"未知或未比较":"标题一致";
+    const durations = new Set(cells.filter(cell=>cell.length===1 && !!cell[0].duration).map(cell=>cell[0].duration));
+    const durationComplete = cells.every((cell,i)=>i===0 && !localTracks || cell.length===1 && !!cell[0].duration);
+    const state=cells.some(cell=>cell.length>1)?"重复位置，需核查":distinct.size>1?"标题差异":durations.size>1?"声明时长差异（非身份冲突）":!comparable?"未知或未比较":!durationComplete?"标题一致，时长未比较":"声明标题与时长一致";
     return {pos,cells,state};
   });
-  const visible=rows.filter(r=>!differences || r.state!=="标题一致");
+  const visible=rows.filter(r=>!differences || r.state!=="声明标题与时长一致");
   const unknown=columns.map(tracks=>tracks.filter(t=>!trackPosition(t)));
   function cellText(cell:TrackColumn) {
     return cell.length ? <div className="space-y-1">{cell.map(t=><div key={t.key}><p>{t.title?.trim() ? t.title : "标题未知或多值"}</p><p className="text-xs text-muted-foreground">声明位置 {t.position} · 时长 {t.duration ?? "未知"}</p></div>)}</div> : "未返回 / 未提供";
@@ -135,7 +137,7 @@ function TrackComparison({values,localTracks,differences}:{values:SourceResult<R
       ...visible.map(r=>[r.pos.replace(":"," / "),...r.cells.map(cellText),r.state]),
       ...unknown.flatMap((tracks,i)=>tracks.map(t=>["未知位置",...columns.map((_,j)=>i===j?cellText([t]):"—"),"位置未知，未比较"]))
     ]}/>
-    {differences && rows.some(r=>r.state==="标题一致") && <p className="text-sm">已隐藏 {rows.length-visible.length} 个标题一致的明确位置；取消仅显示差异可查看全部。</p>}
+    {differences && rows.some(r=>r.state==="声明标题与时长一致") && <p className="text-sm">已隐藏 {rows.length-visible.length} 个声明标题与时长一致的明确位置；取消仅显示差异可查看全部。</p>}
   </section>;
 }
 
