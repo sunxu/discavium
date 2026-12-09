@@ -1,6 +1,7 @@
 // 真实 Chromium + 嵌入前端 + Go 测试专用来源/真实 Store；不访问公网。
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
+const evidence = require("./screenshot-evidence.cjs");
 const origin = process.argv[2];
 const id = "11111111-1111-4111-8111-111111111111";
 function card(page, name) { return page.getByRole("heading", { name, exact: true }).locator(".."); }
@@ -102,6 +103,8 @@ async function run() {
     await button(compare,"选择此版本 2021").click();
     await button(mb, "预览新发行资料导入").click();
     await mb.getByRole("heading", { name: "待审核的新发行资料", exact: true }).waitFor();
+    await evidence.capture(page,"implementation","cue-external-comparison",evidence.desktop,true);
+    await evidence.capture(page,"implementation","cue-external-comparison",evidence.narrow,true);
     await button(compare,"选择此版本 2020").click();
     assert.equal(await mb.getByRole("heading", { name: "待审核的新发行资料", exact: true }).count(),0);
     assert.equal(sourceRequests,beforeCompare);
@@ -606,6 +609,8 @@ async function run() {
     assert.equal(await comparison.getByLabel("仅显示差异").isChecked(),true);
     await comparison.getByLabel("仅显示差异").uncheck();
     await comparison.getByRole("rowheader",{name:"标题",exact:true}).waitFor();
+    await evidence.capture(page,"implementation","ordinary-external-comparison",evidence.desktop,true);
+    await evidence.capture(page,"implementation","ordinary-external-comparison",evidence.narrow,true);
     const compareRequests=sourceRequests;
     await button(comparison,"选择此版本 2021").click();
     assert.equal(sourceRequests,compareRequests,"切换已取得的候选不应联网");
