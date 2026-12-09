@@ -17,7 +17,7 @@ const sourceType=(r:ReviewRow)=>r.members.some(f=>/\.cue$/i.test(f.relative_path
 const artist=(r:ReviewRow)=>[...new Set((r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[]))].join("；");
 function rawField(field:TagField|undefined){
   if(!field?.values?.length)return "未知";
-  return (field.values.length===1?"单值 ":"多值 ")+JSON.stringify(field.values);
+  return (field.state==="single"?"单值 ":field.state==="multiple"?"多值 ":field.values.length===1?"单值 ":"多值 ")+JSON.stringify(field.values);
 }
 function EvidenceTable({rows,tracks=false}:{rows:ReviewEvidence[];tracks?:boolean}){
   return <Table scrollClassName="max-h-[340px] overflow-auto" headers={tracks?["成员","原始碟号","原始轨号","标题","位置状态"]:["成员","专辑","专辑艺术家","标题","提示"]} rows={rows.map(v=>tracks?[v.file.relative_path,rawField(v.fields?.DISCNUMBER),rawField(v.fields?.TRACKNUMBER),rawField(v.fields?.TITLE),v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"]:[v.file.relative_path,rawField(v.fields?.ALBUM),rawField(v.fields?.ALBUMARTIST),rawField(v.fields?.TITLE),v.tag_state!=="parsed"?"无可用 FLAC 标签":v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"])}/>;
@@ -69,7 +69,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
   </div>;
 }
 
-export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked}:Props){
+export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:externalLocked}:Props){
   const [query,setQuery]=useState("");
   const [filter,setFilter]=useState<ReviewStatus|"all">("all");
   const [focus,setFocus]=useState<string>();
@@ -78,6 +78,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked}:Prop
   const [visited,setVisited]=useState<string[]>([]);
   const [error,setError]=useState("");
   const [adding,setAdding]=useState(false);
+  const locked=externalLocked||adding;
   const latest=useRef(rows);latest.current=rows;
   const busyAdding=useRef(false);
   const visible=visibleRows(rows,query,filter);
@@ -89,8 +90,8 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked}:Prop
   const outside=selected.filter(r=>!visibleIDs.has(r.id)).length;
   useEffect(()=>{if(id){setVisited(v=>v.includes(id)?v:[...v,id]);setFocus(id);}else setFocus(undefined);},[id]);
   useEffect(()=>{const box=list.current,row=box?.querySelector<HTMLElement>('tr[data-current="true"]');if(collapsed||!box||!row)return;const a=row.getBoundingClientRect(),b=box.getBoundingClientRect();if(a.top<b.top)box.scrollTop-=b.top-a.top;else if(a.bottom>b.bottom)box.scrollTop+=a.bottom-b.bottom;},[id,collapsed]);
-  function update(rowID:string,fn:(r:ReviewRow)=>ReviewRow){onRows(old=>old.map(r=>r.id===rowID?fn(r):r));}
-  function select(row:ReviewRow,value:boolean){onRows(old=>selectRows(old,new Set([row.id]),value));}
+  function update(rowID:string,fn:(r:ReviewRow)=>ReviewRow){if(busyAdding.current)return;onRows(old=>old.map(r=>r.id===rowID?fn(r):r));}
+  function select(row:ReviewRow,value:boolean){if(busyAdding.current)return;onRows(old=>selectRows(old,new Set([row.id]),value));}
   function confirm(){
     if(locked||busyAdding.current||!selected.length)return;
     try{setError("");onConfirm(freezeSelection(rows));}catch(e){setError(String(e));}

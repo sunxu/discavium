@@ -3374,27 +3374,47 @@ async function run() {
     const files = await api("/archives/ungrouped-files?storage_id=" + storage.id + "&dir=.");
     const cue = files.find(v => v.relative_path === "whole.cue");
     assert.ok(cue);
-    await button(cp, "原始资源").click();
-    await button(cp, "查看未归组文件").click();
-    const review = card(cp, "未归组文件预览");
-    await review.getByLabel("候选存储").selectOption(String(storage.id));
-    await review.getByLabel("候选相对目录").fill(".");
-    await button(review, "预览未归组文件").click();
-    await review.getByLabel("候选原始文件 #" + cue.original_file_id, { exact: true }).check();
-    const beforeGroups = (await api("/archives?limit=500")).length;
-    await button(review, "读取未归组 CUE").click();
-    await review.getByText(/CUE 原始资料：UTF-8；1 首；1 个 FILE 引用/).waitFor();
-    await button(review, "加入 CUE 建议成员 #1.1").click();
-    await review.getByRole("heading", { name: "待审核候选成员（2/200）", exact: true }).waitFor();
-    assert.equal(await review.getByRole("button", { name: "确认原子建档", exact: true }).count(), 0);
-    assert.equal((await api("/archives?limit=500")).length, beforeGroups);
-    await button(review, "比较候选标签与碟轨").click();
-    await review.getByLabel("审核后档案名称").fill("Prearchive CUE");
-    cp.once("dialog", d => d.accept());
-    await button(review, "确认原子建档").click();
+    // 在正式候选工作区验证 FILE 补充。先构造缺少音频成员的审核范围，不依赖旧文件选择页。
+    await button(cp,"导入音乐").click();
+    const scope=card(cp,"选择要整理的音乐目录");
+    await scope.getByLabel("音乐目录",{exact:true}).selectOption(String(storage.id));
+    await button(scope,"分析目录").click();
+    const review=importWorkspace(cp);
+    const cueCandidate=candidateList(review).getByRole("row").filter({hasText:"整轨 CUE"});
+    await cueCandidate.getByRole("button").click();
+    await button(review,"档案成员").click();
+    const audioChoice=review.getByRole("checkbox",{name:"拆分 whole.flac",exact:true});
+    if(await audioChoice.count()){
+      await audioChoice.check();
+      await review.getByText("调整候选归组",{exact:true}).click();
+      await review.getByLabel("拆分后的档案名称").fill("独立音频待审核");
+      cp.once("dialog",d=>d.accept());await button(review,"拆分所选成员").click();
+    }
+    await review.getByText(/当前档案包含 1 个成员/).waitFor();
+    const beforeGroups=(await api("/archives?limit=500")).length;
+    await button(review,"读取 CUE 与 FILE 来源").click();
+    await review.getByRole("button",{name:"加入 CUE 建议成员 #1.1",exact:true}).waitFor();
+    cp.once("dialog",d=>d.dismiss());await button(review,"加入 CUE 建议成员 #1.1").click();
+    assert.equal(await audioChoice.count(),0);
+    const reread=cp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-preview")&&res.request().method()==="POST"&&res.request().postDataJSON().sources.length===2);
+    cp.once("dialog",d=>d.accept());await button(review,"加入 CUE 建议成员 #1.1").click();
+    await review.getByText(/当前档案包含 2 个成员/).waitFor();
+    assert.equal((await reread).status(),200);
+    assert.equal(await candidateList(review).getByRole("row").count(),2);
+    assert.equal(await candidateList(review).locator('tr[data-current="true"]').getByRole("checkbox").isChecked(),false);
+    assert.equal((await api("/archives?limit=500")).length,beforeGroups);
+    await button(review,"基本资料").click();
+    await review.getByLabel("档案名称",{exact:true}).fill("Prearchive CUE");
+    await button(review,"仅登记原始资源").click();
+    await confirmCurrentSelection(review);
+    const confirm=card(cp,"确认导入");
+    cp.once("dialog",d=>d.accept());await button(confirm,"确认导入 1 项").click();
+    await card(cp,"本次导入结果").waitFor();
     const created = await eventually(async () => (await api("/archives?limit=500")).find(v => v.name === "Prearchive CUE"), "明确建档");
     assert.equal((await api("/archives/" + created.id + "/members")).length, 2);
     assert.deepEqual(fs.readdirSync(root).map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(root,name))).digest("hex")]), originals);
+    await button(card(cp,"本次导入结果"),"继续选择并分析目录").click();
+    await card(cp,"选择要整理的音乐目录").waitFor();
     console.log("V070_UNGROUPED_CUE_BROWSER_PASS prearchive=true explicit_member=true stale_preview_invalidated=true source_unchanged=true");
   }
   {
