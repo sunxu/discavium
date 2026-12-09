@@ -6,7 +6,8 @@ import type { Disc, FileEntry, Release, Track } from "./api";
 import type { ArchiveSource, ReviewedUngroupedCUE, UngroupedCUEPlanRequest } from "./archive-batch";
 import { cueEncodings, registrationState, sampleDuration, strongMappings } from "./cue-review";
 import type { Inspection, Target, PreviewTrack, Span, RegistrationTrack, CUEInitialField, CUEPerformerCandidate, RegistrationInput } from "./cue-review";
-import { Field, Paged, Status, Table } from "./common";
+import { Field, Status, Table } from "./common";
+import { CUEEditionComparison } from "./cue-edition-comparison";
 import { Button, Input } from "./ui";
 import { NamedPicker } from "./named-picker";
 import { MusicBrainzQuery, externalEditionLabel } from "./musicbrainz-query";
@@ -30,7 +31,6 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
   const [bindings,setBindings]=useState<Record<number,string>>(form?.bindings??{});
   const [kind,setKind]=useState<"existing"|"new"|"musicbrainz">(form?.kind??(resume?.external?"musicbrainz":resume?.registration?.new_release?"new":"existing"));
   const [query,setQuery]=useState(form?.query??"");
-  const [searched,setSearched]=useState<string>();
   const [release,setRelease]=useState<Release|undefined>(form?.release);
   const [disc,setDisc]=useState<Disc|undefined>(form?.disc);
   const [plan,setPlan]=useState<Plan>();
@@ -209,9 +209,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
       {separateMembers&&<h3 className="font-medium">CUE 发行识别</h3>}
       {separateMembers&&!compatible&&<p role="status">先在档案成员标签读取 CUE 并明确 FILE 来源。</p>}
       {inspection&&<><div className="flex flex-wrap gap-2"><Button disabled={locked||kind==="existing"} variant={kind==="existing"?"default":"outline"} onClick={()=>{setKind("existing");invalidate();}}>采用已有 CUE 发行</Button><Button disabled={locked||kind==="new"} variant={kind==="new"?"default":"outline"} onClick={()=>{setKind("new");setRelease(undefined);setDisc(undefined);invalidate();}}>审核 CUE 新发行资料</Button><Button disabled={locked||kind==="musicbrainz"} variant={kind==="musicbrainz"?"default":"outline"} onClick={()=>{setKind("musicbrainz");setRelease(undefined);setDisc(undefined);invalidate();}}>MusicBrainz CUE 发行识别</Button></div>
-        {kind==="existing"&&<><div className="flex flex-wrap items-end gap-2"><Field label="CUE 本地发行标题"><Input disabled={locked} value={query} onChange={e=>{setQuery(e.target.value);setSearched(undefined);setRelease(undefined);setDisc(undefined);invalidate();}}/></Field><Button variant="outline" disabled={locked} onClick={()=>{setSearched(query.trim());setRelease(undefined);setDisc(undefined);invalidate();}}>查询本地 CUE 发行</Button></div>
-        {searched!==undefined&&<Paged<Release> key={searched} path={searched?"/releases/query?title="+encodeURIComponent(searched):"/releases"} id={v=>v.id} headers={["发行版","版本 / 日期","目录号","选择"]} cells={v=>[v.title,[v.edition,v.release_date].filter(Boolean).join(" / ")||"未知",v.catalog_number??"未知",<Button disabled={locked} variant="outline" onClick={()=>{setRelease(v);setDisc(undefined);invalidate();}}>选择 CUE 发行 #{v.id}</Button>]}/>}
-        {release&&<><p>目标发行：{release.title}</p><Paged<Disc> key={release.id} path={"/releases/"+release.id+"/discs"} id={v=>v.id} headers={["碟号","操作"]} cells={v=>[v.number??v.raw_number??"未知",<Button disabled={locked} variant="outline" onClick={()=>{setDisc(v);invalidate();}}>选择 CUE 碟 #{v.id}</Button>]}/></>}</>}
+        {kind==="existing"&&<CUEEditionComparison key={inspection.cue_sha256+":"+inspection.decoded_encoding} document={inspection.document} query={query} onQuery={setQuery} release={release} disc={disc} onTarget={(r,d)=>{setRelease(r);setDisc(d);invalidate();}} disabled={locked}/>}
         <Button disabled={locked||!compatible||(kind==="existing"&&!disc)} onClick={()=>void preview()}>{kind==="musicbrainz"?"预览 CUE 固定采样":"预览固定采样与曲目对应"}</Button>
         {kind==="musicbrainz"&&plan&&<><MusicBrainzQuery key={plan.token} selectedReleaseID={null} openRelease={()=>{}} selectBinding={()=>{}} ungroupedContext={{cuePlan:{plan:plan.request,token:plan.token},local:{title:original("TITLE")},localArtist:original("PERFORMER"),localTracks:plan.samples.filter(t=>t.number>0).map(t=>({key:String(t.number),disc:null,track:t.number,position:String(t.number),title:plan.document.tracks.find(v=>v.number===t.number)?.fields.find(v=>v.key==="TITLE")?.value,duration:sampleDuration(t.samples,plan.rate)})),disabled:locked,onInvalidate:invalidateExternal,onReview:(v:UngroupedCUEMBPreview,suggestedMedium?:number)=>{setExternal(v);setMedium(suggestedMedium??0);setExternalMappings({});changed();if(!v.existing_release_id)onShowTracks();}}}/>{currentExternal?.existing_release_id&&<p role="status">已有本地发行 #{currentExternal.existing_release_id} 绑定此外部身份，请转入“采用已有 CUE 发行”，不会重复创建。</p>}</>}
       </>}

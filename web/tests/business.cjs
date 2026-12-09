@@ -4854,8 +4854,10 @@ async function run() {
     await review.getByLabel("绑定 FILE whole.flac",{exact:true}).waitFor();
     await button(review,"继续发行识别").click();
     await button(review,"查询本地 CUE 发行").click();
-    await button(review,"选择 CUE 发行 #"+release.id).click();
-    await button(review,"选择 CUE 碟 #"+disc.id).click();
+    await review.getByRole("checkbox",{name:"比较 CUE 发行版 #"+release.id}).check();
+    await button(review,"比较所选 CUE 版本（1）").click();
+    await review.getByLabel("比较碟片 #"+release.id).selectOption(String(disc.id));
+    await button(review,"使用 CUE 发行版 #"+release.id).click();
     await button(review,"预览固定采样与曲目对应").click();
     const firstSelect=review.getByLabel("CUE 目标曲目 1",{exact:true}),secondSelect=review.getByLabel("CUE 目标曲目 2",{exact:true});
     await firstSelect.selectOption(String(first.id));await secondSelect.selectOption(String(second.id));

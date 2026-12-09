@@ -89,7 +89,7 @@ function ReviewedDetails({row}:{row:ReviewRow}){
     {row.tab==="tracks"&&<><h3 className="font-medium">已审核曲目对应 · {name}</h3>
       {!display&&<p>历史草稿仅保留固定选择标识，未保存当时的可读目标资料。</p>}
       <Table scrollClassName="max-h-[340px] overflow-auto" headers={["原始来源","目标曲目","审核选择","证据"]} rows={(display?.tracks??fallback).map(v=>[v.source,v.target,v.selected?"已明确选择":"未选择",v.evidence??"—"])}/>
-      {done&&receipt&&<><p>实际固定音源：{receipt.mappedTracks} 条；以下为本次提交的已核验回执，不代表后来状态。</p>{receipt.reviewedTracks!==undefined&&<p>本次审核来源 {receipt.reviewedTracks} 首</p>}{receipt.targetTracks!==undefined&&<p>本次关联 {receipt.mappedTracks} / {receipt.targetTracks} 个登记曲位；本次未关联 {Math.max(0,receipt.targetTracks-receipt.mappedTracks)} 个登记曲位</p>}{receipt.targetDiscTracks!==undefined&&<p>目标碟 {receipt.targetDiscNumber??"未知"}：本次关联 {receipt.mappedTracks} / {receipt.targetDiscTracks} 个登记曲位；本次未关联 {Math.max(0,receipt.targetDiscTracks-receipt.mappedTracks)} 个登记曲位</p>}<Table headers={["原始来源","实际登记目标","固定音源凭据"]} rows={receipt.links.map(v=>[v.source,"曲目 #"+v.trackID,"关联 #"+v.linkID])}/></>}</>}
+      {done&&receipt&&<><p>实际固定曲目：{receipt.mappedTracks} 首；音源关联 {receipt.links.length} 条；以下为本次提交的已核验回执，不代表后来状态。</p>{receipt.reviewedTracks!==undefined&&<p>本次审核来源 {receipt.reviewedTracks} 首</p>}{receipt.targetTracks!==undefined&&<p>本次关联 {receipt.mappedTracks} / {receipt.targetTracks} 个登记曲位；本次未关联 {Math.max(0,receipt.targetTracks-receipt.mappedTracks)} 个登记曲位</p>}{receipt.targetDiscTracks!==undefined&&<p>目标碟 {receipt.targetDiscNumber??"未知"}：本次关联 {receipt.mappedTracks} / {receipt.targetDiscTracks} 个登记曲位；本次未关联 {Math.max(0,receipt.targetDiscTracks-receipt.mappedTracks)} 个登记曲位</p>}<Table headers={["原始来源","实际登记目标","固定音源凭据"]} rows={receipt.links.map(v=>[v.source,"曲目 #"+v.trackID,"关联 #"+v.linkID])}/></>}</>}
     <details><summary>固定审核证据</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(choice,null,2)}</pre></details>
   </div>;
 }
@@ -135,7 +135,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
     const count=choice.local_match?.mappings.length??choice.new_release?.fixed_sources.length??choice.musicbrainz?.mappings.length??(choice.cue?(choice.cue.external?.mappings.length??(choice.cue.mappings.length+(choice.cue.registration?.additions.length??0))):0);
     return <section aria-label="已审核发行与曲目" className="space-y-2">
       <h3 className="font-medium">{row.targetLabel??choice.new_release?.release.title??"已明确选择的发行"}</h3>
-      <p role="status">发行及所选对应已审核，尚未提交。明确选择 {count} 条音源关系。{!confirmable(row)&&" 当前成员尚不满足提交条件，请核查档案成员。"}</p>
+      <p role="status">发行及所选对应已审核，尚未提交。明确选择 {count} 首曲目。{!confirmable(row)&&" 当前成员尚不满足提交条件，请核查档案成员。"}</p>
       <ReviewedDetails row={row}/>
       <Button variant="outline" disabled={disabled} onClick={()=>{if(window.confirm("进入修改模式将暂时撤销提交资格；原发行与对应将保留为待核查选择。是否继续？"))onUpdate(r=>r.choice?.local_match?reopenLocalReview(r):r.choice?.musicbrainz?reopenMusicBrainzReview(r):r.choice?.cue?reopenCUEReview(r):r.choice?.new_release?reopenNewReview(r):resetReview(r,"review"));}}>{choice.local_match?"修改本地曲目对应":choice.musicbrainz?"修改外部曲目对应":choice.cue?"修改 CUE 曲目对应":choice.new_release?"修改新发行资料与对应":"重新审核发行与曲目"}</Button>
     </section>;

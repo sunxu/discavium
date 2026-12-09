@@ -5,6 +5,7 @@ import type { Disc, FileEntry, Release, TagField, Track } from "./api";
 import type { ArchiveSource, ReviewedUngroupedMatch } from "./archive-batch";
 import { Button, Input } from "./ui";
 import { Field, Status, Table } from "./common";
+import { LocalEditionGrid } from "./local-edition-grid";
 import "./product-local-review.css";
 
 type Evidence = { file: FileEntry; fields: Record<string,TagField> | null; tag_state: string };
@@ -183,13 +184,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
       {comparing&&<section aria-label="候选版本并列比较" className="product-local-comparison">
           <div className="product-local-toolbar"><h3>发行版本比较</h3><label><input type="checkbox" checked={differences} onChange={e=>setDifferences(e.target.checked)}/> 仅显示差异及未知</label></div>
           <p className="product-local-note">已知一致、已知冲突与未知分别呈现；轨位计数相等不代表音频覆盖。未提供的资料不能证明冲突。选择目标版本后审核曲目对应。</p>
-          <div className="product-local-scroll product-local-fields">
-            <table className="product-local-compare"><thead><tr><th scope="col">比较项目</th><th scope="col">本地资料</th>{compared.map(v=><th scope="col" key={v.release.id}>
-              <span className="product-local-column-name">{candidateName(v)}</span><span className="product-local-note">{v.release.title}</span>
-              <Button className="mt-2" aria-pressed={targetID===v.release.id} variant={targetID===v.release.id?"default":"outline"} aria-label={"使用发行版 #"+v.release.id} disabled={disabled||!availableTarget(v)} onClick={()=>choose(v)}>{targetID===v.release.id?"当前目标 · 查看对应":"使用此版本"}</Button>
-              {!availableTarget(v)&&<span className="product-local-note">证据不足，暂不可采用</span>}
-            </th>)}</tr></thead><tbody>{rows.length?rows.map(f=><tr key={f.key}><th scope="row">{f.label}</th><td>{f.local}</td>{f.values.map((v,i)=><td key={compared[i].release.id} className={tone(v.state)}>{v.text}<span className="product-local-note">{label(v.state)}</span></td>)}</tr>):<tr><td colSpan={2+compared.length}>当前展示范围无已知字段差异，可切换全部字段。</td></tr>}</tbody></table>
-          </div>
+          <LocalEditionGrid columns={compared.map(v=>({key:v.release.id,header:<><span className="product-local-column-name">{candidateName(v)}</span><span className="product-local-note">{v.release.title}</span><Button className="mt-2" aria-pressed={targetID===v.release.id} variant={targetID===v.release.id?"default":"outline"} aria-label={"使用发行版 #"+v.release.id} disabled={disabled||!availableTarget(v)} onClick={()=>choose(v)}>{targetID===v.release.id?"当前目标 · 查看对应":"使用此版本"}</Button>{!availableTarget(v)&&<span className="product-local-note">证据不足，暂不可采用</span>}</>}))} rows={rows.map(f=>({key:f.key,label:f.label,local:f.local,values:f.values.map(v=><span className={tone(v.state)}>{v.text}<span className="product-local-note">{label(v.state)}</span></span>)}))}/>
           <div className="product-local-toolbar"><h3>曲序与曲名比较</h3><span>未知时长不补造</span></div>
           <div className="product-local-scroll product-local-tracks"><table className="product-local-compare"><thead><tr><th scope="col">碟 / 轨</th><th scope="col">本地曲目</th>{compared.map(v=><th scope="col" key={v.release.id}>{candidateName(v)}</th>)}</tr></thead><tbody>{trackDiffs.length||targetOnly.size?<>{trackDiffs.map(t=><tr key={t.source.location_id}><th scope="row">{t.disc??"未知"} / {t.track??"未知"}</th><td>{value(t.source_title)}<details><summary>来源</summary>{files.get(t.source.location_id)??"未知"}</details></td>{compared.map(v=>{const match=v.tracks.find(x=>x.source.location_id===t.source.location_id);return <td key={v.release.id} className={match?tone(match.title_state):"text-muted-foreground"}>{match?.target_title??"未知"}<span className="product-local-note">{match?label(match.state)+" · "+label(match.title_state):label(v.structure_state)}{match&&v.active_track_ids.includes(match.track_id??-1)?" · 已有活动音源":""}</span></td>;})}</tr>)}{[...targetOnly.entries()].map(([key,row])=><tr key={"extra:"+key}><th scope="row">{row.position}</th><td className="text-amber-800">未见明确本地位置对应</td>{compared.map(v=><td key={v.release.id}>{row.cells.get(v.release.id)?.map(({track})=><div key={track.id}>{track.title??"未知标题"}<span className="product-local-note">登记曲目 · 本次未见对应{v.active_track_ids.includes(track.id)?" · 已有其他活动音源":""}</span></div>)??(v.target_discs?"—":"目标结构未返回")}</td>)}</tr>)}</>:<tr><td colSpan={2+compared.length}>没有已展示的曲目差异。</td></tr>}</tbody></table></div>
         </section>}
