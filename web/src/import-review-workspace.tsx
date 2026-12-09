@@ -11,7 +11,7 @@ import { UngroupedNewRelease } from "./ungrouped-new-release";
 import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
 import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, resetReview, selectRows, statusLabel, visibleFocus, visibleRows } from "./import-review-state";
-import type { ReviewChoice, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
+import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
 const tabs: [ReviewTab,string][]=[["basic","基本资料"],["members","档案成员"],["edition","发行识别"],["tracks","曲目对应"]];
@@ -48,6 +48,27 @@ function MemberTable({row,disabled,onChange,onSplit,others,onMerge}:{row:ReviewR
     {!!row.excluded.length&&<details><summary>已排除成员（{row.excluded.length}）</summary><Table headers={["成员","操作"]} rows={row.excluded.map(f=>[f.relative_path,<Button variant="outline" disabled={disabled||row.members.length>=200} onClick={()=>onChange([...row.members,f],row.excluded.filter(v=>v.location_id!==f.location_id))}>恢复</Button>])}/></details>}
   </div>;
 }
+// 复核直接读取固定选择和当时已审核的展示证据，不重新查询或改变提交资格。
+function ReviewedDetails({row}:{row:ReviewRow}){
+  const choice=row.choice,done=row.status==="done",receipt=row.completion;
+  const name=choice?.new_release?.release.title??row.targetLabel??"所选发行";
+  const coverage=receipt?.coverage??choice?.local_match?.coverage??choice?.new_release?.coverage??choice?.musicbrainz?.coverage??choice?.cue?.coverage;
+  const coverageText=coverage==="whole"?"整版":coverage==="partial"?"部分":"未知";
+  const sourceName=(v:{location_id:number;original_file_id:number;version_id:number})=>row.members.find(f=>f.location_id===v.location_id&&f.original_file_id===v.original_file_id&&f.version_id===v.version_id)?.relative_path??"来源 #"+v.location_id;
+  const newRelease=choice?.new_release;
+  const display=row.display??(newRelease?{fields:[["发行名称",newRelease.release.title],["日期",newRelease.release.release_date??"未知"],["厂牌",newRelease.release.label??"未知"],["目录号",newRelease.release.catalog_number??"未知"],["版本",newRelease.release.edition??"未知"]] as [string,string][],tracks:newRelease.discs.flatMap(d=>d.tracks.map(t=>({source:sourceName(t.source),target:"碟 "+(d.disc.number??"未知")+" / 轨 "+(t.track.number??t.track.raw_number??"未知")+" · "+(t.track.title??"未知"),selected:newRelease.fixed_sources.some(s=>s.location_id===t.source.location_id),evidence:"明确录入目标曲目"})))}:undefined);
+  const fallback=choice?.local_match?.mappings.map(v=>({source:sourceName(v),target:"目标曲目 #"+v.track_id,selected:true,evidence:"固定选择"}))??choice?.musicbrainz?.mappings.map(v=>({source:sourceName(v),target:"Track MBID "+v.track_mbid,selected:true,evidence:"固定选择"}))??(choice?.cue?[...choice.cue.mappings.map(v=>({source:"CUE 轨 "+v.number,target:"目标曲目 #"+v.track_id,selected:true,evidence:"固定选择"})),...(choice.cue.registration?.additions??[]).map(v=>({source:"CUE 轨 "+(v.number??"未知"),target:v.title??"未知标题",selected:true,evidence:"明确新增"})),...(choice.cue.external?.mappings??[]).map(v=>({source:"CUE 轨 "+v.number,target:"Track MBID "+v.track_mbid,selected:true,evidence:"固定选择"}))]:[]);
+  if(!choice)return <p>{done?"本次仅登记原始资源。":"尚未审核发行。"}</p>;
+  return <div className="space-y-3">
+    {row.tab==="edition"&&<><h3 className="font-medium">{name}</h3><p>发行归属：{coverageText}{done&&receipt?.releaseID?" · 已登记发行 #"+receipt.releaseID:""}</p>
+      {display?<Table headers={["审核字段","确认资料"]} rows={display.fields}/>:<p>历史草稿未保存可读字段快照；下方仍保留原确认选择，不推定发行资料。</p>}</>}
+    {row.tab==="tracks"&&<><h3 className="font-medium">已审核曲目对应 · {name}</h3>
+      {!display&&<p>历史草稿仅保留固定选择标识，未保存当时的可读目标资料。</p>}
+      <Table scrollClassName="max-h-[340px] overflow-auto" headers={["原始来源","目标曲目","审核选择","证据"]} rows={(display?.tracks??fallback).map(v=>[v.source,v.target,v.selected?"已明确选择":"未选择",v.evidence??"—"])}/>
+      {done&&receipt&&<><p>实际固定音源：{receipt.mappedTracks} 条；以下为本次提交的已核验回执，不代表后来状态。</p><Table headers={["原始来源","实际登记目标","固定音源凭据"]} rows={receipt.links.map(v=>[v.source,"曲目 #"+v.trackID,"关联 #"+v.linkID])}/></>}</>}
+    <details><summary>固定审核证据</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(choice,null,2)}</pre></details>
+  </div>;
+}
 function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow;disabled:boolean;active:boolean;onUpdate:(fn:(r:ReviewRow)=>ReviewRow)=>void;onAddMember:(source:ArchiveSource)=>void}){
   const [mode,setMode]=useState<"existing"|"new"|"musicbrainz">("existing");
   const [modeTouched,setModeTouched]=useState(false);
@@ -70,7 +91,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
     return ()=>controller.abort();
     // revision + key identify the exact request; callbacks only apply to that row and revision.
   },[id,revision,key,active,disabled,evidence,attempt]);
-  const draft=(value:ReviewChoice|undefined,label?:string)=>onUpdate(r=>r.revision===revision?approveChoice(r,value,label):r);
+  const draft=(value:ReviewChoice|undefined,label?:string,display?:ReviewDisplay)=>onUpdate(r=>r.revision===revision?approveChoice(r,value,label,display):r);
   const go=(tab:ReviewTab)=>onUpdate(r=>({...r,tab}));
   const section=row.tab==="tracks"?"tracks":"edition";
   const common={disabled,section:section as "edition"|"tracks",onShowTracks:()=>{setModeTouched(true);go("tracks");},onShowEdition:()=>go("edition")};
@@ -91,7 +112,8 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
     return <section aria-label="已审核发行与曲目" className="space-y-2">
       <h3 className="font-medium">{row.targetLabel??choice.new_release?.release.title??"已明确选择的发行"}</h3>
       <p role="status">发行及所选对应已审核，尚未提交。明确选择 {count} 条音源关系。</p>
-      <Button variant="outline" disabled={disabled} onClick={()=>{if(window.confirm("重新审核将取消当前发行确认资格，是否继续？"))onUpdate(r=>resetReview(r,"review"));}}>重新审核发行与曲目</Button>
+      <ReviewedDetails row={row}/>
+      <Button variant="outline" disabled={disabled} onClick={()=>{if(window.confirm("修改发行目标或曲目对应将取消当前发行确认资格，是否继续？"))onUpdate(r=>resetReview(r,"review"));}}>重新审核发行与曲目</Button>
     </section>;
   }
   return <div className="space-y-3">
@@ -107,7 +129,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
         const fallback=r.directory==="."?"未命名档案":r.directory.split("/").pop()??"未命名档案";
         const autoName=!r.nameEdited&&!r.reasons.includes("directory_and_tags")&&(r.name===fallback||r.name===r.cueSummary?.title);
         return {...r,cueSummary:v,name:autoName?(v?.title||fallback):r.name};
-      })} onDraft={(v,label)=>draft(v?{cue:v}:undefined,label)}/>:<>
+      })} onDraft={(v,label,display)=>draft(v?{cue:v}:undefined,label,display)}/>:<>
       {row.tab==="edition"&&<section aria-label="发行识别方式" className="space-y-2 border-t border-border pt-3">
         <p className="text-sm text-muted-foreground">核查本地建议；不明确时调整条件、新建发行或主动查询外部资料。不会自动确认。</p>
         <div className="flex flex-wrap gap-2">
@@ -116,7 +138,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
           <Button variant={mode==="musicbrainz"?"default":"outline"} disabled={disabled||mode==="musicbrainz"} aria-pressed={mode==="musicbrainz"} onClick={()=>selectMode("musicbrainz")}>MusicBrainz 发行识别</Button>
         </div>
       </section>}
-      {mode==="existing"?<UngroupedLocalComparison {...common} active={active&&row.tab==="edition"} allowCUEAttachment={ordinary} evidence={evidence} onAdopt={(v,label)=>draft(v?{local_match:v}:undefined,label)} />:mode==="new"?<UngroupedNewRelease {...common} allowCUEAttachment={ordinary} evidence={evidence} onDraft={v=>draft(v?{new_release:v}:undefined)} />:<UngroupedMusicBrainzReview {...common} allowCUEAttachment={ordinary} evidence={evidence} onDraft={(v,label)=>draft(v?{musicbrainz:v}:undefined,label)}/>}
+      {mode==="existing"?<UngroupedLocalComparison {...common} active={active&&row.tab==="edition"} allowCUEAttachment={ordinary} evidence={evidence} onAdopt={(v,label,display)=>draft(v?{local_match:v}:undefined,label,display)} />:mode==="new"?<UngroupedNewRelease {...common} allowCUEAttachment={ordinary} evidence={evidence} onDraft={v=>draft(v?{new_release:v}:undefined)} />:<UngroupedMusicBrainzReview {...common} allowCUEAttachment={ordinary} evidence={evidence} onDraft={(v,label,display)=>draft(v?{musicbrainz:v}:undefined,label,display)}/>}
 
       </>}
     </div></>}
@@ -220,8 +242,9 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
           <p role="status" className="product-review-success">已登记 · 不重复导入。以下为本次审核留存资料，不代表当前发行或音源状态。</p>
           {current.tab==="basic"&&<dl className="product-review-basic"><div><dt>档案名称</dt><dd>{current.name}</dd></div><div><dt>原始署名</dt><dd>{artist(current)||"未知"}</dd></div></dl>}
           {current.tab==="members"&&<Table scrollClassName="max-h-[340px] overflow-auto" headers={["登记成员","格式"]} rows={current.members.map(f=>[f.relative_path,f.format||"未知"])}/>}
-          {current.tab==="edition"&&<p>{current.targetLabel??current.choice?.new_release?.release.title??(current.choice?"本次已明确采用发行":"本次仅登记原始资源")}</p>}
-          {current.tab==="tracks"&&(current.evidence?<EvidenceTable rows={current.evidence} tracks/>:<p>本次未保留原始曲位证据。</p>)}
+          {current.tab==="basic"&&current.completion&&<p>实际登记档案 #{current.completion.archiveID} · 固定音源 {current.completion.mappedTracks} 条 · 持有事实 {current.completion.holding==="held"?"持有":"未知"}</p>}
+          {(current.tab==="edition"||current.tab==="tracks")&&<ReviewedDetails row={current}/>}
+          
         </section>:<>
         {current.tab==="basic"&&<div className="product-review-basic">
           <Field label="档案名称"><Input value={current.name} disabled={locked} onChange={e=>update(current.id,r=>({...r,name:e.target.value,nameEdited:true,selected:e.target.value.trim()?r.selected:false}))}/></Field>
