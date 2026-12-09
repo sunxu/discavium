@@ -4400,7 +4400,7 @@ async function run() {
     {
     // 真实整轨 FLAC：在未建档阶段绑定 FILE、预览实际采样、登记新发行并集中确认。
     const cueImportRoot=path.join(tmp,"atomic-cue-import-flow");fs.mkdirSync(cueImportRoot);
-    fixture("import-whole",["ALBUM=Continuous CUE"],47,undefined,cueImportRoot);
+    fixture("import-whole",[],47,undefined,cueImportRoot);
     fs.writeFileSync(path.join(cueImportRoot,"import-whole.cue"),'TITLE "Continuous CUE é"\nFILE "import-whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "First"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE "Second"\nINDEX 01 00:00:03\n');
     const cueSnapshot=()=>["import-whole.flac","import-whole.cue"].map(v=>createHash("sha256").update(fs.readFileSync(path.join(cueImportRoot,v))).digest("hex"));
     const originals=cueSnapshot();
@@ -4521,7 +4521,8 @@ async function run() {
       await button(workspace,"发行识别").click();
       if(entry.coverage==="unknown"){
         await localReview.getByText("名称无匹配，按原始目录号补充查询：LOCAL-ALTERNATE-001",{exact:true}).waitFor();
-        await localReview.getByText("Alternate published title",{exact:true}).waitFor();
+        const candidate=localReview.getByRole("row").filter({has:rp.getByRole("checkbox",{name:"比较发行版 #"+entry.release.id,exact:true})});
+        await candidate.waitFor();assert.match(await candidate.innerText(),/Alternate published title/);
         console.log("V070_LOCAL_CATALOG_FALLBACK_PASS title_mismatch=true exact_catalog=true read_only=true");
       }else{
         await localReview.getByLabel("本地候选搜索").fill(entry.name);
@@ -4545,13 +4546,16 @@ async function run() {
     await button(workspace,"审核并确认所选").click();
     for(const entry of entries)assert.equal(await confirmation.getByRole("combobox",{name:new RegExp("^发行归属范围："+entry.name)}).inputValue(),entry.coverage);
     console.log("V070_COVERAGE_RETURN_REVIEW_PASS preserved=true three_independent=true");
+    await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
     await rp.reload();await button(rp,"导入音乐").click();
+    assert.equal(await confirmation.getByLabel("新登记资源的持有事实").inputValue(),"held");
+    console.log("V070_HOLDING_DRAFT_RESTORE_PASS held=true refresh=true");
     for(const entry of entries)assert.equal(await confirmation.getByRole("combobox",{name:new RegExp("^发行归属范围："+entry.name)}).inputValue(),entry.coverage);
     assert.deepEqual(await api("/archives?limit=500"),before);
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 3 项").click();
     await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).nth(1).waitFor();
     await result.getByRole("cell",{name:"已识别，已固定 10 条音源",exact:true}).waitFor();
-    const partialRow=result.getByRole("row").filter({has:rp.getByRole("cell",{name:"Coverage B",exact:true})});
+    const partialRow=result.getByRole("row").filter({hasText:"Coverage B"});
     assert.equal(await partialRow.count(),1,await result.innerText());
     console.log("R10 actual receipt row: "+await partialRow.innerText());
     await partialRow.getByText("已固定 10 / 10 首本地审核来源",{exact:true}).waitFor();
@@ -4571,6 +4575,8 @@ async function run() {
     await button(workspace,"发行识别").click();
     await completed.getByText(/发行归属：部分/).waitFor();
     await button(workspace,"曲目对应").click();
+    await completed.getByText("本次审核来源 10 首",{exact:true}).waitFor();
+    await completed.getByText("本次关联 10 / 24 个登记曲位；本次未关联 14 个登记曲位",{exact:true}).waitFor();
     assert.equal(await completed.getByRole("cell",{name:"已明确选择",exact:true}).count(),10);
     assert.equal(await completed.getByRole("cell",{name:/^关联 #\d+$/}).count(),10);
     assert.equal(await candidateList(workspace).locator('tr[data-current="true"]').getByRole("checkbox").isDisabled(),true);
