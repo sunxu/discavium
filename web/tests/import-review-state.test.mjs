@@ -1,0 +1,32 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice} from "../src/import-review-state.ts";
+const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
+const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
+const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
+test("focus and filter never alter selection; no match clears focus",()=>{
+  const original=rows().map(r=>({...r,evidence:[evidence(r.members[0])],status:"resource"}));
+  const selected=selectRows(original,new Set([original[0].id,original[2].id]),true);
+  const visible=visibleRows(selected,"Album 2","all");
+  assert.equal(visibleFocus(visible,selected[0].id),selected[1].id);
+  assert.equal(visibleFocus([] ,selected[0].id),undefined);
+  assert.equal(selected.filter(r=>r.selected).length,2);
+});
+test("member change revokes readiness, rejects stale evidence",()=>{
+  let r=rows()[0];r=acceptEvidence(r,r.revision,[evidence(r.members[0])]);
+  r={...r,status:"resource",selected:true};
+  const next=changeMembers(r,[file(9)]);
+  assert.equal(next.status,"review");assert.equal(next.selected,false);
+  assert.equal(acceptEvidence(next,r.revision,r.evidence),next);
+  assert.throws(()=>acceptEvidence(next,next.revision,r.evidence));
+});
+test("only explicitly ready rows are selected; duplicate original cannot freeze",()=>{
+  const original=rows();
+  assert.equal(selectRows(original,new Set([original[0].id]),true)[0].selected,false);
+  const r={...original[0],evidence:[evidence(original[0].members[0])],status:"resource",selected:true};
+  const frozen=freezeSelection([r,...original.slice(1)]);
+  assert.equal(frozen.length,1);assert.equal(frozen[0].payload.sources[0].original_file_id,1);
+  assert.equal(frozen[0].payload.local_match,undefined);
+  assert.throws(()=>freezeSelection([r,{...r,id:"another"}]));
+  assert.throws(()=>approveChoice(r,{local_match:{},cue:{}}));
+});

@@ -1,0 +1,57 @@
+import type { FileEntry, TagField, TagNumber } from "./api";
+import type { ReviewedArchive } from "./archive-batch";
+
+export type CandidateSuggestion={name:string;storage_id:number;directory:string;members:FileEntry[];reasons:string[]};
+export type ReviewEvidence={file:FileEntry;fields:Record<string,TagField>|null;disc:TagNumber;track:TagNumber;duplicate_position:boolean;tag_state:string};
+export type ReviewTab="basic"|"members"|"edition"|"tracks";
+export type ReviewStatus="review"|"ready"|"resource"|"deferred"|"done";
+export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"musicbrainz"|"cue">;
+export type ReviewRow={id:string;name:string;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;targetLabel?:string;revision:number};
+export const sourceKey=(f:FileEntry)=>[f.location_id,f.original_file_id,f.version_id].join(":");
+export const memberKey=(files:FileEntry[])=>JSON.stringify(files.map(sourceKey));
+export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&(r.status==="ready"||r.status==="resource");
+export const statusLabel:Record<ReviewStatus,string>={review:"需审核",ready:"可确认",resource:"仅登记资源",deferred:"稍后整理",done:"已登记"};
+export const defaultTab=(reasons:string[]):ReviewTab=>reasons.some(v=>["cue_review_required","manual_members","duplicate_position"].includes(v))?"members":"edition";
+export function createReviewRows(suggestions:CandidateSuggestion[]):ReviewRow[]{
+  return suggestions.map((v,i)=>({id:"candidate-"+(i+1),name:v.name,directory:v.directory,members:v.members.slice(),excluded:[],reasons:v.reasons.slice(),tab:defaultTab(v.reasons),status:"review",selected:false,revision:0}));
+}
+export function visibleRows(rows:ReviewRow[],query:string,status:ReviewStatus|"all"){
+  const needle=query.trim().normalize("NFKC").toLowerCase();
+  return rows.filter(r=>(status==="all"||r.status===status)&&[r.name,r.directory,...(r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[])].join(" ").normalize("NFKC").toLowerCase().includes(needle));
+}
+export const visibleFocus=(rows:ReviewRow[],id:string|undefined)=>rows.find(v=>v.id===id)?.id??rows[0]?.id;
+export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.excluded):ReviewRow{
+  if(row.status==="done")throw Error("已登记候选不可修改");
+  if(members.length>200||new Set(members.map(v=>v.original_file_id)).size!==members.length)throw Error("候选成员重复或超过 200 项");
+  return {...row,members,excluded,revision:row.revision+1,evidence:undefined,choice:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
+}
+export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvidence[]):ReviewRow{
+  if(row.revision!==revision||row.status==="done")return row;
+  if(memberKey(evidence.map(v=>v.file))!==memberKey(row.members))throw Error("审核回执与当前成员不一致");
+  return {...row,evidence};
+}
+export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?:string):ReviewRow{
+  if(row.status==="done")return row;
+  const count=choice?[choice.local_match,choice.new_release,choice.musicbrainz,choice.cue].filter(Boolean).length:0;
+  if(count>1)throw Error("同一候选只能采用一种发行确认方式");
+  const ready=!!row.evidence?.length&&count===1;
+  return {...row,choice:ready?choice:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready?row.selected:false};
+}
+export function selectRows(rows:ReviewRow[],ids:Set<string>,selected:boolean):ReviewRow[]{
+  return rows.map(r=>ids.has(r.id)?{...r,selected:selected&&confirmable(r)}:r);
+}
+export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:ReviewedArchive;paths:string[];targetLabel?:string}[]{
+  const selected=rows.filter(r=>r.selected);
+  const seen=new Set<number>();
+  if(selected.length>100)throw Error("单次最多确认 100 项");
+  return selected.map(r=>{
+    if(!confirmable(r))throw Error("候选尚未具备确认条件");
+    for(const f of r.members){
+      if(seen.has(f.original_file_id))throw Error("所选候选包含重复原始文件，请调整成员");
+      seen.add(f.original_file_id);
+    }
+    if(seen.size>5000)throw Error("单次最多确认 5000 个成员");
+    const payload:ReviewedArchive={request_key:crypto.randomUUID(),name:r.name.trim(),sources:r.members.map(({location_id,original_file_id,version_id})=>({location_id,original_file_id,version_id})),...(r.status==="ready"?r.choice:{})};
+    return {rowID:r.id,payload,paths:r.members.map(f=>"#"+f.storage_id+"/"+f.relative_path),targetLabel:r.targetLabel};
+  });
+}
