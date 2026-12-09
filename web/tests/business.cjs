@@ -4493,11 +4493,13 @@ async function run() {
       }
       entries.push({name,coverage,release});
     }
+    const pendingDir=path.join(root,"Pending untouched");fs.mkdirSync(pendingDir);
+    fs.writeFileSync(path.join(pendingDir,"notes.log"),"unsubmitted");
     await button(result,"继续选择并分析目录").click();
     await button(rp,"系统设置").click();await button(rp,"存储管理").click();
     await productStorage.getByLabel("授权根绝对路径").fill(root);
     rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
-    await productStorage.getByText(/扫描完成：观察 12，未变化 0，新观察 12/).waitFor();
+    await productStorage.getByText(/扫描完成：观察 13，未变化 0，新观察 13/).waitFor();
     const storage=(await api("/storages?limit=500")).find(v=>v.root_path===root).id;
     const before=await api("/archives?limit=500");
     await button(rp,"导入音乐").click();
@@ -4542,6 +4544,20 @@ async function run() {
       assert.equal(links.length,1);assert.equal(links[0].coverage,entry.coverage);
     }
     console.log("V070_MIXED_COVERAGE_PASS whole=true partial=true unknown=true reload=true no_write_before_confirmation=true");
+    const after=await api("/archives?limit=500");
+    await button(result,"继续整理剩余候选").click();
+    await button(candidateList(workspace),"Coverage B").click();
+    const completed=workspace.getByRole("region",{name:"已登记候选资料"});
+    await button(workspace,"发行识别").click();
+    await completed.getByText(/发行归属：部分/).waitFor();
+    await button(workspace,"曲目对应").click();
+    assert.equal(await completed.getByRole("cell",{name:"已明确选择",exact:true}).count(),10);
+    assert.equal(await completed.getByRole("cell",{name:/^关联 #\d+$/}).count(),10);
+    assert.equal(await candidateList(workspace).locator('tr[data-current="true"]').getByRole("checkbox").isDisabled(),true);
+    await shot(rp,"import-completed-mapping-receipt",true);
+    assert.deepEqual(await api("/archives?limit=500"),after);
+    console.log("V070_COMPLETED_MAPPING_RECEIPT_PASS actual_links=10 reviewed_targets=10 coverage=partial no_write=true");
+    rp.once("dialog",d=>d.accept());await button(workspace,"返回选择范围").click();
     }
 
     // 三碟 60 首走完整产品路径，不能仅扩大前端比较限制而在提交时失败。
@@ -4561,7 +4577,7 @@ async function run() {
     const cueText='TITLE "Large three disc edition"\n'+Array.from({length:60},(_,n)=>{const id=String(n+1).padStart(2,"0");return 'FILE "'+id+'.flac" WAVE\nTRACK '+id+' AUDIO\nINDEX 01 00:00:00\n';}).join("");
     fs.writeFileSync(path.join(root,"album.cue"),cueText);
     const original=fs.readdirSync(root).map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(root,name))).digest("hex")]);
-    await button(result,"继续选择并分析目录").click();
+
     await button(rp,"系统设置").click();await button(rp,"存储管理").click();
     await productStorage.getByLabel("授权根绝对路径").fill(root);
     rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
