@@ -19,14 +19,14 @@ const source=(v:FileEntry):ArchiveSource=>({location_id:v.location_id,original_f
 const equal=(a:ArchiveSource,b:ArchiveSource)=>a.location_id===b.location_id&&a.original_file_id===b.original_file_id&&a.version_id===b.version_id;
 const fieldKey=(v:CUEInitialField)=>v.track_number+":"+v.field;
 
-export function UngroupedCUEReview({files,disabled,section,separateMembers=false,onAddMember,onShowTracks,onShowEdition,onDraft,onInspection}:{files:FileEntry[];disabled:boolean;section:"members"|"edition"|"tracks";separateMembers?:boolean;onAddMember?:(source:ArchiveSource)=>void;onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string,display?:ReviewDisplay)=>void;onInspection?:(v:CandidateCUESummary|undefined)=>void}){
+export function UngroupedCUEReview({files,disabled,section,resume,separateMembers=false,onAddMember,onShowTracks,onShowEdition,onDraft,onInspection}:{files:FileEntry[];disabled:boolean;resume?:ReviewedUngroupedCUE;section:"members"|"edition"|"tracks";separateMembers?:boolean;onAddMember?:(source:ArchiveSource)=>void;onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string,display?:ReviewDisplay)=>void;onInspection?:(v:CandidateCUESummary|undefined)=>void}){
   const cues=files.filter(v=>/\.cue$/i.test(v.relative_path));
-  const [cueID,setCueID]=useState(cues.length===1?String(cues[0].location_id):"");
-  const [encoding,setEncoding]=useState("");
-  const [mode,setMode]=useState(0);
+  const [cueID,setCueID]=useState(resume?String(resume.plan.cue.location_id):cues.length===1?String(cues[0].location_id):"");
+  const [encoding,setEncoding]=useState(resume?.plan.encoding??"");
+  const [mode,setMode]=useState(resume?.plan.mode??0);
   const [inspection,setInspection]=useState<InspectionResult>();
   const [bindings,setBindings]=useState<Record<number,string>>({});
-  const [kind,setKind]=useState<"existing"|"new"|"musicbrainz">("existing");
+  const [kind,setKind]=useState<"existing"|"new"|"musicbrainz">(resume?.external?"musicbrainz":resume?.registration?.new_release?"new":"existing");
   const [query,setQuery]=useState("");
   const [searched,setSearched]=useState<string>();
   const [release,setRelease]=useState<Release>();
@@ -51,6 +51,8 @@ export function UngroupedCUEReview({files,disabled,section,separateMembers=false
   const [filter,setFilter]=useState("all");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [coverage,setCoverage]=useState("unknown");
+  const [resumeNotice,setResumeNotice]=useState("");
   const running=useRef(false);
   const locked=disabled||busy;
   const cue=cues.find(v=>String(v.location_id)===cueID);
@@ -59,7 +61,7 @@ export function UngroupedCUEReview({files,disabled,section,separateMembers=false
   const compatible=!!cue&&!!inspection&&selected.length>0&&selected.every(v=>!!v)&&new Set(selected.map(v=>v?.source.original_file_id)).size===selected.length;
   function changed(){setAck(false);setApproved(false);onDraft(undefined);}
   function invalidateExternal(){changed();setExternal(undefined);setMedium(0);setExternalMappings({});}
-  function invalidate(){invalidateExternal();setPlan(undefined);setMappings({});setAdditions({});setTitles({});setInitial({});setCredits({});setFilter("all");setError("");}
+  function invalidate(){setCoverage("unknown");setResumeNotice("");invalidateExternal();setPlan(undefined);setMappings({});setAdditions({});setTitles({});setInitial({});setCredits({});setFilter("all");setError("");}
   function original(key:string){const values=[...new Set(inspection?.document.fields.filter(v=>v.key===key).map(v=>v.value)??[])];return values.length===1?values[0]:"";}
   async function inspect(){
     if(locked||running.current||!cue)return;
@@ -92,6 +94,44 @@ export function UngroupedCUEReview({files,disabled,section,separateMembers=false
       if(kind!=="musicbrainz")onShowTracks();
     }catch(e){setError(String(e));}finally{running.current=false;setBusy(false);}
   }
+  // 只恢复明确发起的旧审核。重新检查 FILE、采样 token、目标及对应，失败则不恢复任何选择。
+  async function restore(){
+    if(!resume||locked||running.current)return;
+    running.current=true;setBusy(true);invalidate();setInspection(undefined);setBindings({});setRelease(undefined);setDisc(undefined);
+    try{
+      const request=resume.plan, audio=[request.audio,...(request.additional_audio??[])];
+      if(![request.cue,...audio].every(s=>files.some(f=>equal(source(f),s))))throw Error("原 CUE 或 FILE 成员已变化");
+      const inspected=await api<InspectionResult>("/archives/ungrouped-cue-inspect","POST",{cue:request.cue,encoding:request.encoding});
+      if(!equal(inspected.request.cue,request.cue)||(inspected.request.encoding??"")!==request.encoding||inspected.files.length!==audio.length||inspected.files.some((f,i)=>!candidates(f).some(c=>equal(c.source,audio[i]))))throw Error("原 FILE 对应已变化");
+      const v=await api<Plan>("/archives/ungrouped-cue-plan","POST",request);
+      const q=v.request, qAudio=[q.audio,...(q.additional_audio??[])];
+      if(v.token!==resume.token||v.cue_sha256!==inspected.cue_sha256||!equal(q.cue,request.cue)||qAudio.length!==audio.length||qAudio.some((a,i)=>!equal(a,audio[i]))||(q.target_disc_id??0)!==request.target_disc_id||q.mode!==request.mode||(q.encoding??"")!==request.encoding||q.show_short_htoa!==request.show_short_htoa||(v.target?.disc.id??0)!==request.target_disc_id)throw Error("原采样或目标证据已变化");
+      if(resume.mappings.some(m=>!v.samples.some(s=>s.number===m.number&&s.confirmable)||!v.tracks.some(t=>t.number===m.number&&t.existing.some(e=>e.track.id===m.track_id&&!e.active_links))))throw Error("原本地目标已变化或被占用");
+      const reg=resume.registration;
+      if(reg?.additions.some(t=>!v.tracks.some(x=>x.number===t.number&&!!x.draft)))throw Error("原新增曲位已变化");
+      let ext:UngroupedCUEMBPreview|undefined;
+      if(resume.external){
+        const prior=resume.external;
+        ext=await api<UngroupedCUEMBPreview>("/musicbrainz/ungrouped-cue-preview","POST",{release_mbid:prior.release_mbid,plan:request,token:resume.token});
+        const comparison=ext.comparisons.find(x=>x.medium_position===prior.medium_position);
+        if(ext.existing_release_id||ext.plan_token!==resume.token||ext.import.source.id!==prior.release_mbid||ext.import.evidence_key!==prior.evidence_key||ext.review_key!==prior.review_key||!comparison||prior.mappings.some(m=>!comparison.rows.some(x=>eligibleExternal(x)&&x.cue_number===m.number&&x.external_track_id===m.track_mbid)))throw Error("原外部发行、目标碟或曲目证据已变化");
+      }
+      setCueID(String(request.cue.location_id));setEncoding(request.encoding);setMode(request.mode);
+      setKind(resume.external?"musicbrainz":reg?.new_release?"new":"existing");
+      setInspection(inspected);setBindings(Object.fromEntries(audio.map((a,i)=>[i,String(a.location_id)])));
+      setRelease(v.target?.release);setDisc(v.target?.disc);setPlan(v);
+      setMappings(Object.fromEntries(resume.mappings.map(m=>[m.number,m.track_id])));
+      setAdditions(Object.fromEntries((reg?.additions??[]).map(t=>[t.number!,true])));
+      setTitles(Object.fromEntries(v.tracks.filter(t=>t.draft).map(t=>[t.number,reg?.additions.find(a=>a.number===t.number)?.title??t.draft?.title??""])));
+      setTitle(reg?.new_release?.title??v.draft_release?.title??"");setDate(reg?.new_release?.release_date??v.draft_release?.release_date??"");
+      const n=reg?.new_disc?.number??v.draft_disc?.number;setDiscNumber(n==null?"":String(n));
+      setInitial(Object.fromEntries((reg?.adopted_fields??[]).map(f=>[f.track_number+":"+f.field,true])));
+      setCredits(Object.fromEntries((reg?.adopted_credits??[]).map(f=>[f.track_number,String(f.artist_id)])));
+      if(ext&&resume.external){setExternal(ext);setMedium(resume.external.medium_position);setExternalMappings(Object.fromEntries(resume.external.mappings.map(m=>[m.number,m.track_mbid])));}
+      setCoverage(resume.coverage);setAck(false);setApproved(false);setResumeNotice("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。");
+    }catch(e){setError(String(e)+"；旧选择未恢复，请重新核查。");}
+    finally{running.current=false;setBusy(false);}
+  }
   const activeMappings=plan?.tracks.filter(t=>mappings[t.number]>0).map(t=>({number:t.number,track_id:mappings[t.number]}))??[];
   const activeAdditions=plan?.tracks.filter(t=>additions[t.number]&&t.draft).map(t=>({...t.draft!,title:(initial[t.number+":title"]?titles[t.number]:titles[t.number]?.trim())||null}))??[];
   const activeFields=(plan?.initial_fields??[]).filter(v=>!v.track_number?kind==="new":activeAdditions.some(t=>t.number===v.track_number))??[];
@@ -103,7 +143,7 @@ export function UngroupedCUEReview({files,disabled,section,separateMembers=false
       if(!currentExternal||currentExternal.existing_release_id||!currentExternal.review_key||!compared){setError("请先审核明确的外部发行与目标碟");return;}
       const selected=compared.rows.filter(v=>eligibleExternal(v)&&externalMappings[v.cue_number!]===v.external_track_id).map(v=>({number:v.cue_number!,track_mbid:v.external_track_id!}));
       const ext=currentExternal.import;
-      onDraft({plan:plan.request,token:plan.token,coverage:"unknown",mappings:[],external:{release_mbid:ext.source.id,evidence_key:ext.evidence_key,review_key:currentExternal.review_key,medium_position:medium,mappings:selected}},externalEditionLabel(ext.source)+" · 碟 "+medium,{fields:[["发行名称",ext.source.title],["日期",ext.source.date??"未知"],["地区",ext.source.country??"未知"],["目录号",ext.release.catalog_number??"未知"],["目标碟",String(medium)],["编码",plan.decoded_encoding]],tracks:compared.rows.filter(v=>v.cue_number!==undefined).map(v=>({source:"CUE 轨 "+v.cue_number,target:v.external_title??"未知目标",selected:selected.some(x=>x.number===v.cue_number),evidence:(v.samples??"未知")+" 采样 / "+plan.rate+" Hz"}))});
+      onDraft({plan:plan.request,token:plan.token,coverage,mappings:[],external:{release_mbid:ext.source.id,evidence_key:ext.evidence_key,review_key:currentExternal.review_key,medium_position:medium,mappings:selected}},externalEditionLabel(ext.source)+" · 碟 "+medium,{fields:[["发行名称",ext.source.title],["日期",ext.source.date??"未知"],["地区",ext.source.country??"未知"],["目录号",ext.release.catalog_number??"未知"],["目标碟",String(medium)],["编码",plan.decoded_encoding]],tracks:compared.rows.filter(v=>v.cue_number!==undefined).map(v=>({source:"CUE 轨 "+v.cue_number,target:v.external_title??"未知目标",selected:selected.some(x=>x.number===v.cue_number),evidence:(v.samples??"未知")+" 采样 / "+plan.rate+" Hz"}))});
       setApproved(true);return;
     }
     if(kind==="new"&&(!activeAdditions.length||!title.trim()||!plan.draft_release||!plan.draft_disc||discNumber&&!/^[1-9]\d*$/.test(discNumber)||date&&!/^\d{4}(-\d{2}){0,2}$/.test(date))){setError("请审核发行标题、日期、碟号与明确录入曲目");return;}
@@ -116,7 +156,7 @@ export function UngroupedCUEReview({files,disabled,section,separateMembers=false
       }
     }
     const label=(plan.target?.release.title??title)+" · CUE · 碟 "+(plan.target?.disc.number??(discNumber||"未知"));
-    onDraft({plan:plan.request,token:plan.token,coverage:"unknown",mappings:activeMappings,registration},label,{fields:[["发行名称",registration?.new_release?.title??plan.target?.release.title??title],["日期",registration?.new_release?.release_date??plan.target?.release.release_date??"未知"],["目标碟",String(plan.target?.disc.number??(discNumber||"未知"))],["编码",plan.decoded_encoding],["CUE 来源",files.find(f=>f.location_id===plan.request.cue.location_id)?.relative_path??"未知"],["音频来源",plan.audio_evidence.map(v=>v.path).join("；")]],tracks:plan.samples.filter(t=>t.number>0).map(t=>{const mapped=activeMappings.find(v=>v.number===t.number);const added=activeAdditions.find(v=>v.number===t.number);const target=plan.target?.tracks.find(v=>v.track.id===mapped?.track_id)?.track;return {source:"CUE 轨 "+t.number,target:added?.title??target?.title??(mapped?"目标曲目 #"+mapped.track_id:"未选择"),selected:!!mapped||!!added,evidence:t.samples+" 采样 / "+plan.rate+" Hz；"+t.spans.map(s=>"来源 "+s.Source+" ["+s.Start+", "+s.End+")").join("；")};})});
+    onDraft({plan:plan.request,token:plan.token,coverage,mappings:activeMappings,registration},label,{fields:[["发行名称",registration?.new_release?.title??plan.target?.release.title??title],["日期",registration?.new_release?.release_date??plan.target?.release.release_date??"未知"],["目标碟",String(plan.target?.disc.number??(discNumber||"未知"))],["编码",plan.decoded_encoding],["CUE 来源",files.find(f=>f.location_id===plan.request.cue.location_id)?.relative_path??"未知"],["音频来源",plan.audio_evidence.map(v=>v.path).join("；")]],tracks:plan.samples.filter(t=>t.number>0).map(t=>{const mapped=activeMappings.find(v=>v.number===t.number);const added=activeAdditions.find(v=>v.number===t.number);const target=plan.target?.tracks.find(v=>v.track.id===mapped?.track_id)?.track;return {source:"CUE 轨 "+t.number,target:added?.title??target?.title??(mapped?"目标曲目 #"+mapped.track_id:"未选择"),selected:!!mapped||!!added,evidence:t.samples+" 采样 / "+plan.rate+" Hz；"+t.spans.map(s=>"来源 "+s.Source+" ["+s.Start+", "+s.End+")").join("；")};})});
     setApproved(true);
   }
   return <section aria-label="未登记 CUE 集中审核" className="space-y-3 border-t border-border pt-3">
@@ -149,6 +189,8 @@ export function UngroupedCUEReview({files,disabled,section,separateMembers=false
       </>}
     </div>
     {section==="tracks"&&<><Button variant="outline" disabled={locked} onClick={onShowEdition}>返回 CUE 发行识别</Button>
+      {resume&&!plan&&<Button variant="outline" disabled={locked} onClick={()=>void restore()}>核查并恢复原 CUE 对应</Button>}
+      {resumeNotice&&<p role="status">{resumeNotice}</p>}
       {!plan?<p>先完成 CUE 来源、目标及固定采样预览。</p>:kind==="musicbrainz"?<>
         {!currentExternal||currentExternal.existing_release_id?<p>先审核明确的外部发行版本。</p>:<section aria-label="CUE 外部发行曲目对应" className="space-y-2">
           <h3 className="font-medium">{externalEditionLabel(currentExternal.import.source)}</h3>
