@@ -8,15 +8,18 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+
+	"github.com/sunxu/discavium/internal/musicbrainz"
 )
 
 type ReviewedArchive struct {
-	RequestKey string                    `json:"request_key"`
-	Name       string                    `json:"name"`
-	Sources    []UngroupedSource         `json:"sources"`
-	Holding    string                    `json:"holding,omitempty"`
-	LocalMatch *ReviewedUngroupedMatch   `json:"local_match,omitempty"`
-	NewRelease *ReviewedUngroupedRelease `json:"new_release,omitempty"`
+	RequestKey  string                        `json:"request_key"`
+	Name        string                        `json:"name"`
+	Sources     []UngroupedSource             `json:"sources"`
+	Holding     string                        `json:"holding,omitempty"`
+	LocalMatch  *ReviewedUngroupedMatch       `json:"local_match,omitempty"`
+	NewRelease  *ReviewedUngroupedRelease     `json:"new_release,omitempty"`
+	MusicBrainz *ReviewedUngroupedMusicBrainz `json:"musicbrainz,omitempty"`
 }
 
 type ArchiveCreationSource struct {
@@ -25,17 +28,30 @@ type ArchiveCreationSource struct {
 }
 
 type ArchiveCreationReceipt struct {
-	RequestKey  string                  `json:"request_key"`
-	Archive     Group                   `json:"archive"`
-	ConfirmedAt string                  `json:"confirmed_at"`
-	Sources     []ArchiveCreationSource `json:"sources"`
-	LocalMatch  *LocalMatchReceipt      `json:"local_match,omitempty"`
-	NewRelease  *TagImportReceipt       `json:"new_release,omitempty"`
+	RequestKey  string                    `json:"request_key"`
+	Archive     Group                     `json:"archive"`
+	ConfirmedAt string                    `json:"confirmed_at"`
+	Sources     []ArchiveCreationSource   `json:"sources"`
+	LocalMatch  *LocalMatchReceipt        `json:"local_match,omitempty"`
+	NewRelease  *TagImportReceipt         `json:"new_release,omitempty"`
+	MusicBrainz *MusicBrainzImportReceipt `json:"musicbrainz,omitempty"`
 }
 
 // ConfirmUngroupedArchive 只接受用户明确确认的集合，不从目录或标签推断成员。
 // 凭据与档案、成员在一个短事务提交；同键同内容重试返回原凭据，不恢复后来解除的关系。
 func (s *Store) ConfirmUngroupedArchive(ctx context.Context, input ReviewedArchive) (ArchiveCreationReceipt, error) {
+	return s.confirmUngroupedArchive(ctx, input, nil)
+}
+
+// 仅 HTTP 可信缓存入口提供外部详情；历史回执可在无缓存时重放。
+func (s *Store) ConfirmUngroupedArchiveWithMusicBrainz(ctx context.Context, input ReviewedArchive, snapshot *musicbrainz.SourceResult[musicbrainz.Release]) (ArchiveCreationReceipt, error) {
+	if input.MusicBrainz == nil {
+		return ArchiveCreationReceipt{}, ErrInvalidReleaseData
+	}
+	return s.confirmUngroupedArchive(ctx, input, snapshot)
+}
+
+func (s *Store) confirmUngroupedArchive(ctx context.Context, input ReviewedArchive, snapshot *musicbrainz.SourceResult[musicbrainz.Release]) (ArchiveCreationReceipt, error) {
 	var out ArchiveCreationReceipt
 	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey ||
 		strings.TrimSpace(input.Name) == "" || len(strings.TrimSpace(input.Name)) > 4096 || len(input.Sources) < 1 || len(input.Sources) > maxReviewedArchiveMembers {
@@ -44,7 +60,7 @@ func (s *Store) ConfirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 	if input.Holding != "" && input.Holding != "unknown" && input.Holding != "held" {
 		return out, ErrInvalidReleaseData
 	}
-	if input.LocalMatch != nil && input.NewRelease != nil {
+	if (input.LocalMatch != nil && input.NewRelease != nil) || (input.MusicBrainz != nil && (input.LocalMatch != nil || input.NewRelease != nil)) {
 		return out, ErrInvalidReleaseData
 	}
 	seen := make(map[int64]bool)
@@ -114,6 +130,14 @@ func (s *Store) ConfirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 		}
 		newEdition = &v
 	}
+	var external *ungroupedLocalInput
+	if input.MusicBrainz != nil {
+		v, err := validateUngroupedMusicBrainz(ctx, tx, input.Sources, *input.MusicBrainz, snapshot)
+		if err != nil {
+			return out, err
+		}
+		external = &v
+	}
 	group, err := createGroup(ctx, tx, input.Name)
 	if err != nil {
 		return out, err
@@ -151,6 +175,13 @@ func (s *Store) ConfirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 			return ArchiveCreationReceipt{}, err
 		}
 		out.NewRelease, out.LocalMatch = &tag, &local
+	}
+	if external != nil {
+		mb, local, err := confirmUngroupedMusicBrainzTx(ctx, tx, out, *external, *input.MusicBrainz, snapshot)
+		if err != nil {
+			return ArchiveCreationReceipt{}, err
+		}
+		out.MusicBrainz, out.LocalMatch = &mb, &local
 	}
 	raw, err = json.Marshal(out)
 	if err != nil {

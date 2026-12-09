@@ -17,6 +17,55 @@ type cachedMusicBrainzDetail interface {
 func registerMusicBrainzImportRoutes(mux *http.ServeMux, source cachedMusicBrainzDetail, s *archive.Store) {
 	registerMusicBrainzBindingRoutes(mux, source, s)
 	registerMusicBrainzRecordingRoutes(mux, source, s)
+	mux.HandleFunc("POST /api/musicbrainz/ungrouped-preview", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var input *struct {
+			ReleaseMBID string                    `json:"release_mbid"`
+			Sources     []archive.UngroupedSource `json:"sources"`
+		}
+		if !decodeManagementJSONLimit(w, r, &input, 32768) {
+			return
+		}
+		if input == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		var out archive.UngroupedMusicBrainzPreview
+		err := source.WithCachedDetail(r.Context(), input.ReleaseMBID, func(detail musicbrainz.SourceResult[musicbrainz.Release]) error {
+			var e error
+			out, e = s.PreviewUngroupedMusicBrainz(r.Context(), input.Sources, detail)
+			return e
+		})
+		if err != nil {
+			musicBrainzImportError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("POST /api/musicbrainz/ungrouped-confirm", func(w http.ResponseWriter, r *http.Request) {
+		var input *archive.ReviewedArchive
+		if !decodeManagementJSON(w, r, &input) {
+			return
+		}
+		if input == nil || input.MusicBrainz == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		// 优先返回已确认历史；无论缓存是否存在，不进行新联网查询。
+		out, err := s.ConfirmUngroupedArchiveWithMusicBrainz(r.Context(), *input, nil)
+		if errors.Is(err, archive.ErrReleaseConflict) {
+			err = source.WithCachedDetail(r.Context(), input.MusicBrainz.ReleaseMBID, func(detail musicbrainz.SourceResult[musicbrainz.Release]) error {
+				var e error
+				out, e = s.ConfirmUngroupedArchiveWithMusicBrainz(r.Context(), *input, &detail)
+				return e
+			})
+		}
+		if err != nil {
+			musicBrainzImportError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
 	mux.HandleFunc("POST /api/musicbrainz/cue-track-comparison", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var input *archive.CUEMusicBrainzComparisonRequest
