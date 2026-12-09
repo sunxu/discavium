@@ -10,7 +10,7 @@ export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"music
 export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;targetLabel?:string;revision:number};
 export const sourceKey=(f:FileEntry)=>[f.location_id,f.original_file_id,f.version_id].join(":");
 export const memberKey=(files:FileEntry[])=>JSON.stringify(files.map(sourceKey));
-export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&r.members.length<=200&&memberKey(r.evidence.map(v=>v.file))===memberKey(r.members)&&(r.status==="ready"?!!r.choice:r.status==="resource"&&!r.choice);
+export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&r.members.length<=200&&new Set(r.members.map(f=>f.original_file_id)).size===r.members.length&&memberKey(r.evidence.map(v=>v.file))===memberKey(r.members)&&(r.status==="ready"?!!r.choice:r.status==="resource"&&!r.choice);
 export const statusLabel:Record<ReviewStatus,string>={review:"需审核",ready:"可确认",resource:"仅登记资源",deferred:"稍后整理",done:"已登记"};
 export const defaultTab=(reasons:string[]):ReviewTab=>reasons.some(v=>["cue_review_required","manual_members","duplicate_position","grouping_requires_review","optional_tags_require_review","core_tags_require_review"].includes(v))?"members":"edition";
 export function createReviewRows(suggestions:CandidateSuggestion[]):ReviewRow[]{
@@ -24,15 +24,19 @@ export const visibleFocus=(rows:ReviewRow[],id:string|undefined)=>rows.find(v=>v
 export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.excluded):ReviewRow{
   if(row.status==="done")throw Error("已登记候选不可修改");
   const all=[...members,...excluded];
-  if(members.length>5000||(members.length>200&&members.length>=row.members.length)||new Set(all.map(v=>v.original_file_id)).size!==all.length)throw Error("候选成员重复或超限；超限草稿只能继续缩小");
+  if(members.length>5000||(members.length>200&&members.length>=row.members.length)||new Set(all.map(v=>v.location_id)).size!==all.length)throw Error("候选成员重复或超限；超限草稿只能继续缩小");
   const fallback=row.directory==="."?"未命名档案":row.directory.split("/").pop()??"未命名档案";
-  const name=!row.nameEdited&&!row.reasons.includes("directory_and_tags")&&row.cueSummary?.title===row.name?fallback:row.name;
-  return {...row,name,members,excluded,revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
+  const name=row.nameEdited?row.name:fallback;
+  return {...row,name,members,excluded,reasons:[...new Set([...row.reasons.filter(v=>v!=="directory_and_tags"),"manual_members"])],revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
 }
 export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvidence[]):ReviewRow{
   if(row.revision!==revision||row.status==="done")return row;
   if(memberKey(evidence.map(v=>v.file))!==memberKey(row.members))throw Error("审核回执与当前成员不一致");
-  return {...row,evidence};
+    // 自动建议名称只来自当前固定成员；人工名称不被覆盖。
+  const albums=[...new Set(evidence.flatMap(v=>v.fields?.ALBUM?.values??[]).map(v=>v.trim().normalize("NFC")).filter(Boolean))];
+  const artists=[...new Set(evidence.flatMap(v=>v.fields?.ALBUMARTIST?.values??[]).map(v=>v.trim().normalize("NFC")).filter(Boolean))];
+  const suggested=albums.length===1?albums[0]:row.cueSummary?.title;
+  return {...row,evidence,name:!row.nameEdited&&row.reasons.includes("manual_members")&&suggested?suggested:row.name,candidateArtist:artists.length?artists.join("；"):row.candidateArtist,reasons:albums.length===1?[...new Set([...row.reasons,"directory_and_tags"])]:row.reasons};
 }
 export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?:string):ReviewRow{
   if(row.status==="done"||row.status==="deferred")return row;
@@ -76,24 +80,24 @@ export function mergeRows(rows:ReviewRow[],targetID:string,sourceID:string):Revi
 export function addReviewedMember(rows:ReviewRow[],targetID:string,revision:number,file:FileEntry):ReviewRow[]{
   const target=rows.find(r=>r.id===targetID);
   if(!target||target.revision!==revision||target.status==="done"||target.status==="deferred")throw Error("当前候选已变化，请重新审核");
-  if(target.members.some(v=>v.original_file_id===file.original_file_id))throw Error("当前候选已包含该原始文件");
-  if(rows.some(r=>r.excluded.some(v=>v.original_file_id===file.original_file_id)))throw Error("该成员已明确排除，请先恢复");
-  const owners=rows.filter(r=>r.members.some(v=>v.original_file_id===file.original_file_id));
+  if(target.members.some(v=>v.location_id===file.location_id))throw Error("当前候选已包含该原始文件");
+  if(rows.some(r=>r.excluded.some(v=>v.location_id===file.location_id)))throw Error("该成员已明确排除，请先恢复");
+  const owners=rows.filter(r=>r.members.some(v=>v.location_id===file.location_id));
   if(owners.length>1||owners.some(r=>r.status==="done"||r.status==="deferred"||!r.members.some(v=>sourceKey(v)===sourceKey(file))))throw Error("该文件的候选归属或登记版本需重新核查");
   const next=changeMembers(target,[...target.members,file]);
   return rows.flatMap(r=>{
     if(r.id===targetID)return [next];
     if(!owners.includes(r))return [r];
-    const remaining=r.members.filter(v=>v.original_file_id!==file.original_file_id);
+    const remaining=r.members.filter(v=>v.location_id!==file.location_id);
     return remaining.length||r.excluded.length?[changeMembers(r,remaining)]:[];
   });
 }
 export function splitRow(rows:ReviewRow[],id:string,ids:Set<number>,newID:string,name:string):ReviewRow[]{
   const row=rows.find(r=>r.id===id);
   if(!row||row.status==="done"||!name.trim()||rows.some(r=>r.id===newID))throw Error("不能拆分当前候选");
-  const selected=row.members.filter(f=>ids.has(f.original_file_id));
+  const selected=row.members.filter(f=>ids.has(f.location_id));
   if(!selected.length||selected.length>=row.members.length||selected.length!==ids.size)throw Error("请选择当前候选的一部分成员");
-  const original=changeMembers(row,row.members.filter(f=>!ids.has(f.original_file_id)));
+  const original=changeMembers(row,row.members.filter(f=>!ids.has(f.location_id)));
   const split=changeMembers({...row,id:newID,name:name.trim(),nameEdited:true,excluded:[],reasons:["manual_members"]},selected,[]);
   return rows.flatMap(r=>r.id===id?[original,split]:[r]);
 }
