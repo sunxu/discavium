@@ -4,7 +4,7 @@ import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import { confirmArchive, rejectedArchive, readArchiveBatch, useArchiveBatch } from "./archive-batch";
-import type { ReviewedArchive, ReviewedUngroupedMatch } from "./archive-batch";
+import type { ReviewedArchive, ReviewedUngroupedMatch, ReviewedNewRelease } from "./archive-batch";
 import type { Archive, FileEntry, Release, TagField, TagNumber } from "./api";
 import { Button, Card, Disclosure, Input } from "./ui";
 import { Field, Paged, Status, Table, tagFieldLabel, useLoad } from "./common";
@@ -14,6 +14,7 @@ import { TagReviewWorkflow } from "./tag-review";
 import { CUEReview, readCUEPending } from "./cue-review";
 import { UngroupedCUEPanel } from "./ungrouped-cue";
 import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
+import { UngroupedNewRelease } from "./ungrouped-new-release";
 import type { ArchiveSource } from "./archive-batch";
 import { MusicBrainzQuery, MusicBrainzImportHistory } from "./musicbrainz-query";
 import { MusicBrainzBindingPanel } from "./musicbrainz-binding";
@@ -100,6 +101,15 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
   const [holding,setHolding]=useState("unknown");
   const [coverage,setCoverage]=useState("unknown");
   const adopted=adoption?.evidence===evidence?adoption?.match:undefined;
+  const [newModeEvidence,setNewModeEvidence]=useState<UngroupedEvidence[]>();
+  const [newDraft,setNewDraft]=useState<{evidence:UngroupedEvidence[];draft:ReviewedNewRelease}>();
+  const newMode=!!evidence&&newModeEvidence===evidence;
+  const proposedNew=newMode&&newDraft?.evidence===evidence?newDraft?.draft:undefined;
+  function changeEditionMode(useNew:boolean){
+    if(!evidence||locked)return;
+    if((adopted||newMode)&&!window.confirm("切换发行识别方式将放弃当前未提交的发行审核草案，是否继续？"))return;
+    setAdoption(undefined);setNewDraft(undefined);setNewModeEvidence(useNew?evidence:undefined);setReviewTab("edition");
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -149,9 +159,9 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
   }
   function stageArchive(continueToConfirm = false, resourceOnly=false) {
     if (locked || batch.full || !evidence?.length || !archiveName.trim()) return;
-    const payload:ReviewedArchive = { request_key: crypto.randomUUID(), name: archiveName, sources: evidence.map(({ file: v }) => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id })), ...(importMode&&!resourceOnly&&adopted?{local_match:adopted}:{}) };
+    const payload:ReviewedArchive = { request_key: crypto.randomUUID(), name: archiveName, sources: evidence.map(({ file: v }) => ({ location_id: v.location_id, original_file_id: v.original_file_id, version_id: v.version_id })), ...(importMode&&!resourceOnly?(proposedNew?{new_release:proposedNew}:adopted?{local_match:adopted}:{}):{}) };
     if (batch.stage(payload, evidence.map(({ file: v }) => "#" + v.storage_id + "/" + v.relative_path))) {
-      setChosen(new Map()); setEvidence(undefined); setAdoption(undefined); setArchiveName(""); setError(""); setReviewTab("members");
+      setChosen(new Map()); setEvidence(undefined); setAdoption(undefined); setNewDraft(undefined); setNewModeEvidence(undefined); setArchiveName(""); setError(""); setReviewTab("members");
       if(continueToConfirm) setConfirmation(true);
     }
   }
@@ -299,13 +309,13 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
     const waiting=items.filter(v=>v.state==="waiting");
     const identified=successful.filter(v=>v.result?.releaseID!==undefined);
     const deferred=successful.filter(v=>!v.result?.releaseID||v.result.mappedTracks<v.result.reviewedTracks||v.result.mappedTracks===0);
-    const ready=batch.drafts.filter(v=>v.payload.local_match);
+    const ready=batch.drafts.filter(v=>v.payload.local_match||v.payload.new_release);
     return <><ImportSteps current={complete?3:2}/>
       <Card title={complete?"本次导入结果":"确认导入"}>
         {frozen ? <><p role="status">原建档请求结果未知。仅重试同一请求，不重新建档。</p><p>{frozen.name} · {frozen.sources.length} 个成员</p><Button disabled={busy} onClick={()=>void send(frozen)}>重试同一建档请求</Button></> :
         !batch.batch ? <><h3 className="mb-2 font-medium">确认 {batch.drafts.length} 份原始收藏</h3><p className="mb-3 text-sm text-muted-foreground">固定本次选择范围；未加入队列的候选不会提交。只有明确审核的发行目标和曲目对应才会写入。</p>
-        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3"><div className="rounded-md border border-border p-3"><strong className="block text-lg">{batch.drafts.length}</strong>新登记资源</div><div className="rounded-md border border-border p-3"><strong className="block text-lg">{ready.length}</strong>拟完成发行识别</div><div className="rounded-md border border-border p-3"><strong className="block text-lg">{ready.reduce((n,v)=>n+(v.payload.local_match?.mappings.length??0),0)}</strong>拟固定音源</div></div>
-        <Table headers={["原始收藏","成员","本次操作","操作"]} rows={batch.drafts.map((v,i)=>[v.payload.name,v.payload.sources.length,v.payload.local_match?"确认发行版 #"+v.payload.local_match.release_id+" · 所选音源 "+v.payload.local_match.mappings.length+" 首":"仅登记原始资源",<Button variant="outline" onClick={()=>{batch.removeDraft(i);if(batch.drafts.length===1)setConfirmation(false);}}>移除此项</Button>])}/>
+        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3"><div className="rounded-md border border-border p-3"><strong className="block text-lg">{batch.drafts.length}</strong>新登记资源</div><div className="rounded-md border border-border p-3"><strong className="block text-lg">{ready.length}</strong>拟完成发行识别</div><div className="rounded-md border border-border p-3"><strong className="block text-lg">{ready.reduce((n,v)=>n+(v.payload.local_match?.mappings.length??v.payload.new_release?.fixed_sources.length??0),0)}</strong>拟固定音源</div></div>
+        <Table headers={["原始收藏","成员","本次操作","操作"]} rows={batch.drafts.map((v,i)=>[v.payload.name,v.payload.sources.length,v.payload.new_release?"新建发行 · "+v.payload.new_release.release.title+" · 所选音源 "+v.payload.new_release.fixed_sources.length+" 首":v.payload.local_match?"确认发行版 #"+v.payload.local_match.release_id+" · 所选音源 "+v.payload.local_match.mappings.length+" 首":"仅登记原始资源",<Button variant="outline" onClick={()=>{batch.removeDraft(i);if(batch.drafts.length===1)setConfirmation(false);}}>移除此项</Button>])}/>
         <div className="mt-3 grid gap-3 sm:grid-cols-2"><Field label="新登记资源的持有事实"><select aria-label="新登记资源的持有事实" value={holding} onChange={e=>setHolding(e.target.value)}><option value="unknown">暂不声明（未知）</option><option value="held">确认新登记资源当前持有</option></select></Field>{ready.length>0?<Field label="发行归属范围"><select aria-label="发行归属范围" value={coverage} onChange={e=>setCoverage(e.target.value)}><option value="unknown">暂不声明（未知）</option><option value="partial">确认所选资源仅覆盖部分发行</option><option value="whole">明确声明所选资源覆盖整版</option></select></Field>:<p className="text-sm text-muted-foreground">仅登记资源，不存在发行归属范围。</p>}</div>
         <p className="text-sm text-muted-foreground">整版归属是人工声明，不代表完整原抓或独立副本。已有活动音源不会自动替换。</p>
         <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" onClick={()=>setConfirmation(false)}>返回审核</Button><Button disabled={batch.busy || !batch.drafts.length || !!chosen.size} onClick={()=>batch.startImport(holding,coverage)}>确认导入 {batch.drafts.length} 项</Button></div></> :
@@ -362,13 +372,16 @@ function UngroupedPreview({ onConfirmed, onBatchChanged, importMode = false, ope
 
     {evidence && <><h3 className="my-2 font-medium">候选证据（仅登记版本）</h3><p className="text-sm text-muted-foreground">逐项比较原始标签，缺失不补猜；重复碟轨位置只是冲突提示，非自动拆分或归属。候选集合不证明完整档案或现场可读。</p><Table headers={["路径", "观察", "专辑", "专辑艺术家", "标题", "碟号", "轨号", "提示"]} rows={evidence.map(v => [v.file.relative_path, v.file.observation_state, evidenceField(v.fields?.ALBUM), evidenceField(v.fields?.ALBUMARTIST), evidenceField(v.fields?.TITLE), evidenceField(v.fields?.DISCNUMBER), evidenceField(v.fields?.TRACKNUMBER), v.tag_state !== "parsed" ? "无可用 FLAC 标签" : v.duplicate_position ? "重复碟轨位置" : v.disc.number === null || v.track.number === null ? "碟轨位置未知" : "有明确碟轨编号"])} /></>}
     </section>}
-    {importMode && evidence && <div hidden={reviewTab!=="edition"&&reviewTab!=="tracks"}><UngroupedLocalComparison key={evidence.map(v=>v.file.location_id+":"+v.file.version_id).join(",")} evidence={evidence} disabled={locked} section={reviewTab==="tracks"?"tracks":"edition"} onShowTracks={()=>setReviewTab("tracks")} onShowEdition={()=>setReviewTab("edition")} onAdopt={v=>setAdoption(v?{evidence,match:v}:undefined)}/></div>}
+    {importMode && evidence && <div hidden={reviewTab!=="edition"&&reviewTab!=="tracks"} className="space-y-2">
+      {reviewTab==="edition"&&!evidence.some(v=>/\.cue$/i.test(v.file.relative_path))&&<div className="flex flex-wrap gap-2"><Button variant={newMode?"outline":"default"} aria-pressed={!newMode} disabled={locked||!newMode} onClick={()=>changeEditionMode(false)}>采用已有发行</Button><Button variant={newMode?"default":"outline"} aria-pressed={newMode} disabled={locked||newMode} onClick={()=>changeEditionMode(true)}>审核新发行资料</Button></div>}
+      {newMode?<UngroupedNewRelease key={evidence.map(v=>v.file.location_id+":"+v.file.version_id).join(",")} evidence={evidence} disabled={locked} section={reviewTab==="tracks"?"tracks":"edition"} onShowTracks={()=>setReviewTab("tracks")} onShowEdition={()=>setReviewTab("edition")} onDraft={v=>setNewDraft(v?{evidence,draft:v}:undefined)}/>:<UngroupedLocalComparison key={evidence.map(v=>v.file.location_id+":"+v.file.version_id).join(",")} evidence={evidence} disabled={locked} section={reviewTab==="tracks"?"tracks":"edition"} onShowTracks={()=>setReviewTab("tracks")} onShowEdition={()=>setReviewTab("edition")} onAdopt={v=>setAdoption(v?{evidence,match:v}:undefined)}/>}
+    </div>}
     {reviewTab==="tracks" && <section aria-label="曲目对应审核" className="space-y-2">
       <h3 className="font-medium">原始碟轨证据</h3>
       <p className="text-sm text-muted-foreground">当前候选的原始位置和标题；正式对应需明确审核，最终集中确认后生效。</p>
       {evidence ? <Table scrollClassName="max-h-[60vh] overflow-auto" headers={["路径","原始碟号","原始轨号","标题","位置状态"]} rows={evidence.map(v=>[v.file.relative_path,evidenceField(v.fields?.DISCNUMBER),evidenceField(v.fields?.TRACKNUMBER),evidenceField(v.fields?.TITLE),v.duplicate_position?"重复位置，需核查":v.disc.number===null || v.track.number===null?"未知":"明确位置"])} /> : <p>尚未读取候选证据。</p>}
     </section>}
-    {evidence && <div aria-label="建档确认区" className="mt-3 flex flex-wrap items-end gap-2 border-t border-border pt-3"><Field label="审核后档案名称"><Input value={archiveName} disabled={locked} onChange={e => setArchiveName(e.target.value)} /></Field>{importMode?<>{adopted?<><p className="text-sm">已审核发行版 #{adopted.release_id} · 所选音源 {adopted.mappings.length} 首</p><Button disabled={locked || batch.full || !archiveName.trim()} onClick={()=>stageArchive(true)}>将已审核发行加入确认</Button><Button variant="outline" disabled={locked || batch.full || !archiveName.trim()} onClick={()=>stageArchive(false,true)}>仅登记原始资源</Button></>:<Button disabled={locked || batch.full || !archiveName.trim()} onClick={()=>stageArchive(true,true)}>仅登记并进入确认</Button>}<Button variant="outline" disabled={locked || batch.full || !archiveName.trim()} onClick={()=>stageArchive()}>加入待确认选择</Button></>:<><Button disabled={locked || batch.hasDrafts || !archiveName.trim()} onClick={confirm}>确认原子建档</Button><Button variant="outline" disabled={locked || batch.full || !archiveName.trim()} onClick={()=>stageArchive()}>加入多档案审核队列</Button></>}</div>}
+    {evidence && <div aria-label="建档确认区" className="mt-3 flex flex-wrap items-end gap-2 border-t border-border pt-3"><Field label="审核后档案名称"><Input value={archiveName} disabled={locked} onChange={e => setArchiveName(e.target.value)} /></Field>{importMode?<>{(adopted||proposedNew)?<><p className="text-sm">{proposedNew?"已审核新发行 · "+proposedNew.release.title+" · 所选音源 "+proposedNew.fixed_sources.length+" 首":"已审核发行版 #"+adopted!.release_id+" · 所选音源 "+adopted!.mappings.length+" 首"}</p><Button disabled={locked || batch.full || !archiveName.trim()} onClick={()=>stageArchive(true)}>将已审核发行加入确认</Button><Button variant="outline" disabled={locked || batch.full || !archiveName.trim()} onClick={()=>stageArchive(false,true)}>仅登记原始资源</Button></>:<Button disabled={locked || batch.full || !archiveName.trim()} onClick={()=>stageArchive(true,true)}>仅登记并进入确认</Button>}<Button variant="outline" disabled={locked || batch.full || !archiveName.trim()} onClick={()=>stageArchive()}>加入待确认选择</Button></>:<><Button disabled={locked || batch.hasDrafts || !archiveName.trim()} onClick={confirm}>确认原子建档</Button><Button variant="outline" disabled={locked || batch.full || !archiveName.trim()} onClick={()=>stageArchive()}>加入多档案审核队列</Button></>}</div>}
 
     </>}
     {!frozen && (importMode ? <div className="mt-3 space-y-2 border-t border-border pt-3"><h3 className="font-medium">已审核选择（{batch.drafts.length}）</h3>{batch.drafts.length>0 && <Table headers={["原始收藏","成员数","操作"]} rows={batch.drafts.map((v,i)=>[v.payload.name,v.payload.sources.length,<Button variant="outline" onClick={()=>batch.removeDraft(i)}>移除选择</Button>])}/>}<Status error={batch.error} loading={false}/><Button disabled={!!chosen.size || !batch.drafts.length || busy} onClick={()=>setConfirmation(true)}>核查并确认所选 {batch.drafts.length} 项</Button></div>:batch.panel)}
