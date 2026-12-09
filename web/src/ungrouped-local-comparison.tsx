@@ -4,6 +4,7 @@ import type { Disc, FileEntry, Release, TagField, Track } from "./api";
 import type { ArchiveSource, ReviewedUngroupedMatch } from "./archive-batch";
 import { Button, Input } from "./ui";
 import { Field, Status, Table } from "./common";
+import "./product-local-review.css";
 
 type Evidence = { file: FileEntry; fields: Record<string,TagField> | null; tag_state: string };
 type FieldEvidence = { field:string; source:TagField; target:string[]; state:string };
@@ -67,22 +68,60 @@ export function UngroupedLocalComparison({evidence,disabled,section,onShowTracks
       {approved&&<p role="status">发行及所选对应已审核，尚未提交。</p>}
     </section>;
   }
-  return <section aria-label="未登记普通分轨发行比较" className="space-y-3 border-t border-border pt-3">
-    <h3 className="font-medium">本地已有发行版候选</h3>
-    <p className="text-sm text-muted-foreground">先比较真实登记资料。查询及版本选择均不建档、不确认归属、不固定音源；匹配位置和标题不能证明同一录音。选择版本后可审核曲目对应，最后在集中确认页面提交。</p>
-    <form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();void search();}}>
-      <Field label="本地候选搜索"><Input value={query} disabled={busy||disabled} onChange={e=>{setQuery(e.target.value);setResult(undefined);setSelected([]);setError("");clearTarget();}}/></Field><Button type="submit" disabled={busy||disabled||!query.trim()}>比较本地发行</Button>
+  const candidateName=(v:Candidate)=>[v.release.edition,v.release.release_date,v.release.catalog_number].filter(Boolean).join(" · ")||v.release.title;
+  const availableTarget=(v:Candidate)=>!!v.review_key&&v.tracks.length>0&&v.tracks.every(t=>t.observation_state==="observed_unverified");
+  const choose=(v:Candidate)=>{setTargetID(v.release.id);setMappings({});invalidate();onShowTracks();};
+  const knownText=(v:string|null|undefined)=>v?.trim()||"未知";
+  const allFields=fields.map(f=>({key:f.field,label:label(f.field),local:value(f.source),values:compared.map(c=>{
+    const actual=c.fields.find(x=>x.field===f.field);
+    return {text:actual?.target.join("；")||"未知",state:actual?.state??"unknown"};
+  })}));
+  // 现有本地比较契约未提供的字段保持未知，不从源文件反推发行资料。
+  const extraFields=[
+    {key:"region",label:"发行地区",local:"未知",values:compared.map(()=>({text:"未知",state:"unknown"}))},
+    {key:"medium",label:"介质",local:"未知",values:compared.map(()=>({text:"未知",state:"unknown"}))},
+    {key:"barcode",label:"条码",local:"未知",values:compared.map(()=>({text:"未知",state:"unknown"}))},
+    {key:"discs",label:"登记碟数",local:"未知",values:compared.map(c=>({text:c.target_discs?String(c.target_discs.length):"未知",state:"unknown"}))},
+    {key:"tracks",label:"登记轨位数量",local:"已比较来源 "+(result?.compared_sources??0),values:compared.map(c=>({text:c.target_discs?String(c.target_discs.reduce((n,d)=>n+d.tracks.length,0)):"未知",state:"unknown"}))},
+    {key:"duration",label:"总时长",local:"未知",values:compared.map(()=>({text:"未知",state:"unknown"}))},
+    {key:"note",label:"版本说明",local:"未知",values:compared.map(c=>({text:knownText(c.release.edition),state:"unknown"}))}
+  ];
+  const rows=[...allFields,...extraFields].filter(f=>!differences||new Set(f.values.map(v=>v.text)).size>1||f.values.some(v=>v.state==="different"||v.state==="ambiguous"||v.state==="unknown"&&v.text!=="未知")||f.local!=="未知"&&f.values.some(v=>v.text==="未知"));
+  const trackDiffs=trackRows.filter(t=>!differences||compared.some(c=>{const v=c.tracks.find(x=>x.source.location_id===t.source.location_id);return !v||v.state!=="position_equal"||v.title_state!=="equal"||c.active_track_ids.includes(v.track_id??-1);}));
+  return <section aria-label="未登记普通分轨发行比较" className="product-local-review">
+    <div className="product-local-intro">
+      <h3>发行识别</h3>
+      <p>优先使用已登记发行资料。查询和选择不会建立关联。</p>
+    </div>
+    <form className="product-local-query" onSubmit={e=>{e.preventDefault();void search();}}>
+      <Field label="本地候选搜索"><Input value={query} disabled={busy||disabled} onChange={e=>{setQuery(e.target.value);setResult(undefined);setSelected([]);setError("");clearTarget();}}/></Field>
+      <Button type="submit" disabled={busy||disabled||!query.trim()}>比较本地发行</Button>
     </form>
     <Status error={error} loading={busy}/>
-    {result&&<><p role="status">比较 {result.compared_sources} 首；{result.ignored_members} 个成员未参与标签比较。找到 {result.candidates.length} 个明确发行身份。</p>
-      {result.candidates.length>0&&<><p className="text-sm">选择最多三个版本并列查看。选择只改变展示。</p><Table scrollClassName="max-h-64 overflow-auto" headers={["比较","发行名称","日期","版本","目录号","明确位置"]} rows={result.candidates.map(c=>[<input type="checkbox" aria-label={"比较发行版 #"+c.release.id} checked={selected.includes(c.release.id)} disabled={disabled||(!selected.includes(c.release.id)&&selected.length>=3)} onChange={e=>setSelected(old=>e.target.checked?[...old,c.release.id]:old.filter(id=>id!==c.release.id))}/>,c.release.title,c.release.release_date??"未知",c.release.edition??"未知",c.release.catalog_number??"未知",label(c.structure_state)])}/></>}
-      {compared.length>0&&<section aria-label="候选版本并列比较" className="space-y-2">
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={differences} onChange={e=>setDifferences(e.target.checked)}/>仅显示差异及未知</label>
-        <Table scrollClassName="max-h-[50vh] overflow-auto" headers={["比较项目","本地资料",...compared.map(column)]} rows={fields.filter(f=>!differences||compared.some(c=>c.fields.find(v=>v.field===f.field)?.state!=="equal")).map(f=>[label(f.field),value(f.source),...compared.map(c=>{const v=c.fields.find(x=>x.field===f.field);return v?<div className={tone(v.state)}>{v.target.join("；")||"未知"}<div className="text-xs">{label(v.state)}</div></div>:"未知";})])}/>
-        <h4 className="font-medium">逐轨位置与标题证据</h4>
-        <Table scrollClassName="max-h-[50vh] overflow-auto" headers={["来源路径","原始碟 / 轨","原始标题",...compared.map(column)]} rows={trackRows.filter(t=>!differences||compared.some(c=>{const v=c.tracks.find(x=>x.source.location_id===t.source.location_id);return !v||v.state!=="position_equal"||v.title_state!=="equal"||c.active_track_ids.includes(v.track_id??-1);})).map(t=>[files.get(t.source.location_id)??"未知",String(t.disc??"未知")+" / "+String(t.track??"未知"),value(t.source_title),...compared.map(c=>{const v=c.tracks.find(x=>x.source.location_id===t.source.location_id);return v?<div className={tone(v.title_state)}>{v.target_title??"未知"}<div className="text-xs">{label(v.state)} · {label(v.title_state)}{c.active_track_ids.includes(v.track_id??-1)?" · 已有活动音源":""}</div></div>:label(c.structure_state);})])}/>
-        <div className="flex flex-wrap gap-2">{compared.map(c=><Button key={c.release.id} variant="outline" disabled={disabled||!c.review_key||c.tracks.some(t=>t.observation_state!=="observed_unverified")} onClick={()=>{setTargetID(c.release.id);setMappings({});invalidate();onShowTracks();}}>使用发行版 #{c.release.id}</Button>)}</div>
-      </section>}
+    {result&&<>
+      <p role="status" className="product-local-note">比较 {result.compared_sources} 首；{result.ignored_members} 个成员未参与标签比较。找到 {result.candidates.length} 个明确发行身份。</p>
+      {!result.candidates.length?<p className="product-local-empty">没有本地发行候选。可以使用本地资料新建发行、主动查询外部资料或仅登记资源。</p>:<>
+        <div className="product-local-results">
+          <div className="product-local-toolbar"><h3>选择重点版本</h3><span>已选 {selected.length}/3 · 选择只改变对照范围</span></div>
+          <div className="product-local-scroll product-local-short">
+            <table><thead><tr>{["比较","发行名称","日期","版本","目录号","曲位证据"].map(v=><th key={v} scope="col">{v}</th>)}</tr></thead>
+            <tbody>{result.candidates.map(v=><tr key={v.release.id}><td><input type="checkbox" aria-label={"比较发行版 #"+v.release.id} checked={selected.includes(v.release.id)} disabled={disabled||(!selected.includes(v.release.id)&&selected.length>=3)} onChange={e=>setSelected(old=>e.target.checked?[...old,v.release.id]:old.filter(id=>id!==v.release.id))}/></td><td>{v.release.title}</td><td>{knownText(v.release.release_date)}</td><td>{knownText(v.release.edition)}</td><td>{knownText(v.release.catalog_number)}</td><td>{label(v.structure_state)}</td></tr>)}</tbody></table>
+          </div>
+        </div>
+        {compared.length>0?<section aria-label="候选版本并列比较" className="product-local-comparison">
+          <div className="product-local-toolbar"><h3>发行版本比较</h3><label><input type="checkbox" checked={differences} onChange={e=>setDifferences(e.target.checked)}/> 仅显示差异及未知</label></div>
+          <p className="product-local-note">已知一致、已知冲突与未知分别呈现；未提供的资料不能证明冲突。选择目标版本后审核曲目对应。</p>
+          <div className="product-local-scroll product-local-fields">
+            <table className="product-local-compare"><thead><tr><th scope="col">比较项目</th><th scope="col">本地资料</th>{compared.map(v=><th scope="col" key={v.release.id}>
+              <span className="product-local-column-name">{candidateName(v)}</span><span className="product-local-note">{v.release.title}</span>
+              <Button className="mt-2" aria-label={"使用发行版 #"+v.release.id} disabled={disabled||!availableTarget(v)} onClick={()=>choose(v)}>使用此版本</Button>
+              {!availableTarget(v)&&<span className="product-local-note">证据不足，暂不可采用</span>}
+            </th>)}</tr></thead><tbody>{rows.length?rows.map(f=><tr key={f.key}><th scope="row">{f.label}</th><td>{f.local}</td>{f.values.map((v,i)=><td key={compared[i].release.id} className={tone(v.state)}>{v.text}<span className="product-local-note">{label(v.state)}</span></td>)}</tr>):<tr><td colSpan={2+compared.length}>当前展示范围无已知字段差异，可切换全部字段。</td></tr>}</tbody></table>
+          </div>
+          <div className="product-local-toolbar"><h3>曲序与曲名比较</h3><span>未知时长不补造</span></div>
+          <div className="product-local-scroll product-local-tracks"><table className="product-local-compare"><thead><tr><th scope="col">碟 / 轨</th><th scope="col">本地曲目</th>{compared.map(v=><th scope="col" key={v.release.id}>{candidateName(v)}</th>)}</tr></thead><tbody>{trackDiffs.length?trackDiffs.map(t=><tr key={t.source.location_id}><th scope="row">{t.disc??"未知"} / {t.track??"未知"}</th><td>{value(t.source_title)}<details><summary>来源</summary>{files.get(t.source.location_id)??"未知"}</details></td>{compared.map(v=>{const match=v.tracks.find(x=>x.source.location_id===t.source.location_id);return <td key={v.release.id} className={match?tone(match.title_state):"text-muted-foreground"}>{match?.target_title??"未知"}<span className="product-local-note">{match?label(match.state)+" · "+label(match.title_state):label(v.structure_state)}{match&&v.active_track_ids.includes(match.track_id??-1)?" · 已有活动音源":""}</span></td>;})}</tr>):<tr><td colSpan={2+compared.length}>没有已展示的曲目差异。</td></tr>}</tbody></table></div>
+        </section>:<p className="product-local-empty">请选择需要并列比较的发行版本。</p>}
+      </>}
     </>}
   </section>;
 }
