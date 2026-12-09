@@ -36,8 +36,8 @@ export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvid
     // 自动建议名称只来自当前固定成员；人工名称不被覆盖。
   const albums=[...new Set(evidence.flatMap(v=>v.fields?.ALBUM?.values??[]).map(v=>v.trim().normalize("NFC")).filter(Boolean))];
   const artists=[...new Set(evidence.flatMap(v=>v.fields?.ALBUMARTIST?.values??[]).map(v=>v.trim().normalize("NFC")).filter(Boolean))];
-  const suggested=albums.length===1?albums[0]:row.cueSummary?.title;
-  return {...row,evidence,name:!row.nameEdited&&row.reasons.includes("manual_members")&&suggested?suggested:row.name,candidateArtist:artists.length?artists.join("；"):row.candidateArtist,reasons:albums.length===1?[...new Set([...row.reasons,"directory_and_tags"])]:row.reasons};
+  const suggested=albums.length===1&&artists.length===1?albums[0]:row.cueSummary?.title;
+  return {...row,evidence,name:!row.nameEdited&&row.reasons.includes("manual_members")&&suggested?suggested:row.name,candidateArtist:artists.length?artists.join("；"):row.candidateArtist,reasons:row.reasons.includes("manual_members")&&albums.length===1&&artists.length===1?[...new Set([...row.reasons,"directory_and_tags"])]:row.reasons};
 }
 export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?:string,display?:ReviewDisplay):ReviewRow{
   if(row.status==="done"||row.status==="deferred")return row;
