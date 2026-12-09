@@ -120,11 +120,14 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 	}
 	positions := make(map[int]map[[2]int64]bool)
 	type pendingTrack struct {
-		key                                                 key
-		entry                                               Entry
-		position                                            [2]int64
-		positionKnown                                       bool
-		discMissing, trackKnown, coreIncomplete, normalized bool
+		key            key
+		entry          Entry
+		position       [2]int64
+		positionKnown  bool
+		discMissing    bool
+		trackKnown     bool
+		coreIncomplete bool
+		normalized     bool
 	}
 	type coreKey struct{ directory, album, artist string }
 	type compatibility struct {
