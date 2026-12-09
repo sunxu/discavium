@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { api } from "./api";
 import type { Disc, FileEntry, Release, TagField, Track } from "./api";
 import type { ArchiveSource, ReviewedUngroupedMatch } from "./archive-batch";
@@ -21,8 +21,8 @@ function compatibleDate(a:string,b:string){
 }
 const tone=(s:string)=>s==="equal"||s==="position_equal"?"text-emerald-700":s==="different"||s==="ambiguous"||s==="position_absent"?"text-amber-800":"text-muted-foreground";
 
-export function UngroupedLocalComparison({evidence,disabled,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string)=>void}) {
-  const titles=new Set(evidence.flatMap(v=>v.fields?.ALBUM?.state==="single"?v.fields.ALBUM.values:[]));
+export function UngroupedLocalComparison({evidence,disabled,active=false,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];active?:boolean;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string)=>void}) {
+  const titles=new Set(evidence.flatMap(v=>v.fields?.ALBUM?.state==="single"?v.fields.ALBUM.values.map(s=>s.trim().normalize("NFC")).filter(Boolean):[]));
   const multi=evidence.some(v=>v.fields?.ALBUM?.state==="multiple");
   const [query,setQuery]=useState(!multi&&titles.size===1?[...titles][0]:"");
   const [result,setResult]=useState<Result>();
@@ -46,6 +46,13 @@ export function UngroupedLocalComparison({evidence,disabled,section,onShowTracks
     }catch(e){setError(String(e));}
     finally{running.current=false;setBusy(false);}
   }
+  const suggested=useRef(false);
+  useEffect(()=>{
+    if(!active||disabled||cue||eligible===0||eligible>50||suggested.current||!query.trim())return;
+    suggested.current=true;
+    // 仅查询已登记的本地发行资料，不联网、不采用发行、不预选确认。
+    void search();
+  },[active,disabled,cue,eligible]);
   if(cue)return <p className="text-sm text-muted-foreground">该候选包含 CUE。整轨标签不能作为分轨对应证据，请在档案成员中核查 CUE 原始资料。</p>;
   if(!eligible||eligible>50)return <p className="text-sm text-muted-foreground">当前普通分轨标签证据不足或超出一次比较范围，不能推定发行身份。</p>;
   const compared=result?.candidates.filter(c=>selected.includes(c.release.id))??[];
@@ -111,8 +118,8 @@ export function UngroupedLocalComparison({evidence,disabled,section,onShowTracks
 
   return <section aria-label="未登记普通分轨发行比较" className="product-local-review">
     <div className="product-local-intro">
-      <h3>发行识别</h3>
-      <p>优先使用已登记发行资料。查询和选择不会建立关联。</p>
+      <h3>本地发行建议</h3>
+      <p>根据已知专辑名称查询已登记资料；可调整条件。查询和比较不会建立关联。</p>
     </div>
     <form className="product-local-query" onSubmit={e=>{e.preventDefault();void search();}}>
       <Field label="本地候选搜索"><Input value={query} disabled={busy||disabled} onChange={e=>{setQuery(e.target.value);setResult(undefined);setSelected([]);setError("");clearTarget();}}/></Field>
