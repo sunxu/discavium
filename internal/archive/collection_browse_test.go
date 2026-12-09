@@ -105,17 +105,17 @@ func TestCollectionArtistTrackQuery(t *testing.T) {
 	check(t, err)
 	check(t, s.SetReleaseCredits(ctx, r1.ID, []ArtistCredit{{ArtistID: a.ID, CreditedName: "Alias"}}))
 	check(t, s.SetReleaseCredits(ctx, r2.ID, []ArtistCredit{{ArtistID: b.ID, CreditedName: "Other"}}))
-	got, err := s.CollectionArtists(ctx, "ＣＡＦＥ\u0301", 0, 1)
+	got, err := s.CollectionArtists(ctx, "ＣＡＦＥ\u0301", "", 0, 1)
 	check(t, err)
 	if len(got) != 1 || got[0].ID != a.ID || got[0].RegisteredReleases != 1 {
 		t.Fatal("首个明确艺术家身份错误", got)
 	}
-	next, err := s.CollectionArtists(ctx, "ＣＡＦＥ\u0301", a.ID, 1)
+	next, err := s.CollectionArtists(ctx, "ＣＡＦＥ\u0301", "", a.ID, 1)
 	check(t, err)
 	if len(next) != 1 || next[0].ID != b.ID || next[0].RegisteredReleases != 1 {
 		t.Fatal("同名身份或分页错误", next)
 	}
-	alias, err := s.CollectionArtists(ctx, "Alias", 0, 10)
+	alias, err := s.CollectionArtists(ctx, "Alias", "", 0, 10)
 	check(t, err)
 	if len(alias) != 1 || alias[0].ID != a.ID {
 		t.Fatal("实际署名查询错误", alias)
@@ -152,4 +152,45 @@ func TestCollectionArtistTrackQuery(t *testing.T) {
 		t.Fatal("无效查询未拒绝", err)
 	}
 	t.Log("V070_COLLECTION_ARTIST_TRACK_QUERY_PASS same_name_identity=true unicode=true pagination=true active_credit=true raw_position=true")
+}
+
+func TestCollectionArtistSort(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	z, err := s.CreateArtist(ctx, Artist{Name: "Zulu"})
+	check(t, err)
+	a, err := s.CreateArtist(ctx, Artist{Name: "Alpha"})
+	check(t, err)
+	another, err := s.CreateArtist(ctx, Artist{Name: "Alpha"})
+	check(t, err)
+	r, err := s.CreateRelease(ctx, Release{Title: "Registered"})
+	check(t, err)
+	check(t, s.SetReleaseCredits(ctx, r.ID, []ArtistCredit{{ArtistID: z.ID, CreditedName: z.Name}}))
+	for _, v := range []struct {
+		sort string
+		want []int64
+	}{{"name", []int64{a.ID, another.ID, z.ID}}, {"count", []int64{z.ID, a.ID, another.ID}}} {
+		var got []int64
+		var after int64
+		for range 3 {
+			p, err := s.CollectionArtists(ctx, "", v.sort, after, 1)
+			check(t, err)
+			if len(p) != 1 {
+				t.Fatal("排序分页缺项", p)
+			}
+			after = p[0].ID
+			got = append(got, after)
+		}
+		p, err := s.CollectionArtists(ctx, "", v.sort, after, 1)
+		check(t, err)
+		if len(p) != 0 || !reflect.DeepEqual(got, v.want) {
+			t.Fatal("排序跨页错误", v.sort, got)
+		}
+	}
+	if _, err = s.CollectionArtists(ctx, "", "invalid", 0, 1); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("非法排序未拒绝", err)
+	}
+	t.Log("V070_ARTIST_SORT_PASS name=true count=true pagination=true same_name=true")
 }
