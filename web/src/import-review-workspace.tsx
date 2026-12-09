@@ -10,7 +10,7 @@ import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
 import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
-import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, selectRows, statusLabel, visibleFocus, visibleRows } from "./import-review-state";
+import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, resetReview, selectRows, statusLabel, visibleFocus, visibleRows } from "./import-review-state";
 import type { ReviewChoice, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
@@ -71,9 +71,18 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
     if(mode!=="choose"&&!window.confirm("切换识别方式将放弃本候选尚未提交的发行审核，是否继续？"))return;
     draft(undefined);setMode(next);go("edition");
   }
+  if(row.status==="ready"&&row.choice){
+    const choice=row.choice;
+    const count=choice.local_match?.mappings.length??choice.new_release?.fixed_sources.length??choice.musicbrainz?.mappings.length??(choice.cue?(choice.cue.external?.mappings.length??(choice.cue.mappings.length+(choice.cue.registration?.additions.length??0))):0);
+    return <section aria-label="已审核发行与曲目" className="space-y-2">
+      <h3 className="font-medium">{row.targetLabel??choice.new_release?.release.title??"已明确选择的发行"}</h3>
+      <p role="status">发行及所选对应已审核，尚未提交。明确选择 {count} 条音源关系。</p>
+      <Button variant="outline" disabled={disabled} onClick={()=>{if(window.confirm("重新审核将取消当前发行确认资格，是否继续？"))onUpdate(r=>resetReview(r,"review"));}}>重新审核发行与曲目</Button>
+    </section>;
+  }
   return <div className="space-y-3">
     <Status error={error} loading={loading&&!evidence}/>
-    {members.length>200?<p role="alert">当前候选超过 200 个登记位置。成员不会被截断；请在档案成员中明确拆分，再分别审核。</p>:!evidence&&<Button disabled={disabled||loading||!members.length} onClick={()=>setAttempt(v=>v+1)}>重新读取成员证据</Button>}
+    {members.length>200?<p role="alert">当前候选超过 200 个登记位置。成员不会被截断；可逐步拆分或排除，直至每份不超过 200 个成员，再分别审核。</p>:!evidence&&<Button disabled={disabled||loading||!members.length} onClick={()=>setAttempt(v=>v+1)}>重新读取成员证据</Button>}
     {evidence&&<><div hidden={row.tab!=="edition"&&row.tab!=="tracks"&&!(sourceType(row)==="整轨 CUE"&&row.tab==="members")}>
       {sourceType(row)==="整轨 CUE"?<UngroupedCUEReview {...common} section={row.tab==="members"?"members":section} separateMembers onAddMember={onAddMember} files={evidence.map(v=>v.file)} onInspection={v=>onUpdate(r=>{
         if(r.revision!==revision||r.status==="done"||v&&!r.members.some(f=>f.location_id===v.source.location_id&&f.original_file_id===v.source.original_file_id&&f.version_id===v.source.version_id))return r;
@@ -86,7 +95,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
         <div className="flex flex-wrap gap-2"><Button variant={mode==="musicbrainz"?"default":"outline"} disabled={disabled} aria-pressed={mode==="musicbrainz"} onClick={()=>selectMode("musicbrainz")}>MusicBrainz 发行识别</Button><Button variant={mode==="existing"||mode==="new"?"default":"outline"} disabled={disabled} aria-pressed={mode==="existing"||mode==="new"} onClick={()=>{if(mode!=="existing"&&mode!=="new")selectMode("existing");}}>使用本地资料</Button></div>
         {(mode==="existing"||mode==="new")&&<div className="flex flex-wrap gap-2 border-t border-border pt-2" aria-label="本地发行方式"><Button variant={mode==="existing"?"default":"outline"} disabled={disabled||mode==="existing"} onClick={()=>selectMode("existing")}>采用已有发行</Button><Button variant={mode==="new"?"default":"outline"} disabled={disabled||mode==="new"} onClick={()=>selectMode("new")}>审核新发行资料</Button></div>}
       </section>}
-      {mode==="choose"?(section==="tracks"?<section className="space-y-2"><p className="text-sm text-muted-foreground">先在发行识别中明确选择目标版本。</p><Button variant="outline" onClick={()=>go("edition")}>返回发行识别</Button></section>:null):mode==="existing"?<UngroupedLocalComparison {...common} evidence={evidence} onAdopt={v=>draft(v?{local_match:v}:undefined)} />:mode==="new"?<UngroupedNewRelease {...common} evidence={evidence} onDraft={v=>draft(v?{new_release:v}:undefined)} />:<UngroupedMusicBrainzReview {...common} evidence={evidence} onDraft={(v,label)=>draft(v?{musicbrainz:v}:undefined,label)}/>}
+      {mode==="choose"?(section==="tracks"?<section className="space-y-2"><p className="text-sm text-muted-foreground">先在发行识别中明确选择目标版本。</p><Button variant="outline" onClick={()=>go("edition")}>返回发行识别</Button></section>:null):mode==="existing"?<UngroupedLocalComparison {...common} evidence={evidence} onAdopt={(v,label)=>draft(v?{local_match:v}:undefined,label)} />:mode==="new"?<UngroupedNewRelease {...common} evidence={evidence} onDraft={v=>draft(v?{new_release:v}:undefined)} />:<UngroupedMusicBrainzReview {...common} evidence={evidence} onDraft={(v,label)=>draft(v?{musicbrainz:v}:undefined,label)}/>}
 
       </>}
     </div></>}
@@ -195,10 +204,10 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       </>}
       </>:<p className="product-review-empty">没有可操作的候选详情。</p>}
       {/* 隐藏保留各候选的证据及草稿，成员修订变化才销毁对应编辑器。 */}
-      {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&sourceType(r)!=="整轨 CUE")}><EditionEditor row={r} active={r.id===id} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,fn)} onAddMember={source=>void addMember(r,source)}/></div>)}
+      {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&sourceType(r)!=="整轨 CUE")}><EditionEditor row={r} active={r.id===id} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,current=>current.revision===r.revision?fn(current):current)} onAddMember={source=>void addMember(r,source)}/></div>)}
       {current&&current.status!=="done"&&<footer className="product-review-object-actions">
-        <Button variant="outline" disabled={locked||current.status==="deferred"||current.members.length>200||!current.evidence?.length||!current.name.trim()} onClick={()=>update(current.id,r=>({...r,status:"resource",choice:undefined,targetLabel:undefined}))}>仅登记原始资源</Button>
-        <Button variant="outline" disabled={locked} onClick={()=>update(current.id,r=>({...r,status:r.status==="deferred"?"review":"deferred",choice:undefined,selected:false,targetLabel:undefined}))}>{current.status==="deferred"?"恢复审核":"稍后整理"}</Button>
+        <Button variant="outline" disabled={locked||current.status==="deferred"||current.members.length>200||!current.evidence?.length||!current.name.trim()} onClick={()=>update(current.id,r=>resetReview(r,"resource"))}>仅登记原始资源</Button>
+        <Button variant="outline" disabled={locked} onClick={()=>update(current.id,r=>resetReview(r,r.status==="deferred"?"review":"deferred"))}>{current.status==="deferred"?"恢复审核":"稍后整理"}</Button>
       </footer>}
     </section>
     {error&&<p role="alert" className="product-review-warning">{error}</p>}
