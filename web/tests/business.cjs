@@ -329,6 +329,7 @@ async function run() {
   assert.equal((await api("/releases")).length, 0);
 
   await page.goto(origin);
+  await button(page, "待办事项").click();
   await page.getByText("服务状态：ok", { exact: true }).waitFor();
   await button(page, "系统设置").click();
   const diagnostics = card(page, "运行配置与脱敏诊断");
@@ -492,6 +493,7 @@ async function run() {
   await button(page,"普通分轨审核").click();
   assert.deepEqual(await page.evaluate(id=>JSON.parse(sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:tag-confirm:"+id)),group.id),persisted);
   await page.reload();
+  await button(page, "待办事项").click();
   const recovery = card(page, "本会话待恢复的确认");
   await button(recovery, "打开档案 #" + group.id + " · 原始标签录入").waitFor();
   assert.equal((await api("/releases")).length, 1);
@@ -1140,6 +1142,7 @@ async function run() {
   const frozenBatch = await page.evaluate(id => JSON.parse(sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:batch-confirm:" + id)), firstID);
   assert.equal(frozenBatch.payload.request_key, batchKey);
   await page.reload();
+  await button(page, "待办事项").click();
   const batchRecovery = card(page, "本会话待恢复的确认");
   await button(batchRecovery, "打开发行版 #" + firstID + " · 发行版元数据批次").click();
   await button(batchPanel, "重试同一批次请求").waitFor();
@@ -3076,6 +3079,7 @@ async function run() {
     assert.ok(payload&&receipt);
     assert.equal((await api("/copy-confirmations")).length,1);
     await cp.reload();
+    await button(cp, "待办事项").click();
     await button(card(cp,"本会话待恢复的确认"),"打开副本确认恢复入口").click();
     await button(comparisons,"重试同一副本确认请求").click();
     await comparisons.getByText("已收到副本确认历史凭据 #"+receipt.id,{exact:true}).waitFor();

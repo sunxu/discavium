@@ -468,6 +468,7 @@ async function run() {
     await binding.getByRole("heading",{name:"MusicBrainz 录音身份审核",exact:true}).locator("..").getByRole("alert").waitFor();
     assert.ok(recordingPayload && recordingReceipt);
     await page.reload();
+    await button(page, "待办事项").click();
     const recovery=card(page,"本会话待恢复的确认");
     await button(recovery,"打开发行版 #"+existing.id+" · MusicBrainz 录音身份确认").click();
     await button(binding,"重试同一录音确认请求").waitFor();
