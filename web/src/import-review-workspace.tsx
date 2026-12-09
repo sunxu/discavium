@@ -122,7 +122,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
   function selectMode(next:typeof mode){
     if(disabled||mode===next)return;
     if((modeTouched||mode!=="existing")&&!window.confirm("切换识别方式将放弃本候选尚未提交的发行审核，是否继续？"))return;
-    onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,tab:"edition"}));setMode(next);setModeTouched(false);
+    onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,cueForm:undefined,editNew:undefined,newForm:undefined,tab:"edition"}));setMode(next);setModeTouched(false);
   }
   if(row.status==="resource"||row.status==="deferred"){
     return <section aria-label="当前候选安排" className="space-y-2">
@@ -147,9 +147,9 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
       {hasCUE(row)&&unresolvedAudio(evidence)&&<p role="status">包含尚未解析的其他音频格式；不能据 FLAC 标签认定 CUE 仅为附属资料。请核查 FILE 来源或明确调整成员；所有原始文件均可保留。</p>}
       {hasCUE(row)&&independentAudio(evidence)&&<section aria-label="含 CUE 的音频结构审核" className="space-y-2">
       <p className="text-sm text-muted-foreground">存在多个具有明确独立曲位的 FLAC。可按独立音频审核并仅保留 CUE 为档案成员，或按 CUE 声明核查实际采样。两种路径不会混用。</p>
-      <div className="flex flex-wrap gap-2"><Button variant={ordinary?"default":"outline"} disabled={disabled||ordinary} onClick={()=>{if(window.confirm("按独立 FLAC 审核，不采用 CUE 采样声明？")){onUpdate(r=>({...approveChoice(r,undefined),editCUE:undefined,editNew:undefined,newForm:undefined,tab:"edition"}));setOrdinary(true);}}}>按独立音频审核</Button><Button variant={!ordinary?"default":"outline"} disabled={disabled||!ordinary} onClick={()=>{if(window.confirm("放弃当前分轨审核并转入 CUE 采样核查？")){onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,tab:"members"}));setOrdinary(false);}}}>按 CUE 核查采样</Button></div>
+      <div className="flex flex-wrap gap-2"><Button variant={ordinary?"default":"outline"} disabled={disabled||ordinary} onClick={()=>{if(window.confirm("按独立 FLAC 审核，不采用 CUE 采样声明？")){onUpdate(r=>({...approveChoice(r,undefined),editCUE:undefined,cueForm:undefined,editNew:undefined,newForm:undefined,tab:"edition"}));setOrdinary(true);}}}>按独立音频审核</Button><Button variant={!ordinary?"default":"outline"} disabled={disabled||!ordinary} onClick={()=>{if(window.confirm("放弃当前分轨审核并转入 CUE 采样核查？")){onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,cueForm:undefined,editNew:undefined,newForm:undefined,tab:"members"}));setOrdinary(false);}}}>按 CUE 核查采样</Button></div>
       </section>}
-      {hasCUE(row)&&!ordinary?<UngroupedCUEReview {...common} resume={row.editCUE} section={row.tab==="members"?"members":section} separateMembers onAddMember={onAddMember} files={evidence.map(v=>v.file)} onInspection={v=>onUpdate(r=>{
+      {hasCUE(row)&&!ordinary?<UngroupedCUEReview {...common} resume={row.editCUE} form={row.cueForm} onEdit={(v,form)=>onUpdate(r=>r.revision===revision?{...r,editCUE:v,cueForm:form}:r)} section={row.tab==="members"?"members":section} separateMembers onAddMember={onAddMember} files={evidence.map(v=>v.file)} onInspection={v=>onUpdate(r=>{
         if(r.revision!==revision||r.status==="done"||v&&!r.members.some(f=>f.location_id===v.source.location_id&&f.original_file_id===v.source.original_file_id&&f.version_id===v.source.version_id))return r;
         const fallback=r.directory==="."?"未命名档案":r.directory.split("/").pop()??"未命名档案";
         const autoName=!r.nameEdited&&!r.reasons.includes("directory_and_tags")&&(r.name===fallback||r.name===r.cueSummary?.title);

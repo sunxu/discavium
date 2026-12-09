@@ -4563,6 +4563,13 @@ async function run() {
     await button(review,"核查并恢复原 CUE 对应").click();
     await review.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor().catch(async e=>{console.error("CUE restoration failure:",await review.innerText());throw e;});
     assert.equal(await first.isChecked(),true);assert.equal(await second.isChecked(),true);assert.equal(await ack.isChecked(),false);
+    await second.uncheck();await review.getByLabel("CUE 新曲目标题 1").fill("Latest CUE title");
+    await rp.reload();await button(rp,"导入音乐").click();
+    await button(review,"核查并恢复原 CUE 对应").click();
+    await review.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
+    assert.equal(await first.isChecked(),true);assert.equal(await second.isChecked(),false);
+    assert.equal(await review.getByLabel("CUE 新曲目标题 1").inputValue(),"Latest CUE title");await second.check();
+    console.log("V070_CUE_NEW_EDIT_LATEST_PASS title=true additions=true refresh=true");
     assert.deepEqual(await api("/archives?limit=500"),beforeArchives);assert.deepEqual(await api("/releases?limit=500"),beforeReleases);
     await ack.check();await button(review,"确认 CUE 发行与曲目对应").click();
     console.log("V070_CUE_NEW_REVIEW_RESUME_PASS exact_plan=true additions=true refresh=true explicit_reconfirmation=true no_write=true");

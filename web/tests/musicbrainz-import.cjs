@@ -817,6 +817,12 @@ async function run() {
     await workspace.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor().catch(async e=>{console.error("CUE restoration failure:",await workspace.innerText());throw e;});
     assert.equal(await mapping.getByLabel("MusicBrainz 目标碟").inputValue(),"1");
     assert.equal(await selected.isChecked(),true);
+    await selected.uncheck();
+    await page.reload();await button(page,"导入音乐").click();
+    await button(workspace,"核查并恢复原 CUE 对应").click();
+    await workspace.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
+    assert.equal(await selected.isChecked(),false);await selected.check();
+    console.log("V070_CUE_EXTERNAL_EDIT_LATEST_PASS cleared_mapping=true refresh=true");
     const ack=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
     assert.equal(await ack.isChecked(),false);assert.equal(await candidateCheck.isDisabled(),true);
     assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);

@@ -1,5 +1,5 @@
 import type { ReviewDisplay } from "./import-review-state";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CandidateCUESummary } from "./import-review-state";
 import { api } from "./api";
 import type { Disc, FileEntry, Release, Track } from "./api";
@@ -18,19 +18,21 @@ type Plan={request:UngroupedCUEPlanRequest;token:string;decoded_encoding:string;
 const source=(v:FileEntry):ArchiveSource=>({location_id:v.location_id,original_file_id:v.original_file_id,version_id:v.version_id});
 const equal=(a:ArchiveSource,b:ArchiveSource)=>a.location_id===b.location_id&&a.original_file_id===b.original_file_id&&a.version_id===b.version_id;
 const fieldKey=(v:CUEInitialField)=>v.track_number+":"+v.field;
+// 只保存可编辑输入及待核查计划身份，不保存可直接提交的采样证据。
+export type CUEEditForm={cueID:string;encoding:string;mode:number;kind:"existing"|"new"|"musicbrainz";query:string;bindings:Record<number,string>;release?:Release;disc?:Disc;token?:string;title:string;date:string;discNumber:string;titles:Record<number,string>;initial:Record<string,boolean>;credits:Record<number,string>};
 
-export function UngroupedCUEReview({files,disabled,section,resume,separateMembers=false,onAddMember,onShowTracks,onShowEdition,onDraft,onInspection}:{files:FileEntry[];disabled:boolean;resume?:ReviewedUngroupedCUE;section:"members"|"edition"|"tracks";separateMembers?:boolean;onAddMember?:(source:ArchiveSource)=>void;onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string,display?:ReviewDisplay)=>void;onInspection?:(v:CandidateCUESummary|undefined)=>void}){
+export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,separateMembers=false,onAddMember,onShowTracks,onShowEdition,onDraft,onInspection}:{files:FileEntry[];disabled:boolean;resume?:ReviewedUngroupedCUE;form?:CUEEditForm;onEdit:(v:ReviewedUngroupedCUE|undefined,form:CUEEditForm)=>void;section:"members"|"edition"|"tracks";separateMembers?:boolean;onAddMember?:(source:ArchiveSource)=>void;onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string,display?:ReviewDisplay)=>void;onInspection?:(v:CandidateCUESummary|undefined)=>void}){
   const cues=files.filter(v=>/\.cue$/i.test(v.relative_path));
-  const [cueID,setCueID]=useState(resume?String(resume.plan.cue.location_id):cues.length===1?String(cues[0].location_id):"");
-  const [encoding,setEncoding]=useState(resume?.plan.encoding??"");
-  const [mode,setMode]=useState(resume?.plan.mode??0);
+  const [cueID,setCueID]=useState(form?.cueID??(resume?String(resume.plan.cue.location_id):cues.length===1?String(cues[0].location_id):""));
+  const [encoding,setEncoding]=useState(form?.encoding??resume?.plan.encoding??"");
+  const [mode,setMode]=useState(form?.mode??resume?.plan.mode??0);
   const [inspection,setInspection]=useState<InspectionResult>();
-  const [bindings,setBindings]=useState<Record<number,string>>({});
-  const [kind,setKind]=useState<"existing"|"new"|"musicbrainz">(resume?.external?"musicbrainz":resume?.registration?.new_release?"new":"existing");
-  const [query,setQuery]=useState("");
+  const [bindings,setBindings]=useState<Record<number,string>>(form?.bindings??{});
+  const [kind,setKind]=useState<"existing"|"new"|"musicbrainz">(form?.kind??(resume?.external?"musicbrainz":resume?.registration?.new_release?"new":"existing"));
+  const [query,setQuery]=useState(form?.query??"");
   const [searched,setSearched]=useState<string>();
-  const [release,setRelease]=useState<Release>();
-  const [disc,setDisc]=useState<Disc>();
+  const [release,setRelease]=useState<Release>(form?.release);
+  const [disc,setDisc]=useState<Disc>(form?.disc);
   const [plan,setPlan]=useState<Plan>();
   const [mappings,setMappings]=useState<Record<number,number>>({});
   const [external,setExternal]=useState<UngroupedCUEMBPreview>();
@@ -59,7 +61,8 @@ export function UngroupedCUEReview({files,disabled,section,resume,separateMember
   const candidates=(f:InspectionResult["files"][number])=>f.candidates.filter(v=>v.match==="exact"&&v.state==="candidate"&&files.some(a=>equal(source(a),v.source)));
   const selected=inspection?.files.map((f,i)=>candidates(f).find(v=>String(v.source.location_id)===bindings[i]))??[];
   const compatible=!!cue&&!!inspection&&selected.length>0&&selected.every(v=>!!v)&&new Set(selected.map(v=>v?.source.original_file_id)).size===selected.length;
-  function changed(){setAck(false);setApproved(false);onDraft(undefined);}
+  const [dirty,setDirty]=useState(false);
+  function changed(){setDirty(true);setAck(false);setApproved(false);onDraft(undefined);}
   function invalidateExternal(){changed();setExternal(undefined);setMedium(0);setExternalMappings({});}
   function invalidate(){setCoverage("unknown");setResumeNotice("");invalidateExternal();setPlan(undefined);setMappings({});setAdditions({});setTitles({});setInitial({});setCredits({});setFilter("all");setError("");}
   function original(key:string){const values=[...new Set(inspection?.document.fields.filter(v=>v.key===key).map(v=>v.value)??[])];return values.length===1?values[0]:"";}
@@ -73,7 +76,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,separateMember
       setInspection(v);
       const single=(key:string)=>{const values=[...new Set(v.document.fields.filter(f=>f.key===key).map(f=>f.value))];return values.length===1&&values[0].trim()?values[0]:undefined;};
       onInspection?.({source:req.cue,state:v.document.issues.length?"document_requires_review":"parsed",encoding:v.decoded_encoding,title:single("TITLE"),artist:single("PERFORMER"),declared_tracks:v.document.tracks.length||undefined,reference_states:v.files.map(f=>f.state)});
-      setBindings(Object.fromEntries(v.files.flatMap((f,i)=>{const opts=candidates(f);return f.state==="exact"&&opts.length===1?[[i,String(opts[0].source.location_id)]]:[];})));
+      setBindings(Object.fromEntries(v.files.flatMap((f,i)=>{const opts=candidates(f);const prior=bindings[i];return prior&&opts.some(c=>String(c.source.location_id)===prior)?[[i,prior]]:f.state==="exact"&&opts.length===1?[[i,String(opts[0].source.location_id)]]:[];})));
       const titles=[...new Set(v.document.fields.filter(f=>f.key==="TITLE").map(f=>f.value))];setQuery(titles.length===1?titles[0]:"");
     }catch(e){setError(String(e));}finally{running.current=false;setBusy(false);}
   }
@@ -118,7 +121,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,separateMember
         if(ext.existing_release_id||ext.plan_token!==resume.token||ext.import.source.id!==prior.release_mbid||ext.import.evidence_key!==prior.evidence_key||ext.review_key!==prior.review_key||!comparison||prior.mappings.some(m=>!comparison.rows.some(x=>eligibleExternal(x)&&x.cue_number===m.number&&x.external_track_id===m.track_mbid)))throw Error("原外部发行、目标碟或曲目证据已变化");
       }
       setCueID(String(request.cue.location_id));setEncoding(request.encoding);setMode(request.mode);
-      setKind(resume.external?"musicbrainz":reg?.new_release?"new":"existing");
+      setKind(form?.token===resume.token?form.kind:resume.external?"musicbrainz":reg?.new_release?"new":"existing");
       setInspection(inspected);setBindings(Object.fromEntries(audio.map((a,i)=>[i,String(a.location_id)])));
       setRelease(v.target?.release);setDisc(v.target?.disc);setPlan(v);
       setMappings(Object.fromEntries(resume.mappings.map(m=>[m.number,m.track_id])));
@@ -129,7 +132,10 @@ export function UngroupedCUEReview({files,disabled,section,resume,separateMember
       setInitial(Object.fromEntries((reg?.adopted_fields??[]).map(f=>[f.track_number+":"+f.field,true])));
       setCredits(Object.fromEntries((reg?.adopted_credits??[]).map(f=>[f.track_number,String(f.artist_id)])));
       if(ext&&resume.external){setExternal(ext);setMedium(resume.external.medium_position);setExternalMappings(Object.fromEntries(resume.external.mappings.map(m=>[m.number,m.track_mbid])));}
-      setCoverage(resume.coverage);setAck(false);setApproved(false);setResumeNotice("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。");
+      if(form?.token===resume.token){
+        setTitle(form.title);setDate(form.date);setDiscNumber(form.discNumber);setTitles(form.titles);setInitial(form.initial);setCredits(form.credits);
+      }
+      setCoverage(resume.coverage);setAck(false);setApproved(false);setDirty(false);setResumeNotice("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。");
     }catch(e){setError(String(e)+"；旧选择未恢复，请重新核查。");}
     finally{running.current=false;setBusy(false);}
   }
@@ -137,6 +143,25 @@ export function UngroupedCUEReview({files,disabled,section,resume,separateMember
   const activeAdditions=plan?.tracks.filter(t=>additions[t.number]&&t.draft).map(t=>({...t.draft!,title:(initial[t.number+":title"]?titles[t.number]:titles[t.number]?.trim())||null}))??[];
   const activeFields=(plan?.initial_fields??[]).filter(v=>!v.track_number?kind==="new":activeAdditions.some(t=>t.number===v.track_number))??[];
   const activeCredits=(plan?.initial_credits??[]).filter(v=>!v.track_number?kind==="new":activeAdditions.some(t=>t.number===v.track_number))??[];
+  useEffect(()=>{
+    if(!dirty||busy||approved||disabled)return;
+    let draft:ReviewedUngroupedCUE|undefined;
+    if(plan){
+      const registration=kind!=="musicbrainz"&&(activeAdditions.length||kind==="new")?{
+        additions:activeAdditions,
+        adopted_fields:activeFields.filter(v=>initial[fieldKey(v)]).map(({track_number,field,lines,values})=>({track_number,field,lines,...(values?{values}:{})})),
+        adopted_credits:activeCredits.filter(v=>Number(credits[v.track_number])>0).map(v=>({...v,artist_id:Number(credits[v.track_number])})),
+        ...(kind==="new"?{new_release:plan.draft_release,new_disc:plan.draft_disc}:{})
+      }:undefined;
+      draft={plan:plan.request,token:plan.token,coverage,mappings:activeMappings,registration};
+      if(kind==="musicbrainz"&&currentExternal&&!currentExternal.existing_release_id&&compared){
+        const ext=currentExternal.import;
+        draft.external={release_mbid:ext.source.id,evidence_key:ext.evidence_key,review_key:currentExternal.review_key,medium_position:medium,mappings:compared.rows.filter(v=>eligibleExternal(v)&&externalMappings[v.cue_number!]===v.external_track_id).map(v=>({number:v.cue_number!,track_mbid:v.external_track_id!}))};
+      }
+    }
+    onEdit(draft,{cueID,encoding,mode,kind,query,bindings,release,disc,token:plan?.token,title,date,discNumber,titles,initial,credits});
+    // 仅依赖用户输入与证据身份，不因父级持久化重渲染重复保存。
+  },[dirty,busy,approved,disabled,cueID,encoding,mode,kind,query,bindings,release,disc,plan,mappings,additions,titles,title,date,discNumber,initial,credits,external,medium,externalMappings,coverage]);
   function approve(){
     if(locked||!plan||!ack||approved)return;
     setError("");
@@ -161,6 +186,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,separateMember
     setApproved(true);
   }
   return <section aria-label="未登记 CUE 集中审核" className="space-y-3 border-t border-border pt-3">
+    {form&&!resume&&!plan&&<p role="status">已保存最新 CUE 来源及目标输入；需重新读取 FILE 并生成固定采样计划，不恢复旧计划。</p>}
     <div hidden={section!==(separateMembers?"members":"edition")} className="space-y-3">
       <h3 className="font-medium">CUE 来源与 FILE 绑定</h3>
       <p className="text-sm text-muted-foreground">仅使用当前审核成员；先核对每个 FILE 引用，再选择目标发行及碟片。采样规划不写入。</p>

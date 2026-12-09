@@ -45,7 +45,7 @@ function restoreNew(initial:ReturnType<typeof prepare>,resume?:ReviewedNewReleas
 export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,resume,form,onEdit,section,onShowTracks,onShowEdition,onDraft}:{evidence:Evidence[];resume?:ReviewedNewRelease;form?:NewEditionForm;onEdit:(value:NewEditionForm)=>void;allowCUEAttachment?:boolean;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(draft:ReviewedNewRelease|undefined)=>void}){
   const [initial]=useState(()=>prepare(evidence));
   const [restored]=useState(()=>restoreNew(initial,resume));
-  const prior=restored?resume:undefined;
+  const prior=restored&&!form?resume:undefined;
   const [latest]=useState(()=>form&&form.rows.length===initial.rows.length&&form.rows.every((r,i)=>sourceKey(r.source)===sourceKey(initial.rows[i].source))&&form.discs.length>0&&form.rows.every(r=>form.discs.some(d=>d.key===r.discKey))?form:undefined);
   const albumValues=(key:string)=>[...new Set(initial.rows.flatMap(v=>v.fields[key]?.values??[]))];
   const album=(key:string)=>{const v=albumValues(key);return v.length===1?v[0]:"";};
@@ -56,8 +56,8 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
   const [edition,setEdition]=useState(latest?.edition??prior?.release.edition??"");
   const [coverage]=useState(latest?.coverage??prior?.coverage??"unknown");
   const [credits,setCredits]=useState<CreditDraft[]>(()=>latest?.credits??creditDraft(prior?.credits??[]));
-  const [discs,setDiscs]=useState(latest?.discs??restored?.discs??initial.discs);
-  const [rows,setRows]=useState(latest?initial.rows.map((r,i)=>({...r,...latest.rows[i]})):restored?.rows??initial.rows);
+  const [discs,setDiscs]=useState(latest?.discs??(form?undefined:restored?.discs)??initial.discs);
+  const [rows,setRows]=useState(latest?initial.rows.map((r,i)=>({...r,...latest.rows[i]})):(form?undefined:restored?.rows)??initial.rows);
   const [approved,setApproved]=useState(false);
   const [ack,setAck]=useState(false);
   const [error,setError]=useState("");
@@ -93,7 +93,7 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
   }
   if(!rows.length||rows.length>100||(!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path))))return <p className="text-sm text-muted-foreground">当前普通分轨证据不足、超出单次审核范围或含 CUE，不能直接录入新发行。</p>;
   return <section aria-label="未登记新发行审核" className="space-y-3 border-t border-border pt-3">
-    {(resume||form)&&<p role="status">{latest?"最新新发行编辑草稿已恢复，仍需明确重新确认。":restored?"原新发行资料及选择已恢复，仍需明确重新确认。":"原录入来源证据已变化，旧选择未恢复，请重新审核。"}</p>}
+    {(resume||form)&&<p role="status">{latest?"最新新发行编辑草稿已恢复，仍需明确重新确认。":restored&&!form?"原新发行资料及选择已恢复，仍需明确重新确认。":"原录入来源证据已变化，旧选择未恢复，请重新审核。"}</p>}
     {section==="edition"?<>
       <h3 className="font-medium">审核新发行资料</h3>
       <p className="text-sm text-muted-foreground">这是独立新发行草案，不会自动合并同名资料。多值及缺失字段需人工审核，未明确署名不创建艺术家。</p>
