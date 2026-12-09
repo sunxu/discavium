@@ -8,7 +8,7 @@ description: 在 Discavium 中规划、实现、审查或优化 Web UI 时使用
 
 ## 触发与输入
 
-涉及 Web 页面、样式、组件、交互文案、列表筛选、审核、批量操作或浏览器测试时使用。先读取仓库 `AGENTS.md`、`DESIGN.md`（v1.1 已通过 UI Design Freeze）、当前版本任务书与 `REVIEW.md`、相关业务需求、实际组件与测试。确认授权与固定基线；用户说不修改 GitHub 时仅在隔离本地输出，不创建分支、PR、提交或 CI。
+涉及 Web 页面、样式、组件、交互文案、列表筛选、审核、批量操作或浏览器测试时使用。先读取仓库 `AGENTS.md`、`DESIGN.md`、`docs/ROADMAP.md`、`docs/STATUS.md`、相关业务需求、实际组件与测试。确认授权与固定基线；用户说不修改 GitHub 时仅在隔离本地输出，不创建分支、PR、提交或 CI。
 
 ## 最短实施流程
 
@@ -32,7 +32,7 @@ description: 在 Discavium 中规划、实现、审查或优化 Web UI 时使用
 3. 目标时长未提供时明确显示“未提供/未比对”；不得用来源时长冒充目标时长。其他独立证据充分仍可预选。可信可比的时长矛盾只阻止该轨；不自行发明秒数阈值。
 4. 强匹配始终是草稿建议，不是 Recording/音频身份或已建立关系。保留用户移除预选后不自动选回的行为。
 5. 最终关系确认必须保留现有 ACK、当前 preview token、request_key、服务端重验、合法目标与活动关系检查、重复映射保护、事务及幂等回执。前端不得扩大后端可选范围。
-6. CUE 专用后端现仅接受 `unknown`、`partial`；FLOW-01 才可通过最小前后端改动加入 `whole`。`whole` 是用户明确声明，不得从曲目全选或 CUE 轨数推导，不改变完整原抓判定。
+6. CUE 专用确认路径接受 `unknown`、`partial`、`whole`（v0.6.0 已验收）。`whole` 是用户明确声明，不得从曲目全选或 CUE 轨数推导，不改变完整原抓判定。
 
 ## 工作区与连续流程
 
@@ -47,8 +47,6 @@ description: 在 Discavium 中规划、实现、审查或优化 Web UI 时使用
 
 Impeccable 用于 `critique`、`audit`、`distill`、`clarify`、`harden` 等已有页面审查；Vercel web-design-guidelines 用于代码级可用性审查。只在已安装且可用时按其实际版本使用；若不可用按本 Skill 手工核查。第三方建议与项目规则冲突时以项目规则为准。不得自动安装未知版本、联网执行外部脚本或将通用美学建议当作业务验收。项目自有规范始终可独立工作。
 
-## v0.6.0 执行边界
+## 执行边界
 
-唯一候选 Skill 路径为 `.agents/skills/discavium-ui/SKILL.md`，继承原包；设计冻结后在 `AGENTS.md` 添加明确阅读入口，未自动发现的 Agent 显式读取。按实际 diff 分类，不为 Skill 新建 CI 规则。S0 已在独立目录收口；正式实施遵循 v1.3 授权及实际 diff 验收。
-
-DATA-01 候选采用 `application_id=0x44535636` 隔离 v0.5.0 的 `0x44535635`；S1 实施前复核该值及所有校验路径，保持 Schema 37 与现有空库初始化机制，不恢复旧库兼容。容量资产只能按 REVIEW.md 的 manifest/header 与物理夹具边界复用，不伪造兼容、不重建十万首原件。OBS-14、OBS-16～18 延后；取消真人实际使用验收，不取消适用自动化与技术验收。报告实际证据，不能以历史 CI、静态 HTML 或 NOT_RUN 冒充 PASS。
+本 Skill 的唯一仓库路径为 `.agents/skills/discavium-ui/SKILL.md`；未自动发现的 Agent 显式读取。当前授权以 ROADMAP 和 Owner 最新裁决为准；按实际 diff 分类，不新增 CI 规则。数据代际隔离、容量资产复用及虚拟输出契约以 DESIGN 与所属业务规范为准，不伪造兼容或重建历史原件。实际验收、延期与 NOT_RUN 见 STATUS；不得以历史 CI、静态 HTML 或 NOT_RUN 冒充 PASS。

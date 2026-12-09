@@ -9,9 +9,9 @@
 - 原始音乐档案必须保持不变，管理操作不得修改原件。
 - 未确认的需求标记为 `DRAFT`，不得作为正式开发授权。
 - 元数据与识别证据实现遵循 [技术架构的有限收敛约束](docs/ARCHITECTURE.md#6-有限收敛约束approved)，不得把业务扩展性解释为通用数据平台或推理引擎开发授权。
-- 文档维护以单一权威定义为准：保留 R、D、A 编号及历史，详细规则在所属文档维护，跨模块引用；只修改必要段落，不为同一决策重复建立文档。
+- 文档维护以单一权威定义为准：保留 R、D、A 编号及历史，详细规则在所属文档维护，跨模块引用；只修改必要段落，不为同一决策重复建立文档。仓库不新增以产品版本命名的任务书、冻结报告、阶段评审或验收记录文件及目录；过程性材料独立交付，长期有效规则、授权与必要验收结论按职责维护现有权威文档，历史材料通过固定提交、PR、CI 追溯，不重写历史。
 
-当前 v0.6.0 已获 Owner S1–S4 自主实施授权；S0 UI Design Freeze PASS。以 [版本专属范围](docs/ROADMAP.md#v060-建设范围与执行授权approved2026-12-08)、[任务书 v1.3](docs/v060/TASKBOOK.md) 和 [冻结记录](docs/v060/FREEZE.md) 为准，后续明确 Owner 裁决优先。Web 改动必须阅读 [DESIGN.md](DESIGN.md)、[Discavium UI Skill](.agents/skills/discavium-ui/SKILL.md) 与 [施工映射](docs/v060/REVIEW.md)。本版取消真人实际使用及效率验收，保留适用技术、真实 Chromium、L4 与独立发布裁决。未获授权的新增范围不得启动。
+当前 v0.6.0-beta.1 已完成建设及公开预览发布。后续建设以 [ROADMAP.md](docs/ROADMAP.md) 中最新 Owner 明确批准的范围为准，实际进度和验收证据见 [STATUS.md](docs/STATUS.md)。Web 改动必须阅读 [DESIGN.md](DESIGN.md) 和 [Discavium UI Skill](.agents/skills/discavium-ui/SKILL.md)。未获授权不得启动新版本；发布、部署与实例切换仍须独立批准。
 
 ## 2. 开发与提交
 
