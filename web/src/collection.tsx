@@ -1,3 +1,4 @@
+import { reviewStorage } from "./recovery-storage";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { api, APIError } from "./api";
@@ -77,7 +78,7 @@ function CollectionReferenceReview({ releaseID }: { releaseID: number }) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState<ReferenceRequest | null>(() => {
     try {
-      const v = JSON.parse(sessionStorage.getItem(key) ?? "null") as ReferenceRequest | null;
+      const v = JSON.parse(reviewStorage.getItem(key) ?? "null") as ReferenceRequest | null;
       return v?.confirmed === true && typeof v.request_key === "string" && typeof v.token === "string" ? v : null;
     } catch { return null; }
   });
@@ -92,14 +93,14 @@ function CollectionReferenceReview({ releaseID }: { releaseID: number }) {
     if (busy) return;
     setBusy(true); setError("");
     try {
-      sessionStorage.setItem(key, JSON.stringify(input)); setPending(input);
+      reviewStorage.setItem(key, JSON.stringify(input)); setPending(input);
       const result = await api<ReferenceReceipt>(path, "POST", input);
       if (result.request_key !== input.request_key || result.preview.release_id !== releaseID || result.preview.token !== input.token) throw new Error("参考确认凭据不匹配");
-      sessionStorage.removeItem(key); setPending(null); setPreview(undefined); setConfirmed(false); setShowHistory(false); state.reload();
+      reviewStorage.removeItem(key); setPending(null); setPreview(undefined); setConfirmed(false); setShowHistory(false); state.reload();
     } catch (e) {
       setError(String(e));
       if (e instanceof APIError && (e.status === 400 || e.status === 409 || e.status === 404)) {
-        sessionStorage.removeItem(key); setPending(null); setPreview(undefined); setConfirmed(false); state.reload();
+        reviewStorage.removeItem(key); setPending(null); setPreview(undefined); setConfirmed(false); state.reload();
       }
     } finally { setBusy(false); }
   }

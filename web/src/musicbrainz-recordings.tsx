@@ -1,3 +1,4 @@
+import { reviewStorage } from "./recovery-storage";
 import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
 import { Button } from "./ui";
@@ -11,7 +12,7 @@ const states: Record<string,string> = { position_conflict: "碟轨位置冲突",
 const pendingKey = (releaseID: number) => "discavium:musicbrainz-recording:" + releaseID;
 function readPending(releaseID: number): Request | null {
   try {
-    const raw = sessionStorage.getItem(pendingKey(releaseID));
+    const raw = reviewStorage.getItem(pendingKey(releaseID));
     if (!raw) return null;
     const v = JSON.parse(raw) as Request;
     return v.release_id === releaseID && typeof v.release_mbid === "string" && typeof v.request_key === "string" && typeof v.token === "string" && Array.isArray(v.track_ids) ? v : null;
@@ -64,14 +65,14 @@ export function MusicBrainzRecordingReview({ releaseID, mbid, onChange }: { rele
   }
   function send(input: Request) {
     void perform(async signal => {
-      sessionStorage.setItem(pendingKey(releaseID), JSON.stringify(input)); setPending(input);
+      reviewStorage.setItem(pendingKey(releaseID), JSON.stringify(input)); setPending(input);
       try {
         const v = await api<Receipt>("/musicbrainz/recording-confirm", "POST", input, signal);
         if (v.release_id !== releaseID || v.request_key !== input.request_key || v.preview.release_mbid !== input.release_mbid || v.preview.token !== input.token || JSON.stringify(v.applied.map(a => a.track_id).sort((a,b) => a-b)) !== JSON.stringify([...input.track_ids].sort((a,b) => a-b))) throw new Error("录音确认凭据不匹配，保留原请求");
-        sessionStorage.removeItem(pendingKey(releaseID)); setPending(null); setPreview(undefined); setSelected([]); setReceipt(v); onChange();
+        reviewStorage.removeItem(pendingKey(releaseID)); setPending(null); setPreview(undefined); setSelected([]); setReceipt(v); onChange();
       } catch (e) {
         if (e instanceof APIError && [400,403,409,413,415].includes(e.status)) {
-          sessionStorage.removeItem(pendingKey(releaseID)); setPending(null); setPreview(undefined); setSelected([]);
+          reviewStorage.removeItem(pendingKey(releaseID)); setPending(null); setPreview(undefined); setSelected([]);
         }
         throw e;
       }

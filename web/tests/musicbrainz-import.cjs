@@ -133,7 +133,7 @@ async function run() {
     await openSection(page, "MusicBrainz 外部资料与来源历史");
     await button(history, "查看导入时证据").click();
     await history.getByText(/历史来源 musicbrainz/).waitFor();
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("discavium:musicbrainz-import")), null);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:musicbrainz-import")), null);
     // 已确认同一发行身份，先通过真实接口建立人工值，再明确选择外部标题。
     const localPath = "/releases/" + receipt.release.id;
     const headers = { "X-Discavium-Write": "1" };
@@ -221,7 +221,7 @@ async function run() {
     const currentSource = meta.getByRole("heading", { name: "当前字段来源", exact: true }).locator("..");
     await button(currentSource, "查看字段采用凭据").click();
     await currentSource.getByText(/历史来源 MusicBrainz/).waitFor();
-    assert.equal(await page.evaluate(key => sessionStorage.getItem(key), "discavium:musicbrainz-fields:" + receipt.release.id), null);
+    assert.equal(await page.evaluate(key => sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + key), "discavium:musicbrainz-fields:" + receipt.release.id), null);
     console.log("N03_FIELD_BROWSER_PASS explicit_fields=true default_unselected=true cancel_no_write=true unselected_protected=true lost_ack_replay=true cache_empty_replay=true manual_protected=true provenance_restored=true history_visible=true no_network=true");
     // 同一导入凭据的精确曲目身份：仅明确选择标题，不自动修改发行或音频关系。
     const trackID = receipt.discs[0].tracks[0].id;
@@ -472,7 +472,7 @@ async function run() {
     await button(recovery,"打开发行版 #"+existing.id+" · MusicBrainz 录音身份确认").click();
     await button(binding,"重试同一录音确认请求").waitFor();
     assert.equal((await get(recordingPath)).length,1);
-    assert.deepEqual(await page.evaluate(id=>JSON.parse(sessionStorage.getItem("discavium:musicbrainz-recording:"+id)),existing.id),recordingPayload);
+    assert.deepEqual(await page.evaluate(id=>JSON.parse(sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:musicbrainz-recording:"+id)),existing.id),recordingPayload);
     const recordingResponse=page.waitForResponse(res=>res.url().endsWith("/musicbrainz/recording-confirm")&&res.request().method()==="POST");
     await button(binding,"重试同一录音确认请求").click();
     const recordingResult=await recordingResponse;
@@ -480,7 +480,7 @@ async function run() {
     assert.deepEqual(recordingResult.request().postDataJSON(),recordingPayload);
     assert.deepEqual(await recordingResult.json(),recordingReceipt);
     await binding.getByText("已确认 1 条录音关系",{exact:true}).waitFor();
-    assert.equal(await page.evaluate(id=>sessionStorage.getItem("discavium:musicbrainz-recording:"+id),existing.id),null);
+    assert.equal(await page.evaluate(id=>sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + "discavium:musicbrainz-recording:"+id),existing.id),null);
     console.log("V050_MB_RECORDING_RECOVERY_BROWSER_PASS lost_ack=true recovery_navigation=true original_retry=true no_duplicate=true");
     const recorded = await get(recordingPath);
     assert.equal(recorded.length,1);
@@ -521,7 +521,7 @@ async function run() {
     await binding.getByText("身份绑定历史", { exact: true }).click();
     await button(binding, "查看身份凭据 #" + bindingReceipt.id).click();
     await binding.getByText(/历史凭据 #.*已解除/).waitFor();
-    assert.equal(await page.evaluate(key => sessionStorage.getItem(key), "discavium:musicbrainz-binding:" + existing.id), null);
+    assert.equal(await page.evaluate(key => sessionStorage.getItem("discavium:scope:" + document.documentElement.dataset.recoveryScope + ":" + key), "discavium:musicbrainz-binding:" + existing.id), null);
     assert.equal((await get("/releases")).length, 2);
     console.log("N03_BINDING_BROWSER_PASS explicit=true cancel_no_write=true candidate_reused=true lost_ack_replay=true cache_empty_replay=true no_derived_links=true field_adoption=true end_history=true metadata_kept=true no_network=true");
     assert.equal(external, 0);

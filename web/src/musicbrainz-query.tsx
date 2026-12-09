@@ -1,3 +1,4 @@
+import { reviewStorage } from "./recovery-storage";
 import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
 import type { Release as LocalRelease, Disc as LocalDisc, Track as LocalTrack } from "./api";
@@ -30,7 +31,7 @@ function uniqueImportedDisc(value: ImportReceipt): LocalDisc | undefined {
   return disc && disc.release_id === value.release.id && Number.isSafeInteger(disc.id) && disc.id > 0 ? disc : undefined;
 }
 function readPendingImport(): ImportRequest | null {
-  try { const raw = sessionStorage.getItem(importKey); return raw ? JSON.parse(raw) as ImportRequest : null; } catch { return null; }
+  try { const raw = reviewStorage.getItem(importKey); return raw ? JSON.parse(raw) as ImportRequest : null; } catch { return null; }
 }
 
 export function MusicBrainzImportHistory({ releaseID, onChange }: { releaseID: number; onChange: () => void }) {
@@ -115,12 +116,12 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     const c = new AbortController();
     controller.current = c; setBusy(true); setError("");
     try {
-      if (!original) sessionStorage.setItem(importKey, JSON.stringify(payload));
+      if (!original) reviewStorage.setItem(importKey, JSON.stringify(payload));
       setPending(payload);
       const value = await api<ImportReceipt>("/musicbrainz/import-confirm", "POST", payload, c.signal);
       if (value.request_key !== payload.request_key || value.preview.source.id !== payload.release_mbid || value.preview.evidence_key !== payload.evidence_key || !Number.isSafeInteger(value.release.id) || value.release.id <= 0) throw new Error("导入凭据不匹配，保留原请求重试");
       setReceipt(value); setPreview(undefined);
-      sessionStorage.removeItem(importKey); setPending(null);
+      reviewStorage.removeItem(importKey); setPending(null);
       if (!cueContext) openRelease(value.release.id);
       else {
         const current = latestCUEContext.current;
@@ -130,7 +131,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     } catch (e) {
       // 明确拒绝只发生在未提交该键时；已提交的同键请求先返回历史凭据。
       if (e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) {
-        sessionStorage.removeItem(importKey); setPending(null); setPreview(undefined);
+        reviewStorage.removeItem(importKey); setPending(null); setPreview(undefined);
       }
       if (!c.signal.aborted) setError(String(e));
     } finally { if (controller.current === c) { controller.current = null; setBusy(false); status.reload(); } }

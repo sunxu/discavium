@@ -4,6 +4,10 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 S2 普通分轨活动音源保护通过。**
+
+- [#408](https://github.com/sunxu/discavium/pull/408) PR [48267226025](https://github.com/sunxu/discavium/actions/runs/48267226025)、main [48267730615](https://github.com/sunxu/discavium/actions/runs/48267730615) 均 13/13 SUCCESS，main `b414bffd4b36b7abeccd993995a21e8f01466fc4`、tree `8ab865a1b397adde1c9b2d5daa07ac92b41ee5d5`。实际三平台 Store：跨档案第二活动来源拒绝、仅归属、回滚、同键重放/异内容、重新准备输出路径大小字节及旧句柄保持、原件不变；Chromium 占用提示与批量排除、附加档案仅归属通过。E01 四类组合、独立 PCM、并发与 E02 跨进程恢复仍 NOT_RUN，S2 不提前收口。
+
 **2026-12-09 — v0.7.0 S1 档案管理核心阶段验收通过。**
 
 - [#407](https://github.com/sunxu/discavium/pull/407) PR [48265025402](https://github.com/sunxu/discavium/actions/runs/48265025402)、main [48266438040](https://github.com/sunxu/discavium/actions/runs/48266438040) 均 13/13 SUCCESS，main `6f18377baaec77a60c9ef394aad9bf7b300c55fc`、tree `fc3a539e464c4f287775ed52e4e63f7c8d50f730`。真实 Chromium 导航、reload、草稿/排除/名称/队列、旧证据失效、明确放弃且不写业务、原件不变通过，88 项业务 marker。结合 #403–406 的实际有界 E03 正反例、100 候选集中建档及部分确认，S1 核心阶段门槛通过。跨浏览器进程恢复、E01、完整统一 Web 与真人任务仍 NOT_RUN，进入 S2，不视为产品验收或发布授权。
