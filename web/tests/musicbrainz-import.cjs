@@ -31,6 +31,10 @@ async function run() {
     }
     await page.goto(origin);
     await button(page, "音乐收藏").click();
+    await page.getByRole("tab",{name:"发行版",exact:true}).click();
+    assert.equal(await card(page,"MusicBrainz 外部文字查询").count(),0);
+    await openSection(page,"高级资料维护");
+    await button(page,"登记外部发行资料").click();
     const mb = card(page, "MusicBrainz 外部文字查询");
     await mb.getByText(/当前：可用/).waitFor();
     assert.equal(sourceRequests, 0);
@@ -194,7 +198,9 @@ async function run() {
     // 重载避免已有展开面板的缓存影响后续字段采用测试。
     await page.reload();
     await button(page, "音乐收藏").click();
+    await page.getByRole("tab",{name:"发行版",exact:true}).click();
     await button(page, "Browser External Fixture").click();
+    if (await button(page,"查询 MusicBrainz 外部资料").getAttribute("aria-expanded")==="false") await button(page,"查询 MusicBrainz 外部资料").click();
     await openSection(page, "MusicBrainz 外部资料与来源历史");
     await button(history, "查看导入时证据").click();
     console.log("N03_INITIAL_BROWSER_PASS actual_import=true same_manual_value_protected=true restored_baseline=true evidence_visible=true offline=true");
@@ -229,7 +235,9 @@ async function run() {
     await editTitle("Later manual title", "Manual label");
     await page.reload();
     await button(page, "音乐收藏").click();
+    await page.getByRole("tab",{name:"发行版",exact:true}).click();
     await button(page, "Later manual title").click();
+    if (await button(page,"查询 MusicBrainz 外部资料").getAttribute("aria-expanded")==="false") await button(page,"查询 MusicBrainz 外部资料").click();
     await openSection(page, "MusicBrainz 外部资料与来源历史");
     await button(history, "查看导入时证据").click();
     const fieldRetry = page.waitForRequest(req => req.url().endsWith("/musicbrainz/field-confirm") && req.method() === "POST");
@@ -261,7 +269,9 @@ async function run() {
     assert.equal((await page.request.put(origin + "/api" + trackPath, { headers, data: { disc_id: oldTrack.disc_id, number: oldTrack.number, raw_number: oldTrack.raw_number, title: "Manual track title" } })).status(), 204);
     await page.reload();
     await button(page, "音乐收藏").click();
+    await page.getByRole("tab",{name:"发行版",exact:true}).click();
     await button(page, "Browser External Fixture").click();
+    if (await button(page,"查询 MusicBrainz 外部资料").getAttribute("aria-expanded")==="false") await button(page,"查询 MusicBrainz 外部资料").click();
     await openSection(page, "MusicBrainz 外部资料与来源历史");
     await button(history, "查看导入时证据").click();
     await mb.getByText(/当前：可用/).waitFor();
@@ -295,7 +305,9 @@ async function run() {
     assert.equal((await page.request.put(origin + "/api" + creditsPath, { headers, data: [{...originalCredits[0], credited_name:"Manual artist credit"}] })).status(), 204);
     await page.reload();
     await button(page, "音乐收藏").click();
+    await page.getByRole("tab",{name:"发行版",exact:true}).click();
     await button(page, "Browser External Fixture").click();
+    if (await button(page,"查询 MusicBrainz 外部资料").getAttribute("aria-expanded")==="false") await button(page,"查询 MusicBrainz 外部资料").click();
     await openSection(page, "MusicBrainz 外部资料与来源历史");
     await button(history, "查看导入时证据").click();
     await mb.getByText(/当前：可用/).waitFor();
@@ -326,7 +338,9 @@ async function run() {
     assert.equal((await page.request.put(origin+"/api"+trackCreditsPath,{headers,data:[{...originalTrackCredits[0],credited_name:"Manual track credit"}]})).status(),204);
     await page.reload();
     await button(page, "音乐收藏").click();
+    await page.getByRole("tab",{name:"发行版",exact:true}).click();
     await button(page,"Browser External Fixture").click();
+    if (await button(page,"查询 MusicBrainz 外部资料").getAttribute("aria-expanded")==="false") await button(page,"查询 MusicBrainz 外部资料").click();
     await openSection(page,"MusicBrainz 外部资料与来源历史");
     await button(history,"查看导入时证据").click();
     await mb.getByText(/当前：可用/).waitFor();
@@ -359,7 +373,9 @@ async function run() {
     const secondMBID = "44444444-4444-4444-8444-444444444444";
     await page.reload();
     await button(page, "音乐收藏").click();
+    await page.getByRole("tab",{name:"发行版",exact:true}).click();
     await button(page, "Existing Edition Local").click();
+    if (await button(page,"查询 MusicBrainz 外部资料").getAttribute("aria-expanded")==="false") await button(page,"查询 MusicBrainz 外部资料").click();
     const binding = card(page, "MusicBrainz 发行身份绑定");
     await mb.getByText(/当前：可用/).waitFor();
     await mb.getByLabel("外部专辑标题").fill("Existing Edition External");
@@ -393,7 +409,9 @@ async function run() {
     assert.equal((await page.request.post(origin + "/api/test/musicbrainz-clear-cache", { headers, data: {} })).status(), 204);
     await page.reload();
     await button(page, "音乐收藏").click();
+    await page.getByRole("tab",{name:"发行版",exact:true}).click();
     await button(page, "Existing Edition Local").click();
+    if (await button(page,"查询 MusicBrainz 外部资料").getAttribute("aria-expanded")==="false") await button(page,"查询 MusicBrainz 外部资料").click();
     const bindingRetry = page.waitForRequest(req => req.url().endsWith("/musicbrainz/binding-confirm") && req.method() === "POST");
     await button(binding, "重试同一身份绑定请求").click();
     assert.deepEqual((await bindingRetry).postDataJSON(), bindingPayload);

@@ -26,11 +26,12 @@ export function TechnicalEvidence({children}: {children:ReactNode}) {
 export function Table({ headers, rows, scrollClassName = "overflow-x-auto" }: { headers: string[]; rows: ReactNode[][]; scrollClassName?: string }) {
   return <div className={scrollClassName}><table className="w-full text-left text-sm"><thead><tr className="border-b border-border text-muted-foreground">{headers.map((h, i) => <th key={i} className="px-2 py-2 font-medium">{h}</th>)}</tr></thead><tbody>{rows.map((row, i) => <tr className="border-b border-border last:border-0" key={i}>{row.map((cell, j) => <td key={j} className="px-2 py-2 break-all">{cell}</td>)}</tr>)}</tbody></table>{rows.length === 0 && <p className="py-3 text-muted-foreground">暂无记录</p>}</div>;
 }
-export function Paged<T>({ path, id, headers, cells }: { path: string; id: (v: T) => number; headers: string[]; cells: (v: T) => ReactNode[] }) {
+export function Paged<T>({ path, id, headers, cells, refreshKey = 0, emptyMessage }: { path: string; id: (v: T) => number; headers: string[]; cells: (v: T) => ReactNode[]; refreshKey?: number; emptyMessage?: string }) {
   const [history, setHistory] = useState([0]);
   const after = history[history.length - 1];
   const result = useLoad<T[]>(path + (path.includes("?") ? "&" : "?") + "limit=50&after=" + after);
-  return <><Status error={result.error} loading={!result.data} />{result.data && <Table headers={headers} rows={result.data.map(cells)} />}<div className="mt-3 flex gap-2"><Button type="button" variant="outline" disabled={history.length === 1 || !result.data} onClick={() => setHistory(v => v.slice(0, -1))}>上一页</Button><Button type="button" variant="outline" disabled={!result.data || result.data.length < 50} onClick={() => { const list = result.data; if (list?.length) setHistory(v => [...v, id(list[list.length - 1])]); }}>下一页</Button><Button type="button" variant="outline" onClick={result.reload}>刷新</Button></div></>;
+  useEffect(()=>{ if(refreshKey) result.reload(); }, [refreshKey]);
+  return <><Status error={result.error} loading={!result.data} />{result.data && (emptyMessage && result.data.length===0 ? <p role="status" className="py-6 text-center text-sm text-muted-foreground">{emptyMessage}</p> : <Table headers={headers} rows={result.data.map(cells)} />)}<div className="mt-3 flex gap-2"><Button type="button" variant="outline" disabled={history.length === 1 || !result.data} onClick={() => setHistory(v => v.slice(0, -1))}>上一页</Button><Button type="button" variant="outline" disabled={!result.data || result.data.length < 50} onClick={() => { const list = result.data; if (list?.length) setHistory(v => [...v, id(list[list.length - 1])]); }}>下一页</Button><Button type="button" variant="outline" onClick={result.reload}>刷新</Button></div></>;
 }
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="block space-y-1 text-sm font-medium"><span>{label}</span>{children}</label>;
