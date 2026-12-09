@@ -16,7 +16,7 @@ import type { ReviewChoice, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab }
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
 const tabs: [ReviewTab,string][]=[["basic","基本资料"],["members","档案成员"],["edition","发行识别"],["tracks","曲目对应"]];
 const sourceType=(r:ReviewRow)=>r.members.some(f=>/\.cue$/i.test(f.relative_path))?"整轨 CUE":"普通资源";
-const artist=(r:ReviewRow)=>[...new Set([...(r.cueSummary?.artist?[r.cueSummary.artist]:[]),...(r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[])])].join("；");
+const artist=(r:ReviewRow)=>[...new Set([...(r.cueSummary?.artist?[r.cueSummary.artist]:[]),...(r.evidence?r.evidence.flatMap(v=>v.fields?.ALBUMARTIST?.values??[]):r.candidateArtist?[r.candidateArtist]:[])])].join("；");
 const cueSummaryText=(r:ReviewRow)=>{
   if(sourceType(r)!=="整轨 CUE")return "";
   const v=r.cueSummary;
