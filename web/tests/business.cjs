@@ -4268,7 +4268,17 @@ async function run() {
     await button(mapping,"批量选择明确对应").click();
     assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
     await button(mapping,"确认版本与曲目对应").click();
-    await workspace.getByRole("region",{name:"已审核发行与曲目"}).waitFor();
+    const reviewed=workspace.getByRole("region",{name:"已审核发行与曲目"});
+    await reviewed.waitFor();
+    await selectCurrentCandidate(workspace);
+    await button(workspace,"发行识别").click();
+    await reviewed.getByRole("columnheader",{name:"审核字段"}).waitFor();
+    await button(workspace,"曲目对应").click();
+    await reviewed.getByRole("cell",{name:"已明确选择",exact:true}).waitFor();
+    await reviewed.getByRole("cell").filter({hasText:/碟 1 \/ 轨 1/}).first().waitFor();
+    assert.equal(await candidateList(workspace).locator('tr[data-current="true"]').getByRole("checkbox").isChecked(),true);
+    await shot(rp,"import-ready-track-review",true);
+    console.log("V070_REVIEW_READONLY_MAPPING_PASS exact_target=true retained_selection=true");
     await button(workspace,"稍后整理").click();
     assert.equal(await workspace.getByRole("region",{name:"已审核发行与曲目"}).count(),0);
     await button(workspace,"恢复审核").click();
@@ -4503,6 +4513,12 @@ async function run() {
       assert.equal(await select.inputValue(),"unknown");
       await select.selectOption(entry.coverage);
     }
+    await button(confirmation,"返回审核").click();
+    await button(workspace,"曲目对应").click();
+    await workspace.getByRole("region",{name:"已审核发行与曲目"}).getByRole("cell",{name:"已明确选择",exact:true}).waitFor();
+    await button(workspace,"审核并确认所选").click();
+    for(const entry of entries)assert.equal(await confirmation.getByRole("combobox",{name:new RegExp("^发行归属范围："+entry.name)}).inputValue(),entry.coverage);
+    console.log("V070_COVERAGE_RETURN_REVIEW_PASS preserved=true three_independent=true");
     await rp.reload();await button(rp,"导入音乐").click();
     for(const entry of entries)assert.equal(await confirmation.getByRole("combobox",{name:new RegExp("^发行归属范围："+entry.name)}).inputValue(),entry.coverage);
     assert.deepEqual(await api("/archives?limit=500"),before);
