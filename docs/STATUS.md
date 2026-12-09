@@ -1,5 +1,6 @@
 # 项目当前状态
 
+**2026-12-09 — v0.7.0 真人验收发现设计偏差，S4 重新打开 / 发布 HOLD。** Owner 现场指出存储管理占据导入首页、收藏独立管理面板堆叠，与冻结原型不一致；批准按原型合理实现及严格 DESIGN 优先，不拘泥旧 Web 结构或最小成本。前一候选的技术证据仍有效于原受测树，但不是当前产品可用性 PASS。纠正后重新验收并冻结，不自动发布、部署或切换实例。当前第一建设包分离存储管理及导入范围入口；完整候选审核/确认/结果、收藏页面及上下文操作尚需继续纠正和实际验收。
 **2026-12-09 — v0.7.0 E04 主线收口与最终候选基线确认。**
 
 - [#426](https://github.com/sunxu/discavium/pull/426) 合并后独立 [main 48294861255](https://github.com/sunxu/discavium/actions/runs/48294861255) 13/13 SUCCESS；#427 仅文档更新的 [L0 PR 48295083161](https://github.com/sunxu/discavium/actions/runs/48295083161) 与 [main 48295189683](https://github.com/sunxu/discavium/actions/runs/48295189683) SUCCESS。最终 main `8a25880b95b047b777713380e5ae05a10f81b380`，tree `902579bab589d3e56c1422871f39ed718a4e1f12`。

@@ -139,8 +139,11 @@ async function run() {
   assert.equal(await firstAction.evaluate(el=>el===document.activeElement && el.matches(":focus-visible")),true);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true);
   await page.keyboard.press("Enter");
-  await card(page,"存储状态").waitFor();
+  await card(page,"选择要整理的音乐目录").waitFor();
   assert.equal(await button(nav,"导入音乐").getAttribute("aria-current"), "page");
+  assert.equal(await card(page,"存储状态").count(),0);
+  await button(page,"前往存储管理").click();
+  await card(page,"存储状态").waitFor();
   assert.deepEqual(await api("/storages"),[]);
   assert.deepEqual(await api("/scans"),[]);
   await page.setViewportSize(originalViewport);
@@ -154,6 +157,19 @@ async function run() {
   await newStoragePanel.getByText(/扫描完成：观察 3，未变化 0，新观察 3/).waitFor();
   assert.equal((await api("/storages")).length, 1);
   console.log("V08_BROWSER_ROOT_PASS explicit_authorization=true first_scan=true");
+  await button(page,"返回导入音乐").click();
+  const importScope = card(page,"选择要整理的音乐目录");
+  await importScope.getByLabel("音乐目录",{exact:true}).selectOption(String((await api("/storages"))[0].id));
+  const scanBeforeImport=await api("/scans");
+  const discoverResponse=page.waitForResponse(r=>r.url().includes("/api/archives/ungrouped-candidates?") && r.request().method()==="GET");
+  await button(importScope,"分析目录").click();
+  assert.equal((await discoverResponse).status(),200);
+  await card(page,"集中审核").getByRole("heading",{name:/自动候选/}).waitFor();
+  assert.deepEqual(await api("/scans"),scanBeforeImport);
+  assert.deepEqual(await api("/archives"),[]);
+  assert.equal(await card(page,"存储状态").count(),0);
+  assert.equal(await card(page,"扫描任务与错误").count(),0);
+  console.log("V070_IMPORT_SCOPE_ENTRY_PASS explicit_scope=true direct_analysis=true no_scan=true no_archive_write=true settings_separate=true");
   const allFiles = await api("/files?limit=50");
   const files = allFiles.filter(v => v.format === "flac");
   const coverFile = allFiles.find(v => v.relative_path === "cover.png");
@@ -366,7 +382,8 @@ async function run() {
   await configDraft.getByLabel("草稿句柄预算").fill("32");
   assert.equal(await configDraft.getByLabel("已校验启动选项").count(), 0);
   console.log("V08_BROWSER_CONFIG_PASS validation=true current_unchanged=true restart_explicit=true stale_draft_reset=true");
-  await button(page, "导入音乐").click();
+  await button(page, "系统设置").click();
+    await button(page, "存储管理").click();
   const storagePanel = card(page, "存储状态");
   page.once("dialog", dialog => dialog.accept());
   await button(storagePanel, "重新扫描 #" + allFiles[0].storage_id).click();
@@ -1331,7 +1348,8 @@ async function run() {
   fs.writeFileSync(path.join(atomicRoot, "rip.log"), "fixture log");
   const atomicSnapshot = () => fs.readdirSync(atomicRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(atomicRoot, name))).digest("hex")]);
   const atomicBefore = atomicSnapshot();
-  await button(page, "导入音乐").click();
+  await button(page, "系统设置").click();
+    await button(page, "存储管理").click();
   const atomicStoragePanel = card(page, "存储状态");
   await atomicStoragePanel.getByLabel("授权根绝对路径").fill(atomicRoot);
   page.once("dialog", dialog => dialog.accept());
@@ -1381,7 +1399,8 @@ async function run() {
   for (const name of ["a.log", "b.log", "c.log"]) fs.writeFileSync(path.join(batchRoot, name), name);
   const batchSourceSnapshot = () => fs.readdirSync(batchRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(batchRoot, name))).digest("hex")]);
   const batchBefore = batchSourceSnapshot();
-  await button(page, "导入音乐").click();
+  await button(page, "系统设置").click();
+    await button(page, "存储管理").click();
   const batchStoragePanel = card(page, "存储状态");
   await batchStoragePanel.getByLabel("授权根绝对路径").fill(batchRoot);
   page.once("dialog", dialog => dialog.accept());
@@ -1452,7 +1471,8 @@ async function run() {
   const scanRoots = await api("/storages");
   const registeredScanRoots = scanRoots.filter(v => v.root_path === atomicRoot || v.root_path === batchRoot);
   assert.equal(registeredScanRoots.length, 2);
-  await button(page, "导入音乐").click();
+  await button(page, "系统设置").click();
+    await button(page, "存储管理").click();
   const multiScanPanel = card(page, "多根顺序扫描");
   for (const v of registeredScanRoots) await multiScanPanel.getByLabel("批量扫描存储 #" + v.id, { exact: true }).check();
   const missingScanRoot = path.join(tmp, "nonexistent-scan-root");
@@ -1607,7 +1627,8 @@ async function run() {
   const incrementalRoot = path.join(tmp, "incremental-original");
   fs.mkdirSync(incrementalRoot);
   for (const name of ["stable.log", "changed.log"]) fs.writeFileSync(path.join(incrementalRoot, name), name);
-  await button(page, "导入音乐").click();
+  await button(page, "系统设置").click();
+    await button(page, "存储管理").click();
   const incrementalPanel = card(page, "存储状态");
   await incrementalPanel.getByLabel("授权根绝对路径").fill(incrementalRoot);
   page.once("dialog", dialog => dialog.accept());
@@ -1954,7 +1975,8 @@ async function run() {
   const tenSnapshot = () => fs.readdirSync(tenRoot).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(tenRoot, name))).digest("hex")]);
   const tenBefore = tenSnapshot();
   const releaseCount = (await api("/releases?limit=500")).length;
-  await button(cross, "导入音乐").click();
+  await button(cross, "系统设置").click();
+    await button(cross, "存储管理").click();
   const tenStoragePanel = card(cross, "存储状态");
   await tenStoragePanel.getByLabel("授权根绝对路径").fill(tenRoot);
   cross.once("dialog", dialog => dialog.accept());
@@ -2141,7 +2163,8 @@ async function run() {
   cp.setDefaultTimeout(15000);
   cp.on("pageerror", e => pageErrors.push(String(e)));
   await cp.goto(origin);
-  await button(cp, "导入音乐").click();
+  await button(cp, "系统设置").click();
+    await button(cp, "存储管理").click();
   const cueStoragePanel = card(cp, "存储状态");
   await cueStoragePanel.getByLabel("授权根绝对路径").fill(cueRoot);
   cp.once("dialog", dialog => dialog.accept());
@@ -2751,7 +2774,8 @@ async function run() {
     // 测试专用整秒 mtime，便于模拟同 stat 外部内容冲突；不触碰用户原件。
     fs.utimesSync(path.join(multiRoot,"A.flac"),1700000000,1700000000);
     const multiBefore = multiSnapshot();
-    await button(cp, "导入音乐").click();
+    await button(cp, "系统设置").click();
+    await button(cp, "存储管理").click();
     await cueStoragePanel.getByLabel("授权根绝对路径").fill(multiRoot);
     cp.once("dialog", dialog => dialog.accept());
     await button(cueStoragePanel,"授权登记并扫描").click();
@@ -2878,7 +2902,8 @@ async function run() {
     fs.writeFileSync(path.join(sr,"whole.cue"), 'FILE "whole.flac" WAVE\nTRACK 01 AUDIO\nPREGAP 00:00:01\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n');
     const snap = () => fs.readdirSync(sr).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(sr,name))).digest("hex")]);
     const before = snap();
-    await button(cp, "导入音乐").click();
+    await button(cp, "系统设置").click();
+    await button(cp, "存储管理").click();
     await cueStoragePanel.getByLabel("授权根绝对路径").fill(sr);
     cp.once("dialog", dialog => dialog.accept());
     await button(cueStoragePanel,"授权登记并扫描").click();
@@ -2936,7 +2961,8 @@ async function run() {
     fs.writeFileSync(path.join(hr,"whole.cue"), 'FILE "whole.flac" WAVE\nTRACK 01 AUDIO\nINDEX 00 00:00:00\nINDEX 01 00:00:01\nTRACK 02 AUDIO\nINDEX 01 00:00:03\n');
     const snap = () => fs.readdirSync(hr).sort().map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(hr,name))).digest("hex")]);
     const before = snap();
-    await button(cp, "导入音乐").click();
+    await button(cp, "系统设置").click();
+    await button(cp, "存储管理").click();
     await cueStoragePanel.getByLabel("授权根绝对路径").fill(hr);
     cp.once("dialog", dialog => dialog.accept());
     await button(cueStoragePanel,"授权登记并扫描").click();
@@ -3022,7 +3048,8 @@ async function run() {
     fs.writeFileSync(path.join(boundaryRoot,"boundary.cue"),'FILE "unsupported.wav" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nFILE "absent.flac" WAVE\nTRACK 02 AUDIO\nINDEX 01 00:00:00\n');
     const boundarySnapshot=()=>fs.readdirSync(boundaryRoot).sort().map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(boundaryRoot,name))).digest("hex")]);
     const boundaryBefore=boundarySnapshot();
-    await button(cp, "导入音乐").click();
+    await button(cp, "系统设置").click();
+    await button(cp, "存储管理").click();
     await cueStoragePanel.getByLabel("授权根绝对路径").fill(boundaryRoot);
     cp.once("dialog",d=>d.accept());
     await button(cueStoragePanel,"授权登记并扫描").click();
@@ -3084,7 +3111,8 @@ async function run() {
     fs.mkdirSync(copyRoot);
     for(const name of ["copy-a.log","copy-b.log"])fs.writeFileSync(path.join(copyRoot,name),"same bytes");
     const before=fs.readdirSync(copyRoot).sort().map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(copyRoot,name))).digest("hex")]);
-    await button(cp, "导入音乐").click();
+    await button(cp, "系统设置").click();
+    await button(cp, "存储管理").click();
     await cueStoragePanel.getByLabel("授权根绝对路径").fill(copyRoot);
     cp.once("dialog",d=>d.accept());
     await button(cueStoragePanel,"授权登记并扫描").click();
@@ -3176,7 +3204,8 @@ async function run() {
       fs.mkdirSync(path.join(discoveryRoot, name));
       fs.writeFileSync(path.join(discoveryRoot, name, "rip.log"), name);
     }
-    await button(cp, "导入音乐").click();
+    await button(cp, "系统设置").click();
+    await button(cp, "存储管理").click();
     const panel = card(cp, "存储状态");
     await panel.getByLabel("授权根绝对路径").fill(discoveryRoot);
     cp.once("dialog", d => d.accept());
@@ -3244,7 +3273,8 @@ async function run() {
     const raw = 'FILE "whole.flac" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n';
     fs.writeFileSync(path.join(root, "whole.cue"), raw);
     const originals = fs.readdirSync(root).map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(root,name))).digest("hex")]);
-    await button(cp, "导入音乐").click();
+    await button(cp, "系统设置").click();
+    await button(cp, "存储管理").click();
     const storagePanel = card(cp, "存储状态");
     await storagePanel.getByLabel("授权根绝对路径").fill(root);
     cp.once("dialog", d => d.accept());
@@ -3284,7 +3314,8 @@ async function run() {
       fs.mkdirSync(path.join(root, dir));
       for (const name of names) fs.writeFileSync(path.join(root, dir, name), name);
     }
-    await button(cp, "导入音乐").click();
+    await button(cp, "系统设置").click();
+    await button(cp, "存储管理").click();
     const panel = card(cp, "存储状态");
     await panel.getByLabel("授权根绝对路径").fill(root);
     cp.once("dialog", d => d.accept());
@@ -3342,7 +3373,8 @@ async function run() {
       fs.mkdirSync(path.join(root, name));
       fs.writeFileSync(path.join(root, name, "rip.log"), name);
     }
-    await button(cp, "导入音乐").click();
+    await button(cp, "系统设置").click();
+    await button(cp, "存储管理").click();
     const panel = card(cp, "存储状态");
     await panel.getByLabel("授权根绝对路径").fill(root);
     cp.once("dialog", d => d.accept());
@@ -3383,7 +3415,8 @@ async function run() {
       fs.mkdirSync(path.join(root, dir));
       for (const name of names) fs.writeFileSync(path.join(root, dir, name), name);
     }
-    await button(cp, "导入音乐").click();
+    await button(cp, "系统设置").click();
+    await button(cp, "存储管理").click();
     const panel = card(cp, "存储状态");
     await panel.getByLabel("授权根绝对路径").fill(root);
     cp.once("dialog", d => d.accept());
@@ -3446,7 +3479,8 @@ async function run() {
       fixture(name, ["ALBUM=" + title, "TITLE=Track One", "DISCNUMBER=1", "TRACKNUMBER=1"], sample, undefined, root);
     }
     const originals = fs.readdirSync(root).map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(root, name))).digest("hex")]);
-    await button(cp, "导入音乐").click();
+    await button(cp, "系统设置").click();
+    await button(cp, "存储管理").click();
     const panel = card(cp, "存储状态");
     await panel.getByLabel("授权根绝对路径").fill(root);
     cp.once("dialog", d => d.accept());
@@ -3510,7 +3544,8 @@ async function run() {
     fixture("additional-cue", ["ALBUM=" + title], 53, undefined, cueRoot);
     fs.writeFileSync(path.join(cueRoot, "album.cue"), 'FILE "additional-cue.flac" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n');
     const cueBefore = fs.readdirSync(cueRoot).map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(cueRoot, name))).digest("hex")]);
-    await button(cp, "导入音乐").click();
+    await button(cp, "系统设置").click();
+    await button(cp, "存储管理").click();
     await panel.getByLabel("授权根绝对路径").fill(cueRoot);
     cp.once("dialog", d => d.accept());
     await button(panel, "授权登记并扫描").click();
@@ -3579,7 +3614,8 @@ async function run() {
   browser = await chromium.launch({ headless: true });
   const rp = await browser.newPage();
   await rp.goto(origin);
-  await button(rp, "导入音乐").click();
+  await button(rp, "系统设置").click();
+    await button(rp, "存储管理").click();
   const scopeStoragePanel = card(rp, "存储状态");
   await scopeStoragePanel.getByLabel("授权根绝对路径").fill(recoveryRoot);
   rp.once("dialog", d => d.accept());
@@ -3786,8 +3822,8 @@ async function run() {
     await button(rp,"存储管理").click();
     await card(rp,"存储状态").waitFor();
     await button(rp,"导入音乐").click();
-    await button(rp,"审核目录候选").click();
-    await card(rp,"未归组文件预览").waitFor();
+    await card(rp,"选择要整理的音乐目录").waitFor();
+    assert.equal(await card(rp,"存储状态").count(),0);
     assert.deepEqual(await api("/collections/summary"),truth);
     console.log("V070_COLLECTION_NAVIGATION_BROWSER_PASS six_entries=true default_collection=true unified_import=true settings_storage=true related_resource=true return_release=true no_auto_write=true");
   }
