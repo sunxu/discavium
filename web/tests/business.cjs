@@ -352,7 +352,7 @@ async function run() {
   const reviewTabs=ungroupedPanel.getByRole("group",{name:"候选审核内容"});
   assert.equal(await reviewTabs.getByRole("button").count(),4);
   await button(reviewTabs,"基本资料").click();
-  const rawSummary=ungroupedPanel.locator("details").filter({has:ungroupedPanel.locator("summary").filter({hasText:/^原始标签摘要$/})});
+  const rawSummary=ungroupedPanel.locator("summary").filter({hasText:/^原始标签摘要$/}).locator("..");
   await rawSummary.locator("summary").click();
   await rawSummary.getByText('单值 ["Fixture A"]',{exact:true}).waitFor();
   await rawSummary.getByText('单值 ["Fixture B"]',{exact:true}).waitFor();
@@ -360,7 +360,7 @@ async function run() {
   await rawSummary.getByText("无可用 FLAC 标签",{exact:true}).waitFor();
   await button(reviewTabs,"曲目对应").click();
   await ungroupedPanel.getByText("原始碟轨证据",{exact:true}).click();
-  await ungroupedPanel.locator("details[open]").filter({has:ungroupedPanel.locator("summary").filter({hasText:/^原始碟轨证据$/})}).getByText('单值 ["A1"]',{exact:true}).waitFor();
+  await ungroupedPanel.locator("summary").filter({hasText:/^原始碟轨证据$/}).locator("..").getByText('单值 ["A1"]',{exact:true}).waitFor();
   await button(reviewTabs,"档案成员").focus();
   await page.keyboard.press("Enter");
   for(const file of allFiles)await ungroupedPanel.getByRole("checkbox",{name:"拆分 "+file.relative_path,exact:true}).waitFor();
