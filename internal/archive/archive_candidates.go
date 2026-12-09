@@ -125,7 +125,7 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 		}
 		albums, artists := make(map[string]bool), make(map[string]bool)
 		positions := make(map[[2]int64]bool)
-		hasCore, incomplete := false, false
+		incomplete, ambiguousTitle := false, false
 		for _, m := range members {
 			f := m.entry
 			row.Members = append(row.Members, f)
@@ -155,7 +155,7 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 			if m.artist != "" {
 				artists[m.artist] = true
 			}
-			hasCore = hasCore || (m.album != "" && m.artist != "")
+			ambiguousTitle = ambiguousTitle || m.fields["ALBUM"].State == "multiple"
 			incomplete = incomplete || m.album == "" || m.artist == "" || m.normalized
 			if !m.known {
 				add("position_unknown")
@@ -167,7 +167,7 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 				positions[m.position] = true
 			}
 		}
-		if hasCore && len(albums) == 1 {
+		if !ambiguousTitle && len(albums) == 1 {
 			for album := range albums {
 				row.Name = album
 			}
@@ -181,7 +181,7 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 			sort.Strings(names)
 			row.Artist = strings.Join(names, "；")
 		}
-		if incomplete || len(albums) > 1 || len(artists) > 1 {
+		if incomplete || ambiguousTitle || len(albums) > 1 || len(artists) > 1 {
 			add("core_tags_require_review")
 		}
 		if len(albums) > 1 || len(artists) > 1 {
