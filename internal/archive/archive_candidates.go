@@ -8,6 +8,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // 明确选择的扫描范围必须有界。超限拒绝而不静默丢失后续成员。
@@ -122,11 +124,13 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 		entry         Entry
 		position      [2]int64
 		positionKnown bool
+		discMissing, trackKnown, coreIncomplete, normalized bool
 	}
 	type coreKey struct{ directory, album, artist string }
 	type compatibility struct {
 		date, label, catalog string
 		positions            map[[2]int64]bool
+		discs                map[int64]bool
 		ambiguous            bool
 		incomplete           bool
 	}
@@ -153,61 +157,99 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 					continue
 				}
 				album, artist := single(fields, "ALBUM"), single(fields, "ALBUMARTIST")
-				if album != "" && artist != "" && fields["DATE"].State != "multiple" && fields["LABEL"].State != "multiple" && fields["CATALOGNUMBER"].State != "multiple" {
-					k.album, k.artist, k.date, k.label, k.catalog, k.kind = album, artist, single(fields, "DATE"), single(fields, "LABEL"), single(fields, "CATALOGNUMBER"), "tagged"
+				if (album != "" || artist != "") && fields["ALBUM"].State != "multiple" && fields["ALBUMARTIST"].State != "multiple" && fields["DATE"].State != "multiple" && fields["LABEL"].State != "multiple" && fields["CATALOGNUMBER"].State != "multiple" {
+					k.album, k.artist, k.date, k.label, k.catalog, k.kind = norm.NFC.String(album), norm.NFC.String(artist), single(fields, "DATE"), single(fields, "LABEL"), single(fields, "CATALOGNUMBER"), "tagged"
 					disc, track := suggestTagNumber(fields["DISCNUMBER"]), suggestTagNumber(fields["TRACKNUMBER"])
-					p := pendingTrack{key: k, entry: f}
+					p := pendingTrack{key: k, entry: f, coreIncomplete: album == "" || artist == "", normalized: album != k.album || artist != k.artist, discMissing: fields["DISCNUMBER"].State == "missing", trackKnown: track.Number != nil}
+					if track.Number != nil { p.position[1] = *track.Number }
 					if disc.Number != nil && track.Number != nil {
 						p.position, p.positionKnown = [2]int64{*disc.Number, *track.Number}, true
 					}
 					pending = append(pending, p)
-					g := compatible[core(k)]
-					if g == nil {
-						g = &compatibility{positions: make(map[[2]int64]bool)}
-						compatible[core(k)] = g
-					}
-					// 日期精度相容时保留最长的已知声明作分组键，避免粗粒度日期连接不同月份。
-					switch {
-					case k.date == "":
-						g.incomplete = true
-					case g.date == "":
-						g.date = k.date
-					case g.date != k.date:
-						if !candidateDatePrecision(g.date, k.date) {
-							g.ambiguous = true
-						} else {
-							g.incomplete = true
-							if len(k.date) > len(g.date) {
-								g.date = k.date
-							}
-						}
-					}
-					// 缺失字段不是冲突；不同非空值不能通过缺失值间接连接。
-					for _, pair := range []struct {
-						value string
-						known *string
-					}{
-						{k.label, &g.label}, {k.catalog, &g.catalog},
-					} {
-						if pair.value == "" {
-							g.incomplete = true
-						} else if *pair.known == "" {
-							*pair.known = pair.value
-						} else if *pair.known != pair.value {
-							g.ambiguous = true
-						}
-					}
-					if !p.positionKnown || g.positions[p.position] || identityCount[f.OriginalFileID] > 1 || f.ObservationState != "observed_unverified" {
-						g.ambiguous = true
-					}
-					if p.positionKnown {
-						g.positions[p.position] = true
-					}
 					continue
 				}
 			}
 		}
 		add(k, f, "unresolved_metadata")
+	}
+	// 先找完整核心资料的锚点。缺失署名只在同目录同专辑唯一锚点时提出归组；
+	// 缺失专辑名还需要明确且相同的目录号。不能用缺失资料桥接两个身份。
+	anchors := make(map[coreKey]map[string]bool)
+	for _, p := range pending {
+		if p.coreIncomplete { continue }
+		k := core(p.key)
+		if anchors[k] == nil { anchors[k] = make(map[string]bool) }
+		if p.key.catalog != "" { anchors[k][p.key.catalog] = true }
+	}
+	for i := range pending {
+		p := &pending[i]
+		if !p.coreIncomplete { continue }
+		var matches []coreKey
+		for k, catalogs := range anchors {
+			if k.directory != p.key.directory || (p.key.album != "" && p.key.album != k.album) || (p.key.artist != "" && p.key.artist != k.artist) { continue }
+			if p.key.album == "" && (p.key.catalog == "" || !catalogs[p.key.catalog]) { continue }
+			matches = append(matches, k)
+		}
+		if len(matches) == 1 {
+			p.key.album, p.key.artist = matches[0].album, matches[0].artist
+		} else {
+			p.key.kind = "unresolved"
+		}
+	}
+	for _, p := range pending {
+		k := p.key
+		if k.kind != "tagged" { continue }
+		g := compatible[core(k)]
+		if g == nil {
+			g = &compatibility{positions: make(map[[2]int64]bool), discs: make(map[int64]bool)}
+			compatible[core(k)] = g
+		}
+		// 日期精度相容时保留最长的已知声明作分组键，避免粗粒度日期连接不同月份。
+		switch {
+		case k.date == "":
+			g.incomplete = true
+		case g.date == "":
+			g.date = k.date
+		case g.date != k.date:
+			if !candidateDatePrecision(g.date, k.date) {
+				g.ambiguous = true
+			} else {
+				g.incomplete = true
+				if len(k.date) > len(g.date) {
+					g.date = k.date
+				}
+			}
+		}
+		// 缺失字段不是冲突；不同非空值不能通过缺失值间接连接。
+		for _, pair := range []struct {
+			value string
+			known *string
+		}{
+			{k.label, &g.label}, {k.catalog, &g.catalog},
+		} {
+			if pair.value == "" {
+				g.incomplete = true
+			} else if *pair.known == "" {
+				*pair.known = pair.value
+			} else if *pair.known != pair.value {
+				g.ambiguous = true
+			}
+		}
+		if p.positionKnown { g.discs[p.position[0]] = true }
+	}
+	for _, p := range pending {
+		if p.key.kind != "tagged" { continue }
+		g := compatible[core(p.key)]
+		position, known := p.position, p.positionKnown
+		// 缺碟号但轨号明确、仅有一个已知碟时，只用于候选冲突检查；不写入或推定实际碟号。
+		if !known && p.discMissing && p.trackKnown && len(g.discs) == 1 {
+			for n := range g.discs { position[0] = n }
+			known = true
+		}
+		if !known || g.positions[position] || identityCount[p.entry.OriginalFileID] > 1 || p.entry.ObservationState != "observed_unverified" {
+			g.ambiguous = true
+		}
+		if known { g.positions[position] = true }
 	}
 	// 先观察整个核心标签集合，再决定是否收敛，避免扫描顺序决定归属。
 	// 仅当所有非空可选字段相容、曲位唯一且观察无明显风险时补齐分组键。
@@ -215,10 +257,15 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 	for _, p := range pending {
 		k := p.key
 		g := compatible[core(k)]
+		if g == nil || (p.coreIncomplete && g.ambiguous) {
+			add(key{directory: k.directory, kind: "unresolved"}, p.entry, "grouping_requires_review")
+			continue
+		}
 		if !g.ambiguous {
 			k.date, k.label, k.catalog = g.date, g.label, g.catalog
 		}
 		i := add(k, p.entry, "directory_and_tags")
+		if p.coreIncomplete || p.normalized || !p.positionKnown { addReason(i, "core_tags_require_review") }
 		if g.ambiguous {
 			addReason(i, "grouping_requires_review")
 		} else if g.incomplete && (g.date != "" || g.label != "" || g.catalog != "") {
