@@ -3417,8 +3417,9 @@ async function run() {
   const recoveryRoot = path.join(tmp, "recovery-scope-original");
   fs.mkdirSync(recoveryRoot);
   fs.writeFileSync(path.join(recoveryRoot, "notes.log"), "recovery scope fixture");
-  browser = await chromium.launch({ headless: true });
-  const rp = await browser.newPage();
+  const profile = path.join(tmp, "recovery-browser-profile");
+  browser = await chromium.launchPersistentContext(profile, { headless: true });
+  let rp = await browser.newPage();
   await rp.goto(origin);
   await button(rp, "存储管理").click();
   const scopeStoragePanel = card(rp, "存储状态");
@@ -3435,6 +3436,17 @@ async function run() {
   await button(scopeReview, "预览未归组文件").click();
   await button(scopeReview, "选择已预览目录并比较标签").click();
   await scopeReview.getByLabel("审核后档案名称").fill("Recovery Scope Archive");
+  // 第二标签页在首个提交前准备不同草稿，之后不得覆盖未知结果。
+  const stale = await browser.newPage();
+  await stale.goto(origin);
+  await button(stale, "原始档案").click();
+  await button(stale, "查看未归组文件").click();
+  const staleReview = card(stale, "未归组文件预览");
+  await staleReview.getByLabel("候选存储").selectOption(String(scopeStorage.id));
+  await staleReview.getByLabel("候选相对目录").fill(".");
+  await button(staleReview, "预览未归组文件").click();
+  await button(staleReview, "选择已预览目录并比较标签").click();
+  await staleReview.getByLabel("审核后档案名称").fill("Must not replace frozen request");
   let scopePayload, scopeReceipt;
   await rp.route("**/api/archives/ungrouped-confirm", async route => {
     scopePayload = route.request().postDataJSON();
@@ -3449,7 +3461,15 @@ async function run() {
   assert.ok(scopeReceipt);
   const originalScope = (await api("/recovery-scope")).scope;
   const key = "discavium:scope:" + originalScope + ":discavium:ungrouped-confirm";
-  assert.deepEqual(JSON.parse(await rp.evaluate(k => sessionStorage.getItem(k), key)), scopePayload);
+  assert.deepEqual(JSON.parse(await rp.evaluate(k => localStorage.getItem(k), key)), scopePayload);
+  let stalePosts = 0;
+  stale.on("request", req => { if (req.url().endsWith("/archives/ungrouped-confirm") && req.method() === "POST") stalePosts++; });
+  stale.once("dialog", d => d.accept());
+  await button(staleReview, "确认原子建档").click();
+  await staleReview.getByText(/存在其他未决建档请求/).waitFor();
+  assert.equal(stalePosts, 0);
+  assert.deepEqual(JSON.parse(await stale.evaluate(k => localStorage.getItem(k), key)), scopePayload);
+  await stale.close();
   const port = Number(new URL(origin).port);
   await stop();
   const independentData = path.join(tmp, "independent-recovery-data");
@@ -3464,11 +3484,14 @@ async function run() {
   await button(rp, "查看未归组文件").click();
   assert.equal(await button(card(rp, "未归组文件预览"), "重试同一建档请求").count(), 0);
   assert.deepEqual(await api("/archives"), []);
-  assert.deepEqual(JSON.parse(await rp.evaluate(k => sessionStorage.getItem(k), key)), scopePayload);
+  assert.deepEqual(JSON.parse(await rp.evaluate(k => localStorage.getItem(k), key)), scopePayload);
   await stop();
   await start(port, data);
   assert.equal((await api("/recovery-scope")).scope, originalScope);
-  await rp.reload();
+  await browser.close(); browser = undefined;
+  browser = await chromium.launchPersistentContext(profile, { headless: true });
+  rp = await browser.newPage();
+  await rp.goto(origin);
   await button(rp, "原始档案").click();
   const originalReview = card(rp, "未归组文件预览");
   const request = rp.waitForRequest(req => req.url().endsWith("/archives/ungrouped-confirm") && req.method() === "POST");
@@ -3478,6 +3501,73 @@ async function run() {
   assert.equal((await api("/archives?limit=500")).filter(v => v.name === "Recovery Scope Archive").length, 1);
   assert.equal(fs.readFileSync(path.join(recoveryRoot, "notes.log"), "utf8"), "recovery scope fixture");
   console.log("V070_RECOVERY_SCOPE_BROWSER_PASS same_origin=true stale_write_rejected=true independent_empty=true original_frozen_retained=true restart_replay=true no_duplicate=true source_unchanged=true");
+
+  const batchRoot = path.join(tmp, "durable-batch-original");
+  fs.mkdirSync(batchRoot);
+  for (const name of ["durable-a", "durable-b", "durable-c"]) {
+    fs.mkdirSync(path.join(batchRoot, name));
+    fs.writeFileSync(path.join(batchRoot, name, "rip.log"), name);
+  }
+  await button(rp, "存储管理").click();
+  const batchStoragePanel = card(rp, "存储状态");
+  await batchStoragePanel.getByLabel("授权根绝对路径").fill(batchRoot);
+  rp.once("dialog", d => d.accept());
+  await button(batchStoragePanel, "授权登记并扫描").click();
+  await batchStoragePanel.getByText(/扫描完成：观察 3，未变化 0，新观察 3/).waitFor();
+  const batchStorage = (await api("/storages?limit=500")).find(v => v.root_path === batchRoot);
+  await button(rp, "原始档案").click();
+  await button(rp, "查看未归组文件").click();
+  const review = card(rp, "未归组文件预览");
+  await review.getByLabel("候选存储").selectOption(String(batchStorage.id));
+  await review.getByLabel("候选相对目录").fill(".");
+  await button(review, "预览未归组文件").click();
+  await button(review, "分析目录候选").click();
+  await review.getByRole("heading", { name: "自动候选（3）", exact: true }).waitFor();
+  for (let i = 1; i <= 3; i++) {
+    await button(review, "审核候选 #" + i).click();
+    await button(review, "比较候选标签与碟轨").click();
+    await review.getByLabel("审核后档案名称").fill("Durable Batch " + i);
+    await button(review, "加入多档案审核队列").click();
+  }
+  const batchBefore = (await api("/archives?limit=500")).length;
+  const submitted = [];
+  await rp.route("**/api/archives/ungrouped-confirm", async route => {
+    submitted.push(route.request().postDataJSON());
+    if (submitted.length === 2) {
+      const res = await route.fetch();
+      assert.equal(res.status(), 200);
+      await route.abort("failed");
+    } else await route.continue();
+  });
+  rp.once("dialog", d => d.accept());
+  await button(review, "确认整批建档").click();
+  await review.getByText("结果未知", { exact: true }).waitFor();
+  await eventually(async () => button(review, "继续同一建档批次").isEnabled(), "批次未知暂停");
+  const batchKey = "discavium:scope:" + originalScope + ":discavium:ungrouped-batch";
+  const frozenBatchState = JSON.parse(await rp.evaluate(k => localStorage.getItem(k), batchKey));
+  assert.deepEqual(frozenBatchState.items.map(v => v.state), ["success", "unknown", "waiting"]);
+  assert.equal(submitted.length, 2);
+  assert.equal((await api("/archives?limit=500")).length, batchBefore + 2);
+  await browser.close(); browser = undefined;
+  await stop(); await start(port, data);
+  browser = await chromium.launchPersistentContext(profile, { headless: true });
+  rp = await browser.newPage();
+  await rp.goto(origin);
+  await button(card(rp, "本会话待恢复的确认"), "打开建档批次恢复入口").click();
+  const resumed = card(rp, "未归组文件预览");
+  await resumed.getByText("结果未知", { exact: true }).waitFor();
+  assert.deepEqual(JSON.parse(await rp.evaluate(k => localStorage.getItem(k), batchKey)), frozenBatchState);
+  assert.equal((await api("/archives?limit=500")).length, batchBefore + 2);
+  const replayed = [];
+  rp.on("request", req => { if (req.url().endsWith("/archives/ungrouped-confirm") && req.method() === "POST") replayed.push(req.postDataJSON()); });
+  await button(resumed, "继续同一建档批次").click();
+  await button(resumed, "结束批次并重新审核").waitFor();
+  assert.deepEqual(replayed, frozenBatchState.items.slice(1).map(v => v.payload));
+  assert.equal((await api("/archives?limit=500")).length, batchBefore + 3);
+  for (const name of fs.readdirSync(batchRoot)) assert.equal(fs.readFileSync(path.join(batchRoot, name, "rip.log"), "utf8"), name);
+  await button(resumed, "结束批次并重新审核").click();
+  await eventually(async () => (await rp.evaluate(k => localStorage.getItem(k), batchKey)) === null, "终态批次明确结束");
+  console.log("V070_DURABLE_ARCHIVE_RECOVERY_BROWSER_PASS browser_process_restart=true service_restart=true cross_tab_rejected=true partial_success=true exact_replay=true completed_skipped=true no_auto_submit=true no_duplicate=true original_unchanged=true");
 
 }
 run().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
