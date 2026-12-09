@@ -809,7 +809,7 @@ async function run() {
     assert.equal(await candidateCheck.isDisabled(),true);
     await page.reload();await button(page,"导入音乐").click();
     await button(workspace,"核查并恢复原 CUE 对应").click();
-    await workspace.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
+    await workspace.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor().catch(async e=>{console.error("CUE restoration failure:",await workspace.innerText());throw e;});
     assert.equal(await mapping.getByLabel("MusicBrainz 目标碟").inputValue(),"1");
     assert.equal(await selected.isChecked(),true);
     const ack=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});

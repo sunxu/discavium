@@ -99,7 +99,8 @@ export function UngroupedCUEReview({files,disabled,section,resume,separateMember
     if(!resume||locked||running.current)return;
     running.current=true;setBusy(true);invalidate();setInspection(undefined);setBindings({});setRelease(undefined);setDisc(undefined);
     try{
-      const request=resume.plan, audio=[request.audio,...(request.additional_audio??[])];
+      // Go 回执省略零目标碟和空编码；恢复比较前统一为原请求的默认值。
+      const request:UngroupedCUEPlanRequest={...resume.plan,target_disc_id:resume.plan.target_disc_id??0,encoding:resume.plan.encoding??""}, audio=[request.audio,...(request.additional_audio??[])];
       if(![request.cue,...audio].every(s=>files.some(f=>equal(source(f),s))))throw Error("原 CUE 或 FILE 成员已变化");
       const inspected=await api<InspectionResult>("/archives/ungrouped-cue-inspect","POST",{cue:request.cue,encoding:request.encoding});
       if(!equal(inspected.request.cue,request.cue)||(inspected.request.encoding??"")!==request.encoding||inspected.files.length!==audio.length||inspected.files.some((f,i)=>!candidates(f).some(c=>equal(c.source,audio[i]))))throw Error("原 FILE 对应已变化");

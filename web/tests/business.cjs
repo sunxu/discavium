@@ -3582,7 +3582,7 @@ async function run() {
     await candidateList(work).getByText("multi/CD1",{exact:true}).waitFor();
     await candidateList(work).getByText("multi/CD2",{exact:true}).waitFor();
     await focusCandidate(work,0);await button(work,"档案成员").click();
-    await expand(work,"调整候选归组");
+    await openSection(work,"调整候选归组");
     await work.getByLabel("合并其他候选").selectOption({label:"Multi-disc album · 2 个成员 · multi/CD2"});
     cp.once("dialog",d=>d.accept());await button(work,"合并到当前候选").click();
     await work.getByText(/当前档案包含 4 个成员/).waitFor();
@@ -3607,7 +3607,7 @@ async function run() {
     assert.equal((await api("/archives?limit=500")).length,before.length+1);
     await mixed.getByRole("checkbox",{name:"拆分 mixed/03.flac",exact:true}).check();
     await mixed.getByRole("checkbox",{name:"拆分 mixed/04.flac",exact:true}).check();
-    await expand(mixed,"调整候选归组");
+    await openSection(mixed,"调整候选归组");
     await mixed.getByLabel("拆分后的档案名称").fill("Mixed edition B");
     cp.once("dialog",d=>d.accept());await button(mixed,"拆分所选成员").click();
     await candidateList(mixed).getByRole("heading",{name:/收藏候选 2\/2 项/}).waitFor();
@@ -4534,7 +4534,7 @@ async function run() {
     rp.once("dialog",d=>d.accept());await button(workspace,"修改 CUE 曲目对应").click();
     await rp.reload();await button(rp,"导入音乐").click();
     await button(review,"核查并恢复原 CUE 对应").click();
-    await review.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
+    await review.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor().catch(async e=>{console.error("CUE restoration failure:",await review.innerText());throw e;});
     assert.equal(await first.isChecked(),true);assert.equal(await second.isChecked(),true);assert.equal(await ack.isChecked(),false);
     assert.deepEqual(await api("/archives?limit=500"),beforeArchives);assert.deepEqual(await api("/releases?limit=500"),beforeReleases);
     await ack.check();await button(review,"确认 CUE 发行与曲目对应").click();
