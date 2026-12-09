@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+	"time"
 )
 
 // 明确选择的扫描范围必须有界。超限拒绝而不静默丢失后续成员。
@@ -19,6 +20,20 @@ type ArchiveCandidate struct {
 	Members   []Entry              `json:"members"`
 	Reasons   []string             `json:"reasons"`
 	CUE       *ArchiveCandidateCUE `json:"cue,omitempty"`
+}
+
+// 仅接受有效的年月日声明精度；不补写缺失月日，也不把不同已知日期连接。
+func candidateDatePrecision(a, b string) bool {
+	valid := func(v string) bool {
+		layouts := map[int]string{4: "2006", 7: "2006-01", 10: "2006-01-02"}
+		layout, ok := layouts[len(v)]
+		if !ok {
+			return false
+		}
+		d, err := time.Parse(layout, v)
+		return err == nil && d.Year() > 0 && d.Format(layout) == v
+	}
+	return valid(a) && valid(b) && (strings.HasPrefix(a, b+"-") || strings.HasPrefix(b, a+"-"))
 }
 
 // ArchiveCandidates 只从登记观察生成待审核建议。不同物理目录不自动合并；
@@ -150,12 +165,28 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 						g = &compatibility{positions: make(map[[2]int64]bool)}
 						compatible[core(k)] = g
 					}
+					// 日期精度相容时保留最长的已知声明作分组键，避免粗粒度日期连接不同月份。
+					switch {
+					case k.date == "":
+						g.incomplete = true
+					case g.date == "":
+						g.date = k.date
+					case g.date != k.date:
+						if !candidateDatePrecision(g.date, k.date) {
+							g.ambiguous = true
+						} else {
+							g.incomplete = true
+							if len(k.date) > len(g.date) {
+								g.date = k.date
+							}
+						}
+					}
 					// 缺失字段不是冲突；不同非空值不能通过缺失值间接连接。
 					for _, pair := range []struct {
 						value string
 						known *string
 					}{
-						{k.date, &g.date}, {k.label, &g.label}, {k.catalog, &g.catalog},
+						{k.label, &g.label}, {k.catalog, &g.catalog},
 					} {
 						if pair.value == "" {
 							g.incomplete = true
