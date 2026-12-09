@@ -3562,6 +3562,68 @@ async function run() {
     console.log("V070_CANDIDATE_CORRECTION_BROWSER_PASS split=true merge=true exclude=true restore=true stale_preview_invalidated=true remaining=true source_unchanged=true");
   }
   {
+    // R07：物理子目录仍各为候选，同名候选展示明确路径，一次明确合并后核查四轨。
+    // R08：同目录同名发行目录号相异、无重复曲位；不得自动猜测拆分，必须展示成员级差异。
+    const root=path.join(tmp,"multidisc-and-nonoverlap");
+    const names=["multi/CD1/01.flac","multi/CD1/02.flac","multi/CD2/01.flac","multi/CD2/02.flac","mixed/01.flac","mixed/02.flac","mixed/03.flac","mixed/04.flac"];
+    for(const dir of ["multi/CD1","multi/CD2","mixed"])fs.mkdirSync(path.join(root,dir),{recursive:true});
+    for(let disc=1;disc<=2;disc++)for(let track=1;track<=2;track++)fixture("0"+track,["ALBUM=Multi-disc album","ALBUMARTIST=Fixture Artist","TITLE=Disc "+disc+" track "+track,"DISCNUMBER="+disc,"TRACKNUMBER="+track,"CATALOGNUMBER=MULTI"],disc*23+track,undefined,path.join(root,"multi/CD"+disc));
+    for(let track=1;track<=4;track++)fixture("0"+track,["ALBUM=Mixed edition album","ALBUMARTIST=Fixture Artist","TITLE=Mixed track "+track,"DISCNUMBER=1","TRACKNUMBER="+track,"CATALOGNUMBER="+(track<=2?"MIX-A":"MIX-B")],track*29,undefined,path.join(root,"mixed"));
+    const snapshot=()=>names.map(n=>createHash("sha256").update(fs.readFileSync(path.join(root,n))).digest("hex"));
+    const originals=snapshot();
+    await button(cp,"系统设置").click();await button(cp,"存储管理").click();
+    const panel=card(cp,"存储状态");await panel.getByLabel("授权根绝对路径").fill(root);
+    cp.once("dialog",d=>d.accept());await button(panel,"授权登记并扫描").click();
+    await panel.getByText(/扫描完成：观察 8，未变化 0，新观察 8/).waitFor();
+    const storage=(await api("/storages?limit=500")).find(v=>v.root_path===root);
+    const before=await api("/archives?limit=500");
+    const work=await beginImport(cp,storage.id,"multi");
+    await candidateList(work).getByRole("heading",{name:/收藏候选 2\/2 项/}).waitFor();
+    await candidateList(work).getByText("multi/CD1",{exact:true}).waitFor();
+    await candidateList(work).getByText("multi/CD2",{exact:true}).waitFor();
+    await focusCandidate(work,0);await button(work,"档案成员").click();
+    await expand(work,"调整候选归组");
+    await work.getByLabel("合并其他候选").selectOption({label:"Multi-disc album · 2 个成员 · multi/CD2"});
+    cp.once("dialog",d=>d.accept());await button(work,"合并到当前候选").click();
+    await work.getByText(/当前档案包含 4 个成员/).waitFor();
+    await work.getByText("multi/CD1；multi/CD2",{exact:true}).first().waitFor();
+    assert.deepEqual(await api("/archives?limit=500"),before);
+    await button(work,"仅登记原始资源").click();await confirmCurrentSelection(work);
+    cp.once("dialog",d=>d.accept());await button(card(cp,"确认导入"),"确认导入 1 项").click();
+    await card(cp,"本次导入结果").waitFor();
+    const created=await eventually(async()=>(await api("/archives?limit=500")).find(v=>v.name==="Multi-disc album"),"多碟档案");
+    assert.equal((await api("/archives/"+created.id+"/members")).length,4);assert.deepEqual(snapshot(),originals);
+    console.log("V070_R07_MULTIDISC_BROWSER_PASS separate_paths=true explicit_merge=true members=4 no_implicit_write=true originals_unchanged=true");
+    await finishImportResult(cp);
+    const mixed=await beginImport(cp,storage.id,"mixed");
+    await candidateList(mixed).getByRole("heading",{name:/收藏候选 1\/1 项/}).waitFor();
+    await button(mixed,"档案成员").click();
+    const differences=mixed.getByRole("region",{name:"原始发行资料差异",exact:true});
+    const a=differences.getByRole("row").filter({has:cp.getByRole("cell",{name:"MIX-A",exact:true})});
+    const b=differences.getByRole("row").filter({has:cp.getByRole("cell",{name:"MIX-B",exact:true})});
+    await a.getByText("2 个成员",{exact:true}).click();await b.getByText("2 个成员",{exact:true}).click();
+    await a.getByText("mixed/01.flac；mixed/02.flac",{exact:true}).waitFor();
+    await b.getByText("mixed/03.flac；mixed/04.flac",{exact:true}).waitFor();
+    assert.equal((await api("/archives?limit=500")).length,before.length+1);
+    await mixed.getByRole("checkbox",{name:"拆分 mixed/03.flac",exact:true}).check();
+    await mixed.getByRole("checkbox",{name:"拆分 mixed/04.flac",exact:true}).check();
+    await expand(mixed,"调整候选归组");
+    await mixed.getByLabel("拆分后的档案名称").fill("Mixed edition B");
+    cp.once("dialog",d=>d.accept());await button(mixed,"拆分所选成员").click();
+    await candidateList(mixed).getByRole("heading",{name:/收藏候选 2\/2 项/}).waitFor();
+    await button(candidateList(mixed),"Mixed edition B").click();
+    await button(mixed,"档案成员").click();
+    await mixed.getByText(/当前档案包含 2 个成员/).waitFor();
+    assert.equal(await differences.count(),0);
+    assert.equal((await api("/archives?limit=500")).length,before.length+1);
+    await button(mixed,"仅登记原始资源").click();await confirmCurrentSelection(mixed);
+    cp.once("dialog",d=>d.accept());await button(card(cp,"确认导入"),"确认导入 1 项").click();
+    await card(cp,"本次导入结果").waitFor();
+    assert.deepEqual(snapshot(),originals);
+    console.log("V070_R08_NONOVERLAP_EDITION_BROWSER_PASS no_auto_split=true distinct_catalogs=true member_evidence=true explicit_split=true no_implicit_write=true originals_unchanged=true");
+    await finishImportResult(cp,true);
+  }
+  {
     const root = path.join(tmp, "hundred-archive-batch");
     fs.mkdirSync(root);
     for (let i = 0; i < 100; i++) {

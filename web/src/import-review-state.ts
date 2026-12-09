@@ -22,7 +22,7 @@ export function createReviewRows(suggestions:CandidateSuggestion[]):ReviewRow[]{
 }
 export function visibleRows(rows:ReviewRow[],query:string,status:ReviewStatus|"all"){
   const needle=query.trim().normalize("NFKC").toLowerCase();
-  return rows.filter(r=>(status==="all"||effectiveReviewStatus(r)===status)&&[r.name,r.directory,r.candidateArtist??"",r.cueSummary?.title??"",r.cueSummary?.artist??"",...(r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[])].join(" ").normalize("NFKC").toLowerCase().includes(needle));
+  return rows.filter(r=>(status==="all"||effectiveReviewStatus(r)===status)&&[r.name,r.directory,...r.members.map(f=>f.relative_path),r.candidateArtist??"",r.cueSummary?.title??"",r.cueSummary?.artist??"",...(r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[])].join(" ").normalize("NFKC").toLowerCase().includes(needle));
 }
 export const visibleFocus=(rows:ReviewRow[],id:string|undefined)=>rows.find(v=>v.id===id)?.id??rows[0]?.id;
 export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.excluded):ReviewRow{

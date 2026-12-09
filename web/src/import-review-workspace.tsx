@@ -37,6 +37,29 @@ function rawField(field:TagField|undefined){
 function EvidenceTable({rows,tracks=false}:{rows:ReviewEvidence[];tracks?:boolean}){
   return <Table scrollClassName="max-h-[340px] overflow-auto" headers={tracks?["成员","原始碟号","原始轨号","标题","位置状态"]:["成员","专辑","专辑艺术家","标题","提示"]} rows={rows.map(v=>tracks?[v.file.relative_path,rawField(v.fields?.DISCNUMBER),rawField(v.fields?.TRACKNUMBER),rawField(v.fields?.TITLE),v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"]:[v.file.relative_path,rawField(v.fields?.ALBUM),rawField(v.fields?.ALBUMARTIST),rawField(v.fields?.TITLE),v.tag_state!=="parsed"?"无可用 FLAC 标签":v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"])}/>;
 }
+const memberDirectories=(r:ReviewRow)=>[...new Set(r.members.map(f=>f.relative_path.includes("/")?f.relative_path.slice(0,f.relative_path.lastIndexOf("/")):"."))].sort();
+const locationSummary=(r:ReviewRow)=>memberDirectories(r).join("；")||r.directory;
+// 只展示原始资料的实际差异及各自来源，不把冲突标签直接推定为独立发行。
+function EditionDifferences({row}:{row:ReviewRow}){
+  const audio=row.evidence?.filter(v=>v.file.format==="flac"&&v.tag_state==="parsed")??[];
+  const fields:[string,string][]=[["ALBUM","专辑标题"],["ALBUMARTIST","专辑艺术家"],["DATE","发行日期"],["LABEL","厂牌"],["CATALOGNUMBER","目录号"]];
+  const groups=fields.flatMap(([key,label])=>{
+    const values=new Map<string,string[]>(),missing:string[]=[];
+    for(const v of audio){
+      const names=[...new Set((v.fields?.[key]?.values??[]).map(s=>s.trim().normalize("NFC")).filter(Boolean))];
+      if(!names.length)missing.push(v.file.relative_path);
+      for(const name of names)values.set(name,[...(values.get(name)??[]),v.file.relative_path]);
+    }
+    if(values.size<2)return [];
+    return [...values,...(missing.length?[["未知",missing] as [string,string[]]]:[])].map(([value,paths])=>[label,value,<details><summary>{paths.length} 个成员</summary><p className="break-all">{paths.join("；")}</p></details>]);
+  });
+  if(!groups.length)return null;
+  return <section aria-label="原始发行资料差异" className="space-y-2">
+    <h3 className="font-medium">原始发行资料差异</h3>
+    <p className="text-sm text-muted-foreground">这些标签差异需要人工核查，不代表已经证明存在不同发行。可查看各值对应的成员，再决定是否拆分。</p>
+    <Table scrollClassName="max-h-[240px] overflow-auto" headers={["字段","原始值","对应成员"]} rows={groups}/>
+  </section>;
+}
 function MemberTable({row,disabled,onChange,onSplit,others,onMerge}:{row:ReviewRow;disabled:boolean;onChange:(members:FileEntry[],excluded:FileEntry[])=>void;onSplit:(ids:Set<number>,name:string)=>void;others:ReviewRow[];onMerge:(id:string)=>void}){
   const [splitIDs,setSplitIDs]=useState<Set<number>>(new Set());
   const [splitName,setSplitName]=useState("");
@@ -45,7 +68,7 @@ function MemberTable({row,disabled,onChange,onSplit,others,onMerge}:{row:ReviewR
     <p className="text-sm text-muted-foreground">当前档案包含 {row.members.length} 个成员。仅调整审核范围，不移动或修改原件。</p>
     {new Set(row.members.map(f=>f.original_file_id)).size!==row.members.length&&<p role="alert">存在同一原始文件的多个登记位置。请按位置排除重复来源；正式档案不得重复包含同一原始文件。</p>}
     <Table scrollClassName="max-h-[340px] overflow-auto" headers={["拆分选择","成员","格式","操作"]} rows={row.members.map(f=>[<input type="checkbox" aria-label={"拆分 "+f.relative_path} checked={splitIDs.has(f.location_id)} disabled={disabled} onChange={e=>setSplitIDs(old=>{const next=new Set(old);if(e.target.checked)next.add(f.location_id);else next.delete(f.location_id);return next;})}/>,<span className="break-all">{f.relative_path}</span>,f.format||"未知",<Button variant="outline" disabled={disabled} onClick={()=>onChange(row.members.filter(v=>v.location_id!==f.location_id),[...row.excluded,f])}>排除</Button>])}/>
-    <details><summary>调整候选归组</summary><div className="mt-2 flex flex-wrap items-end gap-2"><Field label="拆分后的档案名称"><Input value={splitName} disabled={disabled} onChange={e=>setSplitName(e.target.value)}/></Field><Button variant="outline" disabled={disabled||!splitIDs.size||splitIDs.size>=row.members.length||!splitName.trim()} onClick={()=>onSplit(splitIDs,splitName)}>拆分所选成员</Button></div><div className="mt-2 flex flex-wrap items-end gap-2"><Field label="合并其他候选"><select aria-label="合并其他候选" value={mergeID} disabled={disabled} onChange={e=>setMergeID(e.target.value)}><option value="">选择候选</option>{others.map(r=><option key={r.id} value={r.id}>{r.name} · {r.members.length} 个成员</option>)}</select></Field><Button variant="outline" disabled={disabled||!mergeID} onClick={()=>onMerge(mergeID)}>合并到当前候选</Button></div></details>
+    <details><summary>调整候选归组</summary><div className="mt-2 flex flex-wrap items-end gap-2"><Field label="拆分后的档案名称"><Input value={splitName} disabled={disabled} onChange={e=>setSplitName(e.target.value)}/></Field><Button variant="outline" disabled={disabled||!splitIDs.size||splitIDs.size>=row.members.length||!splitName.trim()} onClick={()=>onSplit(splitIDs,splitName)}>拆分所选成员</Button></div><div className="mt-2 flex flex-wrap items-end gap-2"><Field label="合并其他候选"><select aria-label="合并其他候选" value={mergeID} disabled={disabled} onChange={e=>setMergeID(e.target.value)}><option value="">选择候选</option>{others.map(r=><option key={r.id} value={r.id}>{r.name} · {r.members.length} 个成员{r.name===row.name||others.some(o=>o.id!==r.id&&o.name===r.name)?" · "+locationSummary(r):""}</option>)}</select></Field><Button variant="outline" disabled={disabled||!mergeID} onClick={()=>onMerge(mergeID)}>合并到当前候选</Button></div></details>
     {!!row.excluded.length&&<details><summary>已排除成员（{row.excluded.length}）</summary><Table headers={["成员","操作"]} rows={row.excluded.map(f=>[f.relative_path,<Button variant="outline" disabled={disabled||row.members.length>=200} onClick={()=>onChange([...row.members,f],row.excluded.filter(v=>v.location_id!==f.location_id))}>恢复</Button>])}/></details>}
   </div>;
 }
@@ -219,7 +242,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
           <tbody>{visible.map(r=><tr key={r.id} data-current={r.id===id}>
             <td><input type="checkbox" aria-label={"选择 "+r.name+" "+r.id} checked={r.selected} disabled={locked||!confirmable(r)} onChange={e=>select(r,e.target.checked)}/></td>
             <td><button type="button" className="product-review-link" aria-current={r.id===id?"true":undefined} onClick={()=>setFocus(r.id)}>{r.name}</button><span>{artist(r)||"署名未知"}</span></td>
-            <td>{sourceType(r)}<span>{r.members.length} 个成员</span></td>
+            <td>{sourceType(r)}<span>{r.members.length} 个成员</span>{(memberDirectories(r).length>1||rows.some(o=>o.id!==r.id&&o.name===r.name))&&<span className="break-all">{locationSummary(r)}</span>}</td>
             <td className={confirmable(r)&&r.status==="ready"||r.status==="done"?"product-review-success":effectiveReviewStatus(r)==="review"?"product-review-warning":""}>{reviewStatusText(r)}</td>
           </tr>)}</tbody></table>
           {!visible.length&&<p className="product-review-empty">没有符合条件的候选。</p>}
@@ -235,7 +258,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
         <div className="product-review-toolbar"><span className={effectiveReviewStatus(current)==="review"?"product-review-warning":confirmable(current)&&current.status==="ready"||current.status==="done"?"product-review-success":""}>{reviewStatusText(current)}</span><span>{sourceType(current)}</span></div>
         <h2>{current.name}</h2><p>{artist(current)||"署名未知"}</p>
         <p className="product-review-muted">{current.members.length} 个成员 · {currentTracks===undefined?"曲目数未知":current.cueSummary?.declared_tracks!==undefined?"声明 "+currentTracks+" 轨":"已读取 "+currentTracks+" 个 FLAC 标签"}</p>
-        <p className="product-review-path">{current.directory}</p>
+        <p className="product-review-path">{locationSummary(current)}</p>
         {current.reasons.filter(v=>reasons[v]).length>0&&effectiveReviewStatus(current)==="review"&&<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>}
         {cueSummaryText(current)&&<p className="product-review-muted">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}
       </div>
@@ -253,7 +276,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
           <dl>{[["原始署名",artist(current)||"未知"],["资源类型",sourceType(current)],["实际成员",current.members.length+" 个"],["发行审核",current.targetLabel??reviewStatusText(current)]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
           {current.evidence&&<><details><summary>原始标签摘要</summary><EvidenceTable rows={current.evidence}/></details><details><summary>查看原始字段证据</summary><Table scrollClassName="max-h-64 overflow-auto" headers={["成员","原始字段","值"]} rows={current.evidence.flatMap(v=>Object.entries(v.fields??{}).map(([k,f])=>[v.file.relative_path,k,rawField(f)]))}/></details></>}
         </div>}
-        {current.tab==="members"&&<MemberTable key={current.id+":"+current.revision} row={current} disabled={locked} onChange={(members,excluded)=>memberChange(current,members,excluded)} others={rows.filter(r=>r.id!==current.id&&r.status!=="done")} onMerge={sourceID=>regroup(()=>mergeRows(rows,current.id,sourceID))} onSplit={(ids,name)=>regroup(()=>splitRow(rows,current.id,ids,crypto.randomUUID(),name))}/>}
+        {current.tab==="members"&&<><EditionDifferences row={current}/><MemberTable key={current.id+":"+current.revision} row={current} disabled={locked} onChange={(members,excluded)=>memberChange(current,members,excluded)} others={rows.filter(r=>r.id!==current.id&&r.status!=="done")} onMerge={sourceID=>regroup(()=>mergeRows(rows,current.id,sourceID))} onSplit={(ids,name)=>regroup(()=>splitRow(rows,current.id,ids,crypto.randomUUID(),name))}/></>}
         {current.tab==="tracks"&&current.evidence&&<details><summary>原始碟轨证据</summary><EvidenceTable rows={current.evidence} tracks/></details>}
       </>}
       </>:<p className="product-review-empty">没有可操作的候选详情。</p>}
