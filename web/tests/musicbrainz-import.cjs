@@ -718,14 +718,18 @@ async function run() {
     await originalDisc.selectOption("1");
     await alternateDisc.selectOption("1");
     // 单元格同时含标题及子元素时长，按明确轨位和版本列核对完整可见内容。
-    const trackOne=trackCompare.getByRole("row").filter({has:trackCompare.getByRole("rowheader",{name:"1",exact:true})});
-    const alternateCell=trackOne.getByRole("cell").nth(2);
-    await alternateCell.waitFor();
+    const trackCells=async()=>trackCompare.locator("tbody tr").evaluateAll(rows=>rows.map(r=>Array.from(r.cells,c=>c.innerText.trim().replace(/\s+/g," "))));
+    const alternateCell=async()=>{
+      const rows=await trackCells();
+      const row=rows.find(r=>r[0]==="1");
+      assert.ok(row&&row.length===4,"CUE 轨号 1 应有本地及两个版本列："+JSON.stringify(rows));
+      return row[3];
+    };
     assert.equal(await alternateDisc.inputValue(),"1");
-    assert.match(await alternateCell.innerText(),/^Alternate Track\s+未知时长$/);
+    assert.equal(await alternateCell(),"Alternate Track 未知时长");
     await alternateDisc.selectOption("2");
     assert.equal(await alternateDisc.inputValue(),"2");
-    assert.match(await alternateCell.innerText(),/^Fixture Track\s+未知时长$/);
+    assert.equal(await alternateCell(),"Fixture Track 未知时长");
     // 同标题但未知/不同的时长不得在默认差异视图中被隐藏。
     await trackCompare.getByText("未知时长",{exact:true}).waitFor();
     await trackCompare.getByRole("rowheader",{name:"1",exact:true}).waitFor();
