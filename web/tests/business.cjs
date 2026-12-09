@@ -4543,7 +4543,10 @@ async function run() {
     assert.deepEqual(await api("/archives?limit=500"),before);
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 3 项").click();
     await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).nth(1).waitFor();
-    const partialRow=result.getByRole("row").filter({has:result.getByRole("cell",{name:"Coverage B",exact:true})});
+    await result.getByRole("cell",{name:"已识别，已固定 10 条音源",exact:true}).waitFor();
+    const partialRow=result.getByRole("row").filter({has:rp.getByRole("cell",{name:"Coverage B",exact:true})});
+    assert.equal(await partialRow.count(),1,await result.innerText());
+    console.log("R10 actual receipt row: "+await partialRow.innerText());
     await partialRow.getByText("已固定 10 / 10 首本地审核来源",{exact:true}).waitFor();
     await partialRow.getByText("本次关联 10 / 24 个登记曲位",{exact:true}).waitFor();
     await partialRow.getByText("本次未关联 14 个登记曲位",{exact:true}).waitFor();
