@@ -698,10 +698,10 @@ async function run() {
     assert.equal(sourceRequests,beforeExternal);
     await button(externalReview,"搜索 MusicBrainz").click();
     const originalEdition="99999999-9999-4999-8999-999999999999",alternateEdition="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-    const originalRow=externalReview.getByRole("row").filter({has:page.getByRole("cell",{name:"2020 / JP",exact:true})});
+    const originalRow=externalReview.getByRole("row").filter({has:page.getByRole("cell",{name:"FIX-CD",exact:true})});
     await button(originalRow,"查看外部详情：External CUE Fixture").click();
     await button(externalReview,"加入版本比较（0/3）").click();
-    const alternateRow=externalReview.getByRole("row").filter({has:page.getByRole("cell",{name:"2022 / JP",exact:true})});
+    const alternateRow=externalReview.getByRole("row").filter({has:page.getByRole("cell",{name:"FIX-CD-DVD",exact:true})});
     const alternateLookup=page.waitForResponse(r=>r.url().endsWith("/musicbrainz/lookup")&&r.request().method()==="POST");
     await button(alternateRow,"查看外部详情：External CUE Fixture").click();
     const alternateResponse=await alternateLookup;
@@ -713,6 +713,20 @@ async function run() {
     assert.equal(alternateData.media[0].tracks[0].length??null,null);
     await button(externalReview,"加入版本比较（1/3）").click();
     const compare=externalReview.getByRole("region",{name:"发行版本比较",exact:true});
+    for(const [field,expected] of [["介质",["CD","CD；DVD"]],["目录号",["FIX-CD","FIX-CD-DVD"]],["条码",["1111111111111","2222222222222"]]]){
+      const row=compare.getByRole("row").filter({has:page.getByRole("rowheader",{name:field,exact:true})});
+      await row.waitFor();
+      const cells=await row.getByRole("cell").allTextContents();
+      assert.ok(cells[1].includes(expected[0]),field+" first: "+JSON.stringify(cells));
+      if(field==="介质"){assert.ok(cells[2].includes("CD")&&cells[2].includes("DVD"),JSON.stringify(cells));}
+      else assert.equal(cells[2],expected[1]);
+    }
+    const editionButtons=compare.getByRole("button",{name:/^选择此版本 2020/});
+    assert.equal(await editionButtons.count(),2);
+    const names=await editionButtons.allTextContents();
+    assert.notEqual(names[0],names[1]);
+    assert.ok(names.some(n=>n.includes("FIX-CD-DVD")&&n.includes("DVD")));
+    assert.ok(names.some(n=>n.includes("FIX-CD")&&!n.includes("FIX-CD-DVD")));
     const trackCompare=compare.getByRole("region",{name:"CUE 多版本曲目对照"});
     const originalDisc=trackCompare.getByLabel("比较 CUE 目标碟 "+originalEdition,{exact:true});
     const alternateDisc=trackCompare.getByLabel("比较 CUE 目标碟 "+alternateEdition,{exact:true});
@@ -740,7 +754,8 @@ async function run() {
     await trackCompare.getByRole("rowheader",{name:"1",exact:true}).waitFor();
     await compare.getByLabel("仅显示差异").uncheck();
     await compare.getByRole("rowheader",{name:"标题",exact:true}).waitFor();
-    await button(compare,"选择此版本 2020").click();
+    await compare.getByRole("button",{name:/^选择此版本 2020.*FIX-CD · 1111111111111/}).click();
+    console.log("V070_SAME_DATE_EDITION_DISAMBIGUATION_PASS same_title=true same_date=true same_country=true medium=true catalog=true barcode=true distinct_actions=true");
     assert.equal(sourceRequests,beforeCompare);
     assert.deepEqual(await get("/archives"),beforeArchives);
     assert.deepEqual(await get("/releases"),beforeReleases);
