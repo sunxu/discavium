@@ -4,6 +4,10 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 S3 收藏导航及登记容量查询通过。**
+
+- [#415](https://github.com/sunxu/discavium/pull/415) PR 48279765406 与 main 48280688633 均 13/13 SUCCESS，真实 Chromium 93 业务标记；[ #416](https://github.com/sunxu/discavium/pull/416) PR 48281138707 与 main 48281833363 均 SUCCESS。复用现有本代十万登记关系，三平台完整遍历 100000 独立专辑/发行/曲目，Linux 1107ms、macOS 1177ms、Windows 1253ms（PR Store 三类查询与有限艺术家查询，非 HTTP/实挂）；Unicode、明确同名身份及全库统计通过。不改历史资产、不生成物理原件。E04 含真实原件/固定关系的完整容量仍 HOLD。
+
 **2026-12-09 — v0.7.0 S2 附加 CUE 仅归属操作通过。**
 
 - [#414](https://github.com/sunxu/discavium/pull/414) PR [48278396962](https://github.com/sunxu/discavium/actions/runs/48278396962)、main [48279128828](https://github.com/sunxu/discavium/actions/runs/48279128828) 均 L3-Web 4/4 SUCCESS（原生按范围延期），main `ee3e94c8727ce53f75a99850f5cd1bfe72470c47`、tree `07ed2e42f9b2653ad0edad586c3eb122385cd175`。真实 Chromium 附加 CUE 仅归属、取消无写入、活动音源/原件保持，92 业务标记。复核同一 main 实际普通识别/CUE/MusicBrainz 丢响应重放、恢复导航、已提交事实与服务重启保护；结合 #408/#409/#412，收敛后的 S2 核心安全、连续确认及最小恢复通过，不再建设跨浏览器进程持久草稿。完整多候选并列审核与统一工作区的生产界面仍在后续适用 Web 建设中核验；不提前视为产品或 S5 验收。
