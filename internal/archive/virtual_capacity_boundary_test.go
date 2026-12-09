@@ -58,6 +58,7 @@ func TestPublicVirtualCapacityBoundary(t *testing.T) {
 		t.Fatal("大库当前碟片证据错误", ev)
 	}
 	t.Logf("V050_TRACK_QUERY_CAPACITY_PASS releases=100000 tracks=100000 pages=5 max_page_ms=%d total_ms=%d no_originals_generated=true store_only=true", maxPageMS, time.Since(start).Milliseconds())
+	verifyCollectionCapacityPages(t, ctx, s)
 	start = time.Now()
 	ids, err := s.MountReleaseSelection(ctx, "capacity boundary")
 	check(t, err)
@@ -107,4 +108,69 @@ func TestPublicVirtualCapacityBoundary(t *testing.T) {
 		t.Fatal("超限批量选择被截断或接受", len(got), err)
 	}
 	t.Logf("CI_TEST_COST test=TestPublicVirtualCapacityBoundary sqlite_open_ms=%d seed_300k_rows_ms=%d release_selection_ms=%d normalize_overflow_ms=%d track_ids_ms=%d track_overflow_ms=%d release_overflow_ms=%d", openMS, seedMS, selectionMS, normalizeOverflowMS, trackIDsMS, trackOverflowMS, time.Since(start).Milliseconds())
+}
+
+// 在现有十万登记关系边界测试内复用同一管理库，不产生第二份库或物理音频。
+// 这仅验证登记数据查询容量，不能替代包含原件、持有及固定关系的 E04 完整验收。
+func verifyCollectionCapacityPages(t *testing.T, ctx context.Context, s *Store) {
+	t.Helper()
+	const total = 100000
+	const limit = 500
+	const query = "ＣＡＰＡＣＩＴＹ boundary"
+	start := time.Now()
+	var maxPageMS int64
+	kind := ""
+	for after := int64(0); ; after += limit {
+		pageStart := time.Now()
+		albums, err := s.CollectionAlbums(ctx, query, kind, after, limit)
+		check(t, err)
+		tracks, err := s.CollectionTracks(ctx, query, after, limit)
+		check(t, err)
+		releases, err := s.SearchReleases(ctx, "capacity boundary", after, limit)
+		check(t, err)
+		want := int(min(int64(limit), total-after))
+		if len(albums) != want || len(tracks) != want || len(releases) != want {
+			t.Fatal("收藏容量分页缺项", after, len(albums), len(tracks), len(releases))
+		}
+		for i, album := range albums {
+			id := after + int64(i) + 1
+			if album.Kind != "release" || album.ID != id || album.RegisteredReleases != 1 ||
+				album.HeldReleases != 0 || album.RelatedArchives != 0 || album.CoverImageID != nil ||
+				tracks[i].ID != id || tracks[i].ReleaseID != id || releases[i].ID != id {
+				t.Fatal("收藏容量身份或登记语义错误", id, album, tracks[i], releases[i])
+			}
+		}
+		maxPageMS = max(maxPageMS, time.Since(pageStart).Milliseconds())
+		if want == 0 {
+			break
+		}
+		kind = "release"
+	}
+	// 在同一大库内仅添加两条明确署名，验证同名身份与全库统计不随查询改变。
+	a, err := s.CreateArtist(ctx, Artist{Name: "Café"})
+	check(t, err)
+	b, err := s.CreateArtist(ctx, Artist{Name: "Café"})
+	check(t, err)
+	check(t, s.SetReleaseCredits(ctx, 1, []ArtistCredit{{ArtistID: a.ID, CreditedName: "First alias"}}))
+	check(t, s.SetReleaseCredits(ctx, total, []ArtistCredit{{ArtistID: b.ID, CreditedName: "Last alias"}}))
+	first, err := s.CollectionArtists(ctx, "ＣＡＦＥ\u0301", "name", 0, 1)
+	check(t, err)
+	second, err := s.CollectionArtists(ctx, "ＣＡＦＥ\u0301", "name", a.ID, 1)
+	check(t, err)
+	if len(first) != 1 || len(second) != 1 || first[0].ID != a.ID || second[0].ID != b.ID ||
+		first[0].RegisteredReleases != 1 || second[0].RegisteredReleases != 1 {
+		t.Fatal("大库明确艺术家身份分页错误", first, second)
+	}
+	last, err := s.CollectionTracks(ctx, "Last alias", 0, limit)
+	check(t, err)
+	if len(last) != 1 || last[0].ID != total {
+		t.Fatal("大库实际发行署名查询错误", last)
+	}
+	summary, err := s.CollectionSummary(ctx)
+	check(t, err)
+	if summary.RegisteredArtists != 2 || summary.RegisteredAlbums != total || summary.RegisteredReleases != total ||
+		summary.RegisteredArchives != 0 || summary.HeldAssociatedReleases != 0 {
+		t.Fatal("大库全库登记统计错误", summary)
+	}
+	t.Logf("V070_COLLECTION_QUERY_BOUNDARY_PASS releases=%d tracks=%d albums=%d artists=2 full_pages=true unicode=true explicit_identity=true no_originals_generated=true store_only=true max_three_queries_ms=%d total_ms=%d", total, total, total, maxPageMS, time.Since(start).Milliseconds())
 }
