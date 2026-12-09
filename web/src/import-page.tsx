@@ -9,10 +9,10 @@ import {reviewStorage} from "./recovery-storage";
 import {packImportWorkspace,unpackImportWorkspace} from "./import-workspace-storage";
 import {ImportReviewWorkspace} from "./import-review-workspace";
 import {ImportStages,ImportPanel,ImportStatistics} from "./product-import";
-import {createReviewRows,confirmable,statusLabel} from "./import-review-state";
+import {createReviewRows,confirmable,reviewStatusText} from "./import-review-state";
 import type {CandidateSuggestion,ReviewRow} from "./import-review-state";
 
-type Draft={storage:string;dir:string;rows:ReviewRow[]|null};
+type Draft={storage:string;dir:string;rows:ReviewRow[]|null;holding?:string};
 const key="discavium:import-workspace";
 const legacyKey="discavium:ungrouped-confirm";
 const oldDraftKey="discavium:import-draft";
@@ -55,7 +55,7 @@ export function PendingImportTasks({openImport}:{openImport:(rowID?:string)=>voi
   const review=candidates.filter(r=>rejected(r)||!confirmable(r));
   const queued=!!batch||!!frozen||!!reviewStorage.getItem("discavium:ungrouped-batch-draft");
   function tasks(title:string,items:ReviewRow[],all=false){
-    return <Card title={title+"（"+items.length+"）"}>{all&&items.length>0&&<Button className="mb-2" variant="outline" onClick={()=>openImport()}>集中审核剩余候选</Button>}{items.length?<div className="max-h-80 overflow-auto divide-y divide-border">{items.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><div className="min-w-0 flex-1"><p className="font-medium break-words">{r.name}</p><p className="text-xs text-muted-foreground">{rejected(r)?"明确拒绝，需重新审核":statusLabel[r.status]} · {r.members.length} 个成员</p></div><Button variant="outline" onClick={()=>openImport(queued?undefined:r.id)}>{queued?"打开导入进度":"继续整理"}</Button></div>)}</div>:<p className="text-sm text-muted-foreground">暂无此类事项。</p>}</Card>;
+    return <Card title={title+"（"+items.length+"）"}>{all&&items.length>0&&<Button className="mb-2" variant="outline" onClick={()=>openImport()}>集中审核剩余候选</Button>}{items.length?<div className="max-h-80 overflow-auto divide-y divide-border">{items.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><div className="min-w-0 flex-1"><p className="font-medium break-words">{r.name}</p><p className="text-xs text-muted-foreground">{rejected(r)?"明确拒绝，需重新审核":reviewStatusText(r)} · {r.members.length} 个成员</p></div><Button variant="outline" onClick={()=>openImport(queued?undefined:r.id)}>{queued?"打开导入进度":"继续整理"}</Button></div>)}</div>:<p className="text-sm text-muted-foreground">暂无此类事项。</p>}</Card>;
   }
   return <section aria-label="导入整理任务" className="space-y-3">
     {(unfinished||frozen)&&<Card title="有未决导入提交"><p className="mb-2 text-sm">保留同一冻结请求；不会自动提交其他候选。</p><Button onClick={()=>openImport()}>继续同一提交</Button></Card>}
@@ -77,14 +77,14 @@ export function ImportPage({openStorage,openArchive,openRelease,openPending,open
   const pending=useRef(false);
   const storages=useLoad<{id:number;root_path:string}[]>("/storages");
   const [frozen,setFrozen]=useState(legacyRequest);
-  const [holding,setHolding]=useState("unknown");
+  const [holding,setHolding]=useState(restored.holding==="held"?"held":"unknown");
   const batch=useArchiveBatch(()=>{},false);
   const [confirmation,setConfirmation]=useState(batch.hasDrafts);
   const locked=busy||batch.locked||!!frozen;
   const scopeStage=rows===null&&!batch.batch&&!confirmation&&!frozen;
   const header=<header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold">导入音乐</h2><p className="text-sm text-muted-foreground">发现原始收藏，识别发行资料，集中确认。不会移动或修改原始文件。</p></div>{!scopeStage&&<Button variant="outline" disabled={busy||batch.busy} onClick={()=>{if(saveError&&!window.confirm("当前草稿未能写入恢复存储，退出后刷新可能丢失草稿，是否继续？"))return;openCollection();}}>退出导入</Button>}</header>;
   useEffect(()=>{
-    const next={storage,dir,rows};memory={scope:document.documentElement.dataset.recoveryScope??"",draft:next};
+    const next={storage,dir,rows,holding};memory={scope:document.documentElement.dataset.recoveryScope??"",draft:next};
     try{
       if(rows===null){reviewStorage.removeItem(key);reviewStorage.removeItem(oldDraftKey);}
       else{
@@ -94,7 +94,7 @@ export function ImportPage({openStorage,openArchive,openRelease,openPending,open
       }
       setSaveError(false);
     }catch{setSaveError(true);try{reviewStorage.removeItem(key);}catch{/* 保留警告 */}}
-  },[storage,dir,rows]);
+  },[storage,dir,rows,holding]);
   useEffect(()=>{
     if(!saveError)return;
     const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};
@@ -147,7 +147,7 @@ export function ImportPage({openStorage,openArchive,openRelease,openPending,open
     if(!batch.resetCompleted())return;
     setRows(old=>old?.map(r=>{
       const item=items.find(v=>sameSources(r,v.payload));
-      return !item?r:item.state==="success"?{...r,status:"done",selected:false,choice:(item.payload.local_match||item.payload.new_release||item.payload.musicbrainz||item.payload.cue)?{local_match:item.payload.local_match,new_release:item.payload.new_release,musicbrainz:item.payload.musicbrainz,cue:item.payload.cue}:undefined,completion:item.archiveID&&item.result?{archiveID:item.archiveID,releaseID:item.result.releaseID,coverage:item.result.coverage,mappedTracks:item.result.mappedTracks,holding:item.result.holding,links:item.result.links??[]}:undefined}: {...r,status:"review",selected:false,choice:undefined,display:undefined,evidence:undefined,targetLabel:undefined,revision:r.revision+1};
+      return !item?r:item.state==="success"?{...r,status:"done",selected:false,choice:(item.payload.local_match||item.payload.new_release||item.payload.musicbrainz||item.payload.cue)?{local_match:item.payload.local_match,new_release:item.payload.new_release,musicbrainz:item.payload.musicbrainz,cue:item.payload.cue}:undefined,completion:item.archiveID&&item.result?{archiveID:item.archiveID,releaseID:item.result.releaseID,coverage:item.result.coverage,mappedTracks:item.result.mappedTracks,reviewedTracks:item.result.reviewedTracks,targetTracks:item.result.targetTracks,holding:item.result.holding,links:item.result.links??[]}:undefined}: {...r,status:"review",selected:false,choice:undefined,display:undefined,evidence:undefined,targetLabel:undefined,revision:r.revision+1};
     })??null);resetFacts();
   }
   function newScan(){
@@ -184,6 +184,7 @@ export function ImportPage({openStorage,openArchive,openRelease,openPending,open
     const outsideReady=outside.filter(r=>r.status!=="done"&&confirmable(r));
     const outsideReview=outside.filter(r=>r.status!=="done"&&!confirmable(r));
     const outsideDone=outside.filter(r=>r.status==="done");
+    const outsideDeferred=outsideDone.filter(r=>!r.completion?.releaseID||r.completion.mappedTracks===0||r.completion.reviewedTracks!==undefined&&r.completion.mappedTracks<r.completion.reviewedTracks||r.completion.targetTracks!==undefined&&r.completion.mappedTracks<r.completion.targetTracks);
     const remaining=outsideReady.length+outsideReview.length+rejected.length;
     const ready=batch.drafts.filter(v=>v.payload.local_match||v.payload.new_release||v.payload.musicbrainz||v.payload.cue);
     return <>{header}<ImportStages current={complete?3:2}/>
@@ -195,9 +196,9 @@ export function ImportPage({openStorage,openArchive,openRelease,openPending,open
         <div className="mt-3 grid gap-3 sm:grid-cols-2"><Field label="新登记资源的持有事实"><select aria-label="新登记资源的持有事实" value={holding} onChange={e=>setHolding(e.target.value)}><option value="unknown">暂不声明（未知）</option><option value="held">确认新登记资源当前持有</option></select></Field>{ready.length>0?<p className="text-sm text-muted-foreground">请在每份档案所在行分别声明发行归属。默认未知，改变一项不影响其他项。</p>:<p className="text-sm text-muted-foreground">仅登记资源，不存在发行归属范围。</p>}</div>
         <p className="text-sm text-muted-foreground">整版归属是人工声明，不代表完整原抓或独立副本。已有活动音源不会自动替换。</p>
         <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" onClick={returnReview}>返回审核</Button><Button disabled={batch.busy || !batch.drafts.length} onClick={()=>batch.startImport(holding)}>确认导入 {batch.drafts.length} 项</Button></div></> :
-        <><ImportStatistics label="导入结果统计" columns={4} items={[["登记完成",successful.length+outsideDone.length],["尚未提交",waiting.length+outsideReady.length],["待审核或继续识别",deferred.length+rejected.length+outsideReview.length],["结果未知",unknown.length]]}/>
+        <><ImportStatistics label="导入结果统计" columns={4} items={[["登记完成",successful.length+outsideDone.length],["尚未提交",waiting.length+outsideReady.length],["待审核或继续识别",deferred.length+outsideDeferred.length+rejected.length+outsideReview.length],["结果未知",unknown.length]]}/>
         <p className="mb-3 text-sm text-muted-foreground">统计包含当前分析范围；本次未选中的候选不会提交，也不会丢弃。仅登记资源不等同于完成识别，登记完成与待审核可重叠。本次实际确认发行归属 {identified.length} 项，固定 {identified.reduce((n,v)=>n+(v.result?.mappedTracks??0),0)} 条音频关系。</p>
-        <Table headers={["原始收藏","成员数","实际结果","本次覆盖范围","后续操作"]} rows={[...items.map(v=>[v.payload.name,v.payload.sources.length,({waiting:"尚未提交",unknown:"结果未知",rejected:"明确拒绝："+(v.error??""),success:v.result?.releaseID?(v.result.mappedTracks?"已识别，已固定 "+v.result.mappedTracks+" 条音源":"已登记并归属，音源待审核"):"已登记原始资源，待识别"})[v.state],v.state==="success"&&v.result?.releaseID?<div className="space-y-1"><p>已固定 {v.result.mappedTracks} / {v.result.reviewedTracks} 首本地审核来源</p>{v.result.targetTracks!==undefined?<><p>本次关联 {v.result.mappedTracks} / {v.result.targetTracks} 个登记曲位</p><p className="text-muted-foreground">本次未关联 {Math.max(0,v.result.targetTracks-v.result.mappedTracks)} 个登记曲位</p></>:<p className="text-muted-foreground">目标总曲位未核验</p>}<p className="text-muted-foreground">发行归属：{v.result.coverage==="whole"?"整版":v.result.coverage==="partial"?"部分":"未知"}</p></div>:"—",v.archiveID!==undefined?<div className="flex flex-wrap gap-2">{v.result?.releaseID&&<Button variant="outline" disabled={!complete} onClick={()=>openRelease(v.result!.releaseID!)}>查看发行资料</Button>}<Button variant="outline" disabled={!complete} onClick={()=>openArchive(v.archiveID!)}>{v.result?.releaseID?"查看原始档案":"继续识别 #"+v.archiveID}</Button></div>:"—"]),...outside.map(r=>[r.name,r.members.length,r.status==="done"?"已登记，本次未重复导入":confirmable(r)?"尚未提交":"待审核或稍后整理","—","—"])]}/>
+        <Table headers={["原始收藏","成员数","实际结果","本次覆盖范围","后续操作"]} rows={[...items.map(v=>[<div>{v.payload.name}{v.targetLabel&&<p className="text-xs text-muted-foreground">{v.targetLabel}</p>}</div>,v.payload.sources.length,({waiting:"尚未提交",unknown:"结果未知",rejected:"明确拒绝："+(v.error??""),success:v.result?.releaseID?(v.result.mappedTracks?"已识别，已固定 "+v.result.mappedTracks+" 条音源":"已登记并归属，音源待审核"):"已登记原始资源，待识别"})[v.state],v.state==="success"&&v.result?.releaseID?<div className="space-y-1"><p>已固定 {v.result.mappedTracks} / {v.result.reviewedTracks} 首本地审核来源</p>{v.result.targetTracks!==undefined?<><p>本次关联 {v.result.mappedTracks} / {v.result.targetTracks} 个登记曲位</p><p className="text-muted-foreground">本次未关联 {Math.max(0,v.result.targetTracks-v.result.mappedTracks)} 个登记曲位</p></>:<p className="text-muted-foreground">目标总曲位未核验</p>}<p className="text-muted-foreground">发行归属：{v.result.coverage==="whole"?"整版":v.result.coverage==="partial"?"部分":"未知"}</p></div>:"—",v.archiveID!==undefined?<div className="flex flex-wrap gap-2">{v.result?.releaseID&&<Button variant="outline" disabled={!complete} onClick={()=>openRelease(v.result!.releaseID!)}>查看发行资料</Button>}<Button variant="outline" disabled={!complete} onClick={()=>openArchive(v.archiveID!)}>{v.result?.releaseID?"查看原始档案":"继续识别 #"+v.archiveID}</Button></div>:"—"]),...outside.map(r=>[r.name,r.members.length,r.status==="done"?(outsideDeferred.includes(r)?"已登记，仍待继续识别":"已登记，本次未重复导入"):confirmable(r)?"尚未提交":"待审核或稍后整理",r.completion?<div>{r.targetLabel&&<p>{r.targetLabel}</p>}<p>此前固定 {r.completion.mappedTracks} 条音源</p>{r.completion.reviewedTracks!==undefined&&<p>此前审核来源 {r.completion.reviewedTracks} 首</p>}{r.completion.targetTracks!==undefined&&<p>此前关联 {r.completion.mappedTracks} / {r.completion.targetTracks} 个登记曲位</p>}</div>:"—","—"])]}/>
         {batch.unfinished && <div className="mt-3"><Button disabled={batch.busy} onClick={batch.resume}>继续同一建档批次</Button><p className="text-sm text-muted-foreground">结果未知时不发送后续项；按原请求恢复。</p></div>}
         {complete && <div className="mt-3 flex flex-wrap gap-2">{remaining>0&&<Button onClick={continueRemaining}>继续整理剩余候选</Button>}<Button onClick={openPending}>查看待办事项</Button><Button variant="outline" onClick={openCollection}>查看音乐收藏</Button><Button variant="outline" onClick={newScan}>继续选择并分析目录</Button></div>}</>}
         <Status error={batch.error || error} loading={busy || batch.busy}/>
