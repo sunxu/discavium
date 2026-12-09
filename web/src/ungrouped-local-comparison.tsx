@@ -16,7 +16,7 @@ const label=(s:string)=>labels[s]??s;
 const value=(v:TagField)=>v.values.join("；") || "未知";
 const tone=(s:string)=>s==="equal"||s==="position_equal"?"text-emerald-700":s==="different"||s==="ambiguous"||s==="position_absent"?"text-amber-800":"text-muted-foreground";
 
-export function UngroupedLocalComparison({evidence,disabled,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined)=>void}) {
+export function UngroupedLocalComparison({evidence,disabled,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string)=>void}) {
   const titles=new Set(evidence.flatMap(v=>v.fields?.ALBUM?.state==="single"?v.fields.ALBUM.values:[]));
   const multi=evidence.some(v=>v.fields?.ALBUM?.state==="multiple");
   const [query,setQuery]=useState(!multi&&titles.size===1?[...titles][0]:"");
@@ -47,7 +47,7 @@ export function UngroupedLocalComparison({evidence,disabled,section,onShowTracks
   const files=new Map(evidence.map(v=>[v.file.location_id,v.file.relative_path]));
   const fields=compared[0]?.fields??[];
   const trackRows=compared.find(c=>c.tracks.length>0)?.tracks??[];
-  const column=(c:Candidate)=>"#"+c.release.id+" · "+(c.release.catalog_number??c.release.edition??c.release.title);
+  const column=(c:Candidate)=>[c.release.title,c.release.edition,c.release.release_date,c.release.catalog_number].filter(Boolean).join(" · ");
   const target=result?.candidates.find(c=>c.release.id===targetID);
   if(section==="tracks"){
     if(!target)return <section className="space-y-2"><p className="text-sm text-muted-foreground">先在发行识别中比较并明确选择目标版本。</p><Button variant="outline" onClick={onShowEdition}>返回发行识别</Button></section>;
@@ -64,13 +64,13 @@ export function UngroupedLocalComparison({evidence,disabled,section,onShowTracks
       <Table scrollClassName="max-h-[55vh] overflow-auto" headers={["原始音频","碟 / 轨","对应目标"]} rows={target.tracks.map(v=>[<div>{value(v.source_title)}<div className="text-xs text-muted-foreground">{files.get(v.source.location_id)??"未知"}</div></div>,String(v.disc??"未知")+" / "+String(v.track??"未知"),<select aria-label={"选择目标曲目，来源 #"+v.source.location_id} className="max-w-full rounded-md border border-border p-2" disabled={disabled||!current} value={mappings[v.source.location_id]||""} onChange={e=>{setMappings(old=>({...old,[v.source.location_id]:Number(e.target.value)}));invalidate();}}><option value="">不关联</option>{options.map(({disc,track})=><option key={track.id} value={track.id} disabled={!available(track.id)||Object.entries(mappings).some(([id,n])=>Number(id)!==v.source.location_id&&n===track.id)}>碟{disc.number??"未知"} / 轨{track.number??track.raw_number??"未知"} · {track.title??"未知"}{!available(track.id)?"（已有活动音源）":""}</option>)}</select>])}/>
       <p role="status">明确选择 {chosen.length} / {target.tracks.length} 首来源；未选择的音频不会启用。计数不证明完整发行。</p>
       {!current&&<p role="alert">来源或结构证据不足，暂不可采用该版本。</p>}
-      <Button disabled={disabled||!current||approved} onClick={()=>{onAdopt({release_id:target.release.id,review_key:target.review_key!,coverage:"unknown",mappings:chosen});setApproved(true);}}>确认版本与曲目对应</Button>
+      <Button disabled={disabled||!current||approved} onClick={()=>{onAdopt({release_id:target.release.id,review_key:target.review_key!,coverage:"unknown",mappings:chosen},column(target));setApproved(true);}}>确认版本与曲目对应</Button>
       {approved&&<p role="status">发行及所选对应已审核，尚未提交。</p>}
     </section>;
   }
   const candidateName=(v:Candidate)=>[v.release.edition,v.release.release_date,v.release.catalog_number].filter(Boolean).join(" · ")||v.release.title;
   const availableTarget=(v:Candidate)=>!!v.review_key&&v.tracks.length>0&&v.tracks.every(t=>t.observation_state==="observed_unverified");
-  const choose=(v:Candidate)=>{setTargetID(v.release.id);setMappings({});invalidate();onShowTracks();};
+  const choose=(v:Candidate)=>{if(targetID!==v.release.id){setTargetID(v.release.id);setMappings({});invalidate();}onShowTracks();};
   const knownText=(v:string|null|undefined)=>v?.trim()||"未知";
   const allFields=fields.map(f=>({key:f.field,label:label(f.field),local:value(f.source),values:compared.map(c=>{
     const actual=c.fields.find(x=>x.field===f.field);
@@ -82,12 +82,27 @@ export function UngroupedLocalComparison({evidence,disabled,section,onShowTracks
     {key:"medium",label:"介质",local:"未知",values:compared.map(()=>({text:"未知",state:"unknown"}))},
     {key:"barcode",label:"条码",local:"未知",values:compared.map(()=>({text:"未知",state:"unknown"}))},
     {key:"discs",label:"登记碟数",local:"未知",values:compared.map(c=>({text:c.target_discs?String(c.target_discs.length):"未知",state:"unknown"}))},
-    {key:"tracks",label:"登记轨位数量",local:"已比较来源 "+(result?.compared_sources??0),values:compared.map(c=>({text:c.target_discs?String(c.target_discs.reduce((n,d)=>n+d.tracks.length,0)):"未知",state:"unknown"}))},
+    {key:"tracks",label:"登记轨位数量",local:"已比较来源 "+(result?.compared_sources??0),values:compared.map(c=>({text:c.target_discs?String(c.target_discs.reduce((n,d)=>n+d.tracks.length,0)):"未知",state:c.target_discs?(c.target_discs.reduce((n,d)=>n+d.tracks.length,0)===(result?.compared_sources??0)?"equal":"different"):"unknown"}))},
     {key:"duration",label:"总时长",local:"未知",values:compared.map(()=>({text:"未知",state:"unknown"}))},
     {key:"note",label:"版本说明",local:"未知",values:compared.map(c=>({text:knownText(c.release.edition),state:"unknown"}))}
   ];
   const rows=[...allFields,...extraFields].filter(f=>!differences||new Set(f.values.map(v=>v.text)).size>1||f.values.some(v=>v.state==="different"||v.state==="ambiguous"||v.state==="unknown"&&v.text!=="未知")||f.local!=="未知"&&f.values.some(v=>v.text==="未知"));
   const trackDiffs=trackRows.filter(t=>!differences||compared.some(c=>{const v=c.tracks.find(x=>x.source.location_id===t.source.location_id);return !v||v.state!=="position_equal"||v.title_state!=="equal"||c.active_track_ids.includes(v.track_id??-1);}));
+  // 本地来源与所有登记目标轨位的并集。未覆盖的登记曲目不是新增音源建议。
+  const targetOnly=new Map<string,{position:string;cells:Map<number,{disc:Disc;track:Track}[]>}>();
+  for(const v of compared){
+    for(const {disc,tracks} of v.target_discs??[]){
+      for(const track of tracks){
+        if(v.tracks.some(t=>t.track_id===track.id))continue;
+        const known=disc.number!=null&&track.number!=null;
+        const key=known?disc.number+":"+track.number:"unknown:"+v.release.id+":"+track.id;
+        let row=targetOnly.get(key);
+        if(!row){row={position:(disc.number??disc.raw_number??"未知")+" / "+(track.number??track.raw_number??"未知"),cells:new Map()};targetOnly.set(key,row);}
+        const values=row.cells.get(v.release.id)??[];values.push({disc,track});row.cells.set(v.release.id,values);
+      }
+    }
+  }
+
   return <section aria-label="未登记普通分轨发行比较" className="product-local-review">
     <div className="product-local-intro">
       <h3>发行识别</h3>
@@ -114,12 +129,12 @@ export function UngroupedLocalComparison({evidence,disabled,section,onShowTracks
           <div className="product-local-scroll product-local-fields">
             <table className="product-local-compare"><thead><tr><th scope="col">比较项目</th><th scope="col">本地资料</th>{compared.map(v=><th scope="col" key={v.release.id}>
               <span className="product-local-column-name">{candidateName(v)}</span><span className="product-local-note">{v.release.title}</span>
-              <Button className="mt-2" aria-label={"使用发行版 #"+v.release.id} disabled={disabled||!availableTarget(v)} onClick={()=>choose(v)}>使用此版本</Button>
+              <Button className="mt-2" aria-pressed={targetID===v.release.id} variant={targetID===v.release.id?"default":"outline"} aria-label={"使用发行版 #"+v.release.id} disabled={disabled||!availableTarget(v)} onClick={()=>choose(v)}>{targetID===v.release.id?"当前目标 · 查看对应":"使用此版本"}</Button>
               {!availableTarget(v)&&<span className="product-local-note">证据不足，暂不可采用</span>}
             </th>)}</tr></thead><tbody>{rows.length?rows.map(f=><tr key={f.key}><th scope="row">{f.label}</th><td>{f.local}</td>{f.values.map((v,i)=><td key={compared[i].release.id} className={tone(v.state)}>{v.text}<span className="product-local-note">{label(v.state)}</span></td>)}</tr>):<tr><td colSpan={2+compared.length}>当前展示范围无已知字段差异，可切换全部字段。</td></tr>}</tbody></table>
           </div>
           <div className="product-local-toolbar"><h3>曲序与曲名比较</h3><span>未知时长不补造</span></div>
-          <div className="product-local-scroll product-local-tracks"><table className="product-local-compare"><thead><tr><th scope="col">碟 / 轨</th><th scope="col">本地曲目</th>{compared.map(v=><th scope="col" key={v.release.id}>{candidateName(v)}</th>)}</tr></thead><tbody>{trackDiffs.length?trackDiffs.map(t=><tr key={t.source.location_id}><th scope="row">{t.disc??"未知"} / {t.track??"未知"}</th><td>{value(t.source_title)}<details><summary>来源</summary>{files.get(t.source.location_id)??"未知"}</details></td>{compared.map(v=>{const match=v.tracks.find(x=>x.source.location_id===t.source.location_id);return <td key={v.release.id} className={match?tone(match.title_state):"text-muted-foreground"}>{match?.target_title??"未知"}<span className="product-local-note">{match?label(match.state)+" · "+label(match.title_state):label(v.structure_state)}{match&&v.active_track_ids.includes(match.track_id??-1)?" · 已有活动音源":""}</span></td>;})}</tr>):<tr><td colSpan={2+compared.length}>没有已展示的曲目差异。</td></tr>}</tbody></table></div>
+          <div className="product-local-scroll product-local-tracks"><table className="product-local-compare"><thead><tr><th scope="col">碟 / 轨</th><th scope="col">本地曲目</th>{compared.map(v=><th scope="col" key={v.release.id}>{candidateName(v)}</th>)}</tr></thead><tbody>{trackDiffs.length||targetOnly.size?<>{trackDiffs.map(t=><tr key={t.source.location_id}><th scope="row">{t.disc??"未知"} / {t.track??"未知"}</th><td>{value(t.source_title)}<details><summary>来源</summary>{files.get(t.source.location_id)??"未知"}</details></td>{compared.map(v=>{const match=v.tracks.find(x=>x.source.location_id===t.source.location_id);return <td key={v.release.id} className={match?tone(match.title_state):"text-muted-foreground"}>{match?.target_title??"未知"}<span className="product-local-note">{match?label(match.state)+" · "+label(match.title_state):label(v.structure_state)}{match&&v.active_track_ids.includes(match.track_id??-1)?" · 已有活动音源":""}</span></td>;})}</tr>)}{[...targetOnly.entries()].map(([key,row])=><tr key={"extra:"+key}><th scope="row">{row.position}</th><td className="text-amber-800">无此对应的本地来源</td>{compared.map(v=><td key={v.release.id}>{row.cells.get(v.release.id)?.map(({track})=><div key={track.id}>{track.title??"未知标题"}<span className="product-local-note">登记曲目 · 本地未覆盖{v.active_track_ids.includes(track.id)?" · 已有其他活动音源":""}</span></div>)??(v.target_discs?"—":"目标结构未返回")}</td>)}</tr>)}</>:<tr><td colSpan={2+compared.length}>没有已展示的曲目差异。</td></tr>}</tbody></table></div>
         </section>:<p className="product-local-empty">请选择需要并列比较的发行版本。</p>}
       </>}
     </>}
