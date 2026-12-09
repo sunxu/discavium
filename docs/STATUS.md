@@ -6,7 +6,7 @@
 
 **2026-12-09 — v0.7.0 S2 管理实例恢复域安全基础通过。**
 
-- [#409](https://github.com/sunxu/discavium/pull/409) PR [48270035371](https://github.com/sunxu/discavium/actions/runs/48270035371)、main [48270580859](https://github.com/sunxu/discavium/actions/runs/48270580859) 均 13/13 SUCCESS，main `30c5a8f9bc63c5f720b3011f0474b00b8eb28927`、tree `4352bcc396cc38513d0aeae2c020d520d00b70cc`。管理实例隔离、旧页面请求拒绝、同库重启及独立恢复、真实丢响应重放通过，90 项业务 marker。#410 首轮 [48271229548](https://github.com/sunxu/discavium/actions/runs/48271229548) Scope Node 语法检查失败（测试局部名称重复），未合并。Owner 要求重新审视 S2 复杂度、优先继续收藏四维浏览；跨进程恢复的正式范围调整仍待明确裁决，E02 未宣告完成。S3 独立查询及浏览按本轮指令推进，不依赖 #410。
+- [#409](https://github.com/sunxu/discavium/pull/409) PR [48270035371](https://github.com/sunxu/discavium/actions/runs/48270035371)、main [48270580859](https://github.com/sunxu/discavium/actions/runs/48270580859) 均 13/13 SUCCESS，main `30c5a8f9bc63c5f720b3011f0474b00b8eb28927`、tree `4352bcc396cc38513d0aeae2c020d520d00b70cc`。管理实例隔离、旧页面请求拒绝、同库重启及独立恢复、真实丢响应重放通过，90 项业务 marker。#410 首轮 [48271229548](https://github.com/sunxu/discavium/actions/runs/48271229548) Scope Node 语法检查失败（测试局部名称重复），未合并。Owner 于 2026-12-09 批准 S2 收敛及 S2/S3 并行推进；#410 已关闭未合并，保留历史分支。按 DESIGN/ROADMAP 最新裁决，保持已提交事实、事务、固定来源、幂等回执及同标签页恢复，不扩大跨进程持久恢复。E01/E02 必要验收仍待完成。S3 独立查询及浏览不依赖 #410。
 
 **2026-12-09 — v0.7.0 S2 普通分轨活动音源保护通过。**
 

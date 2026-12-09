@@ -81,8 +81,7 @@ func TestCollectionAlbumRegistrationQuery(t *testing.T) {
 	if summary.RegisteredArtists != 2 || summary.RegisteredAlbums != 4 || summary.RegisteredReleases != 4 || summary.RegisteredArchives != 2 || summary.HeldAssociatedReleases != 0 {
 		t.Fatal("登记与持有、组身份统计错误", summary)
 	}
-	r2.GroupID = &group.ID
-	check(t, s.UpdateRelease(ctx, r2))
+	check(t, s.ChangeReleaseGroup(ctx, r2.ID, nil, &group.ID))
 	summary, err = s.CollectionSummary(ctx)
 	check(t, err)
 	if summary.RegisteredAlbums != 3 || summary.RegisteredReleases != 4 || summary.HeldAssociatedReleases != 0 {
