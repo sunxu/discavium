@@ -4340,8 +4340,8 @@ async function run() {
     fixture("01",["ALBUM=Alpha","TITLE=Track Alpha","DISCNUMBER=1","TRACKNUMBER=1"],17,undefined,adoptRoot);
     const adoptBytes=createHash("sha256").update(fs.readFileSync(path.join(adoptRoot,"01.flac"))).digest("hex");
     const adoptedRelease=productEditions[0];
-    const adoptedDisc=await write("POST","/discs",{release_id:adoptedRelease.id,number:1});
-    const adoptedTrack=await write("POST","/release-tracks",{disc_id:adoptedDisc.id,number:1,title:"Track Alpha"});
+    const adoptedDisc=sharedDisc;
+    const adoptedTrack=sharedTrack;
     const manualTrack=await write("POST","/release-tracks",{disc_id:adoptedDisc.id,number:2,title:"Manual target"});
     await button(result,"继续选择并分析目录").click();
     await button(rp,"系统设置").click();await button(rp,"存储管理").click();
@@ -4867,8 +4867,9 @@ async function run() {
     // 本地 CUE 已有目标碟：改选后立即刷新、继续部分覆盖，实际回执区分单碟和整版。
     {
     const root=path.join(tmp,"existing-cue-edit-flow");fs.mkdirSync(root);
-    fixture("whole",[],47,undefined,root);
-    fs.writeFileSync(path.join(root,"whole.cue"),'TITLE "Existing CUE browser album"\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "First"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE "Second"\nINDEX 01 00:00:03\n');
+    fixture("A",["ALBUM=Existing CUE browser album"],47,undefined,root);
+    fixture("B",["ALBUM=Existing CUE browser album"],48,undefined,root);
+    fs.writeFileSync(path.join(root,"whole.cue"),'TITLE "Existing CUE browser album"\nFILE "A.flac" WAVE\nTRACK 01 AUDIO\nTITLE "First"\nINDEX 01 00:00:00\nFILE "B.flac" WAVE\nTRACK 02 AUDIO\nTITLE "Second"\nINDEX 00 00:00:00\nINDEX 01 00:00:01\n');
     const snapshot=()=>fs.readdirSync(root).map(n=>createHash("sha256").update(fs.readFileSync(path.join(root,n))).digest("hex"));
     const originals=snapshot();
     const release=await write("POST","/releases",{title:"Existing CUE browser album",catalog_number:"CUE-A"});
@@ -4885,7 +4886,7 @@ async function run() {
     await button(rp,"系统设置").click();await button(rp,"存储管理").click();
     await productStorage.getByLabel("授权根绝对路径").fill(root);
     rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
-    await productStorage.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    await productStorage.getByText(/扫描完成：观察 3，未变化 0，新观察 3/).waitFor();
     const storage=(await api("/storages?limit=500")).find(v=>v.root_path===root).id;
     const before=await api("/archives?limit=500");
     await button(rp,"导入音乐").click();
@@ -4894,7 +4895,8 @@ async function run() {
     await focusCandidate(workspace,0);await button(workspace,"档案成员").click();
     const review=workspace.getByRole("region",{name:"未登记 CUE 集中审核"});
     await button(review,"读取 CUE 与 FILE 来源").click();
-    await review.getByLabel("绑定 FILE whole.flac",{exact:true}).waitFor();
+    await review.getByLabel("绑定 FILE A.flac",{exact:true}).waitFor();
+    await review.getByLabel("绑定 FILE B.flac",{exact:true}).waitFor();
     await button(review,"继续发行识别").click();
     await button(review,"查询本地 CUE 发行").click();
     await review.getByRole("checkbox",{name:"比较 CUE 发行版 #"+release.id}).check();
@@ -4932,6 +4934,12 @@ async function run() {
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
     const response=await confirmed;assert.equal(response.status(),200);
     const actual=await response.json();assert.equal(actual.cue.mappings.length,1);assert.equal(actual.cue.release_track_count,4);
+    assert.equal(actual.cue.mappings[0].additional_track_asset_link_ids.length,1);
+    assert.equal((await api("/release-tracks/"+first.id+"/asset-links")).length,2);
+    await result.getByRole("cell",{name:"已识别，已固定 1 首曲目",exact:true}).waitFor();
+    await result.getByText(/本次实际建立 2 条音源关联/).waitFor();
+    await shot(rp,"cue-composite-import-result",true);await shot(rp,"cue-composite-import-result",true,evidence.narrow);
+    console.log("V070_CUE_COMPOSITE_RESULT_PASS tracks=1 links=2 target_disc=3 target_release=4");
     await result.getByText("目标碟 1：本次关联 1 / 3 个登记曲位",{exact:true}).waitFor();
     await result.getByText("本次关联 1 / 4 个登记曲位",{exact:true}).waitFor();
     assert.deepEqual(snapshot(),originals);
