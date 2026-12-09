@@ -10,7 +10,7 @@ import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
 import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
-import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
+import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
 import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
@@ -71,9 +71,9 @@ function ReviewedDetails({row}:{row:ReviewRow}){
   </div>;
 }
 function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow;disabled:boolean;active:boolean;onUpdate:(fn:(r:ReviewRow)=>ReviewRow)=>void;onAddMember:(source:ArchiveSource)=>void}){
-  const [mode,setMode]=useState<"existing"|"new"|"musicbrainz">(row.editMusicBrainz?"musicbrainz":"existing");
+  const [mode,setMode]=useState<"existing"|"new"|"musicbrainz">(row.editMusicBrainz?"musicbrainz":row.editNew?"new":"existing");
   const [modeTouched,setModeTouched]=useState(false);
-  const [ordinary,setOrdinary]=useState(!!row.editLocal||!!row.editMusicBrainz);
+  const [ordinary,setOrdinary]=useState(!!row.editLocal||!!row.editMusicBrainz||!!row.editNew);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
   const [attempt,setAttempt]=useState(0);
@@ -99,7 +99,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
   function selectMode(next:typeof mode){
     if(disabled||mode===next)return;
     if((modeTouched||mode!=="existing")&&!window.confirm("切换识别方式将放弃本候选尚未提交的发行审核，是否继续？"))return;
-    onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,tab:"edition"}));setMode(next);setModeTouched(false);
+    onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,tab:"edition"}));setMode(next);setModeTouched(false);
   }
   if(row.status==="resource"||row.status==="deferred"){
     return <section aria-label="当前候选安排" className="space-y-2">
@@ -114,7 +114,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
       <h3 className="font-medium">{row.targetLabel??choice.new_release?.release.title??"已明确选择的发行"}</h3>
       <p role="status">发行及所选对应已审核，尚未提交。明确选择 {count} 条音源关系。{!confirmable(row)&&" 当前成员尚不满足提交条件，请核查档案成员。"}</p>
       <ReviewedDetails row={row}/>
-      <Button variant="outline" disabled={disabled} onClick={()=>{if(window.confirm("进入修改模式将暂时撤销提交资格；原对应将保留为待核查选择（已有恢复能力的识别方式）。是否继续？"))onUpdate(r=>r.choice?.local_match?reopenLocalReview(r):r.choice?.musicbrainz?reopenMusicBrainzReview(r):r.choice?.cue?reopenCUEReview(r):resetReview(r,"review"));}}>{choice.local_match?"修改本地曲目对应":choice.musicbrainz?"修改外部曲目对应":choice.cue?"修改 CUE 曲目对应":"重新审核发行与曲目"}</Button>
+      <Button variant="outline" disabled={disabled} onClick={()=>{if(window.confirm("进入修改模式将暂时撤销提交资格；原发行与对应将保留为待核查选择。是否继续？"))onUpdate(r=>r.choice?.local_match?reopenLocalReview(r):r.choice?.musicbrainz?reopenMusicBrainzReview(r):r.choice?.cue?reopenCUEReview(r):r.choice?.new_release?reopenNewReview(r):resetReview(r,"review"));}}>{choice.local_match?"修改本地曲目对应":choice.musicbrainz?"修改外部曲目对应":choice.cue?"修改 CUE 曲目对应":choice.new_release?"修改新发行资料与对应":"重新审核发行与曲目"}</Button>
     </section>;
   }
   return <div className="space-y-3">
@@ -124,7 +124,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
       {hasCUE(row)&&unresolvedAudio(evidence)&&<p role="status">包含尚未解析的其他音频格式；不能据 FLAC 标签认定 CUE 仅为附属资料。请核查 FILE 来源或明确调整成员；所有原始文件均可保留。</p>}
       {hasCUE(row)&&independentAudio(evidence)&&<section aria-label="含 CUE 的音频结构审核" className="space-y-2">
       <p className="text-sm text-muted-foreground">存在多个具有明确独立曲位的 FLAC。可按独立音频审核并仅保留 CUE 为档案成员，或按 CUE 声明核查实际采样。两种路径不会混用。</p>
-      <div className="flex flex-wrap gap-2"><Button variant={ordinary?"default":"outline"} disabled={disabled||ordinary} onClick={()=>{if(window.confirm("按独立 FLAC 审核，不采用 CUE 采样声明？")){onUpdate(r=>({...approveChoice(r,undefined),editCUE:undefined,tab:"edition"}));setOrdinary(true);}}}>按独立音频审核</Button><Button variant={!ordinary?"default":"outline"} disabled={disabled||!ordinary} onClick={()=>{if(window.confirm("放弃当前分轨审核并转入 CUE 采样核查？")){onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,tab:"members"}));setOrdinary(false);}}}>按 CUE 核查采样</Button></div>
+      <div className="flex flex-wrap gap-2"><Button variant={ordinary?"default":"outline"} disabled={disabled||ordinary} onClick={()=>{if(window.confirm("按独立 FLAC 审核，不采用 CUE 采样声明？")){onUpdate(r=>({...approveChoice(r,undefined),editCUE:undefined,editNew:undefined,tab:"edition"}));setOrdinary(true);}}}>按独立音频审核</Button><Button variant={!ordinary?"default":"outline"} disabled={disabled||!ordinary} onClick={()=>{if(window.confirm("放弃当前分轨审核并转入 CUE 采样核查？")){onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,tab:"members"}));setOrdinary(false);}}}>按 CUE 核查采样</Button></div>
       </section>}
       {hasCUE(row)&&!ordinary?<UngroupedCUEReview {...common} resume={row.editCUE} section={row.tab==="members"?"members":section} separateMembers onAddMember={onAddMember} files={evidence.map(v=>v.file)} onInspection={v=>onUpdate(r=>{
         if(r.revision!==revision||r.status==="done"||v&&!r.members.some(f=>f.location_id===v.source.location_id&&f.original_file_id===v.source.original_file_id&&f.version_id===v.source.version_id))return r;
@@ -140,7 +140,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
           <Button variant={mode==="musicbrainz"?"default":"outline"} disabled={disabled||mode==="musicbrainz"} aria-pressed={mode==="musicbrainz"} onClick={()=>selectMode("musicbrainz")}>MusicBrainz 发行识别</Button>
         </div>
       </section>}
-      {mode==="existing"?<UngroupedLocalComparison {...common} active={active&&(row.tab==="edition"||!!row.editLocal&&row.tab==="tracks")} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editLocal} onAdopt={(v,label,display)=>draft(v?{local_match:v}:undefined,label,display)} />:mode==="new"?<UngroupedNewRelease {...common} allowCUEAttachment={ordinary} evidence={evidence} onDraft={v=>draft(v?{new_release:v}:undefined)} />:<UngroupedMusicBrainzReview {...common} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editMusicBrainz} onDraft={(v,label,display)=>draft(v?{musicbrainz:v}:undefined,label,display)}/>}
+      {mode==="existing"?<UngroupedLocalComparison {...common} active={active&&(row.tab==="edition"||!!row.editLocal&&row.tab==="tracks")} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editLocal} onAdopt={(v,label,display)=>draft(v?{local_match:v}:undefined,label,display)} />:mode==="new"?<UngroupedNewRelease {...common} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editNew} onDraft={v=>draft(v?{new_release:v}:undefined)} />:<UngroupedMusicBrainzReview {...common} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editMusicBrainz} onDraft={(v,label,display)=>draft(v?{musicbrainz:v}:undefined,label,display)}/>}
 
       </>}
     </div></>}

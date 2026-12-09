@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { FileEntry, TagField, TagNumber } from "./api";
+import type { ArtistCredit, FileEntry, TagField, TagNumber } from "./api";
 import type { ArchiveSource, ReviewedNewRelease } from "./archive-batch";
 import { Field, Status, Table, optionalNumber, optionalText } from "./common";
 import { Button, Input } from "./ui";
@@ -25,18 +25,36 @@ function prepare(evidence:Evidence[]){
   return {discs,rows};
 }
 
-export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,section,onShowTracks,onShowEdition,onDraft}:{evidence:Evidence[];allowCUEAttachment?:boolean;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(draft:ReviewedNewRelease|undefined)=>void}){
+const sourceKey=(v:ArchiveSource)=>[v.location_id,v.original_file_id,v.version_id].join(":");
+const creditDraft=(credits:ArtistCredit[]):CreditDraft[]=>credits.map((v,key)=>({key,artist:String(v.artist_id),name:v.credited_name,role:v.role??"",join:v.join_phrase}));
+function restoreNew(initial:ReturnType<typeof prepare>,resume?:ReviewedNewRelease){
+  if(!resume)return undefined;
+  const discs=resume.discs.map((d,i)=>({key:i+1,number:known(d.disc.number),raw:d.disc.raw_number??""}));
+  const included=resume.discs.flatMap((d,i)=>d.tracks.map(t=>({...t,discKey:i+1})));
+  const sources=new Set(initial.rows.map(r=>sourceKey(r.source)));
+  const bySource=new Map(included.map(t=>[sourceKey(t.source),t]));
+  const fixed=new Set(resume.fixed_sources.map(sourceKey));
+  if(!discs.length||!included.length||bySource.size!==included.length||included.some(t=>!sources.has(sourceKey(t.source)))||[...fixed].some(k=>!bySource.has(k)))return undefined;
+  return {discs,rows:initial.rows.map(r=>{
+    const k=sourceKey(r.source),t=bySource.get(k);
+    return t?{...r,discKey:t.discKey,number:known(t.track.number),raw:t.track.raw_number??"",title:t.track.title??"",include:true,fixed:fixed.has(k),credits:creditDraft(t.credits)}:{...r,discKey:discs.find(d=>d.number===initial.discs.find(x=>x.key===r.discKey)?.number)?.key??discs[0].key,include:false,fixed:false};
+  })};
+}
+export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,resume,section,onShowTracks,onShowEdition,onDraft}:{evidence:Evidence[];resume?:ReviewedNewRelease;allowCUEAttachment?:boolean;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(draft:ReviewedNewRelease|undefined)=>void}){
   const [initial]=useState(()=>prepare(evidence));
+  const [restored]=useState(()=>restoreNew(initial,resume));
+  const prior=restored?resume:undefined;
   const albumValues=(key:string)=>[...new Set(initial.rows.flatMap(v=>v.fields[key]?.values??[]))];
   const album=(key:string)=>{const v=albumValues(key);return v.length===1?v[0]:"";};
-  const [title,setTitle]=useState(()=>album("ALBUM"));
-  const [date,setDate]=useState(()=>album("DATE"));
-  const [label,setLabel]=useState(()=>album("LABEL"));
-  const [catalog,setCatalog]=useState(()=>album("CATALOGNUMBER"));
-  const [edition,setEdition]=useState("");
-  const [credits,setCredits]=useState<CreditDraft[]>([]);
-  const [discs,setDiscs]=useState(initial.discs);
-  const [rows,setRows]=useState(initial.rows);
+  const [title,setTitle]=useState(()=>prior?prior.release.title:album("ALBUM"));
+  const [date,setDate]=useState(()=>prior?prior.release.release_date??"":album("DATE"));
+  const [label,setLabel]=useState(()=>prior?prior.release.label??"":album("LABEL"));
+  const [catalog,setCatalog]=useState(()=>prior?prior.release.catalog_number??"":album("CATALOGNUMBER"));
+  const [edition,setEdition]=useState(prior?.release.edition??"");
+  const [coverage]=useState(prior?.coverage??"unknown");
+  const [credits,setCredits]=useState<CreditDraft[]>(()=>creditDraft(prior?.credits??[]));
+  const [discs,setDiscs]=useState(restored?.discs??initial.discs);
+  const [rows,setRows]=useState(restored?.rows??initial.rows);
   const [approved,setApproved]=useState(false);
   const [ack,setAck]=useState(false);
   const [error,setError]=useState("");
@@ -61,12 +79,13 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
           return {track:{number:n,raw_number:optionalText(v.raw),title:optionalText(v.title)},source:v.source,credits:creditPayload(v.credits)};
         })};
       });
-      onDraft({release:{title:title.trim(),group_id:null,edition:optionalText(edition),release_date:optionalText(date),label:optionalText(label),catalog_number:optionalText(catalog)},credits:creditPayload(credits),discs:payload,coverage:"unknown",fixed_sources:fixed.map(v=>v.source)});
+      onDraft({release:{title:title.trim(),group_id:null,edition:optionalText(edition),release_date:optionalText(date),label:optionalText(label),catalog_number:optionalText(catalog)},credits:creditPayload(credits),discs:payload,coverage,fixed_sources:fixed.map(v=>v.source)});
       setApproved(true);setError("");
     }catch(e){setError(String(e));}
   }
   if(!rows.length||rows.length>50||(!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path))))return <p className="text-sm text-muted-foreground">当前普通分轨证据不足、超出单次审核范围或含 CUE，不能直接录入新发行。</p>;
   return <section aria-label="未登记新发行审核" className="space-y-3 border-t border-border pt-3">
+    {resume&&<p role="status">{restored?"原新发行资料及选择已恢复，仍需明确重新确认。":"原录入来源证据已变化，旧选择未恢复，请重新审核。"}</p>}
     {section==="edition"?<>
       <h3 className="font-medium">审核新发行资料</h3>
       <p className="text-sm text-muted-foreground">这是独立新发行草案，不会自动合并同名资料。多值及缺失字段需人工审核，未明确署名不创建艺术家。</p>

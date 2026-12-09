@@ -122,9 +122,9 @@ export function UngroupedCUEReview({files,disabled,section,resume,separateMember
       setRelease(v.target?.release);setDisc(v.target?.disc);setPlan(v);
       setMappings(Object.fromEntries(resume.mappings.map(m=>[m.number,m.track_id])));
       setAdditions(Object.fromEntries((reg?.additions??[]).map(t=>[t.number!,true])));
-      setTitles(Object.fromEntries(v.tracks.filter(t=>t.draft).map(t=>[t.number,reg?.additions.find(a=>a.number===t.number)?.title??t.draft?.title??""])));
-      setTitle(reg?.new_release?.title??v.draft_release?.title??"");setDate(reg?.new_release?.release_date??v.draft_release?.release_date??"");
-      const n=reg?.new_disc?.number??v.draft_disc?.number;setDiscNumber(n==null?"":String(n));
+      setTitles(Object.fromEntries(v.tracks.filter(t=>t.draft).map(t=>[t.number,reg?.additions.some(a=>a.number===t.number)?reg.additions.find(a=>a.number===t.number)?.title??"":t.draft?.title??""])));
+      setTitle(reg?.new_release?reg.new_release.title:v.draft_release?.title??"");setDate(reg?.new_release?reg.new_release.release_date??"":v.draft_release?.release_date??"");
+      const n=reg?.new_disc?reg.new_disc.number:v.draft_disc?.number;setDiscNumber(n==null?"":String(n));
       setInitial(Object.fromEntries((reg?.adopted_fields??[]).map(f=>[f.track_number+":"+f.field,true])));
       setCredits(Object.fromEntries((reg?.adopted_credits??[]).map(f=>[f.track_number,String(f.artist_id)])));
       if(ext&&resume.external){setExternal(ext);setMedium(resume.external.medium_position);setExternalMappings(Object.fromEntries(resume.external.mappings.map(m=>[m.number,m.track_mbid])));}
