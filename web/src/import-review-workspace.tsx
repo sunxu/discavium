@@ -184,6 +184,8 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
         <div className="product-review-controls">
           <Input aria-label="搜索候选" placeholder="搜索专辑、艺术家" value={query} onChange={e=>setQuery(e.target.value)}/>
           <select aria-label="候选状态" value={filter} onChange={e=>setFilter(e.target.value as ReviewStatus|"all")}><option value="all">全部</option>{Object.entries(statusLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
+        </div>
+        <div className="product-review-controls product-review-selection">
           <Button variant="outline" disabled={locked||!visible.some(confirmable)} onClick={()=>onRows(old=>selectRows(old,visibleIDs,true))}>选择筛选中可确认项</Button>
           <Button variant="outline" disabled={locked||!selected.length} onClick={()=>onRows(old=>selectRows(old,new Set(old.map(r=>r.id)),false))}>清除全部选择</Button>
         </div>
@@ -212,8 +214,14 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
         {current.reasons.filter(v=>reasons[v]).length>0&&current.status==="review"&&<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>}
         {cueSummaryText(current)&&<p className="product-review-muted">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}
       </div>
-      {current.status==="done"?<p className="product-review-success">已登记 · 不重复导入。</p>:<>
-        <div role="group" aria-label="候选审核内容" className="product-review-tabs">{tabs.map(([k,label])=><Button key={k} aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
+      <div role="group" aria-label="候选审核内容" className="product-review-tabs">{tabs.map(([k,label])=><Button key={k} aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
+        {current.status==="done"?<section aria-label="已登记候选资料" className="space-y-3">
+          <p role="status" className="product-review-success">已登记 · 不重复导入。以下为本次审核留存资料，不代表当前发行或音源状态。</p>
+          {current.tab==="basic"&&<dl className="product-review-basic"><div><dt>档案名称</dt><dd>{current.name}</dd></div><div><dt>原始署名</dt><dd>{artist(current)||"未知"}</dd></div></dl>}
+          {current.tab==="members"&&<Table scrollClassName="max-h-[340px] overflow-auto" headers={["登记成员","格式"]} rows={current.members.map(f=>[f.relative_path,f.format||"未知"])}/>}
+          {current.tab==="edition"&&<p>{current.targetLabel??current.choice?.new_release?.release.title??(current.choice?"本次已明确采用发行":"本次仅登记原始资源")}</p>}
+          {current.tab==="tracks"&&(current.evidence?<EvidenceTable rows={current.evidence} tracks/>:<p>本次未保留原始曲位证据。</p>)}
+        </section>:<>
         {current.tab==="basic"&&<div className="product-review-basic">
           <Field label="档案名称"><Input value={current.name} disabled={locked} onChange={e=>update(current.id,r=>({...r,name:e.target.value,nameEdited:true,selected:e.target.value.trim()?r.selected:false}))}/></Field>
           <dl>{[["原始署名",artist(current)||"未知"],["资源类型",sourceType(current)],["实际成员",current.members.length+" 个"],["发行审核",current.targetLabel??statusLabel[current.status]]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
