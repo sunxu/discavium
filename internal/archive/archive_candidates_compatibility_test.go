@@ -81,7 +81,7 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 		check(t, os.MkdirAll(filepath.Dir(full), 0700))
 		data := tagFixture(t, tags)
 		check(t, os.WriteFile(full, data, 0600))
-		hashes[full]=sha256.Sum256(data)
+		hashes[full] = sha256.Sum256(data)
 	}
 
 	// 不完整标签不能成为连接两个明确冲突版本的桥梁。
