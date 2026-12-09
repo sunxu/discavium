@@ -10,8 +10,20 @@ import (
 func registerCollectionRoutes(mux *http.ServeMux, s *archive.Store) {
 	mux.HandleFunc("GET /api/collections/artists", func(w http.ResponseWriter, r *http.Request) {
 		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.CollectionArtist, error) {
-			return s.CollectionArtists(ctx, r.URL.Query().Get("q"), after, limit)
+			return s.CollectionArtists(ctx, r.URL.Query().Get("q"), r.URL.Query().Get("sort"), after, limit)
 		}, func(err error) { managementError(w, err) })
+	})
+	mux.HandleFunc("GET /api/collections/artists/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		v, err := s.CollectionArtistSummary(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, v)
 	})
 	mux.HandleFunc("GET /api/collections/tracks", func(w http.ResponseWriter, r *http.Request) {
 		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.CollectionTrack, error) {
