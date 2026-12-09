@@ -1,10 +1,10 @@
 import { reviewStorage } from "./recovery-storage";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { api, APIError } from "./api";
 import type { Disc, FileEntry, Member, MemberEvidence, Release, Track } from "./api";
 import { memberEvidenceCells, memberEvidenceHeaders } from "./member-evidence";
 import { Field, Paged, Status, Table } from "./common";
-import { Button, Card, Input } from "./ui";
+import { ArchiveReviewNavigation, Button, Card, Input } from "./ui";
 import { MusicBrainzQuery, MusicBrainzImportHistory } from "./musicbrainz-query";
 import { MusicBrainzBindingPanel } from "./musicbrainz-binding";
 import { NamedPicker } from "./named-picker";
@@ -128,6 +128,7 @@ function sampleDuration(samples: number, rate: number) {
 }
 
 export function CUEReview({ archiveID, openRelease }: { archiveID: number; openRelease: (id: number) => void }) {
+  const reviewPrefix = useId();
   const [member, setMember] = useState<Member>();
   const [cue, setCUE] = useState<Selected>();
   const [audio, setAudio] = useState<Selected[]>([]);
@@ -342,7 +343,14 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
   if (pending) return <Card title="已冻结 CUE 确认请求"><p className="break-all">请求键：{pending.request_key}；碟 #{pending.preview.target_disc_id}；已有 {pending.mappings.length} 首，新增 {pending.registration?.additions.length ?? 0} 首。</p><p className="text-sm">结果未知时只重试同一请求。当前标签页刷新后仍可恢复；不重新生成请求键。归属：{({unknown:"未确认",partial:"部分归属",whole:"整版全部归属"} as Record<string,string>)[pending.coverage] ?? pending.coverage}。</p><details><summary>查看原冻结请求</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(pending,null,2)}</pre></details><Button disabled={busy} onClick={() => void send(pending)}>重试同一 CUE 请求</Button><Status error={error} loading={busy}/></Card>;
   return <Card title="CUE 整轨分轨审核">
     <div className="space-y-3">
+      <ArchiveReviewNavigation prefix={reviewPrefix}/>
+      <section id={reviewPrefix+"-basic"} tabIndex={-1} aria-label="CUE 基本资料" className="scroll-mt-3 space-y-2 rounded-md border border-border p-3">
+      <h3 className="font-medium">CUE 审核摘要</h3>
+      <p className="text-sm">档案 #{archiveID} · {cue ? cue.path : "未选 CUE"} · 已选音频 {audio.length} 个 · {inspection ? "已读取原始资料" : "待读取原始资料"} · {preview ? "已有采样预览" : "待预览采样"}。</p>
       <p className="text-sm text-muted-foreground">先选择 CUE 读取原始资料，再审核同一授权目录内的音频候选。无需预建发行版即可预览实际采样区间；正式关联仍需明确选择目标。FILE 按精确文件名匹配；每首可确认一个或多个有限物理区间及声明静音；复合关系须整组解除。确认第 01 轨后，归前轨策略下的实际 HTOA 按阈值独立输出 00 轨，不增加正式曲目；纯静音只展示证据。不会自动采用标签、创建曲目或认定整版完整；建档须显式审核。</p>
+      </section>
+      <section id={reviewPrefix+"-members"} tabIndex={-1} aria-label="CUE 档案成员" className="scroll-mt-3 space-y-3">
+      <h3 className="font-medium">固定来源与原始资料</h3>
       <Paged<MemberEvidence> path={"/archives/" + archiveID + "/member-evidence"} id={v => v.id} headers={[...memberEvidenceHeaders, "选择"]} cells={v => [...memberEvidenceCells(v),<Button variant="outline" disabled={busy || !!v.ended_at} onClick={() => setMember(v)}>审核 CUE 来源成员 #{v.id}</Button>]}/>
       {member && <Paged<FileEntry> key={member.id} path={"/files?original_file_id=" + member.original_file_id} id={v => v.location_id} headers={["路径","格式 / 观察状态","字节","技术标识","选择"]} cells={v => [v.relative_path,(v.format || "其他") + " / " + v.observation_state,v.size,<details><summary>位置及版本</summary><span>{v.location_id} / {v.version_id}</span></details>,<Button variant="outline" disabled={busy || !eligible(v) || v.original_file_id !== member.original_file_id || !(v.relative_path.toLowerCase().endsWith(".cue") || (v.format === "flac" && v.parse_state === "metadata_parsed"))} onClick={() => choose(v,v.relative_path.toLowerCase().endsWith(".cue") ? "cue" : "audio")}>选择 CUE 固定来源 #{v.location_id}</Button>]}/>}
       <Table headers={["来源","路径","操作"]} rows={[["CUE",cue?.path ?? "未选",null],...audio.map((v,i) => ["FLAC "+(i+1),v.path,<Button variant="outline" aria-label={"移除 FLAC 来源 #" + v.binding.location_id} disabled={busy} onClick={() => {setAudio(old => old.filter(x => x.binding.member_id !== v.binding.member_id));invalidate();}}>移除 {v.path}</Button>])]}/>
@@ -362,8 +370,16 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
         {inspection.document.issues.length > 0 && <Table headers={["行号","异常或支持边界"]} rows={inspection.document.issues.map(v => [v.line,issueText(v.code)])}/>}
         <details><summary className="cursor-pointer text-sm">原始资料技术证据</summary><p className="break-all text-sm">CUE SHA-256：{inspection.cue_sha256}</p><Table headers={["行号","原始指令"]} rows={[...inspection.document.fields,...inspection.document.tracks.flatMap(t => t.fields)].map(v => [v.line,v.raw])}/></details>
       </div>}
+      <div className="flex flex-wrap gap-3">
+        <Field label="CUE 编码"><select aria-label="CUE 编码" className="rounded-md border border-border p-2" value={encoding} disabled={busy} onChange={e => {setEncoding(e.target.value);setInspection(undefined);invalidate();}}><option value="">自动（歧义时明确选择）</option>{cueEncodings.map(e => <option key={e}>{e}</option>)}</select></Field>
+        <Field label="CUE 间隙策略"><select aria-label="CUE 间隙策略" className="rounded-md border border-border p-2" value={mode} disabled={busy} onChange={e => {setMode(Number(e.target.value));invalidate();}}><option value={0}>追加到前一轨（默认）</option><option value={1}>附加到后一轨</option><option value={2}>排除间隙</option></select></Field>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={short} disabled={busy} onChange={e => {setShort(e.target.checked);invalidate();}}/>显示短 HTOA 独立 00 轨</label>
+      </div>
       {cue && audio.length > 0 && !compatible && <p role="alert">请选择同一授权目录的不同成员、位置及版本。</p>}
       <div className="flex flex-wrap gap-2"><Button disabled={busy || !compatible} onClick={() => void load()}>预览 CUE 采样区间</Button><span className="text-sm text-muted-foreground">无需先登记发行；选择目标后重新预览。</span></div>
+      </section>
+      <section id={reviewPrefix+"-edition"} tabIndex={-1} aria-label="CUE 发行识别" className="scroll-mt-3 space-y-2">
+      <h3 className="font-medium">目标发行与外部证据</h3>
       {newDraft ? <Button variant="outline" disabled={busy} onClick={invalidate}>退出新建草案，选择已有目标</Button> : <>
       <div className="space-y-2">
         <p className="text-sm font-medium">查询已有发行版（候选不代表确认）</p>
@@ -385,11 +401,10 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
       <p>目标：{release ? release.title : "未选发行版"}；{disc ? "碟号 " + (disc.number ?? disc.raw_number ?? "未知") : "未选碟"}。</p>
       {release && <details><summary className="cursor-pointer text-sm">目标技术标识</summary><p>发行版 ID：{release.id}；碟片 ID：{disc?.id ?? "未选"}。</p></details>}
       </>}
-      <div className="flex flex-wrap gap-3">
-        <Field label="CUE 编码"><select aria-label="CUE 编码" className="rounded-md border border-border p-2" value={encoding} disabled={busy} onChange={e => {setEncoding(e.target.value);setInspection(undefined);invalidate();}}><option value="">自动（歧义时明确选择）</option>{cueEncodings.map(e => <option key={e}>{e}</option>)}</select></Field>
-        <Field label="CUE 间隙策略"><select aria-label="CUE 间隙策略" className="rounded-md border border-border p-2" value={mode} disabled={busy} onChange={e => {setMode(Number(e.target.value));invalidate();}}><option value={0}>追加到前一轨（默认）</option><option value={1}>附加到后一轨</option><option value={2}>排除间隙</option></select></Field>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={short} disabled={busy} onChange={e => {setShort(e.target.checked);invalidate();}}/>显示短 HTOA 独立 00 轨</label>
-      </div>
+
+      </section>
+      <section id={reviewPrefix+"-tracks"} tabIndex={-1} aria-label="CUE 曲目对应" className="scroll-mt-3 space-y-3">
+      <h3 className="font-medium">实际采样及明确曲目对应</h3>
       <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !compatible || (!!release && !disc)} onClick={() => void load(true)}>审核 CUE 建档草案</Button></div>
       {preview && <div className="space-y-2 border-t border-border pt-3">
         <p role="status">实际编码：{preview.decoded_encoding}；{preview.rate} Hz / {preview.bits} bit；{preview.tracks.length} 条轨道证据。</p>
@@ -440,6 +455,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={ack} disabled={busy} onChange={e => setAck(e.target.checked)}/>{proposal ? "我已审核新建或补齐资料、采样区间及所选关系。" : "我已审核采样区间、编码和目标曲目，仅确认所选固定关系。"}</label>
         {proposal ? <Button disabled={busy || !canRegister || !ack || !coverage} onClick={confirmRegistration}>确认 CUE 建档及关联</Button> : <Button disabled={busy || !preview.target || !ack || !coverage || !selected.length} onClick={confirm}>确认所选 CUE 分轨</Button>}
       </div>}
+      </section>
       <Status error={error} loading={busy}/>
     </div>
   </Card>;
