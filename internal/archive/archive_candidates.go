@@ -164,5 +164,10 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 			addReason(i, "cue_review_required")
 		}
 	}
+	for i := range out {
+		if len(out[i].Members) > maxReviewedArchiveMembers {
+			addReason(i, "member_budget_requires_review")
+		}
+	}
 	return out, tx.Commit()
 }

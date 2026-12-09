@@ -41,7 +41,7 @@ function evidenceField(field?: TagField) {
 const archiveRequestKey = "discavium:ungrouped-confirm";
 const maxReviewedArchiveMembers = 200;
 type ArchiveCandidate = { name: string; storage_id: number; directory: string; members: FileEntry[]; reasons: string[] };
-const candidateReasons: Record<string, string> = { directory_and_tags: "目录及标签建议", unresolved_metadata: "资料不足，需审核", tag_budget_requires_review: "标签超出预览预算", position_unknown: "碟轨位置未知", duplicate_position: "重复碟轨位置", attachment_review: "附属资料需审核", attachment_unresolved: "附属资料归属不明", cue_review_required: "CUE 引用待核查", duplicate_identity: "登记身份重复", observation_requires_review: "观察异常" };
+const candidateReasons: Record<string, string> = { directory_and_tags: "目录及标签建议", unresolved_metadata: "资料不足，需审核", tag_budget_requires_review: "标签超出预览预算", position_unknown: "碟轨位置未知", duplicate_position: "重复碟轨位置", attachment_review: "附属资料需审核", attachment_unresolved: "附属资料归属不明", cue_review_required: "CUE 引用待核查", duplicate_identity: "登记身份重复", observation_requires_review: "观察异常", member_budget_requires_review: "成员超过审核预算" };
 function readArchiveRequest(): ReviewedArchive | null {
   try { const raw = sessionStorage.getItem(archiveRequestKey); return raw ? JSON.parse(raw) as ReviewedArchive : null; } catch { return null; }
 }
