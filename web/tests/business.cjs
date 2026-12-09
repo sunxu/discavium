@@ -4102,7 +4102,7 @@ async function run() {
     const productRoot=path.join(tmp,"product-import-flow");
     for(const name of ["Alpha","Beta"]){
       const folder=path.join(productRoot,name);fs.mkdirSync(folder,{recursive:true});
-      fixture("01",["ALBUM="+name,"TITLE=Track "+name,"DISCNUMBER=1","TRACKNUMBER=1"],17,undefined,folder);
+      fixture("01",["ALBUM="+name,"ALBUMARTIST=Artist "+name,"TITLE=Track "+name,"DISCNUMBER=1","TRACKNUMBER=1"],17,undefined,folder);
     }
     const productSnapshot=()=>["Alpha","Beta"].map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(productRoot,name,"01.flac"))).digest("hex")]);
     const sourceBefore=productSnapshot();
@@ -4127,6 +4127,12 @@ async function run() {
     await analyze.click();
     const workspace=importWorkspace(rp);
     await candidateList(workspace).getByRole("heading",{name:/收藏候选 2\/2 项/}).waitFor();
+    const list=candidateList(workspace);
+    await list.getByText("Artist Beta",{exact:true}).waitFor();
+    await workspace.getByLabel("搜索候选").fill("Artist Beta");
+    await list.getByRole("heading",{name:/收藏候选 1\/2 项/}).waitFor();
+    assert.equal(await list.getByRole("button",{name:"Beta",exact:true}).count(),1);
+    await workspace.getByLabel("搜索候选").fill("");
     await focusCandidate(workspace,0);
     await button(workspace,"发行识别").click();
     await shot(rp,"import-review",true);
