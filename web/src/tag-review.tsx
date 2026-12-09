@@ -9,6 +9,7 @@ import { Button, Card, Disclosure, Input } from "./ui";
 import { LocalCandidates, localMatchStorageKey, readLocalMatch } from "./local-candidates";
 import type { LocalMatchReceipt, ReviewedLocalMatch } from "./local-candidates";
 import { CreditFields, creditPayload } from "./release-operations";
+import { MusicBrainzQuery } from "./musicbrainz-query";
 import type { CreditDraft } from "./release-operations";
 
 type Selected = TagSource & { path: string; original_file_id: number };
@@ -337,7 +338,7 @@ export function TagReviewWorkflow({ archiveID, openRelease }: { archiveID: numbe
       <p className="mt-2 text-sm text-muted-foreground">{audit ? "未纳入的音频/未知成员：" + audit.filter(row => row.state !== "attachment" && !selected.some(s => s.archive_member_id === row.member.id)).length : "未核查全部档案成员，来源覆盖未知。"}请审核所选范围后预览。</p>
       <div className="mt-3 flex flex-wrap gap-2"><Button disabled={busy || !selected.length} onClick={() => void loadPreview()}>预览原始标签</Button><Button type="button" variant="outline" disabled={busy || !selected.length} onClick={() => { setSelected([]); setPreview(undefined); }}>清空已选来源</Button></div>
     </Card>}
-    {preview && !receipt && !localLocked && <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} submit={payload => void sendLocal(payload)} /><ReviewForm preview={preview} paths={selected} audit={audit} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
+    {preview && !receipt && !localLocked && <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} submit={payload => void sendLocal(payload)} /><Disclosure title="比较普通分轨 MusicBrainz 外部发行证据" lazy><MusicBrainzQuery key={preview.tracks.map(v=>v.source.archive_member_id+":"+v.source.content_version_id).join(",")} openRelease={openRelease} selectedReleaseID={null} selectBinding={()=>{}} tagContext={{preview,disabled:busy || !!pending}} /></Disclosure><ReviewForm preview={preview} paths={selected} audit={audit} submit={payload => void send(payload)} busy={busy || !!pending} error={error} /></div>}
     {!pending && !receipt && !localLocked && <Disclosure title="添加或补充档案成员" lazy><ArchiveMemberPicker archiveID={archiveID} disabled={memberEditLocked} onSubmit={ids => editMembers("/archives/" + archiveID + "/members", { original_file_ids: ids })} /></Disclosure>}
     <details open={!audit && !preview && !localLocked && !receipt && !pending} className="rounded-lg border border-border p-3"><summary className="cursor-pointer font-medium">档案成员及历史记录</summary>
     <Card title={"档案成员 #" + archiveID}>

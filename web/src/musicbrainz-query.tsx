@@ -1,7 +1,7 @@
 import { reviewStorage } from "./recovery-storage";
 import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
-import type { Release as LocalRelease, Disc as LocalDisc, Track as LocalTrack } from "./api";
+import type { Release as LocalRelease, Disc as LocalDisc, Track as LocalTrack, TagPreview } from "./api";
 import { Button, Card, Input } from "./ui";
 import { Field, Status, Table, TechnicalEvidence, useLoad } from "./common";
 import { MusicBrainzFieldReview } from "./musicbrainz-fields";
@@ -66,6 +66,11 @@ function credits(r: Release) {
 }
 
 
+type LocalEvidenceTrack = { key: string; position: string; title: string; duration?: string };
+const tagSingle = (v: TagPreview, key: string) => v.fields[key]?.state === "single" ? v.fields[key].values[0] : undefined;
+function tagEvidence(v: TagPreview): { local: Partial<LocalRelease>; localArtist?: string; localTracks: LocalEvidenceTrack[] } {
+  return {local:{title:tagSingle(v,"ALBUM"),release_date:tagSingle(v,"DATE"),label:tagSingle(v,"LABEL"),catalog_number:tagSingle(v,"CATALOGNUMBER")},localArtist:tagSingle(v,"ALBUMARTIST"),localTracks:v.tracks.map(t=>({key:t.source.archive_member_id+":"+t.source.content_version_id,position:(t.disc.number ?? "未知")+" / "+(t.track.number ?? "未知"),title:t.fields.TITLE?.state === "single" ? t.fields.TITLE.values[0] : "未知或多值"}))};
+}
 type VersionField = { label: string; read: (r: Release) => string | undefined; local?: string };
 function joined(values: (string | null | undefined)[] | undefined) {
   return values?.length && values.every(v => !!v?.trim()) ? values.join(" / ") : undefined;
@@ -83,7 +88,7 @@ function totalDuration(r: Release) {
 function compatibleDate(a: string, b: string) {
   return /^\d{4}(-\d{2}){0,2}$/.test(a) && /^\d{4}(-\d{2}){0,2}$/.test(b) && (a.startsWith(b + "-") || b.startsWith(a + "-"));
 }
-function VersionComparison({ values, current, local, localArtist, disabled, choose, remove }: { values: SourceResult<Release>[]; current?: string; local?: Partial<LocalRelease>; localArtist?: string; disabled: boolean; choose: (v: SourceResult<Release>) => void; remove: (id: string) => void }) {
+function VersionComparison({ values, current, local, localArtist, localTracks, disabled, choose, remove }: { values: SourceResult<Release>[]; current?: string; local?: Partial<LocalRelease>; localArtist?: string; localTracks?: LocalEvidenceTrack[]; disabled: boolean; choose: (v: SourceResult<Release>) => void; remove: (id: string) => void }) {
   const [differences, setDifferences] = useState(true);
   const fields: VersionField[] = [
     {label:"标题", read:r=>r.title, local:local?.title},
@@ -114,7 +119,7 @@ function VersionComparison({ values, current, local, localArtist, disabled, choo
     <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead><tr className="border-b border-border"><th className="p-2">比较项目</th><th className="p-2">本地资料</th>{values.map(v=><th key={v.value.id} className="min-w-36 p-2 align-top"><div className="break-words">{v.value.title}</div><div className="text-xs font-normal">{v.value.date ?? "未知"} · {v.value.country ?? "未知"}</div><TechnicalEvidence>{v.value.id}</TechnicalEvidence><Button type="button" variant={current===v.value.id?"default":"outline"} aria-pressed={current===v.value.id} disabled={disabled} onClick={()=>choose(v)}>选择此版本 {v.value.date ?? v.value.id}</Button><Button type="button" variant="outline" disabled={disabled} onClick={()=>remove(v.value.id)}>移除此版本 {v.value.date ?? v.value.id}</Button></th>)}<th className="p-2">比较状态</th></tr></thead><tbody>{rows.filter(r=>!differences || r.difference || r.precision).map(r=><tr key={r.row[0]} className="border-b border-border">{r.row.map((v,i)=><td key={i} className="p-2 break-words">{v}</td>)}</tr>)}</tbody></table></div>
     {differences && !rows.some(r=>r.difference || r.precision) && <p className="text-sm text-muted-foreground">没有已知字段差异；可切换全部字段核查未知值。</p>}
     <h3 className="font-medium">各版本返回曲目</h3><p className="text-sm text-muted-foreground">独立展示来源声明，不按行序自动认定曲目对应；固定采样及映射继续使用既有审核入口。</p>
-    <div className="overflow-x-auto"><div className="flex min-w-[480px] gap-3">{values.map(v=><div key={v.value.id} className="min-w-48 flex-1"><p className="font-medium">{v.value.date ?? "未知"} · {v.value.country ?? "未知"}</p><div className="max-h-64 overflow-auto">{(v.value.media ?? []).map((m,i)=><div key={i}><p>碟 {m.position ?? "未知"} · {m.format ?? "未知"}</p><Table headers={["轨位","标题","时长"]} rows={(m.tracks ?? []).map(t=>[t.number ?? t.position ?? "未知",t.title ?? "未知",t.length == null ? "未知" : readableComparisonMS(t.length)])}/></div>)}</div></div>)}</div></div>
+    <div className="overflow-x-auto"><div className="flex min-w-[480px] gap-3">{localTracks && <div className="min-w-48 flex-1"><p className="font-medium">本地原始曲目</p><div className="max-h-64 overflow-auto"><Table headers={["碟 / 轨位","标题","时长"]} rows={localTracks.map(t=>[t.position,t.title,t.duration ?? "未知"])}/></div></div>}{values.map(v=><div key={v.value.id} className="min-w-48 flex-1"><p className="font-medium">{v.value.date ?? "未知"} · {v.value.country ?? "未知"}</p><div className="max-h-64 overflow-auto">{(v.value.media ?? []).map((m,i)=><div key={i}><p>碟 {m.position ?? "未知"} · {m.format ?? "未知"}</p><Table headers={["轨位","标题","时长"]} rows={(m.tracks ?? []).map(t=>[t.number ?? t.position ?? "未知",t.title ?? "未知",t.length == null ? "未知" : readableComparisonMS(t.length)])}/></div>)}</div></div>)}</div></div>
   </Card>;
 }
 function LocalVersionComparison(props: Omit<Parameters<typeof VersionComparison>[0], "local"> & { releaseID: number }) {
@@ -122,7 +127,7 @@ function LocalVersionComparison(props: Omit<Parameters<typeof VersionComparison>
   return <><Status error={local.error} loading={!local.data}/><VersionComparison {...props} local={local.data?.id===props.releaseID ? local.data : undefined}/></>;
 }
 
-export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding, cueContext }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void; cueContext?: { title: string; artist: string; preview?: CUEComparisonPreview; revision: number; selectImported: (release: LocalRelease, disc?: LocalDisc) => void; disabled: boolean } }) {
+export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding, cueContext, tagContext }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void; tagContext?: { preview: TagPreview; disabled: boolean }; cueContext?: { title: string; artist: string; preview?: CUEComparisonPreview; revision: number; selectImported: (release: LocalRelease, disc?: LocalDisc) => void; disabled: boolean } }) {
   const status = useLoad<SourceStatus>("/musicbrainz/status");
   const [query, setQuery] = useState<Query>({ title: "", artist: "", catalog: "", barcode: "", offset: 0 });
   const [lastQuery, setLastQuery] = useState<Query>();
@@ -165,7 +170,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     finally { if (controller.current === c) { controller.current = null; setBusy(false); status.reload(); } }
   }
   async function sendImport(payload: ImportRequest) {
-    if (controller.current || cueContext?.disabled) return;
+    if (controller.current || cueContext?.disabled || tagContext?.disabled) return;
     const original = readPendingImport() ?? pending;
     const contextAtSubmit = latestCUEContext.current;
     if (original && JSON.stringify(original) !== JSON.stringify(payload)) {
@@ -195,7 +200,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     } finally { if (controller.current === c) { controller.current = null; setBusy(false); status.reload(); } }
   }
   function confirmImport(v: ImportPreview) {
-    if (busy || pending || !status.data?.enabled || !canImport) return;
+    if (busy || pending || !status.data?.enabled || !canImport || tagContext?.disabled) return;
     if (!window.confirm("确认按已审核资料创建独立新发行版？不自动建立档案归属、收藏或固定音频关联，不覆盖已有人工值。")) return;
     void sendImport({ request_key: crypto.randomUUID(), release_mbid: v.source.id, evidence_key: v.evidence_key });
   }
@@ -209,10 +214,10 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined);
   }
   function chooseVersion(v: SourceResult<Release>) {
-    if (busy || pending || cueContext?.disabled) return;
+    if (busy || pending || cueContext?.disabled || tagContext?.disabled) return;
     setPreview(undefined); setDetail(v);
   }
-  const comparisonProps = {values:versions,current:detail?.value.id,disabled:busy || !!pending || !!cueContext?.disabled,choose:chooseVersion,remove:(id:string)=>{setVersions(old=>old.filter(v=>v.value.id!==id));}};
+  const comparisonProps = {values:versions,current:detail?.value.id,disabled:busy || !!pending || !!cueContext?.disabled || !!tagContext?.disabled,choose:chooseVersion,remove:(id:string)=>{setVersions(old=>old.filter(v=>v.value.id!==id));}};
   const canPrefill = !!cueContext && [cueContext.title,cueContext.artist].every(v => v.length <= 256) && !!(cueContext.title.trim() || cueContext.artist.trim());
   function prefillCUE() {
     if (!cueContext || !canPrefill || busy || pending) return;
@@ -220,13 +225,23 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
     setVersions([]);
     setSearch(undefined);setDetail(undefined);setLastQuery(undefined);setPreview(undefined);
   }
-  return <Card title={cueContext ? "MusicBrainz CUE 外部候选比较" : "MusicBrainz 外部文字查询"}>
+  const tagTitle = tagContext ? tagSingle(tagContext.preview,"ALBUM") ?? "" : "";
+  const tagArtist = tagContext ? tagSingle(tagContext.preview,"ALBUMARTIST") ?? "" : "";
+  const tagCatalog = tagContext ? tagSingle(tagContext.preview,"CATALOGNUMBER") ?? "" : "";
+  const canPrefillTags = !!tagContext && [tagTitle,tagArtist,tagCatalog].every(v=>v.length<=256) && !!(tagTitle.trim() || tagArtist.trim() || tagCatalog.trim());
+  function prefillTags() {
+    if (!canPrefillTags || busy || pending || tagContext?.disabled) return;
+    setQuery({title:tagTitle,artist:tagArtist,catalog:tagCatalog,barcode:"",offset:0});
+    setSearch(undefined);setDetail(undefined);setLastQuery(undefined);setPreview(undefined);setVersions([]);
+  }
+  return <Card title={cueContext ? "MusicBrainz CUE 外部候选比较" : tagContext ? "MusicBrainz 普通分轨外部候选比较" : "MusicBrainz 外部文字查询"}>
     <p className="text-sm text-muted-foreground">本地发行优先。MusicBrainz 默认可用，仅明确查询或查看外部详情时联网；无自动搜索、无封面下载。{cueContext ? "比较本身只读；固定预览后可明确进入新发行采用审核，或将候选交给所选本地发行的身份审核。只有明确操作才查询或提交；不自动建档或关联。" : "仅明确确认后导入新发行资料。"}请只填写可公开的专辑/艺术家/目录号/条码。</p>
     <Status error={status.error || error} loading={!status.data || busy} />
     {status.data && <p>当前：{status.data.enabled ? "可用" : "暂不可用"}；临时缓存 {status.data.cache_entries} 项 / {status.data.cache_bytes} B。<Button type="button" variant="outline" disabled={busy} onClick={status.reload}>刷新外部状态</Button></p>}
     {status.data?.enabled && <>
       <Button type="button" variant="outline" disabled={busy || !!pending} onClick={() => { setSearch(undefined); setDetail(undefined); setLastQuery(undefined); setPreview(undefined); setRetained([]); setVersions([]); setError(""); }}>清除当前查询结果</Button>
       {cueContext && <Button type="button" variant="outline" disabled={busy || !!pending || !canPrefill} onClick={prefillCUE}>填入 CUE 外部查询条件（不发送）</Button>}
+      {tagContext && <><p className="text-sm">只使用当前已审核的单值原始标签；多值或未知保持空白。外部采用不等于确认档案归属或固定音源。</p><Button type="button" variant="outline" disabled={busy || !!pending || tagContext.disabled || !canPrefillTags} onClick={prefillTags}>填入原始标签查询条件（不发送）</Button></>}
       <form className="my-3 grid gap-2 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); find({ ...query, offset: 0 }); }}>
         <Field label="外部专辑标题"><Input maxLength={256} value={query.title} disabled={busy} onChange={e => change("title", e.target.value)} /></Field>
         <Field label="外部艺术家"><Input maxLength={256} value={query.artist} disabled={busy} onChange={e => change("artist", e.target.value)} /></Field>
@@ -236,7 +251,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       </form>
     </>}
     {busy && !pending && <Button type="button" variant="outline" onClick={() => controller.current?.abort()}>取消当前请求</Button>}
-    {pending && <div className="space-y-2 border border-border p-3"><p>已冻结导入请求：{pending.request_key}。若响应丢失，仅重试同一请求；已确认凭据可离线重放。</p><Button disabled={busy || cueContext?.disabled} onClick={() => void sendImport(pending)}>重试同一导入请求</Button></div>}
+    {pending && <div className="space-y-2 border border-border p-3"><p>已冻结导入请求：{pending.request_key}。若响应丢失，仅重试同一请求；已确认凭据可离线重放。</p><Button disabled={busy || cueContext?.disabled || tagContext?.disabled} onClick={() => void sendImport(pending)}>重试同一导入请求</Button></div>}
     {receipt && <div><p role="status">已导入发行版 #{receipt.release.id}，凭据 {receipt.request_key}；未建立收藏或音频关联。</p>{cueContext && <Button variant="outline" disabled={busy || cueContext.disabled} onClick={() => cueContext.selectImported(receipt.release, uniqueImportedDisc(receipt))}>选择已导入发行版作为 CUE 目标</Button>}</div>}
     {status.data?.enabled && search && <>
       <p className="text-sm">来源 MusicBrainz · {search.cached ? "临时缓存" : "查询结果"} · {search.fetched_at} · 返回 {search.value.releases.length} 项；来源报告总数 {search.value.count}，不保证全球全集。</p>
@@ -245,7 +260,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       <div className="flex gap-2"><Button type="button" variant="outline" disabled={busy || !lastQuery || lastQuery.offset < 20} onClick={() => lastQuery && find({ ...lastQuery, offset: Math.max(0, lastQuery.offset - 20) })}>外部上一页</Button><Button type="button" variant="outline" disabled={busy || !lastQuery || search.value.releases.length < 20 || search.value.offset + search.value.releases.length >= search.value.count || search.value.offset >= 1000} onClick={() => lastQuery && find({ ...lastQuery, offset: lastQuery.offset + search.value.releases.length })}>外部下一页</Button></div>
     </>}
     {status.data?.enabled && cueContext?.preview && currentRetained.length > 0 && <RetainedCUEComparisons values={currentRetained} remove={key=>setRetained(old=>old.filter(v=>comparisonKey(v.result)!==key))} clear={()=>setRetained([])}/>}
-    {status.data?.enabled && versions.length >= 2 && (selectedReleaseID !== null ? <LocalVersionComparison key={selectedReleaseID} {...comparisonProps} releaseID={selectedReleaseID} /> : <VersionComparison {...comparisonProps} local={{title:cueContext?.title}} localArtist={cueContext?.artist} />)}
+    {status.data?.enabled && versions.length >= 2 && (selectedReleaseID !== null ? <LocalVersionComparison key={selectedReleaseID} {...comparisonProps} releaseID={selectedReleaseID} /> : <VersionComparison {...comparisonProps} {...(tagContext ? tagEvidence(tagContext.preview) : {local:{title:cueContext?.title},localArtist:cueContext?.artist})} />)}
     {status.data?.enabled && detail && <div className="mt-4 space-y-2 border-t border-border pt-3">
       <h3 className="font-medium">外部发行详情：{detail.value.title}</h3>
       <Button type="button" variant="outline" disabled={busy || !!pending || !!cueContext?.disabled || versions.some(v=>v.value.id===detail.value.id) || versions.length>=3} onClick={()=>setVersions(old=>old.length<3 && !old.some(v=>v.value.id===detail.value.id) ? [...old,detail] : old)}>加入版本比较（{versions.length}/3）</Button>
@@ -264,7 +279,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
         <p className="break-all text-sm">证据 {preview.evidence_key}；获取 {preview.fetched_at}</p>
         <p>以下为确认时服务端来源证据，含署名、发行组、碟轨与录音；并非全部字段都会被采用。</p>
         <details><summary>完整白名单外部证据</summary><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(preview.source, null, 2)}</pre></details>
-        <Button disabled={busy || !!pending} onClick={() => confirmImport(preview)}>确认导入新发行版</Button>
+        <Button disabled={busy || !!pending || tagContext?.disabled} onClick={() => confirmImport(preview)}>确认导入新发行版</Button>
       </div>}
     </div>}
   </Card>;

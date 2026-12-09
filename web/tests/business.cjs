@@ -656,8 +656,33 @@ async function run() {
     await button(memberRow, "选择成员").click();
     await button(localSourceCard.getByRole("row").filter({ hasText: file.relative_path }), "选择版本").click();
   }
+  const ordinaryPreviewResponse = page.waitForResponse(res => res.url().includes("/tag-preview") && res.request().method() === "POST");
   await button(page, "预览原始标签").click();
   const localCandidateCard = card(page, "本地已有发行版候选");
+  await localCandidateCard.getByLabel("本地候选搜索").waitFor();
+  let ordinaryExternalQueries = 0;
+  const blockOrdinaryExternal = route => { ordinaryExternalQueries++; return route.abort(); };
+  await page.route("**/api/musicbrainz/search",blockOrdinaryExternal);
+  await page.route("**/api/musicbrainz/lookup",blockOrdinaryExternal);
+  await page.getByText("比较普通分轨 MusicBrainz 外部发行证据",{exact:true}).click();
+  const ordinaryExternal = card(page,"MusicBrainz 普通分轨外部候选比较");
+  await ordinaryExternal.getByText(/当前：可用/).waitFor();
+  const sourcePrefill = button(ordinaryExternal,"填入原始标签查询条件（不发送）");
+  const ordinaryPreview = await (await ordinaryPreviewResponse).json();
+  const expectedTag = key => ordinaryPreview.fields[key]?.state === "single" ? ordinaryPreview.fields[key].values[0] : "";
+  const expectedFields = [expectedTag("ALBUM"),expectedTag("ALBUMARTIST"),expectedTag("CATALOGNUMBER")];
+  const allowed = expectedFields.every(v=>v.length<=256) && expectedFields.some(v=>v.trim());
+  assert.equal(await sourcePrefill.isEnabled(),allowed);
+  if (allowed) {
+    await sourcePrefill.click();
+    for (const [i,label] of ["外部专辑标题","外部艺术家","外部目录号"].entries()) assert.equal(await ordinaryExternal.getByLabel(label).inputValue(),expectedFields[i]);
+  }
+  assert.equal(ordinaryExternalQueries,0);
+  assert.equal((await api("/releases")).length,1);
+  await page.getByText("比较普通分轨 MusicBrainz 外部发行证据",{exact:true}).click();
+  await page.unroute("**/api/musicbrainz/search",blockOrdinaryExternal);
+  await page.unroute("**/api/musicbrainz/lookup",blockOrdinaryExternal);
+  console.log("V070_ORDINARY_EXTERNAL_ENTRY_PASS local_preview=true explicit_open=true no_implicit_query=true no_write=true");
   await localCandidateCard.getByLabel("本地候选搜索").fill("NoSuchRelease");
   await button(localCandidateCard, "比较本地候选").click();
   await localCandidateCard.getByText("未找到本地候选；不表示外部不存在。", { exact: true }).waitFor();
