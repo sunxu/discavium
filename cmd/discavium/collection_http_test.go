@@ -2,11 +2,16 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sunxu/discavium/internal/archive"
 )
@@ -155,4 +160,147 @@ func TestCollectionHTTP(t *testing.T) {
 		t.Fatal(status, err)
 	}
 	t.Log("V050_COLLECTION_REFERENCE_HTTP_PASS explicit=true replay=true stale=true origin_guard=true")
+}
+
+// 复用现行 HTTP 路由及真实本代 SQLite 定义，只生成临时登记关系。
+// 不生成原件、不建立固定音源或虚拟投影，不替代十万首挂载验收。
+func TestCollectionHTTPManagementCapacity(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := archive.Open(ctx, dir)
+	must(err)
+	must(s.Close())
+	// 与 Store 使用相同 SQLite 路径及约束；只在隔离的新库内批量布置已知真值。
+	p := filepath.ToSlash(filepath.Join(dir, "discavium.db"))
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	u := url.URL{Scheme: "file", Path: p}
+	q := u.Query()
+	q.Add("_pragma", "foreign_keys(1)")
+	q.Add("_pragma", "recursive_triggers(1)")
+	u.RawQuery = q.Encode()
+	db, err := sql.Open("sqlite", u.String())
+	must(err)
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	tx, err := db.BeginTx(ctx, nil)
+	must(err)
+	defer tx.Rollback()
+	const total int64 = 100000
+	const limit int64 = 500
+	for _, stmt := range []string{
+		"WITH RECURSIVE n(id) AS (SELECT 1 UNION ALL SELECT id+1 FROM n WHERE id<100000) INSERT INTO release(id,title) SELECT id,'Café capacity' FROM n",
+		"INSERT INTO disc(id,release_id) SELECT id,id FROM release",
+		"INSERT INTO release_track(id,disc_id) SELECT id,id FROM disc",
+		"INSERT INTO archive(id,name,source_kind,created_at,collection_state) VALUES (1,'held A','rip','2026-01-01T00:00:00Z','held'),(2,'held B','digital','2026-01-01T00:00:00Z','held'),(3,'unknown','unknown','2026-01-01T00:00:00Z','unknown')",
+		"INSERT INTO archive_release_link(archive_id,release_id,coverage,confirmed_at) SELECT 1,id,'partial','2026-01-01T00:00:00Z' FROM release WHERE id%2=0",
+		"INSERT INTO archive_release_link(archive_id,release_id,coverage,confirmed_at) SELECT 2,id,'partial','2026-01-01T00:00:00Z' FROM release WHERE id%4=0",
+		"INSERT INTO archive_release_link(archive_id,release_id,coverage,confirmed_at) SELECT 3,id,'unknown','2026-01-01T00:00:00Z' FROM release WHERE id%2=1",
+		"INSERT INTO archive_release_link(archive_id,release_id,coverage,confirmed_at,ended_at) VALUES (1,1,'partial','2026-01-01T00:00:00Z','2026-01-02T00:00:00Z')",
+	} {
+		_, err = tx.ExecContext(ctx, stmt)
+		must(err)
+	}
+	must(tx.Commit())
+	must(db.Close())
+	s, err = archive.Open(ctx, dir)
+	must(err)
+	defer s.Close()
+	mux := http.NewServeMux()
+	registerReleaseRoutes(mux, s)
+	h := localAPIHandler(mux, "localhost:18590", "localhost:18590")
+	get := func(path string, out any, want int) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Host = "localhost:18590"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s: %d != %d: %s", path, w.Code, want, w.Body.String())
+		}
+		if out != nil {
+			must(json.Unmarshal(w.Body.Bytes(), out))
+		}
+	}
+	start := time.Now()
+	search := url.QueryEscape("ＣＡＦＥ\u0301 capacity")
+	var maxPageMS int64
+	for after := int64(0); ; after += limit {
+		pageStart := time.Now()
+		cursor := fmt.Sprintf("&limit=%d&after=%d", limit, after)
+		var albums []archive.CollectionAlbum
+		albumCursor := cursor
+		if after > 0 {
+			albumCursor += "&after_kind=release"
+		}
+		get("/api/collections/albums?q="+search+albumCursor, &albums, 200)
+		var tracks []archive.CollectionTrack
+		get("/api/collections/tracks?q="+search+cursor, &tracks, 200)
+		var releases []archive.Release
+		get("/api/releases?q="+search+cursor, &releases, 200)
+		want := int(min(limit, total-after))
+		if len(albums) != want || len(tracks) != want || len(releases) != want {
+			t.Fatal("十万 HTTP 分页缺项", after, len(albums), len(tracks), len(releases))
+		}
+		for i, album := range albums {
+			id := after + int64(i) + 1
+			held, related := int64(0), int64(1)
+			if id%2 == 0 {
+				held = 1
+			}
+			if id%4 == 0 {
+				related = 2
+			}
+			if album.Kind != "release" || album.ID != id || album.RegisteredReleases != 1 ||
+				album.HeldReleases != held || album.RelatedArchives != related ||
+				tracks[i].ID != id || tracks[i].ReleaseID != id || releases[i].ID != id {
+				t.Fatal("十万 HTTP 身份或持有去重错误", id, album, tracks[i], releases[i])
+			}
+		}
+		maxPageMS = max(maxPageMS, time.Since(pageStart).Milliseconds())
+		if want == 0 {
+			break
+		}
+	}
+	// 使用实际持有过滤接口遍历全部匹配项；同一发行多个 held 档案不能重复。
+	for _, holding := range []string{"held", "not_held"} {
+		var after, count int64
+		for {
+			var page []archive.Release
+			get(fmt.Sprintf("/api/releases/query?holding=%s&after=%d&limit=%d", holding, after, limit), &page, 200)
+			if len(page) == 0 {
+				break
+			}
+			for _, row := range page {
+				count++
+				want := count * 2
+				if holding == "not_held" {
+					want--
+				}
+				if row.ID != want || row.ID <= after {
+					t.Fatal("持有过滤分页错误", holding, row.ID, want)
+				}
+				after = row.ID
+			}
+		}
+		if count != total/2 {
+			t.Fatal("持有过滤总数错误", holding, count)
+		}
+	}
+	var summary archive.CollectionSummary
+	get("/api/collections/summary", &summary, 200)
+	if summary.RegisteredAlbums != total || summary.RegisteredReleases != total ||
+		summary.RegisteredArchives != 3 || summary.HeldAssociatedReleases != total/2 {
+		t.Fatal("十万 HTTP 全库统计错误", summary)
+	}
+	get("/api/collections/albums?after=1", nil, 400)
+	get("/api/collections/tracks?after=-1", nil, 400)
+	t.Logf("V070_COLLECTION_HTTP_CAPACITY_PASS releases=%d tracks=%d albums=%d held_releases=%d full_pages=true held_dedup=true ended_excluded=true unknown_not_held=true unicode=true no_originals_generated=true max_three_pages_ms=%d total_ms=%d", total, total, total, total/2, maxPageMS, time.Since(start).Milliseconds())
 }
