@@ -11,11 +11,12 @@ import (
 )
 
 type ReviewedArchive struct {
-	RequestKey string                  `json:"request_key"`
-	Name       string                  `json:"name"`
-	Sources    []UngroupedSource       `json:"sources"`
-	Holding    string                  `json:"holding,omitempty"`
-	LocalMatch *ReviewedUngroupedMatch `json:"local_match,omitempty"`
+	RequestKey string                    `json:"request_key"`
+	Name       string                    `json:"name"`
+	Sources    []UngroupedSource         `json:"sources"`
+	Holding    string                    `json:"holding,omitempty"`
+	LocalMatch *ReviewedUngroupedMatch   `json:"local_match,omitempty"`
+	NewRelease *ReviewedUngroupedRelease `json:"new_release,omitempty"`
 }
 
 type ArchiveCreationSource struct {
@@ -29,6 +30,7 @@ type ArchiveCreationReceipt struct {
 	ConfirmedAt string                  `json:"confirmed_at"`
 	Sources     []ArchiveCreationSource `json:"sources"`
 	LocalMatch  *LocalMatchReceipt      `json:"local_match,omitempty"`
+	NewRelease  *TagImportReceipt       `json:"new_release,omitempty"`
 }
 
 // ConfirmUngroupedArchive 只接受用户明确确认的集合，不从目录或标签推断成员。
@@ -40,6 +42,9 @@ func (s *Store) ConfirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 		return out, ErrInvalidReleaseData
 	}
 	if input.Holding != "" && input.Holding != "unknown" && input.Holding != "held" {
+		return out, ErrInvalidReleaseData
+	}
+	if input.LocalMatch != nil && input.NewRelease != nil {
 		return out, ErrInvalidReleaseData
 	}
 	seen := make(map[int64]bool)
@@ -101,6 +106,14 @@ func (s *Store) ConfirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 		}
 		adopted = &v
 	}
+	var newEdition *ungroupedLocalInput
+	if input.NewRelease != nil {
+		v, err := validateUngroupedNewRelease(ctx, tx, input.Sources, *input.NewRelease)
+		if err != nil {
+			return out, err
+		}
+		newEdition = &v
+	}
 	group, err := createGroup(ctx, tx, input.Name)
 	if err != nil {
 		return out, err
@@ -131,6 +144,13 @@ func (s *Store) ConfirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 			return ArchiveCreationReceipt{}, err
 		}
 		out.LocalMatch = &v
+	}
+	if newEdition != nil {
+		tag, local, err := confirmUngroupedNewReleaseTx(ctx, tx, out, *newEdition, *input.NewRelease)
+		if err != nil {
+			return ArchiveCreationReceipt{}, err
+		}
+		out.NewRelease, out.LocalMatch = &tag, &local
 	}
 	raw, err = json.Marshal(out)
 	if err != nil {

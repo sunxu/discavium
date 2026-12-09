@@ -1,0 +1,107 @@
+package archive
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestUngroupedNewReleaseAtomicImport(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	data := tagFixture(t, []string{"ALBUM=Original", "TITLE=Track", "DISCNUMBER=1", "TRACKNUMBER=1"})
+	check(t, os.WriteFile(filepath.Join(root, "a.flac"), data, 0600))
+	check(t, os.WriteFile(filepath.Join(root, "b.flac"), data, 0600))
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	_, err = s.Scan(ctx, root, false)
+	check(t, err)
+	files, err := s.ListUngrouped(ctx, 0, "", 0, 10)
+	check(t, err)
+	if len(files) != 2 {
+		t.Fatal(files)
+	}
+	a := UngroupedSource{LocationID: files[0].ID, OriginalFileID: files[0].OriginalFileID, VersionID: files[0].VersionID}
+	b := UngroupedSource{LocationID: files[1].ID, OriginalFileID: files[1].OriginalFileID, VersionID: files[1].VersionID}
+	one, two, title := int64(1), int64(2), "Reviewed title"
+	draft := ReviewedUngroupedRelease{
+		Release: Release{Title: "Reviewed album"},
+		Discs: []ReviewedUngroupedNewDisc{{Disc: Disc{Number: &one}, Tracks: []ReviewedUngroupedNewTrack{
+			{Track: ReleaseTrack{Number: &one, Title: &title}, Source: a},
+			{Track: ReleaseTrack{Number: &two}, Source: b},
+		}}},
+		Coverage: "partial", FixedSources: []UngroupedSource{a},
+	}
+	input := ReviewedArchive{RequestKey: "new-edition-atomic-1", Name: "new archive", Sources: []UngroupedSource{a, b}, Holding: "held", NewRelease: &draft}
+	assertEmpty := func() {
+		t.Helper()
+		groups, err := s.Groups(ctx, 0, 10)
+		check(t, err)
+		releases, err := s.Releases(ctx, 0, 10)
+		check(t, err)
+		if len(groups) != 0 || len(releases) != 0 {
+			t.Fatal("失败后残留档案或发行", groups, releases)
+		}
+	}
+	draft.Discs[0].Tracks[1].Credits = []ArtistCredit{{ArtistID: 999999, CreditedName: "invalid"}}
+	if _, err := s.ConfirmUngroupedArchive(ctx, input); err == nil {
+		t.Fatal("无效署名未拒绝")
+	}
+	assertEmpty()
+	draft.Discs[0].Tracks[1].Credits = nil
+	draft.Discs[0].Tracks[1].Source.VersionID++
+	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("错误版本未拒绝", err)
+	}
+	assertEmpty()
+	draft.Discs[0].Tracks[1].Source = b
+	draft.Discs[0].Tracks[1].Track.Number = &one
+	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("重复规范轨位未拒绝", err)
+	}
+	assertEmpty()
+	draft.Discs[0].Tracks[1].Track.Number = &two
+	receipt, err := s.ConfirmUngroupedArchive(ctx, input)
+	check(t, err)
+	if receipt.NewRelease == nil || receipt.LocalMatch == nil || receipt.NewRelease.ReleaseID != receipt.LocalMatch.ReleaseID ||
+		len(receipt.NewRelease.Sources) != 2 || len(receipt.LocalMatch.Mappings) != 1 || receipt.Archive.CollectionState != "held" ||
+		receipt.LocalMatch.Coverage != "partial" || receipt.LocalMatch.Mappings[0].TrackID != receipt.NewRelease.Sources[0].TrackID {
+		t.Fatal(receipt)
+	}
+	tag, err := s.TagImportReceipt(ctx, receipt.NewRelease.ReleaseID)
+	check(t, err)
+	if len(tag.Sources) != 2 || tag.Sources[0].MemberID != receipt.Sources[0].MemberID {
+		t.Fatal(tag)
+	}
+	replay, err := s.ConfirmUngroupedArchive(ctx, input)
+	check(t, err)
+	want, _ := json.Marshal(receipt)
+	got, _ := json.Marshal(replay)
+	if !bytes.Equal(want, got) {
+		t.Fatal("同键重放不一致")
+	}
+	draft.Release.Title = "changed"
+	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("同键不同内容未拒绝", err)
+	}
+	groups, err := s.Groups(ctx, 0, 10)
+	check(t, err)
+	releases, err := s.Releases(ctx, 0, 10)
+	check(t, err)
+	if len(groups) != 1 || len(releases) != 1 || releases[0].Title != "Reviewed album" {
+		t.Fatal(groups, releases)
+	}
+	for _, name := range []string{"a.flac", "b.flac"} {
+		got, err := os.ReadFile(filepath.Join(root, name))
+		check(t, err)
+		if !bytes.Equal(data, got) {
+			t.Fatal("原件被修改", name)
+		}
+	}
+	t.Log("V070_ATOMIC_NEW_EDITION_PASS rollback=true stale_rejected=true duplicate_rejected=true explicit_fixed_subset=true provenance=true replay=true original_unchanged=true")
+}
