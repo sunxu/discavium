@@ -311,3 +311,71 @@ func TestAtomicArchiveHTTP(t *testing.T) {
 		t.Fatal(groups, err)
 	}
 }
+
+// 通过正式 HTTP 路由确认超过旧 50 成员限制的完整档案。
+func TestLargeAtomicArchiveHTTP(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	for i := 0; i < 51; i++ {
+		name := strconv.Itoa(i) + ".log"
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := archive.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.Scan(ctx, root, false); err != nil {
+		t.Fatal(err)
+	}
+	files, err := s.ListUngrouped(ctx, 0, "", 0, 100)
+	if err != nil || len(files) != 51 {
+		t.Fatal(len(files), err)
+	}
+	sources := make([]archive.UngroupedSource, 0, len(files))
+	for _, f := range files {
+		sources = append(sources, archive.UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID})
+	}
+	mux := http.NewServeMux()
+	registerArchiveRoutes(mux, s)
+	h := localAPIHandler(mux, "localhost:18590", "localhost:18590")
+	post := func(path string, value any, want int) string {
+		t.Helper()
+		body, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", path, strings.NewReader(string(body)))
+		r.Host = "localhost:18590"
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Discavium-Write", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%d != %d: %s", w.Code, want, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	var rows []archive.UngroupedEvidence
+	if err := json.Unmarshal([]byte(post("/api/archives/ungrouped-preview", map[string]any{"sources": sources}, 200)), &rows); err != nil || len(rows) != 51 {
+		t.Fatal(len(rows), err)
+	}
+	input := archive.ReviewedArchive{RequestKey: "archive-large-http-0001", Name: "大档案", Sources: sources}
+	first := post("/api/archives/ungrouped-confirm", input, 200)
+	var receipt archive.ArchiveCreationReceipt
+	if err := json.Unmarshal([]byte(first), &receipt); err != nil || len(receipt.Sources) != 51 {
+		t.Fatal(len(receipt.Sources), err)
+	}
+	if replay := post("/api/archives/ungrouped-confirm", input, 200); replay != first {
+		t.Fatal("重放凭据变化")
+	}
+	input.RequestKey = "archive-large-http-0002"
+	post("/api/archives/ungrouped-confirm", input, 409)
+	groups, err := s.Groups(ctx, 0, 100)
+	if err != nil || len(groups) != 1 {
+		t.Fatal(groups, err)
+	}
+	t.Log("V070_LARGE_ARCHIVE_HTTP_PASS members=51 replay=true exclusive=true")
+}
