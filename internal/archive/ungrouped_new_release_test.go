@@ -109,25 +109,31 @@ func TestUngroupedNewReleaseAtomicImport(t *testing.T) {
 
 // 三碟 60 首采用真实登记来源，验证完整事务，而不是只扩大 UI 上限。
 func TestUngroupedNewReleaseSixtyTracks(t *testing.T) {
+	for _, count := range []int{60, 100} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) { testUngroupedNewReleaseCapacity(t, count) })
+	}
+}
+
+func testUngroupedNewReleaseCapacity(t *testing.T, count int) {
 	ctx := t.Context()
 	root := t.TempDir()
-	for i := 0; i < 60; i++ {
+	for i := 0; i < count+1; i++ {
 		data := tagFixture(t, []string{"ALBUM=Large new edition", fmt.Sprintf("TITLE=Track %d", i+1), fmt.Sprintf("DISCNUMBER=%d", i/20+1), fmt.Sprintf("TRACKNUMBER=%d", i%20+1)})
-		check(t, os.WriteFile(filepath.Join(root, fmt.Sprintf("%02d.flac", i)), data, 0600))
+		check(t, os.WriteFile(filepath.Join(root, fmt.Sprintf("%03d.flac", i)), data, 0600))
 	}
 	s, err := Open(ctx, t.TempDir())
 	check(t, err)
 	defer s.Close()
 	_, err = s.Scan(ctx, root, false)
 	check(t, err)
-	files, err := s.ListUngrouped(ctx, 0, "", 0, 100)
+	files, err := s.ListUngrouped(ctx, 0, "", 0, 200)
 	check(t, err)
-	if len(files) != 60 {
+	if len(files) != count+1 {
 		t.Fatal(len(files))
 	}
 	draft := ReviewedUngroupedRelease{Release: Release{Title: "Large new edition"}, Coverage: "whole"}
 	var sources []UngroupedSource
-	for i, f := range files {
+	for i, f := range files[:count] {
 		source := UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}
 		sources = append(sources, source)
 		draft.FixedSources = append(draft.FixedSources, source)
@@ -139,9 +145,23 @@ func TestUngroupedNewReleaseSixtyTracks(t *testing.T) {
 		draft.Discs[i/20].Tracks = append(draft.Discs[i/20].Tracks, ReviewedUngroupedNewTrack{Track: ReleaseTrack{Number: &n}, Source: source})
 	}
 	input := ReviewedArchive{RequestKey: "large-new-edition-60", Name: "Large new archive", Sources: sources, Holding: "held", NewRelease: &draft}
+	if count == 100 {
+		f := files[count]
+		extra := UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}
+		over := input
+		over.Sources = append(append([]UngroupedSource(nil), sources...), extra)
+		if _, err := s.ConfirmUngroupedArchive(ctx, over); !errors.Is(err, ErrInvalidReleaseData) {
+			t.Fatal("101 首未被拒绝", err)
+		}
+		groups, err := s.Groups(ctx, 0, 10)
+		check(t, err)
+		if len(groups) != 0 {
+			t.Fatal("超限残留档案", groups)
+		}
+	}
 	receipt, err := s.ConfirmUngroupedArchive(ctx, input)
 	check(t, err)
-	if receipt.NewRelease == nil || receipt.LocalMatch == nil || len(receipt.NewRelease.Sources) != 60 || len(receipt.LocalMatch.Mappings) != 60 {
+	if receipt.NewRelease == nil || receipt.LocalMatch == nil || len(receipt.NewRelease.Sources) != count || len(receipt.LocalMatch.Mappings) != count {
 		t.Fatal(receipt)
 	}
 	replay, err := s.ConfirmUngroupedArchive(ctx, input)
@@ -151,5 +171,5 @@ func TestUngroupedNewReleaseSixtyTracks(t *testing.T) {
 	if !bytes.Equal(want, got) {
 		t.Fatal("同键重放不一致")
 	}
-	t.Log("V070_LARGE_NEW_EDITION_PASS tracks=60 discs=3 atomic=true replay=true")
+	t.Logf("V070_LARGE_NEW_EDITION_PASS tracks=%d discs=%d atomic=true replay=true", count, count/20)
 }
