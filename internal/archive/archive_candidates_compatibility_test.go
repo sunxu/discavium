@@ -1,0 +1,105 @@
+package archive
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// 合成反例：同一目录、相同核心标签、唯一曲位，仅可选标签缺失。
+// 此用例不代表 Owner 真实十轨样本的标签分布或根因。
+func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	hashes := make(map[string][32]byte)
+	write := func(dir, name, catalog string, number int, optional []string) {
+		t.Helper()
+		full := filepath.Join(root, dir, name)
+		check(t, os.MkdirAll(filepath.Dir(full), 0700))
+		tags := []string{"ALBUM=Same album", "ALBUMARTIST=Artist", "TITLE=" + name, "DISCNUMBER=1", fmt.Sprintf("TRACKNUMBER=%d", number)}
+		if catalog != "" {
+			tags = append(tags, "CATALOGNUMBER="+catalog)
+		}
+		tags = append(tags, optional...)
+		data := tagFixture(t, tags)
+		check(t, os.WriteFile(full, data, 0600))
+		hashes[full] = sha256.Sum256(data)
+	}
+	for n := 1; n <= 10; n++ {
+		catalog := "CAT-A"
+		optional := []string{"DATE=2021", "LABEL=Label"}
+		switch n {
+		case 6:
+			optional = []string{"LABEL=Label"}
+		case 7:
+			optional = []string{"DATE=2021"}
+		case 8:
+			catalog = ""
+		case 9:
+			optional = nil
+		case 10:
+			catalog = ""
+			optional = []string{"LABEL=Label"}
+		}
+		write("compatible", fmt.Sprintf("%02d.flac", n), catalog, n, optional)
+	}
+
+	// 不完整标签不能成为连接两个明确冲突版本的桥梁。
+	write("conflict", "a.flac", "CAT-A", 1, nil)
+	write("conflict", "b.flac", "CAT-B", 1, nil)
+	write("conflict", "unknown.flac", "", 2, nil)
+	// 同名及相容标签也不能跨目录自动归组。
+	write("independent", "01.flac", "CAT-A", 1, nil)
+
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	scan, err := s.Scan(ctx, root, false)
+	check(t, err)
+	rows, err := s.ArchiveCandidates(ctx, scan.StorageID, ".")
+	check(t, err)
+	counts := map[string]int{}
+	members := map[string]int{}
+	seen := map[int64]bool{}
+	for _, row := range rows {
+		counts[row.Directory]++
+		hasA, hasB := false, false
+		for _, member := range row.Members {
+			members[row.Directory]++
+			if member.ID <= 0 || member.VersionID <= 0 || seen[member.ID] {
+				t.Errorf("成员重复或缺少固定版本：%+v", member)
+			}
+			seen[member.ID] = true
+			if member.Path == "conflict/a.flac" {
+				hasA = true
+			}
+			if member.Path == "conflict/b.flac" {
+				hasB = true
+			}
+		}
+		if hasA && hasB {
+			t.Error("缺失目录号的成员不能导致两个明确冲突版本合并")
+		}
+	}
+	t.Logf("合成反例：相容目录候选=%d 成员=%d；冲突目录候选=%d 成员=%d", counts["compatible"], members["compatible"], counts["conflict"], members["conflict"])
+	if counts["compatible"] != 1 || members["compatible"] != 10 {
+		t.Errorf("相容十轨应建议一份档案，实际候选=%d 成员=%d", counts["compatible"], members["compatible"])
+	}
+	if counts["conflict"] < 2 || members["conflict"] != 3 || counts["independent"] != 1 || members["independent"] != 1 || len(seen) != len(hashes) {
+		t.Errorf("冲突、独立目录或成员覆盖不符：候选=%v 成员=%v", counts, members)
+	}
+	groups, err := s.Groups(ctx, 0, 100)
+	check(t, err)
+	if len(groups) != 0 {
+		t.Error("候选分析不应建立正式档案")
+	}
+	for path, want := range hashes {
+		data, err := os.ReadFile(path)
+		check(t, err)
+		if sha256.Sum256(data) != want {
+			t.Errorf("候选分析修改原件：%s", path)
+		}
+	}
+}
