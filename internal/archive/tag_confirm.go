@@ -45,6 +45,19 @@ type TagImportReceipt struct {
 // 不按标签推断身份，不建立 Archive/Release 或 Track/Asset 关联。
 // 同一请求键及内容可安全重试；不同内容必须使用新请求键。
 func (s *Store) ConfirmTagRelease(ctx context.Context, archiveID int64, input ReviewedTagRelease) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	id, err := confirmTagReleaseTx(ctx, tx, archiveID, input)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+func confirmTagReleaseTx(ctx context.Context, tx *sql.Tx, archiveID int64, input ReviewedTagRelease) (int64, error) {
 	if archiveID <= 0 || len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey || len(input.Discs) == 0 || len(input.Discs) > 50 || input.Release.ID != 0 {
 		return 0, ErrInvalidReleaseData
 	}
@@ -74,11 +87,6 @@ func (s *Store) ConfirmTagRelease(ctx context.Context, archiveID int64, input Re
 	}
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
 	var existingID, existingArchive int64
 	var existingHash string
 	err = tx.QueryRowContext(ctx, "SELECT archive_id,release_id,request_hash FROM tag_import WHERE request_key=?", input.RequestKey).Scan(&existingArchive, &existingID, &existingHash)
@@ -87,7 +95,7 @@ func (s *Store) ConfirmTagRelease(ctx context.Context, archiveID int64, input Re
 		if existingArchive != archiveID || existingHash != digest {
 			return 0, ErrReleaseConflict
 		}
-		return existingID, tx.Commit()
+		return existingID, nil
 	case !errors.Is(err, sql.ErrNoRows):
 		return 0, err
 	}
@@ -143,20 +151,27 @@ func (s *Store) ConfirmTagRelease(ctx context.Context, archiveID int64, input Re
 			}
 		}
 	}
-	return release.ID, tx.Commit()
+	return release.ID, nil
 }
 
 // TagImportReceipt 返回来源证据，不表示档案归属或技术验证。
 func (s *Store) TagImportReceipt(ctx context.Context, releaseID int64) (TagImportReceipt, error) {
+	return readTagImportReceipt(ctx, s.db, releaseID)
+}
+
+func readTagImportReceipt(ctx context.Context, db interface {
+	metadataReader
+	metadataQuerier
+}, releaseID int64) (TagImportReceipt, error) {
 	var v TagImportReceipt
 	if releaseID <= 0 {
 		return v, ErrInvalidReleaseData
 	}
-	err := s.db.QueryRowContext(ctx, "SELECT request_key,archive_id,release_id,confirmed_at FROM tag_import WHERE release_id=?", releaseID).Scan(&v.RequestKey, &v.ArchiveID, &v.ReleaseID, &v.ConfirmedAt)
+	err := db.QueryRowContext(ctx, "SELECT request_key,archive_id,release_id,confirmed_at FROM tag_import WHERE release_id=?", releaseID).Scan(&v.RequestKey, &v.ArchiveID, &v.ReleaseID, &v.ConfirmedAt)
 	if err != nil {
 		return v, err
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT track_id,archive_member_id,content_version_id FROM tag_import_source WHERE request_key=? ORDER BY track_id", v.RequestKey)
+	rows, err := db.QueryContext(ctx, "SELECT track_id,archive_member_id,content_version_id FROM tag_import_source WHERE request_key=? ORDER BY track_id", v.RequestKey)
 	if err != nil {
 		return v, err
 	}

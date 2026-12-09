@@ -3996,6 +3996,61 @@ async function run() {
     assert.equal(createHash("sha256").update(fs.readFileSync(path.join(adoptRoot,"01.flac"))).digest("hex"),adoptBytes);
     console.log("V070_ATOMIC_LOCAL_IMPORT_BROWSER_PASS pre_registration=true explicit_mapping=true cancel_no_write=true holding=true coverage=true actual_receipt=true lost_response_replay=true originals_unchanged=true");
 
+    // 无须先建档：审核新发行资料和碟轨，固定范围独立选择，最终原子提交。
+    const newRoot=path.join(tmp,"atomic-new-edition-flow");fs.mkdirSync(newRoot,{recursive:true});
+    for(const n of ["01","02"]) fixture(n,["ALBUM=New local album","TITLE=Track "+n,"DISCNUMBER=1","TRACKNUMBER="+Number(n)],17,undefined,newRoot);
+    const newSnapshot=()=>["01","02"].map(n=>createHash("sha256").update(fs.readFileSync(path.join(newRoot,n+".flac"))).digest("hex"));
+    const newBefore=newSnapshot();
+    await button(result,"继续选择并分析目录").click();
+    await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+    await productStorage.getByLabel("授权根绝对路径").fill(newRoot);
+    rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+    await productStorage.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const newStorage=(await api("/storages?limit=500")).find(v=>v.root_path===newRoot).id;
+    const oldArchives=await api("/archives?limit=500"),oldReleases=await api("/releases?limit=500");
+    await button(rp,"导入音乐").click();
+    await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(newStorage));
+    await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
+    await button(workspace,"审核候选 #1").click();
+    await button(workspace,"审核新发行资料").click();
+    const newReview=workspace.getByRole("region",{name:"未登记新发行审核"});
+    await newReview.getByLabel("发行版标题",{exact:true}).fill("Reviewed new local album");
+    await button(newReview,"审核新发行碟轨与对应").click();
+    assert.equal(await newReview.getByRole("checkbox",{name:"固定音源 01.flac",exact:true}).isChecked(),false);
+    assert.equal(await newReview.getByRole("checkbox",{name:"固定音源 02.flac",exact:true}).isChecked(),false);
+    await newReview.getByRole("checkbox",{name:"固定音源 01.flac",exact:true}).check();
+    await newReview.getByLabel("规范轨号 02.flac",{exact:true}).fill("1");
+    const ack=newReview.getByRole("checkbox",{name:/我已审核发行资料、碟轨分组/});
+    await ack.check();await button(newReview,"确认新发行与曲目对应").click();
+    await newReview.getByText(/同碟规范轨号重复/).waitFor();
+    await newReview.getByLabel("规范轨号 02.flac",{exact:true}).fill("2");
+    await ack.check();await button(newReview,"确认新发行与曲目对应").click();
+    await button(workspace,"将已审核发行加入确认").click();
+    await confirmation.getByText(/新建发行 · Reviewed new local album · 所选音源 1 首/).waitFor();
+    assert.deepEqual(await api("/archives?limit=500"),oldArchives);
+    assert.deepEqual(await api("/releases?limit=500"),oldReleases);
+    rp.once("dialog",d=>d.dismiss());await button(confirmation,"确认导入 1 项").click();
+    assert.deepEqual(await api("/archives?limit=500"),oldArchives);
+    assert.deepEqual(await api("/releases?limit=500"),oldReleases);
+    const newResponse=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-confirm")&&res.request().method()==="POST");
+    rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
+    const response=await newResponse;assert.equal(response.status(),200);
+    const actual=await response.json();
+    await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).waitFor();
+    assert.equal((await api("/archives?limit=500")).length,oldArchives.length+1);
+    const newReleases=await api("/releases?limit=500");assert.equal(newReleases.length,oldReleases.length+1);
+    const createdRelease=newReleases.find(v=>v.id===actual.new_release.release_id);
+    assert.equal(createdRelease.title,"Reviewed new local album");
+    const recorded=await api("/releases/"+createdRelease.id+"/tag-import");
+    assert.deepEqual(recorded,actual.new_release);assert.equal(recorded.sources.length,2);
+    assert.equal(actual.local_match.mappings.length,1);
+    for(const source of recorded.sources){
+      const links=await api("/release-tracks/"+source.track_id+"/asset-links");
+      assert.equal(links.length,source.track_id===actual.local_match.mappings[0].track_id?1:0);
+    }
+    assert.deepEqual(newSnapshot(),newBefore);
+    console.log("V070_ATOMIC_NEW_EDITION_BROWSER_PASS before_registration=true explicit_new=true duplicate_rejected=true independent_fixed_subset=true cancel_no_write=true real_provenance=true originals_unchanged=true");
+
   }
 
 }
