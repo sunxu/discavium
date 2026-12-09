@@ -46,6 +46,12 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 		write("compatible", fmt.Sprintf("%02d.flac", n), catalog, n, optional)
 	}
 
+	full := filepath.Join(root, "title-only", "01.flac")
+	check(t, os.MkdirAll(filepath.Dir(full), 0700))
+	data := tagFixture(t, []string{"ALBUM=Known album title", "DISCNUMBER=1", "TRACKNUMBER=1"})
+	check(t, os.WriteFile(full, data, 0600))
+	hashes[full] = sha256.Sum256(data)
+
 	// 核心标签局部缺失、Unicode 等价及缺碟号仅提出候选；不生成正式事实。
 	for n := 1; n <= 10; n++ {
 		album := "Café"
@@ -166,6 +172,9 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 	seen := map[int64]bool{}
 	for _, row := range rows {
 		counts[row.Directory]++
+		if row.Directory == "title-only" && (row.Name != "Known album title" || row.Artist != "") {
+			t.Fatal("已知标题不能依赖署名", row)
+		}
 		if row.Directory == "date-pattern" || row.Directory == "nonoverlap" || row.Directory == "duplicate" {
 			want := "optional_tags_require_review"
 			if row.Directory == "duplicate" {
@@ -179,7 +188,7 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 				t.Errorf("缺少实际审核提示 %s：%+v", want, row)
 			}
 		}
-		if row.Directory != "core-conflict" && row.Directory != "physical-ten" && row.Artist != "Artist" {
+		if row.Directory != "core-conflict" && row.Directory != "physical-ten" && row.Directory != "title-only" && row.Artist != "Artist" {
 			t.Errorf("明确专辑署名应在候选阶段显示：%+v", row)
 		}
 		hasA, hasB := false, false
