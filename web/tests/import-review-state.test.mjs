@@ -44,3 +44,22 @@ test("merge and split revoke only affected evidence and selections",()=>{
   assert.throws(()=>splitRow(merged,merged[0].id,new Set([1,2]),"new","New"));
   assert.throws(()=>mergeRows(original,original[0].id,original[0].id));
 });
+
+test("100 candidates: filtered selection stays distinct from current focus",()=>{
+  const all=createReviewRows(Array.from({length:100},(_,i)=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i+1)],reasons:[]}))).map(r=>({...r,evidence:[evidence(r.members[0])],status:"resource"}));
+  const selected=selectRows(all,new Set(all.map(r=>r.id)),true);
+  assert.equal(freezeSelection(selected).length,100);
+  const visible=visibleRows(selected,"Album 99","all");
+  assert.equal(visible.length,1);assert.equal(visibleFocus(visible,selected[0].id),selected[99].id);
+  assert.equal(selected.filter(r=>r.selected).length,100);
+  assert.throws(()=>freezeSelection([...selected,{...selected[0],id:"extra",members:[file(101)],evidence:[evidence(file(101))]}]));
+});
+test("stale or mismatched member evidence and deferred approvals cannot freeze",()=>{
+  const r=rows()[0];
+  const stale={...r,evidence:[evidence(file(9))],status:"resource",selected:true};
+  assert.throws(()=>freezeSelection([stale]));
+  assert.throws(()=>freezeSelection([]));
+  const deferred={...r,evidence:[evidence(r.members[0])],status:"deferred"};
+  assert.equal(approveChoice(deferred,{cue:{}}),deferred);
+  assert.throws(()=>changeMembers(r,r.members,[r.members[0]]));
+});

@@ -9,7 +9,7 @@ export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"music
 export type ReviewRow={id:string;name:string;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;targetLabel?:string;revision:number};
 export const sourceKey=(f:FileEntry)=>[f.location_id,f.original_file_id,f.version_id].join(":");
 export const memberKey=(files:FileEntry[])=>JSON.stringify(files.map(sourceKey));
-export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&(r.status==="ready"||r.status==="resource");
+export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&r.members.length<=200&&memberKey(r.evidence.map(v=>v.file))===memberKey(r.members)&&(r.status==="ready"?!!r.choice:r.status==="resource"&&!r.choice);
 export const statusLabel:Record<ReviewStatus,string>={review:"需审核",ready:"可确认",resource:"仅登记资源",deferred:"稍后整理",done:"已登记"};
 export const defaultTab=(reasons:string[]):ReviewTab=>reasons.some(v=>["cue_review_required","manual_members","duplicate_position"].includes(v))?"members":"edition";
 export function createReviewRows(suggestions:CandidateSuggestion[]):ReviewRow[]{
@@ -22,7 +22,8 @@ export function visibleRows(rows:ReviewRow[],query:string,status:ReviewStatus|"a
 export const visibleFocus=(rows:ReviewRow[],id:string|undefined)=>rows.find(v=>v.id===id)?.id??rows[0]?.id;
 export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.excluded):ReviewRow{
   if(row.status==="done")throw Error("已登记候选不可修改");
-  if(members.length>200||new Set(members.map(v=>v.original_file_id)).size!==members.length)throw Error("候选成员重复或超过 200 项");
+  const all=[...members,...excluded];
+  if(members.length>200||new Set(all.map(v=>v.original_file_id)).size!==all.length)throw Error("候选成员重复或超过 200 项");
   return {...row,members,excluded,revision:row.revision+1,evidence:undefined,choice:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
 }
 export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvidence[]):ReviewRow{
@@ -31,10 +32,10 @@ export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvid
   return {...row,evidence};
 }
 export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?:string):ReviewRow{
-  if(row.status==="done")return row;
+  if(row.status==="done"||row.status==="deferred")return row;
   const count=choice?[choice.local_match,choice.new_release,choice.musicbrainz,choice.cue].filter(Boolean).length:0;
   if(count>1)throw Error("同一候选只能采用一种发行确认方式");
-  const ready=!!row.evidence?.length&&count===1;
+  const ready=!!row.evidence?.length&&memberKey(row.evidence.map(v=>v.file))===memberKey(row.members)&&count===1;
   return {...row,choice:ready?choice:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready?row.selected:false};
 }
 export function selectRows(rows:ReviewRow[],ids:Set<string>,selected:boolean):ReviewRow[]{
@@ -42,6 +43,7 @@ export function selectRows(rows:ReviewRow[],ids:Set<string>,selected:boolean):Re
 }
 export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:ReviewedArchive;paths:string[];targetLabel?:string}[]{
   const selected=rows.filter(r=>r.selected);
+  if(!selected.length)throw Error("请选择已审核候选");
   const seen=new Set<number>();
   if(selected.length>100)throw Error("单次最多确认 100 项");
   return selected.map(r=>{

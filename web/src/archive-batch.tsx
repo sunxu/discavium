@@ -107,13 +107,25 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   function stage(payload: ReviewedArchive, paths: string[],targetLabel?:string) {
-    if (running.current || batch || drafts.length >= maxArchives) return false;
-    const seen = new Set(drafts.flatMap(v => v.payload.sources.map(s => s.original_file_id)));
-    if (payload.sources.some(s => seen.has(s.original_file_id))) {
-      setError("原始文件已在另一待确认档案中，请先移除重复候选。");
-      return false;
+    return stageSelection([...drafts,{payload,paths,targetLabel}]);
+  }
+  // 新集中审核直接提交完整选择快照；保存失败时旧队列不变，不逐项写入半个选择。
+  function stageSelection(next: Draft[]) {
+    if (running.current || activeBatch || batch || busy || !next.length || next.length > maxArchives) return false;
+    const seen=new Set<number>(), keys=new Set<string>();
+    for(const draft of next) {
+      const {payload}=draft;
+      if(!payload.request_key||keys.has(payload.request_key)||!payload.name.trim()||!payload.sources.length||payload.sources.length>200||draft.paths.length!==payload.sources.length) {
+        setError("所选档案的请求、名称或成员范围无效。");return false;
+      }
+      keys.add(payload.request_key);
+      for(const source of payload.sources) {
+        if(seen.has(source.original_file_id)) {
+          setError("原始文件已在另一待确认档案中，请先移除重复候选。");return false;
+        }
+        seen.add(source.original_file_id);
+      }
     }
-    const next = [...drafts, { payload, paths,targetLabel }];
     if (next.reduce((n, v) => n + v.payload.sources.length, 0) > maxBatchMembers || new TextEncoder().encode(JSON.stringify(next)).length > maxBatchBytes) {
       setError("审核队列超过成员或数据预算，请先确认已审核批次。"); return false;
     }
@@ -189,5 +201,5 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
     {unfinished ? <Button disabled={busy} onClick={() => void run(readArchiveBatch() ?? batch)}>继续同一建档批次</Button> : <Button disabled={busy} variant="outline" onClick={() => { try { reviewStorage.removeItem(draftKey); reviewStorage.removeItem(batchKey); setBatch(null); setDrafts([]); setError(""); } catch (e) { setError(String(e)); } }}>结束批次并重新审核</Button>}</>}
     <Status error={error} loading={busy} />
   </div>;
-  return { stage, panel, locked: busy || !!batch, hasDrafts: drafts.length > 0, full: drafts.length >= maxArchives, reserved: new Set(drafts.flatMap(v => v.payload.sources.map(s => s.original_file_id))), drafts, batch, busy, unfinished, error, start, startImport, resume:()=>{if(batch) void run(readArchiveBatch() ?? batch);}, removeDraft, resetCompleted };
+  return { stage, stageSelection, panel, locked: busy || !!batch, hasDrafts: drafts.length > 0, full: drafts.length >= maxArchives, reserved: new Set(drafts.flatMap(v => v.payload.sources.map(s => s.original_file_id))), drafts, batch, busy, unfinished, error, start, startImport, resume:()=>{if(batch) void run(readArchiveBatch() ?? batch);}, removeDraft, resetCompleted };
 }
