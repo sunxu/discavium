@@ -187,7 +187,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
     setApproved(true);
   }
   return <section aria-label="未登记 CUE 集中审核" className="space-y-3 border-t border-border pt-3">
-    {form&&!resume&&!plan&&<p role="status">已保存最新 CUE 来源及目标输入；需重新读取 FILE 并生成固定采样计划，不恢复旧计划。</p>}
+    {form&&!resume&&!plan&&!inspection&&<p role="status">已保存最新 CUE 来源及目标输入；需重新读取 FILE 并生成固定采样计划，不恢复旧计划。</p>}
     <div hidden={section!==(separateMembers?"members":"edition")} className="space-y-3">
       <h3 className="font-medium">CUE 来源与 FILE 绑定</h3>
       <p className="text-sm text-muted-foreground">仅使用当前审核成员；先核对每个 FILE 引用，再选择目标发行及碟片。采样规划不写入。</p>

@@ -208,13 +208,17 @@ func readUngroupedLocalCandidate(ctx context.Context, tx *sql.Tx, input ungroupe
 		}
 	}
 	if core.StructureState != "over_limit" {
-		// 摘要绑定完整选择、实际标签、明确发行身份、完整轨位及活动音源。
+		// 摘要绑定来源、标签、发行身份、署名及完整登记轨位结构。
+		// 活动源是逐目标的即时约束，不属于发行结构；确认事务另行拒绝已占用目标。
+		// 另一份无冲突档案的成功提交不应使当前审核摘要失效。
+		stable := c
+		stable.ActiveTrackIDs = []int64{}
 		// 不允许用此摘要提交已登记档案的匹配接口。
 		raw, err := json.Marshal(struct {
 			Source    string                  `json:"source"`
 			Candidate UngroupedLocalCandidate `json:"candidate"`
 			Credits   []ArtistCredit          `json:"credits"`
-		}{input.digest, c, credits})
+		}{input.digest, stable, credits})
 		if err != nil {
 			return out, core, err
 		}

@@ -9,7 +9,7 @@ import {reviewStorage} from "./recovery-storage";
 import {packImportWorkspace,unpackImportWorkspace} from "./import-workspace-storage";
 import {ImportReviewWorkspace} from "./import-review-workspace";
 import {ImportStages,ImportPanel,ImportStatistics} from "./product-import";
-import {createReviewRows,confirmable,reviewStatusText} from "./import-review-state";
+import {createReviewRows,confirmable,reviewStatusText,reopenRejectedReview} from "./import-review-state";
 import type {CandidateSuggestion,ReviewRow} from "./import-review-state";
 
 type Draft={storage:string;dir:string;rows:ReviewRow[]|null;holding?:string};
@@ -148,7 +148,7 @@ export function ImportPage({openStorage,openArchive,openRelease,openPending,open
     if(!batch.resetCompleted())return;
     setRows(old=>old?.map(r=>{
       const item=items.find(v=>sameSources(r,v.payload));
-      return !item?r:item.state==="success"?{...r,status:"done",selected:false,choice:(item.payload.local_match||item.payload.new_release||item.payload.musicbrainz||item.payload.cue)?{local_match:item.payload.local_match,new_release:item.payload.new_release,musicbrainz:item.payload.musicbrainz,cue:item.payload.cue}:undefined,completion:item.archiveID&&item.result?{archiveID:item.archiveID,releaseID:item.result.releaseID,coverage:item.result.coverage,mappedTracks:item.result.mappedTracks,reviewedTracks:item.result.reviewedTracks,targetTracks:item.result.targetTracks,targetDiscTracks:item.result.targetDiscTracks,targetDiscNumber:item.result.targetDiscNumber,holding:item.result.holding,links:item.result.links??[]}:undefined}: {...r,status:"review",selected:false,choice:undefined,display:undefined,evidence:undefined,targetLabel:undefined,revision:r.revision+1};
+      return !item?r:item.state==="success"?{...r,status:"done",selected:false,choice:(item.payload.local_match||item.payload.new_release||item.payload.musicbrainz||item.payload.cue)?{local_match:item.payload.local_match,new_release:item.payload.new_release,musicbrainz:item.payload.musicbrainz,cue:item.payload.cue}:undefined,completion:item.archiveID&&item.result?{archiveID:item.archiveID,releaseID:item.result.releaseID,coverage:item.result.coverage,mappedTracks:item.result.mappedTracks,reviewedTracks:item.result.reviewedTracks,targetTracks:item.result.targetTracks,targetDiscTracks:item.result.targetDiscTracks,targetDiscNumber:item.result.targetDiscNumber,holding:item.result.holding,links:item.result.links??[]}:undefined}: reopenRejectedReview(r,{local_match:item.payload.local_match,new_release:item.payload.new_release,musicbrainz:item.payload.musicbrainz,cue:item.payload.cue},item.error??"服务端明确拒绝",item.targetLabel);
     })??null);resetFacts();
   }
   function newScan(){

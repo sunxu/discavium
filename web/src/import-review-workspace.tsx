@@ -272,6 +272,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
           {(current.tab==="edition"||current.tab==="tracks")&&<ReviewedDetails row={current}/>}
           
         </section>:<>
+        {current.rejection&&<div role="alert" className="product-review-warning"><strong>上次提交明确拒绝，需重新核验</strong><p>{current.rejection.reason}</p>{current.rejection.targetLabel&&<p>原审核目标：{current.rejection.targetLabel}</p>}<p>保留原选择作为草稿，重新读取来源及目标证据后须明确确认。</p>{current.rejection.display&&<details><summary>查看上次审核资料（历史证据）</summary><Table headers={["审核字段","原确认资料"]} rows={current.rejection.display.fields}/><Table scrollClassName="max-h-64 overflow-auto" headers={["来源","原目标","原选择"]} rows={current.rejection.display.tracks.map(t=>[t.source,t.target,t.selected?"已选择":"未选择"])}/></details>}</div>}
         {current.tab==="basic"&&<div className="product-review-basic">
           <Field label="档案名称"><Input value={current.name} disabled={locked} onChange={e=>update(current.id,r=>({...r,name:e.target.value,nameEdited:true,selected:e.target.value.trim()?r.selected:false}))}/></Field>
           <dl>{[["原始署名",artist(current)||"未知"],["资源类型",sourceType(current)],["实际成员",current.members.length+" 个"],["发行审核",current.targetLabel??reviewStatusText(current)]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>

@@ -78,8 +78,10 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
         if(!target?.review_key){setResumeNotice("旧目标无法重新核查，请明确选择版本。");onShowEdition();return;}
         setSelected([target.release.id]);setCompareTask(true);setTargetID(target.release.id);
         if(target.review_key!==resume.review_key){setCoverage("unknown");setResumeNotice("原审核证据已变化，旧对应未恢复；请重新核查当前版本及对应。");return;}
-        setMappings(Object.fromEntries(resume.mappings.map(v=>[v.location_id,v.track_id])));
-        setResumeNotice("已恢复原目标及逐项选择；修改完成后须重新确认。");
+        const allowed=new Set((target.target_discs??[]).flatMap(d=>d.tracks.map(t=>t.id)).filter(id=>!target.active_track_ids.includes(id)));
+        const retained=resume.mappings.filter(v=>allowed.has(v.track_id)&&target.tracks.some(t=>t.source.location_id===v.location_id&&t.source.original_file_id===v.original_file_id&&t.source.version_id===v.version_id));
+        setMappings(Object.fromEntries(retained.map(v=>[v.location_id,v.track_id])));
+        setResumeNotice(retained.length===resume.mappings.length?"已恢复原目标及逐项选择；修改完成后须重新确认。":"原目标部分曲目已占用或不可用；保留其余可核验选择，不能自动替换，须重新确认。");
       }).catch(e=>{setError(String(e));onShowEdition();}).finally(()=>{running.current=false;setBusy(false);});
       return;
     }
