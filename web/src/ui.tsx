@@ -16,8 +16,8 @@ export function Button({ variant, className, ...props }: ButtonHTMLAttributes<HT
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn("w-full rounded-md border border-border bg-card px-3 py-2 text-sm focus-visible:outline-2", className)} {...props} />;
 }
-export function Card({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="rounded-xl border border-border bg-card p-4 shadow-sm"><h2 className="mb-3 text-lg font-semibold">{title}</h2>{children}</section>;
+export function Card({ title, children, className, headingClassName }: { title: string; children: ReactNode; className?: string; headingClassName?: string }) {
+  return <section className={cn("rounded-[9px] border border-border bg-card p-4",className)}><h2 className={cn("mb-3 text-lg font-semibold",headingClassName)}>{title}</h2>{children}</section>;
 }
 
 // 已登记审核共享四类区段；不卸载跨区证据、草稿、确认表单。

@@ -124,8 +124,11 @@ async function run() {
   const pageErrors = [];
   page.on("pageerror", e => pageErrors.push(String(e)));
   await page.goto(origin);
-  const onboarding = card(page, "首次建档");
+  const onboarding = page.getByRole("region",{name:"收藏整理引导",exact:true});
   await onboarding.waitFor();
+  await onboarding.getByRole("heading",{name:"开始整理你的音乐收藏",exact:true}).waitFor();
+  assert.equal(await card(page,"首次建档").count(),0);
+  assert.equal(await page.getByRole("heading",{name:"音乐收藏",exact:true}).count(),1);
   const nav = page.getByRole("navigation", {name:"管理入口"});
   assert.deepEqual(await nav.getByRole("button").allTextContents(), ["音乐收藏","导入音乐","待办事项","原始资源","虚拟曲库","系统设置"]);
   assert.equal(await button(nav,"音乐收藏").getAttribute("aria-current"), "page");
@@ -3727,14 +3730,35 @@ async function run() {
     await eventually(async () => JSON.stringify(await values()) === JSON.stringify(["0","0","0","0"]), "空库全库统计");
     const tab = name => rp.getByRole("tab", { name, exact: true });
     await tab("专辑").click();
-    await card(rp, "专辑浏览").getByText("暂无已登记记录", { exact: true }).waitFor();
+    await card(rp,"专辑浏览").getByRole("region",{name:"收藏整理引导"}).waitFor();
     assert.equal(await card(rp, "专辑浏览").getByRole("table").count(), 0);
     await shot(rp,"collection-empty");
+    assert.equal(await card(rp,"专辑浏览").getByRole("button",{name:"下一页",exact:true}).count(),0);
+    assert.equal(await rp.getByRole("navigation",{name:"管理入口"}).getByRole("button",{name:"音乐收藏",exact:true}).getAttribute("aria-current"),"page");
     const write = async (method, p, payload, want = 201) => {
       const res = await fetch(origin + "/api" + p, { method, headers: { "Content-Type": "application/json", "X-Discavium-Write": "1" }, body: JSON.stringify(payload) });
       assert.equal(res.status, want, p + ": " + res.status);
       return want === 204 ? undefined : res.json();
     };
+    const heldResource = await write("POST", "/archives", { name: "Held Resource" });
+    // 已登记资源但没有发行时，不要求再导入或扫描；真实搜索无结果另有状态。
+    await rp.reload();
+    const existingGuide=rp.getByRole("region",{name:"收藏整理引导",exact:true});
+    await existingGuide.getByRole("heading",{name:"已有原始资源，尚未识别发行资料",exact:true}).waitFor();
+    await shot(rp,"collection-resources-only");
+    assert.equal(await existingGuide.getByRole("button",{name:"选择目录并主动扫描",exact:true}).count(),0);
+    await button(existingGuide,"查看已有原始资源").click();
+    const activeNav=rp.getByRole("navigation",{name:"管理入口"});
+    assert.equal(await button(activeNav,"原始资源").getAttribute("aria-current"),"page");
+    await button(activeNav,"音乐收藏").click();
+    const browse=card(rp,"专辑浏览");
+    await browse.getByRole("region",{name:"收藏整理引导"}).waitFor();
+    await browse.getByLabel("搜索专辑",{exact:true}).fill("无匹配的测试标题");
+    await button(browse,"搜索").click();
+    await browse.getByText("没有符合搜索条件的记录",{exact:true}).waitFor();
+    assert.equal(await browse.getByRole("region",{name:"收藏整理引导"}).count(),0);
+    await button(browse,"清除搜索").click();
+    await browse.getByRole("region",{name:"收藏整理引导"}).waitFor();
     const artistA = await write("POST", "/artists", { name: "Café" });
     const artistB = await write("POST", "/artists", { name: "Café" });
     const group = await write("POST", "/release-groups", { title: "Same Album" });
@@ -3750,7 +3774,7 @@ async function run() {
     const trackA = await write("POST", "/release-tracks", { disc_id: discA.id, raw_number: "A1", title: "Same Track" });
     const trackB = await write("POST", "/release-tracks", { disc_id: discB.id, number: 1, title: "Same Track" });
     await write("PUT", "/releases/" + standaloneA.id + "/credits", [{ artist_id: artistB.id, credited_name: "Alias B", join_phrase: "" }], 204);
-    const heldResource = await write("POST", "/archives", { name: "Held Resource" });
+
     await write("PUT", "/archives/" + heldResource.id + "/collection", { source_kind: "rip", collection_state: "held", expected_revision: 0 }, 200);
     await write("POST", "/releases/" + editionB.id + "/archive-links", { archive_id: heldResource.id, coverage: "partial" }, 200);
     const upload = async (id, png) => {
