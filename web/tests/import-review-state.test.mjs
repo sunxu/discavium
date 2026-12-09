@@ -121,3 +121,15 @@ test("known title does not require known artist and corrected conflicts disappea
   assert.equal(confirmable(ready),true);
   assert.equal(reviewStatusText(ready),"可确认");
 });
+
+test("member correction recomputes CUE evidence from the current locations",()=>{
+  const r=rows()[0];
+  const cue={...file(8),format:"cue",relative_path:"disc/Album.CUE"};
+  const nonCue={...file(9),format:"other",relative_path:"disc/AlbumXcue"};
+  const next=changeMembers(r,[r.members[0],cue,nonCue]);
+  const reviewed=acceptEvidence(next,next.revision,next.members.map(evidence));
+  assert.ok(reviewed.reasons.includes("cue_review_required"));
+  const removed=changeMembers(reviewed,[r.members[0],nonCue],[cue]);
+  const again=acceptEvidence(removed,removed.revision,removed.members.map(evidence));
+  assert.equal(again.reasons.includes("cue_review_required"),false);
+});

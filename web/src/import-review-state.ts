@@ -43,7 +43,7 @@ export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvid
     const audio=evidence.filter(v=>v.file.format==="flac");
     if(new Set(row.members.map(f=>f.original_file_id)).size!==row.members.length)add("duplicate_identity");
     if(row.members.some(f=>f.observation_state!=="observed_unverified"))add("observation_requires_review");
-    if(row.members.some(f=>/\\.cue$/i.test(f.relative_path)))add("cue_review_required");
+    if(row.members.some(f=>/\.cue$/i.test(f.relative_path)))add("cue_review_required");
     if(audio.some(v=>v.duplicate_position)){add("duplicate_position");add("grouping_requires_review");}
     if(audio.some(v=>v.disc.number==null||v.track.number==null))add("position_unknown");
     if(audio.some(v=>v.tag_state!=="parsed"))add("unresolved_metadata");
