@@ -4432,6 +4432,59 @@ async function run() {
     console.log("V070_ATOMIC_CUE_IMPORT_BROWSER_PASS pre_registration=true exact_samples=true explicit_new=true cancel_no_write=true actual_member_ids=true whole_explicit=true original_unchanged=true");
     }
 
+    // 独立档案的归属分别进入冻结请求，刷新不得覆盖其他声明。
+    {
+    const root=path.join(tmp,"mixed-coverage-import");fs.mkdirSync(root);
+    const entries=[];
+    for(const [name,coverage] of [["Coverage A","whole"],["Coverage B","partial"],["Coverage C","unknown"]]){
+      const dir=path.join(root,name);fs.mkdirSync(dir);
+      fixture("01",["ALBUM="+name,"ALBUMARTIST=Coverage Artist","TITLE="+name,"DISCNUMBER=1","TRACKNUMBER=1"],17,undefined,dir);
+      const release=await write("POST","/releases",{title:name});
+      const disc=await write("POST","/discs",{release_id:release.id,number:1});
+      await write("POST","/release-tracks",{disc_id:disc.id,number:1,title:name});
+      entries.push({name,coverage,release});
+    }
+    await button(result,"继续选择并分析目录").click();
+    await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+    await productStorage.getByLabel("授权根绝对路径").fill(root);
+    rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+    await productStorage.getByText(/扫描完成：观察 3，未变化 0，新观察 3/).waitFor();
+    const storage=(await api("/storages?limit=500")).find(v=>v.root_path===root).id;
+    const before=await api("/archives?limit=500");
+    await button(rp,"导入音乐").click();
+    await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(storage));
+    await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
+    for(const entry of entries){
+      await button(candidateList(workspace),entry.name).click();
+      await button(workspace,"发行识别").click();
+      await button(workspace,"使用本地资料").click();
+      await localReview.getByLabel("本地候选搜索").fill(entry.name);
+      await button(localReview,"比较本地发行").click();
+      await localReview.getByRole("checkbox",{name:"比较发行版 #"+entry.release.id}).check();
+      await button(localReview,"使用发行版 #"+entry.release.id).click();
+      await button(mapping,"批量选择明确对应").click();
+      await button(mapping,"确认版本与曲目对应").click();
+      await selectCurrentCandidate(workspace);
+    }
+    await button(workspace,"审核并确认所选").click();
+    for(const entry of entries){
+      const select=confirmation.getByRole("combobox",{name:new RegExp("^发行归属范围："+entry.name)});
+      assert.equal(await select.inputValue(),"unknown");
+      await select.selectOption(entry.coverage);
+    }
+    await rp.reload();await button(rp,"导入音乐").click();
+    for(const entry of entries)assert.equal(await confirmation.getByRole("combobox",{name:new RegExp("^发行归属范围："+entry.name)}).inputValue(),entry.coverage);
+    assert.deepEqual(await api("/archives?limit=500"),before);
+    rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 3 项").click();
+    await result.getByRole("cell",{name:"已识别，已固定 1 条音源",exact:true}).nth(2).waitFor();
+    for(const entry of entries){
+      const links=await api("/releases/"+entry.release.id+"/archive-links");
+      assert.equal(links.length,1);assert.equal(links[0].coverage,entry.coverage);
+    }
+    console.log("V070_MIXED_COVERAGE_PASS whole=true partial=true unknown=true reload=true no_write_before_confirmation=true");
+    }
+
+
   }
 
 }
