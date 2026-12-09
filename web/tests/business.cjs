@@ -3447,23 +3447,32 @@ async function run() {
   await button(staleReview, "预览未归组文件").click();
   await button(staleReview, "选择已预览目录并比较标签").click();
   await staleReview.getByLabel("审核后档案名称").fill("Must not replace frozen request");
-  let scopePayload, scopeReceipt;
+  let scopePayload, scopeReceipt, releaseFirst;
+  const holdFirst = new Promise(resolve => { releaseFirst = resolve; });
   await rp.route("**/api/archives/ungrouped-confirm", async route => {
     scopePayload = route.request().postDataJSON();
     const res = await route.fetch();
     assert.equal(res.status(), 200);
     scopeReceipt = await res.json();
+    await holdFirst;
     await route.abort("failed");
   }, { times: 1 });
   rp.once("dialog", d => d.accept());
   await button(scopeReview, "确认原子建档").click();
+  await eventually(async () => scopeReceipt, "首项实际提交、暂不返回响应");
+  let stalePosts = 0;
+  stale.on("request", req => { if (req.url().endsWith("/archives/ungrouped-confirm") && req.method() === "POST") stalePosts++; });
+  try {
+    stale.once("dialog", d => d.accept());
+    await button(staleReview, "确认原子建档").click();
+    await staleReview.getByText(/另一标签页正在确认档案/).waitFor();
+    assert.equal(stalePosts, 0);
+  } finally { releaseFirst(); }
   await scopeReview.getByRole("alert").waitFor();
   assert.ok(scopeReceipt);
   const originalScope = (await api("/recovery-scope")).scope;
   const key = "discavium:scope:" + originalScope + ":discavium:ungrouped-confirm";
   assert.deepEqual(JSON.parse(await rp.evaluate(k => localStorage.getItem(k), key)), scopePayload);
-  let stalePosts = 0;
-  stale.on("request", req => { if (req.url().endsWith("/archives/ungrouped-confirm") && req.method() === "POST") stalePosts++; });
   stale.once("dialog", d => d.accept());
   await button(staleReview, "确认原子建档").click();
   await staleReview.getByText(/存在其他未决建档请求/).waitFor();
@@ -3567,7 +3576,7 @@ async function run() {
   for (const name of fs.readdirSync(batchRoot)) assert.equal(fs.readFileSync(path.join(batchRoot, name, "rip.log"), "utf8"), name);
   await button(resumed, "结束批次并重新审核").click();
   await eventually(async () => (await rp.evaluate(k => localStorage.getItem(k), batchKey)) === null, "终态批次明确结束");
-  console.log("V070_DURABLE_ARCHIVE_RECOVERY_BROWSER_PASS browser_process_restart=true service_restart=true cross_tab_rejected=true partial_success=true exact_replay=true completed_skipped=true no_auto_submit=true no_duplicate=true original_unchanged=true");
+  console.log("V070_DURABLE_ARCHIVE_RECOVERY_BROWSER_PASS browser_process_restart=true service_restart=true cross_tab_lock=true cross_tab_rejected=true partial_success=true exact_replay=true completed_skipped=true no_auto_submit=true no_duplicate=true original_unchanged=true");
 
 }
 run().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
