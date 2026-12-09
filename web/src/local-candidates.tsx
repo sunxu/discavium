@@ -1,3 +1,4 @@
+import { reviewStorage } from "./recovery-storage";
 import { useRef, useState } from "react";
 import { api } from "./api";
 import type { Disc, Release, TagField, TagPreview, TagSource, Track } from "./api";
@@ -17,7 +18,7 @@ export type LocalMatchReceipt = { request_key: string; archive_id: number; relea
 
 export function localMatchStorageKey(archiveID: number) { return "discavium:local-match:" + archiveID; }
 export function readLocalMatch(archiveID: number): ReviewedLocalMatch | null {
-  try { const raw = sessionStorage.getItem(localMatchStorageKey(archiveID)); return raw ? JSON.parse(raw) as ReviewedLocalMatch : null; } catch { return null; }
+  try { const raw = reviewStorage.getItem(localMatchStorageKey(archiveID)); return raw ? JSON.parse(raw) as ReviewedLocalMatch : null; } catch { return null; }
 }
 
 function CandidateConfirmation({ candidate, disabled, submit }: { candidate: Candidate; disabled: boolean; submit: (payload: ReviewedLocalMatch) => void }) {
