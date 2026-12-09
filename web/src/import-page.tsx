@@ -7,6 +7,7 @@ import {confirmArchive,useArchiveBatch,cueTrackCount,readArchiveBatch} from "./a
 import type {ReviewedArchive} from "./archive-batch";
 import {reviewStorage} from "./recovery-storage";
 import {ImportReviewWorkspace} from "./import-review-workspace";
+import {ImportStages,ImportPanel,ImportStatistics} from "./product-import";
 import {createReviewRows,confirmable,statusLabel} from "./import-review-state";
 import type {CandidateSuggestion,ReviewRow} from "./import-review-state";
 
@@ -62,10 +63,6 @@ export function PendingImportTasks({openImport}:{openImport:(rowID?:string)=>voi
     {tasks("需审核或暂缓的候选",review)}
     <p className="text-xs text-muted-foreground">仅统计当前标签页已分析的候选，不代表整个音乐收藏的待办总数。</p>
   </section>;
-}
-
-function ImportSteps({current}:{current:0|1|2|3}) {
-  return <ol aria-label="导入步骤" className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{["选择范围","集中审核","确认导入","查看结果"].map((label,i)=><li key={label} aria-current={current===i?"step":undefined} className={current===i?"rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground":"rounded-md border border-border px-3 py-2 text-sm text-muted-foreground"}>{i+1}. {label}</li>)}</ol>;
 }
 
 export function ImportPage({openStorage,openArchive,openPending,openCollection,initialFocus}:{openStorage:()=>void;openArchive:(id:number)=>void;openPending:()=>void;openCollection:()=>void;initialFocus?:string}){
@@ -146,7 +143,7 @@ export function ImportPage({openStorage,openArchive,openPending,openCollection,i
     if(locked||!window.confirm("返回范围选择将放弃本次未提交审核草稿，是否继续？"))return;
     if(batch.clearDrafts())newScan();
   }
-  if (rows===null&&!batch.batch&&!confirmation&&!frozen) return <><ImportSteps current={0}/><Card title="选择要整理的音乐目录">
+  if (rows===null&&!batch.batch&&!confirmation&&!frozen) return <><ImportStages current={0}/><ImportPanel title="选择要整理的音乐目录">
     <p className="mb-3 text-sm text-muted-foreground">选择已登记存储中的范围。分析只生成候选，不修改原件，不建立正式关系。</p>
     <Status error={storages.error || error} loading={!storages.data || busy} />
     {storages.data?.length === 0 ? <><p className="mb-3">尚未登记音乐存储。先授权登记并扫描音乐目录，再返回这里整理。</p><Button onClick={openStorage}>前往存储管理</Button></> : storages.data && <form className="space-y-3" onSubmit={e=>{e.preventDefault();analyzeScope();}}>
@@ -155,7 +152,7 @@ export function ImportPage({openStorage,openArchive,openPending,openCollection,i
       <p className="text-sm text-muted-foreground">本地目录、标签及 CUE 信息用于形成候选。MusicBrainz 查询需主动发起。</p>
       <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy || !storage || !dir.trim()}>分析目录</Button><Button type="button" variant="outline" disabled={busy} onClick={openStorage}>管理存储目录</Button></div>
     </form>}
-  </Card></>;
+  </ImportPanel></>;
 
   if(confirmation || batch.batch || frozen) {
     const items=batch.batch?.items ?? [];
@@ -167,23 +164,23 @@ export function ImportPage({openStorage,openArchive,openPending,openCollection,i
     const identified=successful.filter(v=>v.result?.releaseID!==undefined);
     const deferred=successful.filter(v=>!v.result?.releaseID||v.result.mappedTracks<v.result.reviewedTracks||v.result.mappedTracks===0);
     const ready=batch.drafts.filter(v=>v.payload.local_match||v.payload.new_release||v.payload.musicbrainz||v.payload.cue);
-    return <><ImportSteps current={complete?3:2}/>
-      <Card title={complete?"本次导入结果":"确认导入"}>
+    return <><ImportStages current={complete?3:2}/>
+      <ImportPanel title={complete?"本次导入结果":"确认导入"}>
         {frozen ? <><p role="status">原建档请求结果未知。仅重试同一请求，不重新建档。</p><p>{frozen.name} · {frozen.sources.length} 个成员</p><Button disabled={busy} onClick={()=>void send(frozen)}>重试同一建档请求</Button></> :
         !batch.batch ? <><h3 className="mb-2 font-medium">确认 {batch.drafts.length} 份原始收藏</h3><p className="mb-3 text-sm text-muted-foreground">固定本次选择范围；未选中的候选不会提交。只有明确审核的发行目标和曲目对应才会写入。</p>
-        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3"><div className="rounded-md border border-border p-3"><strong className="block text-lg">{batch.drafts.length}</strong>新登记资源</div><div className="rounded-md border border-border p-3"><strong className="block text-lg">{ready.length}</strong>拟完成发行识别</div><div className="rounded-md border border-border p-3"><strong className="block text-lg">{ready.reduce((n,v)=>n+(v.payload.local_match?.mappings.length??v.payload.new_release?.fixed_sources.length??v.payload.musicbrainz?.mappings.length??(v.payload.cue?cueTrackCount(v.payload.cue):0)),0)}</strong>拟固定音源</div></div>
+        <ImportStatistics label="确认范围统计" items={[["新登记资源",batch.drafts.length],["拟完成发行识别",ready.length],["拟固定音源",ready.reduce((n,v)=>n+(v.payload.local_match?.mappings.length??v.payload.new_release?.fixed_sources.length??v.payload.musicbrainz?.mappings.length??(v.payload.cue?cueTrackCount(v.payload.cue):0)),0)]]}/>
         <Table headers={["原始收藏","成员","本次操作","操作"]} rows={batch.drafts.map((v,i)=>[v.payload.name,v.payload.sources.length,v.payload.cue?"确认 "+(v.targetLabel??"CUE 发行")+" · 所选曲目 "+cueTrackCount(v.payload.cue)+" 首":v.payload.musicbrainz?"采用 MusicBrainz 发行 · "+(v.targetLabel??"外部发行")+" · 所选音源 "+v.payload.musicbrainz.mappings.length+" 首":v.payload.new_release?"新建发行 · "+v.payload.new_release.release.title+" · 所选音源 "+v.payload.new_release.fixed_sources.length+" 首":v.payload.local_match?"确认发行版 #"+v.payload.local_match.release_id+" · 所选音源 "+v.payload.local_match.mappings.length+" 首":"仅登记原始资源",<Button variant="outline" onClick={()=>removeSelected(i)}>移除此项</Button>])}/>
         <div className="mt-3 grid gap-3 sm:grid-cols-2"><Field label="新登记资源的持有事实"><select aria-label="新登记资源的持有事实" value={holding} onChange={e=>setHolding(e.target.value)}><option value="unknown">暂不声明（未知）</option><option value="held">确认新登记资源当前持有</option></select></Field>{ready.length>0?<Field label="发行归属范围"><select aria-label="发行归属范围" value={coverage} onChange={e=>setCoverage(e.target.value)}><option value="unknown">暂不声明（未知）</option><option value="partial">确认所选资源仅覆盖部分发行</option><option value="whole">明确声明所选资源覆盖整版</option></select></Field>:<p className="text-sm text-muted-foreground">仅登记资源，不存在发行归属范围。</p>}</div>
         <p className="text-sm text-muted-foreground">整版归属是人工声明，不代表完整原抓或独立副本。已有活动音源不会自动替换。</p>
         <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" onClick={returnReview}>返回审核</Button><Button disabled={batch.busy || !batch.drafts.length} onClick={()=>batch.startImport(holding,coverage)}>确认导入 {batch.drafts.length} 项</Button></div></> :
-        <><div aria-label="导入结果统计" className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{[["登记完成",successful.length],["尚未提交",waiting.length],["待审核或继续识别",deferred.length+rejected.length],["结果未知",unknown.length]].map(([label,n])=><div key={label} className="rounded-md border border-border p-3"><strong className="block text-xl tabular-nums">{n}</strong>{label}</div>)}</div>
+        <><ImportStatistics label="导入结果统计" columns={4} items={[["登记完成",successful.length],["尚未提交",waiting.length],["待审核或继续识别",deferred.length+rejected.length],["结果未知",unknown.length]]}/>
         <p className="mb-3 text-sm text-muted-foreground">统计仅针对本次确认的范围。仅登记资源不等同于完成识别，登记完成与待审核可重叠。本次实际确认发行归属 {identified.length} 项，固定 {identified.reduce((n,v)=>n+(v.result?.mappedTracks??0),0)} 条音频关系。</p>
         <Table headers={["原始收藏","成员数","实际结果","后续操作"]} rows={items.map(v=>[v.payload.name,v.payload.sources.length,({waiting:"尚未提交",unknown:"结果未知",rejected:"明确拒绝："+(v.error??""),success:v.result?.releaseID?(v.result.mappedTracks?"已识别，已固定 "+v.result.mappedTracks+" 条音源":"已登记并归属，音源待审核"):"已登记原始资源，待识别"})[v.state],v.archiveID!==undefined?<Button variant="outline" disabled={!complete} onClick={()=>openArchive?.(v.archiveID!)}>继续识别 #{v.archiveID}</Button>:"—"])}/>
         {batch.unfinished && <div className="mt-3"><Button disabled={batch.busy} onClick={batch.resume}>继续同一建档批次</Button><p className="text-sm text-muted-foreground">结果未知时不发送后续项；按原请求恢复。</p></div>}
         {complete && <div className="mt-3 flex flex-wrap gap-2">{rows?.some(r=>!successful.some(v=>sameSources(r,v.payload)))&&<Button onClick={continueRemaining}>继续整理剩余候选</Button>}<Button onClick={openPending}>查看待办事项</Button><Button variant="outline" onClick={openCollection}>查看音乐收藏</Button><Button variant="outline" onClick={newScan}>继续选择并分析目录</Button></div>}</>}
         <Status error={batch.error || error} loading={busy || batch.busy}/>
-      </Card></>;
+      </ImportPanel></>;
   }
 
-  return <><ImportSteps current={1}/>{saveError&&<p role="alert">当前草稿无法保存到标签页；刷新或关闭可能丢失未提交审核，请先处理当前候选。</p>}<ImportReviewWorkspace initialFocus={initialFocus} rows={rows??[]} onRows={fn=>setRows(old=>fn(old??[]))} locked={locked} onBack={back} onConfirm={items=>{if(!locked&&batch.stageSelection(items.map(({payload,paths,targetLabel})=>({payload,paths,targetLabel}))))setConfirmation(true);}}/><Status error={batch.error||error} loading={busy}/></>;
+  return <><ImportStages current={1}/>{saveError&&<p role="alert">当前草稿无法保存到标签页；刷新或关闭可能丢失未提交审核，请先处理当前候选。</p>}<ImportReviewWorkspace initialFocus={initialFocus} rows={rows??[]} onRows={fn=>setRows(old=>fn(old??[]))} locked={locked} onBack={back} onConfirm={items=>{if(!locked&&batch.stageSelection(items.map(({payload,paths,targetLabel})=>({payload,paths,targetLabel}))))setConfirmation(true);}}/><Status error={batch.error||error} loading={busy}/></>;
 }
