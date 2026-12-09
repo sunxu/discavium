@@ -4,6 +4,13 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 S4 交互建设集中复核，进入 S5 验收准备。**
+
+- 版本比较与候选工作区：[#417](https://github.com/sunxu/discavium/pull/417) PR 48282273251/main 48282763102；[#418](https://github.com/sunxu/discavium/pull/418) PR 48282953476/main 48283533130；[#419](https://github.com/sunxu/discavium/pull/419) PR 48283650146/main 48284450528；[#420](https://github.com/sunxu/discavium/pull/420) PR 48284734424/main 48285798183，均 L3-Web SUCCESS。明确外部版本选择、候选筛选与底部确认、普通分轨本地原始证据预填、逐轨位置对照、未知不补猜、无隐式查询或写入。
+- [#421](https://github.com/sunxu/discavium/pull/421) PR 48286103487/main 48286576508、[#422](https://github.com/sunxu/discavium/pull/422) PR 48286823233/main 48287434790、[#423](https://github.com/sunxu/discavium/pull/423) PR 48287535679/main 48288100479 均 L3-Web SUCCESS。未归组候选四标签、成员及证据保留、元数据四区导航/收起草稿保留、连续候选浏览与审核选择分离、筛选空结果清除查看对象通过。
+- [#424](https://github.com/sunxu/discavium/pull/424) PR [48288509726](https://github.com/sunxu/discavium/actions/runs/48288509726) L3-Web 4/4 SUCCESS，实际受测 tree `c37db043cf37a67d8a83f830a5ba2fefcb785935` 与合并提交 `7ffd98421710935b9c89a83a32e062c69dc1de71` 一致。实际 V070_REGISTERED_REVIEW_NAVIGATION_PASS、93 项业务及 19 项 MusicBrainz marker；已登记普通分轨/CUE 为四个连续区段导航，并非四个互斥标签；未归组候选实际四标签保留。无业务接口或数据库新机制。独立 [main 48289551703](https://github.com/sunxu/discavium/actions/runs/48289551703) 仍须完成并独立核查。
+- S4 已实施内容与实际浏览器证据如上；不视为冻结原型所有细节或 S5 整体 PASS，不新增范围。S5 需固定实际主线、完整冷 L4（三平台、独立 PCM、真实 Web 及适用原生挂载）、候选附件核验、真人任务独立验收。E04 仅本代十万登记 Store 查询子集已通过（见下），含兼容原件/固定关系的完整容量仍 HOLD；历史旧标识不可改写，不自动重建十万首资产。实际 macOS FSKit、真实用户任务与本地完整构建未执行；不得外推。未发布、部署或启动下一版本。
+
 **2026-12-09 — v0.7.0 S3 收藏导航及登记容量查询通过。**
 
 - [#415](https://github.com/sunxu/discavium/pull/415) PR 48279765406 与 main 48280688633 均 13/13 SUCCESS，真实 Chromium 93 业务标记；[ #416](https://github.com/sunxu/discavium/pull/416) PR 48281138707 与 main 48281833363 均 SUCCESS。复用现有本代十万登记关系，三平台完整遍历 100000 独立专辑/发行/曲目，Linux 1107ms、macOS 1177ms、Windows 1253ms（PR Store 三类查询与有限艺术家查询，非 HTTP/实挂）；Unicode、明确同名身份及全库统计通过。不改历史资产、不生成物理原件。E04 含真实原件/固定关系的完整容量仍 HOLD。
