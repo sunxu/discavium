@@ -13,6 +13,10 @@ type CollectionAlbum struct {
 	ID                 int64  `json:"id"`
 	Title              string `json:"title"`
 	RegisteredReleases int64  `json:"registered_releases"`
+	HeldReleases       int64  `json:"held_releases"`
+	RelatedArchives    int64  `json:"related_archives"`
+	CoverReleaseID     *int64 `json:"cover_release_id,omitempty"`
+	CoverImageID       *int64 `json:"cover_image_id,omitempty"`
 }
 
 // CollectionAlbums 按类型、ID 稳定分页，显示已登记组（包括空组）及独立未归组发行。
@@ -37,7 +41,7 @@ func (s *Store) CollectionAlbums(ctx context.Context, query, afterKind string, a
 		defer rows.Close()
 		for rows.Next() {
 			v := CollectionAlbum{Kind: kind}
-			if err = rows.Scan(&v.ID, &v.Title, &v.RegisteredReleases); err != nil {
+			if err = rows.Scan(&v.ID, &v.Title, &v.RegisteredReleases, &v.HeldReleases, &v.RelatedArchives, &v.CoverReleaseID, &v.CoverImageID); err != nil {
 				return err
 			}
 			out = append(out, v)
@@ -45,10 +49,18 @@ func (s *Store) CollectionAlbums(ctx context.Context, query, afterKind string, a
 		return rows.Err()
 	}
 	if afterKind != "release" {
-		if err = read("group", `SELECT g.id,g.title,(SELECT count(*) FROM release r WHERE r.group_id=g.id)
- FROM release_group g WHERE g.id>? AND (?='' OR instr(discavium_release_text(g.title),?)>0
- OR EXISTS(SELECT 1 FROM release r WHERE r.group_id=g.id AND instr(discavium_release_text(r.title),?)>0))
- ORDER BY g.id LIMIT ?`, after, q, q, q, limit); err != nil {
+		if err = read("group", `SELECT g.id,g.title,(SELECT count(*) FROM release r WHERE r.group_id=g.id),
+ (SELECT count(*) FROM release r WHERE r.group_id=g.id AND EXISTS(SELECT 1 FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state='held')),
+ (SELECT count(DISTINCT ar.archive_id) FROM release r JOIN archive_release_link ar ON ar.release_id=r.id AND ar.ended_at IS NULL WHERE r.group_id=g.id),
+ c.release_id,c.image_id
+ FROM release_group g LEFT JOIN cover_change c ON c.id=(SELECT cc.id FROM release r
+ JOIN cover_change cc ON cc.id=(SELECT max(id) FROM cover_change WHERE release_id=r.id)
+ WHERE r.group_id=g.id AND cc.mode='selected' ORDER BY r.id LIMIT 1)
+ WHERE g.id>? AND (?='' OR instr(discavium_release_text(g.title),?)>0
+ OR EXISTS(SELECT 1 FROM release r WHERE r.group_id=g.id AND (instr(discavium_release_text(r.title),?)>0
+ OR EXISTS(SELECT 1 FROM release_artist_credit ac JOIN artist a ON a.id=ac.artist_id WHERE ac.release_id=r.id AND ac.ended_at IS NULL
+ AND (instr(discavium_release_text(a.name),?)>0 OR instr(discavium_release_text(ac.credited_name),?)>0)))))
+ ORDER BY g.id LIMIT ?`, after, q, q, q, q, q, limit); err != nil {
 			return nil, err
 		}
 	}
@@ -57,8 +69,15 @@ func (s *Store) CollectionAlbums(ctx context.Context, query, afterKind string, a
 		if afterKind == "release" {
 			cursor = after
 		}
-		if err = read("release", `SELECT id,title,1 FROM release WHERE group_id IS NULL AND id>?
- AND (?='' OR instr(discavium_release_text(title),?)>0) ORDER BY id LIMIT ?`, cursor, q, q, limit-len(out)); err != nil {
+		if err = read("release", `SELECT r.id,r.title,1,
+ EXISTS(SELECT 1 FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state='held'),
+ (SELECT count(DISTINCT ar.archive_id) FROM archive_release_link ar WHERE ar.release_id=r.id AND ar.ended_at IS NULL),
+ c.release_id,c.image_id
+ FROM release r LEFT JOIN cover_change c ON c.id=(SELECT max(id) FROM cover_change WHERE release_id=r.id) AND c.mode='selected'
+ WHERE r.group_id IS NULL AND r.id>? AND (?='' OR instr(discavium_release_text(r.title),?)>0
+ OR EXISTS(SELECT 1 FROM release_artist_credit ac JOIN artist a ON a.id=ac.artist_id WHERE ac.release_id=r.id AND ac.ended_at IS NULL
+ AND (instr(discavium_release_text(a.name),?)>0 OR instr(discavium_release_text(ac.credited_name),?)>0)))
+ ORDER BY r.id LIMIT ?`, cursor, q, q, q, q, limit-len(out)); err != nil {
 			return nil, err
 		}
 	}

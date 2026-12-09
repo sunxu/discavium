@@ -4,6 +4,14 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 S2 附加 CUE 仅归属操作通过。**
+
+- [#414](https://github.com/sunxu/discavium/pull/414) PR [48278396962](https://github.com/sunxu/discavium/actions/runs/48278396962)、main [48279128828](https://github.com/sunxu/discavium/actions/runs/48279128828) 均 L3-Web 4/4 SUCCESS（原生按范围延期），main `ee3e94c8727ce53f75a99850f5cd1bfe72470c47`、tree `07ed2e42f9b2653ad0edad586c3eb122385cd175`。真实 Chromium 附加 CUE 仅归属、取消无写入、活动音源/原件保持，92 业务标记。复核同一 main 实际普通识别/CUE/MusicBrainz 丢响应重放、恢复导航、已提交事实与服务重启保护；结合 #408/#409/#412，收敛后的 S2 核心安全、连续确认及最小恢复通过，不再建设跨浏览器进程持久草稿。完整多候选并列审核与统一工作区的生产界面仍在后续适用 Web 建设中核验；不提前视为产品或 S5 验收。
+
+**2026-12-09 — v0.7.0 S3 艺术家浏览增强通过。**
+
+- [#413](https://github.com/sunxu/discavium/pull/413) PR [48277130677](https://github.com/sunxu/discavium/actions/runs/48277130677)、main [48277862665](https://github.com/sunxu/discavium/actions/runs/48277862665) 均 13/13 SUCCESS，main `f8e744a34fb080400c5733525627cc39a408ae9e`、tree `f48dcd6423d19e04ffac741e31b00b9d525aeb1e`。实际三平台艺术家名称/数量排序、稳定身份跨页、人工持有去重及筛选通过，真实 Chromium 92 业务 marker。历史容量资产八份经 Actions API 核实未过期；旧 Schema35 四份至 2027-01-06，旧 Schema37 四份至 2027-01-07。当前代际不同，未下载本轮内部库，不宣告十万首兼容或 PASS，不改头、不重建原件。
+
 **2026-12-09 — v0.7.0 S2 四种固定音源组合及竞争保护通过。**
 
 - [#412](https://github.com/sunxu/discavium/pull/412) 首轮 [48274528293](https://github.com/sunxu/discavium/actions/runs/48274528293) 仅 gofmt 失败；修正后 PR [48275299703](https://github.com/sunxu/discavium/actions/runs/48275299703)、main [48276227652](https://github.com/sunxu/discavium/actions/runs/48276227652) 均 13/13 SUCCESS，main `17e2b8367747060f062c5fd8ddde5ab591bcb654`、tree `fb0bfd1749af95feb3b25088e7e5398034a0eaa8`。三平台普通/复合 CUE 四组合、冲突回滚、独立归属、并发唯一胜者、服务重启回执、路径大小字节及原件不变；Linux/Windows 独立 FLAC PCM 对照通过。按批准收敛范围复用现有确认、回执及同标签页恢复，不扩展跨进程恢复。S2 尚待操作衔接及正式连续识别收口，不以 Store 组合测试代替真实 Web。

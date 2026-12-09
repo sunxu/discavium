@@ -240,3 +240,67 @@ func TestCollectionArtistHoldingSummary(t *testing.T) {
 	}
 	t.Log("V070_ARTIST_HOLDING_PASS held_album_distinct=true archive_distinct=true unknown_not_held=true")
 }
+
+func TestCollectionAlbumSummary(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	g, err := s.CreateReleaseGroup(ctx, ReleaseGroup{Title: "Album"})
+	check(t, err)
+	r1, err := s.CreateRelease(ctx, Release{Title: "CD", GroupID: &g.ID})
+	check(t, err)
+	r2, err := s.CreateRelease(ctx, Release{Title: "Digital", GroupID: &g.ID})
+	check(t, err)
+	r3, err := s.CreateRelease(ctx, Release{Title: "Independent"})
+	check(t, err)
+	a, err := s.CreateArtist(ctx, Artist{Name: "Artist"})
+	check(t, err)
+	check(t, s.SetReleaseCredits(ctx, r2.ID, []ArtistCredit{{ArtistID: a.ID, CreditedName: "Actual credit"}}))
+	check(t, s.SetReleaseCredits(ctx, r3.ID, []ArtistCredit{{ArtistID: a.ID, CreditedName: "Actual credit"}}))
+	c1, err := s.UploadCover(ctx, "release", r1.ID, coverFixture(t, "png"))
+	check(t, err)
+	c2, err := s.UploadCover(ctx, "release", r2.ID, coverFixture(t, "jpeg"))
+	check(t, err)
+	c3, err := s.UploadCover(ctx, "release", r3.ID, coverFixture(t, "png"))
+	check(t, err)
+	held, err := s.CreateGroup(ctx, "Held")
+	check(t, err)
+	zero := int64(0)
+	_, err = s.SetArchiveCollection(ctx, held.ID, CollectionUpdate{SourceKind: "rip", CollectionState: "held", ExpectedRevision: &zero})
+	check(t, err)
+	for _, r := range []Release{r1, r2} {
+		_, err = s.ConfirmArchiveRelease(ctx, held.ID, r.ID, "partial")
+		check(t, err)
+	}
+	unknown, err := s.CreateGroup(ctx, "Unknown")
+	check(t, err)
+	_, err = s.ConfirmArchiveRelease(ctx, unknown.ID, r2.ID, "partial")
+	check(t, err)
+	_, err = s.ConfirmArchiveRelease(ctx, unknown.ID, r3.ID, "partial")
+	check(t, err)
+	p, err := s.CollectionAlbums(ctx, "Actual credit", "", 0, 10)
+	check(t, err)
+	if len(p) != 2 || p[0].Kind != "group" || p[0].RegisteredReleases != 2 || p[0].HeldReleases != 2 || p[0].RelatedArchives != 2 ||
+		p[0].CoverReleaseID == nil || *p[0].CoverReleaseID != r1.ID || p[0].CoverImageID == nil || *p[0].CoverImageID != c1.Current.Image.ID {
+		t.Fatal("明确组摘要错误", p)
+	}
+	if p[1].Kind != "release" || p[1].ID != r3.ID || p[1].HeldReleases != 0 || p[1].RelatedArchives != 1 || p[1].CoverImageID == nil || *p[1].CoverImageID != c3.Current.Image.ID {
+		t.Fatal("独立发行摘要错误", p[1])
+	}
+	_, err = s.SetCover(ctx, "release", r1.ID, CoverRequest{Mode: "cleared"})
+	check(t, err)
+	p, err = s.CollectionAlbums(ctx, "Album", "", 0, 10)
+	check(t, err)
+	if len(p) != 1 || p[0].CoverReleaseID == nil || *p[0].CoverReleaseID != r2.ID || p[0].CoverImageID == nil || *p[0].CoverImageID != c2.Current.Image.ID {
+		t.Fatal("清除后仍使用历史封面", p)
+	}
+	_, err = s.SetCover(ctx, "release", r2.ID, CoverRequest{Mode: "cleared"})
+	check(t, err)
+	p, err = s.CollectionAlbums(ctx, "Album", "", 0, 10)
+	check(t, err)
+	if len(p) != 1 || p[0].CoverReleaseID != nil || p[0].CoverImageID != nil {
+		t.Fatal("无生效封面被错误继承", p)
+	}
+	t.Log("V070_COLLECTION_ALBUM_SUMMARY_PASS explicit_group=true distinct_archives=true held_versions=true current_cover_only=true representative_labeled=true artist_query=true")
+}

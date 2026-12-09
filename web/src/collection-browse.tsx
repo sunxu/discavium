@@ -76,6 +76,14 @@ function RelatedReleases({ path, openRelease, revision }: { path: string; openRe
     [<Button variant="outline" aria-label={"打开发行版 #" + v.id} onClick={() => openRelease(v.id)}>{v.title}</Button>, v.edition ?? "未知", v.release_date ?? "未知", v.label ?? "未知", v.catalog_number ?? "未知"]} />;
 }
 
+function AlbumCover({ album }: { album: CollectionAlbum }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [album.cover_image_id]);
+  return <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted text-center text-xs text-muted-foreground">
+    {album.cover_image_id && !failed ? <img loading="lazy" className="h-full w-full object-contain" alt={"发行版 #" + album.cover_release_id + " 本地封面"} src={"/api/cover-images/" + album.cover_image_id} onError={() => setFailed(true)} /> : failed ? "读取失败" : "无封面"}
+  </div>;
+}
+
 export function CollectionBrowse({ dimension, revision, openRelease, onChange }: { dimension: CollectionDimension; revision: number; openRelease: (id: number) => void; onChange: () => void }) {
   const [visited, setVisited] = useState<CollectionDimension[]>([]);
   const [artist, setArtist] = useState<CollectionArtist>();
@@ -92,9 +100,9 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange }:
       {artist && <Card title={"艺术家 #" + artist.id}><Button variant="outline" onClick={() => setArtist(undefined)}>返回艺术家列表</Button><h3 className="my-3 text-lg font-semibold break-words">{artist.name}</h3><p className="text-sm text-muted-foreground">明确发行署名关联，按登记身份浏览；不按同名合并。</p><ArtistSummary id={artist.id} revision={revision} /><label className="my-3 flex items-center gap-2 text-sm"><span>艺术家收藏筛选</span><select value={artistHolding} onChange={e => setArtistHolding(e.target.value)}><option value="">全部</option><option value="held">已声明持有</option><option value="not_held">尚无当前持有声明</option></select></label><RelatedReleases key={artist.id} path={"/releases/query?artist_id=" + artist.id + (artistHolding ? "&holding=" + artistHolding : "")} openRelease={openRelease} revision={revision} /></Card>}
     </div>}
     {show("album") && <div hidden={dimension !== "album"} role="tabpanel" id="collection-panel-album" aria-labelledby="collection-tab-album" className="space-y-3">
-      <div hidden={!!album}><Card title="专辑浏览"><BrowseList<CollectionAlbum> path="/collections/albums" label="搜索专辑" revision={revision} cursor={v => ({ id: v.id, kind: v.kind })} headers={["专辑", "登记发行版数", "身份"]} cells={v => [
-        <Button variant="outline" aria-label={(v.kind === "group" ? "打开发行组 #" : "打开独立发行 #") + v.id} onClick={() => v.kind === "group" ? setAlbum(v) : openRelease(v.id)}>{v.title}</Button>, v.registered_releases, (v.kind === "group" ? "发行组 #" : "独立发行 #") + v.id]} /></Card></div>
-      {album && <Card title={"发行组 #" + album.id}><Button variant="outline" onClick={() => setAlbum(undefined)}>返回专辑列表</Button><h3 className="my-3 text-lg font-semibold break-words">{album.title}</h3><p className="text-sm text-muted-foreground">同一明确发行组的不同发行版本独立管理。</p><RelatedReleases key={album.id} path={"/releases/query?group_id=" + album.id} openRelease={openRelease} revision={revision} /></Card>}
+      <div hidden={!!album}><Card title="专辑浏览"><BrowseList<CollectionAlbum> path="/collections/albums" label="搜索专辑" revision={revision} cursor={v => ({ id: v.id, kind: v.kind })} headers={["封面", "专辑", "登记版本", "持有版本", "原始资源", "身份"]} cells={v => [
+        <AlbumCover key={v.kind + v.id} album={v} />, <Button variant="outline" aria-label={(v.kind === "group" ? "打开发行组 #" : "打开独立发行 #") + v.id} onClick={() => v.kind === "group" ? setAlbum(v) : openRelease(v.id)}>{v.title}</Button>, v.registered_releases, v.held_releases, v.related_archives, (v.kind === "group" ? "发行组 #" : "独立发行 #") + v.id]} /></Card></div>
+      {album && <Card title={"发行组 #" + album.id}><Button variant="outline" onClick={() => setAlbum(undefined)}>返回专辑列表</Button><div className="my-3 flex items-center gap-3"><AlbumCover album={album} /><div className="min-w-0"><h3 className="text-lg font-semibold break-words">{album.title}</h3>{album.cover_release_id && <p className="text-xs text-muted-foreground">代表封面来自发行版 #{album.cover_release_id}，不改变各版本封面。</p>}</div></div><p className="text-sm text-muted-foreground">同一明确发行组的不同发行版本独立管理。列表读取时：登记 {album.registered_releases} 版，已声明持有 {album.held_releases} 版，关联 {album.related_archives} 份独立原始资源。</p><RelatedReleases key={album.id} path={"/releases/query?group_id=" + album.id} openRelease={openRelease} revision={revision} /></Card>}
     </div>}
     {show("track") && <div hidden={dimension !== "track"} role="tabpanel" id="collection-panel-track" aria-labelledby="collection-tab-track" className="space-y-3">
       <div hidden={!!track}><Card title="曲目浏览"><BrowseList<CollectionTrack> path="/collections/tracks" label="搜索曲目或发行资料" revision={revision} cursor={v => ({ id: v.id })} headers={["曲目", "所属发行", "碟位", "轨位", "身份"]} cells={v => [
