@@ -3133,6 +3133,46 @@ async function run() {
     for (const name of fs.readdirSync(discoveryRoot)) assert.equal(fs.readFileSync(path.join(discoveryRoot, name, "rip.log"), "utf8"), name);
     console.log("V070_CANDIDATE_PARTIAL_BROWSER_PASS discovered=100 confirmed=2 remaining=98 original_unchanged=true");
   }
+  {
+    const root = path.join(tmp, "ungrouped-cue-original");
+    fs.mkdirSync(root);
+    fixture("whole", ["ALBUM=Prearchive CUE"], 29, undefined, root);
+    const raw = 'FILE "whole.flac" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n';
+    fs.writeFileSync(path.join(root, "whole.cue"), raw);
+    const originals = fs.readdirSync(root).map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(root,name))).digest("hex")]);
+    await button(cp, "存储管理").click();
+    const storagePanel = card(cp, "存储状态");
+    await storagePanel.getByLabel("授权根绝对路径").fill(root);
+    cp.once("dialog", d => d.accept());
+    await button(storagePanel, "授权登记并扫描").click();
+    await storagePanel.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const storage = (await api("/storages?limit=500")).find(v => v.root_path === root);
+    const files = await api("/archives/ungrouped-files?storage_id=" + storage.id + "&dir=.");
+    const cue = files.find(v => v.relative_path === "whole.cue");
+    assert.ok(cue);
+    await button(cp, "原始档案").click();
+    await button(cp, "查看未归组文件").click();
+    const review = card(cp, "未归组文件预览");
+    await review.getByLabel("候选存储").selectOption(String(storage.id));
+    await review.getByLabel("候选相对目录").fill(".");
+    await button(review, "预览未归组文件").click();
+    await review.getByLabel("候选原始文件 #" + cue.original_file_id, { exact: true }).check();
+    const beforeGroups = (await api("/archives?limit=500")).length;
+    await button(review, "读取未归组 CUE").click();
+    await review.getByText(/CUE 原始资料：UTF-8；1 首；1 个 FILE 引用/).waitFor();
+    await button(review, "加入 CUE 建议成员 #1.1").click();
+    await review.getByRole("heading", { name: "待审核候选成员（2/200）", exact: true }).waitFor();
+    assert.equal(await review.getByRole("button", { name: "确认原子建档", exact: true }).count(), 0);
+    assert.equal((await api("/archives?limit=500")).length, beforeGroups);
+    await button(review, "比较候选标签与碟轨").click();
+    await review.getByLabel("审核后档案名称").fill("Prearchive CUE");
+    cp.once("dialog", d => d.accept());
+    await button(review, "确认原子建档").click();
+    const created = await eventually(async () => (await api("/archives?limit=500")).find(v => v.name === "Prearchive CUE"), "明确建档");
+    assert.equal((await api("/archives/" + created.id + "/members")).length, 2);
+    assert.deepEqual(fs.readdirSync(root).map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(root,name))).digest("hex")]), originals);
+    console.log("V070_UNGROUPED_CUE_BROWSER_PASS prearchive=true explicit_member=true stale_preview_invalidated=true source_unchanged=true");
+  }
   await cp.close();
   console.log("CUE_BROWSER_ACCEPTANCE_PASS ambiguous=true explicit_encoding=true no_default=true cancel_no_write=true lost_ack_replay=true exact_ranges=true metadata_unchanged=true source_unchanged=true");
 

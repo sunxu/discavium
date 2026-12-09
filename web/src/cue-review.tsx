@@ -32,7 +32,7 @@ type RegistrationProposal = { preview: Preview; document: Inspection["document"]
 type RegistrationInput = { new_release?: Release; new_disc?: Disc; additions: Track[]; adopted_fields?: CUEInitialSelection[]; adopted_credits?: CUEPerformerSelection[] };
 type Reviewed = { request_key: string; preview: Request; token: string; coverage: string; mappings: Mapping[]; registration?: RegistrationInput };
 type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; registration?: { created_release: boolean; target: Target; added_track_ids: number[]; document: Inspection["document"]; initial_adoptions?: (CUEInitialField & {target_id: number})[]; initial_credits?: (CUEPerformerSelection & {target_id: number})[] }; mappings: (Mapping & { track_asset_link_id: number; additional_track_asset_link_ids?: number[] })[]; coverage: string; confirmed_at: string };
-const encodings = ["UTF-8", "UTF-16LE", "UTF-16BE", "UTF-32LE", "UTF-32BE", "GB18030", "GBK", "Big5", "Shift_JIS", "EUC-JP", "EUC-KR", "Windows-1251", "Windows-1252"];
+export const cueEncodings = ["UTF-8", "UTF-16LE", "UTF-16BE", "UTF-32LE", "UTF-32BE", "GB18030", "GBK", "Big5", "Shift_JIS", "EUC-JP", "EUC-KR", "Windows-1251", "Windows-1252"];
 const key = (id: number) => "discavium:cue-confirm:" + id;
 export function readCUEPending(id: number): Reviewed | null {
   try { const raw = sessionStorage.getItem(key(id)); return raw ? JSON.parse(raw) as Reviewed : null; } catch { return null; }
@@ -367,7 +367,7 @@ export function CUEReview({ archiveID, openRelease }: { archiveID: number; openR
       {release && <details><summary className="cursor-pointer text-sm">目标技术标识</summary><p>发行版 ID：{release.id}；碟片 ID：{disc?.id ?? "未选"}。</p></details>}
       </>}
       <div className="flex flex-wrap gap-3">
-        <Field label="CUE 编码"><select aria-label="CUE 编码" className="rounded-md border border-border p-2" value={encoding} disabled={busy} onChange={e => {setEncoding(e.target.value);setInspection(undefined);invalidate();}}><option value="">自动（歧义时明确选择）</option>{encodings.map(e => <option key={e}>{e}</option>)}</select></Field>
+        <Field label="CUE 编码"><select aria-label="CUE 编码" className="rounded-md border border-border p-2" value={encoding} disabled={busy} onChange={e => {setEncoding(e.target.value);setInspection(undefined);invalidate();}}><option value="">自动（歧义时明确选择）</option>{cueEncodings.map(e => <option key={e}>{e}</option>)}</select></Field>
         <Field label="CUE 间隙策略"><select aria-label="CUE 间隙策略" className="rounded-md border border-border p-2" value={mode} disabled={busy} onChange={e => {setMode(Number(e.target.value));invalidate();}}><option value={0}>追加到前一轨（默认）</option><option value={1}>附加到后一轨</option><option value={2}>排除间隙</option></select></Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={short} disabled={busy} onChange={e => {setShort(e.target.checked);invalidate();}}/>显示短 HTOA 独立 00 轨</label>
       </div>
