@@ -20,7 +20,8 @@ import { NamedPicker } from "./named-picker";
 import { BatchPanel } from "./batch-panel";
 import { ReleaseBatchPanel } from "./release-batch-panel";
 import { VirtualMountPage } from "./virtual-mount";
-import { CollectionPanel, ReleaseCollectionPanel, sourceLabel, holdingLabel } from "./collection";
+import { CollectionPanel, ReleaseCollectionPanel } from "./collection";
+import { ResourceBrowse, ResourceSummary } from "./resource-browse";
 import { SystemDiagnostics } from "./system-diagnostics";
 import { StoragePage } from "./storage-page";
 import { VerificationPanel } from "./verification-panel";
@@ -74,10 +75,10 @@ function ArchivePage({ openRelease, selected, setSelected, openImport, initialRe
       <div className="mb-3 flex flex-wrap gap-2"><Button onClick={openImport}>整理未归组文件</Button><Button variant="outline" onClick={openFileReview}>文件校验与副本</Button><Button variant="outline" aria-expanded={newArchive} onClick={()=>setNewArchive(v=>!v)}>{newArchive?"取消创建":"手动新建独立档案"}</Button></div>
       <Card title="原始档案">
         {newArchive&&<><form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={createArchive}><Field label="新档案名称"><Input required value={name} disabled={creating} onChange={e=>setName(e.target.value)} /></Field><Button type="submit" disabled={creating || !name.trim()}>创建独立档案</Button></form><Status error={error} loading={creating}/><p className="mb-3 text-sm text-muted-foreground">仅创建逻辑档案；来源与持有事实保持未知，不移动文件、不自动关联发行版。</p></>}
-        <Paged<Archive> refreshKey={revision} path="/archives" id={v=>v.id} headers={["名称","来源","持有事实","身份"]} cells={v=>[<button type="button" className="text-left font-medium text-primary hover:underline" disabled={creating} aria-pressed={selected===v.id} onClick={()=>setSelected(v.id)}>{v.name}</button>,sourceLabel(v.source_kind),holdingLabel(v.collection_state),"#"+v.id]} emptyContent={<div className="py-4"><p>尚未登记原始资源。</p><p className="text-sm text-muted-foreground">从导入音乐选择已登记目录，审核候选后登记。</p></div>}/>
+        <ResourceBrowse revision={revision} disabled={creating} openArchive={setSelected} openRelease={openRelease}/>
       </Card>
     </div>
-    {verificationOpen?<><div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={closeFileReview}>返回档案列表</Button><h3 className="font-medium">文件校验与副本</h3></div><VerificationPanel key={initialReview} initialReview={initialReview}/></>:selected!==null?<><Card title={"当前档案 #" + selected}><Button type="button" variant="outline" onClick={()=>setSelected(null)}>返回档案列表</Button><p className="mt-2 text-sm text-muted-foreground">先核查收藏事实，再审核音频来源；保存后保留当前档案。</p></Card><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={()=>setRevision(v=>v+1)}/><ArchiveReviewWorkspaces key={selected} archiveID={selected} openRelease={openRelease}/></>:null}
+    {verificationOpen?<><div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={closeFileReview}>返回档案列表</Button><h3 className="font-medium">文件校验与副本</h3></div><VerificationPanel key={initialReview} initialReview={initialReview}/></>:selected!==null?<><Card title={"当前档案 #" + selected}><Button type="button" variant="outline" onClick={()=>setSelected(null)}>返回档案列表</Button><p className="mt-2 text-sm text-muted-foreground">先核查收藏事实，再审核音频来源；保存后保留当前档案。</p><ResourceSummary key={selected} archiveID={selected} revision={revision} openRelease={openRelease}/></Card><CollectionPanel key={"collection-" + selected} archiveID={selected} onChange={()=>setRevision(v=>v+1)}/><ArchiveReviewWorkspaces key={selected} archiveID={selected} openRelease={openRelease}/></>:null}
   </div>;
 }
 

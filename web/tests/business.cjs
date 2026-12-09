@@ -4020,6 +4020,10 @@ async function run() {
     await button(card(rp,"档案归属（人工确认）"),"打开原始资源 #" + heldResource.id).click();
     await card(rp,"当前档案 #" + heldResource.id).waitFor();
     assert.equal(await card(rp,"原始档案").count(),0);
+    const resourceDetail=card(rp,"当前档案 #"+heldResource.id);
+    await resourceDetail.getByText(heldResource.name,{exact:true}).waitFor();
+    await resourceDetail.getByText("Same Album",{exact:true}).waitFor();
+    await button(resourceDetail,"查看发行资料").waitFor();
     await shot(rp,"resources-detail",true);await shot(rp,"resources-detail",true,evidence.narrow);
     await button(rp,"返回所属发行版").click();
     await card(rp,"发行版 #" + editionB.id).waitFor();
@@ -4028,6 +4032,11 @@ async function run() {
     assert.equal(await card(rp,"登记文件").count(),0);
     assert.equal(await card(rp,"当前档案 #"+heldResource.id).count(),0);
     await button(card(rp,"原始档案"),heldResource.name).waitFor();
+    const resourceRow=card(rp,"原始档案").getByRole("listitem").filter({hasText:heldResource.name});
+    await resourceRow.getByText("Same Album",{exact:true}).waitFor();
+    await button(resourceRow,"查看发行资料").click();
+    await card(rp,"发行版 #"+editionB.id).waitFor();
+    await button(rp,"原始资源").click();await button(card(rp,"原始档案"),heldResource.name).waitFor();
     await shot(rp,"resources",true);await shot(rp,"resources",true,evidence.narrow);
     await button(rp,"文件校验与副本").click();
     await card(rp,"登记文件").waitFor();

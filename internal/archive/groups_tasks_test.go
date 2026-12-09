@@ -194,6 +194,33 @@ func TestPendingGroups(t *testing.T) {
 	link, err := s.ConfirmTrackAsset(ctx, track.ID, active, members[0].ID, files[0].VersionID)
 	check(t, err)
 	read("additional_source", 0, 50, groups[1].ID)
+	browse, err := s.GroupBrowsePage(ctx, groups[0].ID, 1)
+	check(t, err)
+	if len(browse) != 1 || browse[0].ID != groups[1].ID || browse[0].MemberCount != 1 ||
+		browse[0].ReleaseCount != 1 || browse[0].ReleaseID == nil || *browse[0].ReleaseID != release.ID ||
+		browse[0].ReleaseTitle == nil || *browse[0].ReleaseTitle != "Album" || !browse[0].AdditionalSource {
+		t.Fatal(browse)
+	}
+	second, err := s.CreateRelease(ctx, Release{Title: "Other edition"})
+	check(t, err)
+	secondLink, err := s.ConfirmArchiveRelease(ctx, groups[1].ID, second.ID, "unknown")
+	check(t, err)
+	detail, err := s.GroupBrowseDetail(ctx, groups[1].ID)
+	check(t, err)
+	if detail.ReleaseCount != 2 || detail.ReleaseID != nil || detail.ReleaseTitle != nil {
+		t.Fatal("多归属不得任意选择", detail)
+	}
+	related, err := s.GroupRelatedReleases(ctx, groups[1].ID, release.ID, 1)
+	check(t, err)
+	if len(related) != 1 || related[0].ID != second.ID || related[0].Coverage != "unknown" {
+		t.Fatal(related)
+	}
+	check(t, s.EndArchiveRelease(ctx, secondLink))
+	detail, err = s.GroupBrowseDetail(ctx, groups[1].ID)
+	check(t, err)
+	if detail.ReleaseCount != 1 || detail.ReleaseID == nil || *detail.ReleaseID != release.ID {
+		t.Fatal(detail)
+	}
 	read("additional_source", groups[1].ID, 50)
 	check(t, s.EndArchiveRelease(ctx, additional))
 	read("unidentified", 0, 50, groups[1].ID, groups[2].ID)
