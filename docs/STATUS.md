@@ -4,6 +4,13 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 Product Design Freeze（设计冻结，不是正式开发或产品验收）。**
+
+- Owner 接受 v0.9 最终修订方向并指示按建议推进；保留六个四字导航、默认音乐收藏、四维浏览与全库统计、统一上下导入审核和 MusicBrainz 版本并列比较。唯一原型参考 [prototype.html](design/prototype.html)，SHA-256 `d37a81eed5bd2078ea836ae7137743982199a8fc5f3c19a01ccf09b2ec7d7f55`，Git blob `7742d22ed61c81b2e934bc7d03f21636cc22a745`。
+- 候选实际 Chromium 输出记录：v0.9 统一布局、100 候选限高/折叠、版本差异筛选、未知及日期精度、错误版本阻断、390px 局部滚动，v0.8 P1/P2 负向、多版本/归组与 16 种收藏布局回归均 PASS；固定模拟数据与存储替身，无真实生产 API、联网或跨进程持久化证据。此次只复核既有候选记录与字节，不重跑历史原型测试。
+- 有限技术前置核查：基线 `5067b1380ce23cf227618330476d00de3ce1a08f`、tree `8ba20e1e100c5f6cf1388b4d7df25eff32d578b5`，实际 [Linux CI 48143813103](https://github.com/sunxu/discavium/actions/runs/48143813103/job/147752343158) 八项既有基线 RUN/PASS。Owner 提供 Mac 实际增量实验日志（Go 1.26.11、FLAC 1.5.0）：E01 四种普通/CUE 组合输出与 PCM、活动关系不变；E03 51 拒绝/50 成功、竞争仅一胜、重放及原件不变 PASS。有限 SQL 查询通过。新导入事务、真实跨步骤恢复、复合 CUE、真实归组及规模化查询仍 NOT_RUN，按 ROADMAP 正式施工验证，不再反复前置实验。
+- 历史文档清理已合并 [713ee9e5f11b](https://github.com/sunxu/discavium/commit/713ee9e5f11bf1ec42419a14c910dc739e757e16)，[main CI 48252451828](https://github.com/sunxu/discavium/actions/runs/48252451828) 13/13 SUCCESS。独立建设任务书、冻结报告、实验日志及候选 ZIP 不入仓。正式业务开发、生产验收、冷 L4 与发布尚未启动。
+
 **2026-12-09 — v0.6.0-beta.1 已按 Owner 独立批准正式发布（公开预览版），本版收口。**
 
 - [Release v0.6.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.6.0-beta.1) ID 474105746，发布时间 2026-12-08T17:41:50Z（北京时间 2026-12-09 01:41:50），draft=false，prerelease=true。tag 实际指向固定构建提交 `2ec111ccb2c6ff2f866f4a8a98f50fca8c34574e`，受测 tree `335ab1f660e4bd8a337985b833f423745a1e7616`。

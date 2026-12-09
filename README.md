@@ -1,10 +1,10 @@
 # Discavium
 
-Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原始音乐档案、唱片发行版信息和可编辑元数据分开管理，并通过虚拟文件系统向现有播放器提供整理后的音乐文件。
+Discavium — 面向长期收藏的无损音乐档案管理软件。保护原件，独立管理音乐资料，统一整理、浏览和使用音乐收藏。完整定位见 [项目愿景](docs/VISION.md)。
 
 ## 下载
 
-当前公开预览版 [v0.2.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.2.0-beta.1) 已发布（2026-12-06 北京时间）；首版 [v0.1.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.1.0-beta.1) 保留用于兼容回退。macOS ARM64 有限实际使用，Linux/Windows AMD64 工程预览；未签名、公证。升级前须验证备份，在独立副本中验收 Schema 25→31，按 [安装、升级与回退](docs/INSTALL_UPGRADE.md) 操作。请核对 ZIP 与 SHA256SUMS.txt 及包内 manifest；不直接覆盖旧库或已有服务，不绕过系统安全机制。
+当前公开预览版 [v0.6.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.6.0-beta.1) 已发布（2026-12-09 北京时间）。macOS ARM64 有限实际使用，Linux/Windows AMD64 工程预览；未签名、公证。使用独立新管理目录，不继承旧版数据库。请核对 ZIP、SHA256SUMS.txt 和包内 manifest，并按 [安装、升级与回退](docs/INSTALL_UPGRADE.md) 操作，不覆盖旧库或已有服务。
 
 ## 项目目标
 
@@ -15,9 +15,7 @@ Discavium 是面向无损音乐收藏与长期归档的管理系统。它将原�
 
 ## 技术选型与状态
 
-已确认 Go、Go-FUSE v3、SQLite（modernc.org/sqlite）及统一重挂载设计。核心选型和验证边界以 ADR 0002/0003 及项目文档为准。当前 main 源码构建最低 Go 1.26.11（与正式 CI 工具链一致），CGO_ENABLED=0；历史版本的构建环境见各自冻结记录。
-
-当前完整产品业务需求基线 v1.0 已收口（36 项需求、203 项业务决策），[首版建设范围 V01–V09](docs/ROADMAP.md#首版建设范围-v01v09approved) 已批准，Owner 已授权开发。第一至第四阶段基础切片已收口，第五阶段 E01–E03 基础工程与 UI-A–F 最小 Web/交付工程闭环已完成，Owner 已批准首版工程有限收口，macOS ARM64 有限实际使用、Linux/Windows 工程预览，剩余实际场景在使用中补验；完整验收未证项仍 NOT_RUN/HOLD，有限公开预览版已交付。交付准备见 [首版交付终审](docs/FIRST_EDITION_REVIEW.md)。最新证据与剩余事项见 [当前状态](docs/STATUS.md) 和 [E04 验收安排](docs/E04_ACCEPTANCE.md)。首版公开预览 [v0.1.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.1.0-beta.1) 已发布，非稳定版；后续实际使用按已批准范围补验，不启动 V09。
+已确认 Go、Go-FUSE v3、SQLite（modernc.org/sqlite）及统一重挂载设计。当前源码构建最低 Go 1.26.11，CGO_ENABLED=0；技术选型与验证边界以 ADR 0002/0003 及项目文档为准。最新发布及验收见 [当前状态](docs/STATUS.md)，建设范围以 [开发路线](docs/ROADMAP.md) 中最新 Owner 授权为准。设计参考见 [UI 设计规范](DESIGN.md) 与 [离线交互原型](docs/design/prototype.html)；原型不代表已实现的产品功能。
 
 ## 项目文档
 
