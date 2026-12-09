@@ -103,8 +103,6 @@ async function run() {
     await button(compare,"选择此版本 2021").click();
     await button(mb, "预览新发行资料导入").click();
     await mb.getByRole("heading", { name: "待审核的新发行资料", exact: true }).waitFor();
-    await evidence.capture(page,"implementation","cue-external-comparison",evidence.desktop,true);
-    await evidence.capture(page,"implementation","cue-external-comparison",evidence.narrow,true);
     await button(compare,"选择此版本 2020").click();
     assert.equal(await mb.getByRole("heading", { name: "待审核的新发行资料", exact: true }).count(),0);
     assert.equal(sourceRequests,beforeCompare);
@@ -609,6 +607,8 @@ async function run() {
     assert.equal(await comparison.getByLabel("仅显示差异").isChecked(),true);
     await comparison.getByLabel("仅显示差异").uncheck();
     await comparison.getByRole("rowheader",{name:"标题",exact:true}).waitFor();
+    await workspace.getByRole("region",{name:"未登记 MusicBrainz 审核",exact:true}).waitFor({state:"visible"});
+    await comparison.waitFor({state:"visible"});
     await evidence.capture(page,"implementation","ordinary-external-comparison",evidence.desktop,true);
     await evidence.capture(page,"implementation","ordinary-external-comparison",evidence.narrow,true);
     const compareRequests=sourceRequests;
@@ -754,6 +754,13 @@ async function run() {
     await trackCompare.getByRole("rowheader",{name:"1",exact:true}).waitFor();
     await compare.getByLabel("仅显示差异").uncheck();
     await compare.getByRole("rowheader",{name:"标题",exact:true}).waitFor();
+    // 场景断言与截图绑定：不能把收藏页的普通外部比较误作 CUE 导入证据。
+    await workspace.getByRole("region",{name:"未登记 CUE 集中审核",exact:true}).waitFor({state:"visible"});
+    await trackCompare.waitFor({state:"visible"});
+    assert.equal(await trackCompare.getByLabel("比较 CUE 目标碟 "+originalEdition).inputValue(),"1");
+    assert.equal(await trackCompare.getByLabel("比较 CUE 目标碟 "+alternateEdition).inputValue(),"2");
+    await evidence.capture(page,"implementation","cue-external-comparison",evidence.desktop,true);
+    await evidence.capture(page,"implementation","cue-external-comparison",evidence.narrow,true);
     await compare.getByRole("button",{name:/^选择此版本 2020.*FIX-CD · 1111111111111/}).click();
     console.log("V070_SAME_DATE_EDITION_DISAMBIGUATION_PASS same_title=true same_date=true same_country=true medium=true catalog=true barcode=true distinct_actions=true");
     assert.equal(sourceRequests,beforeCompare);
