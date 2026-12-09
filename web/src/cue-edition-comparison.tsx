@@ -35,7 +35,7 @@ export function CUEEditionComparison({document,query,onQuery,release,disc,onTarg
         if(ds.some(d=>d.release_id!==r.id))throw Error("登记碟片归属已变化");
         if(ds.length>100)throw Error("登记碟片超出比较范围，请缩小目标");
         const result=await Promise.all(ds.map(async d=>{const tracks=await readAll<Track>("/discs/"+d.id+"/tracks");if(tracks.some(t=>t.disc_id!==d.id))throw Error("登记曲目归属已变化");return {disc:d,tracks};}));
-        return {release:r,credits,discs:result};
+        return {release:r,credits:credits??[],discs:result};
       }));
       if(release&&disc&&!next.some(v=>v.release.id===release.id&&v.discs.some(d=>d.disc.id===disc.id))){onTarget(undefined,undefined);setTargetNotice("原正式目标不在当前比较范围，已撤销，请重新选择版本及碟片。");}
       setVersions(next);setDiscs(old=>Object.fromEntries(next.flatMap(v=>v.discs.some(d=>d.disc.id===old[v.release.id])?[[v.release.id,old[v.release.id]]]:[])));setCompared(true);

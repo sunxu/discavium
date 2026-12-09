@@ -268,7 +268,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
           <p role="status" className="product-review-success">已登记 · 不重复导入。以下为本次审核留存资料，不代表当前发行或音源状态。</p>
           {current.tab==="basic"&&<dl className="product-review-basic"><div><dt>档案名称</dt><dd>{current.name}</dd></div><div><dt>原始署名</dt><dd>{artist(current)||"未知"}</dd></div></dl>}
           {current.tab==="members"&&<Table scrollClassName="max-h-[340px] overflow-auto" headers={["登记成员","格式"]} rows={current.members.map(f=>[f.relative_path,f.format||"未知"])}/>}
-          {current.tab==="basic"&&current.completion&&<p>实际登记档案 #{current.completion.archiveID} · 固定音源 {current.completion.mappedTracks} 条 · 持有事实 {current.completion.holding==="held"?"持有":"未知"}</p>}
+          {current.tab==="basic"&&current.completion&&<p>实际登记档案 #{current.completion.archiveID} · 固定曲目 {current.completion.mappedTracks} 首 · 持有事实 {current.completion.holding==="held"?"持有":"未知"}</p>}
           {(current.tab==="edition"||current.tab==="tracks")&&<ReviewedDetails row={current}/>}
           
         </section>:<>
