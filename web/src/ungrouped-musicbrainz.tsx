@@ -9,14 +9,14 @@ import { Table } from "./common";
 type Evidence={file:FileEntry;fields:Record<string,TagField>|null;tag_state:string;disc:TagNumber;track:TagNumber;duplicate_position:boolean};
 const sourceOf=(v:Evidence):ArchiveSource=>({location_id:v.file.location_id,original_file_id:v.file.original_file_id,version_id:v.file.version_id});
 
-export function UngroupedMusicBrainzReview({evidence,disabled,section,onShowTracks,onShowEdition,onDraft}:{evidence:Evidence[];disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedMusicBrainz|undefined,label?:string)=>void}){
+export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment=false,section,onShowTracks,onShowEdition,onDraft}:{evidence:Evidence[];allowCUEAttachment?:boolean;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedMusicBrainz|undefined,label?:string)=>void}){
   const [preview,setPreview]=useState<UngroupedMBPreview>();
   const [mappings,setMappings]=useState<Record<number,string>>({});
   const [approved,setApproved]=useState(false);
   const parsed=evidence.filter(v=>v.tag_state==="parsed");
   const single=(k:string)=>{const values=[...new Set(parsed.flatMap(v=>v.fields?.[k]?.values??[]))];return values.length===1?values[0]:undefined;};
   function invalidate(){setPreview(undefined);setMappings({});setApproved(false);onDraft(undefined);}
-  if(!parsed.length||parsed.length>50||evidence.some(v=>/\.cue$/i.test(v.file.relative_path)))return <p className="text-sm text-muted-foreground">当前不适用于普通分轨外部发行确认；CUE 需要独立采样审核。</p>;
+  if(!parsed.length||parsed.length>50||(!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path))))return <p className="text-sm text-muted-foreground">当前不适用于普通分轨外部发行确认；CUE 需要独立采样审核。</p>;
   const context={sources:evidence.map(sourceOf),local:{title:single("ALBUM"),release_date:single("DATE"),label:single("LABEL"),catalog_number:single("CATALOGNUMBER")},localArtist:single("ALBUMARTIST"),localTracks:parsed.map(v=>({key:String(v.file.location_id),disc:v.disc.number,track:v.track.number,position:(v.disc.number??"未知")+" / "+(v.track.number??"未知"),title:v.fields?.TITLE?.state==="single"?v.fields.TITLE.values[0]:undefined})),disabled,onInvalidate:invalidate,onReview:(v:UngroupedMBPreview)=>{setPreview(v);setMappings({});setApproved(false);onDraft(undefined);if(!v.existing_release_id)onShowTracks();}};
   const options=preview?.import.source.media?.flatMap(m=>(m.tracks??[]).map(t=>({disc:m.position,track:t})))??[];
   const selected=preview?.sources.filter(v=>mappings[v.source.location_id]).map(v=>({...v.source,track_mbid:mappings[v.source.location_id]}))??[];
