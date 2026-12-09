@@ -39,7 +39,7 @@ export function UngroupedLocalComparison({evidence,disabled,active=false,section
   const cue=evidence.some(v=>/\.cue$/i.test(v.file.relative_path));
   const eligible=evidence.filter(v=>v.tag_state==="parsed").length;
   async function search() {
-    if(running.current||disabled||!query.trim()||cue||eligible===0||eligible>50)return;
+    if(running.current||disabled||!query.trim()||cue||eligible===0||eligible>100)return;
     running.current=true;setBusy(true);setError("");setResult(undefined);setSelected([]);clearTarget();
     try {
       setResult(await api<Result>("/archives/ungrouped-local-candidates","POST",{conditions:{text:query.trim()},sources:evidence.map(v=>({location_id:v.file.location_id,original_file_id:v.file.original_file_id,version_id:v.file.version_id}))}));
@@ -48,13 +48,13 @@ export function UngroupedLocalComparison({evidence,disabled,active=false,section
   }
   const suggested=useRef(false);
   useEffect(()=>{
-    if(!active||disabled||cue||eligible===0||eligible>50||suggested.current||!query.trim())return;
+    if(!active||disabled||cue||eligible===0||eligible>100||suggested.current||!query.trim())return;
     suggested.current=true;
     // 仅查询已登记的本地发行资料，不联网、不采用发行、不预选确认。
     void search();
   },[active,disabled,cue,eligible]);
   if(cue)return <p className="text-sm text-muted-foreground">该候选包含 CUE。整轨标签不能作为分轨对应证据，请在档案成员中核查 CUE 原始资料。</p>;
-  if(!eligible||eligible>50)return <p className="text-sm text-muted-foreground">当前普通分轨标签证据不足或超出一次比较范围，不能推定发行身份。</p>;
+  if(!eligible||eligible>100)return <p className="text-sm text-muted-foreground">当前普通分轨标签证据不足或超过 100 首本地比较上限，不能推定发行身份。</p>;
   const compared=result?.candidates.filter(c=>selected.includes(c.release.id))??[];
   const files=new Map(evidence.map(v=>[v.file.location_id,v.file.relative_path]));
   const fields=compared[0]?.fields??[];
