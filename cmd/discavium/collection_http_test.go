@@ -243,8 +243,8 @@ func TestCollectionHTTPManagementCapacity(t *testing.T) {
 		get("/api/collections/albums?q="+search+albumCursor, &albums, 200)
 		var tracks []archive.CollectionTrack
 		get("/api/collections/tracks?q="+search+cursor, &tracks, 200)
-		var releases []archive.Release
-		get("/api/releases/query?q="+search+cursor, &releases, 200)
+		var releases []archive.CollectionRelease
+		get("/api/releases/query?view=collection&q="+search+cursor, &releases, 200)
 		want := int(min(limit, total-after))
 		if len(albums) != want || len(tracks) != want || len(releases) != want {
 			t.Fatal("十万 HTTP 分页缺项", after, len(albums), len(tracks), len(releases))
@@ -257,6 +257,13 @@ func TestCollectionHTTPManagementCapacity(t *testing.T) {
 			}
 			if id%4 == 0 {
 				related = 2
+			}
+			heldArchives := int64(0)
+			if held != 0 {
+				heldArchives = related
+			}
+			if releases[i].HeldArchives != heldArchives || releases[i].RelatedArchives != related || releases[i].HasActiveAudio || releases[i].CreditText != "" || releases[i].CoverImageID != nil {
+				t.Fatal("十万发行摘要事实错误", id, releases[i])
 			}
 			if album.Kind != "release" || album.ID != id || album.RegisteredReleases != 1 ||
 				album.HeldReleases != held || album.RelatedArchives != related ||
@@ -302,5 +309,8 @@ func TestCollectionHTTPManagementCapacity(t *testing.T) {
 	}
 	get("/api/collections/albums?after=1", nil, 400)
 	get("/api/collections/tracks?after=-1", nil, 400)
-	t.Logf("V070_COLLECTION_HTTP_CAPACITY_PASS releases=%d tracks=%d albums=%d held_releases=%d full_pages=true held_dedup=true ended_excluded=true unknown_not_held=true unicode=true no_originals_generated=true max_three_pages_ms=%d total_ms=%d", total, total, total, total/2, maxPageMS, time.Since(start).Milliseconds())
+	get("/api/releases/query?view=invalid", nil, 400)
+	get("/api/releases/query?view=collection&view=collection", nil, 400)
+	get("/api/releases/query?view=collection&limit=501", nil, 400)
+	t.Logf("V070_COLLECTION_HTTP_CAPACITY_PASS releases=%d tracks=%d albums=%d held_releases=%d full_pages=true held_dedup=true ended_excluded=true unknown_not_held=true unicode=true no_originals_generated=true release_summary=true max_three_pages_ms=%d total_ms=%d", total, total, total, total/2, maxPageMS, time.Since(start).Milliseconds())
 }

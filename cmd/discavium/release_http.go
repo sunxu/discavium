@@ -217,6 +217,11 @@ func registerReleaseQuery(mux *http.ServeMux, s *archive.Store) {
 			}
 			switch key {
 			case "q", "title", "artist", "label", "catalog_number", "holding", "after", "limit":
+			case "view":
+				if v[0] != "collection" {
+					managementError(w, archive.ErrInvalidReleaseData)
+					return
+				}
 			case "id", "artist_id", "group_id":
 				id, err := strconv.ParseInt(v[0], 10, 64)
 				if err != nil || id <= 0 {
@@ -251,6 +256,12 @@ func registerReleaseQuery(mux *http.ServeMux, s *archive.Store) {
 				managementError(w, archive.ErrInvalidReleaseData)
 				return
 			}
+		}
+		if values.Get("view") == "collection" {
+			servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.CollectionRelease, error) {
+				return s.CollectionReleases(ctx, q, after, limit)
+			}, func(err error) { managementError(w, err) })
+			return
 		}
 		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.Release, error) {
 			return s.QueryReleases(ctx, q, after, limit)

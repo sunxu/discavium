@@ -304,3 +304,35 @@ func TestCollectionAlbumSummary(t *testing.T) {
 	}
 	t.Log("V070_COLLECTION_ALBUM_SUMMARY_PASS explicit_group=true distinct_archives=true held_versions=true current_cover_only=true representative_labeled=true artist_query=true")
 }
+
+func TestCollectionReleaseSummary(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	a, err := s.CreateArtist(ctx, Artist{Name: "Same"})
+	check(t, err)
+	b, err := s.CreateArtist(ctx, Artist{Name: "Same"})
+	check(t, err)
+	first, err := s.CreateRelease(ctx, Release{Title: "Café"})
+	check(t, err)
+	second, err := s.CreateRelease(ctx, Release{Title: "Café"})
+	check(t, err)
+	check(t, s.SetReleaseCredits(ctx, first.ID, []ArtistCredit{{ArtistID: a.ID, CreditedName: "Old"}}))
+	check(t, s.SetReleaseCredits(ctx, first.ID, []ArtistCredit{{ArtistID: b.ID, CreditedName: "B", JoinPhrase: " & "}, {ArtistID: a.ID, CreditedName: "A"}}))
+	page, err := s.CollectionReleases(ctx, ReleaseQuery{Title: "ＣＡＦＥ\u0301"}, 0, 1)
+	check(t, err)
+	if len(page) != 1 || page[0].ID != first.ID || page[0].CreditText != "B & A" || page[0].HeldArchives != 0 || page[0].RelatedArchives != 0 || page[0].HasActiveAudio || page[0].CoverImageID != nil {
+		t.Fatal("发行摘要署名顺序、历史排除或未知事实错误", page)
+	}
+	page, err = s.CollectionReleases(ctx, ReleaseQuery{}, first.ID, 1)
+	check(t, err)
+	if len(page) != 1 || page[0].ID != second.ID || page[0].CreditText != "" {
+		t.Fatal("独立发行身份或缺失署名错误", page)
+	}
+	page, err = s.CollectionReleases(ctx, ReleaseQuery{ArtistID: a.ID}, 0, 10)
+	check(t, err)
+	if len(page) != 1 || page[0].ID != first.ID {
+		t.Fatal("明确署名身份筛选错误", page)
+	}
+}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import type { CollectionSummary, CollectionArtist, CollectionArtistSummary, CollectionAlbum, CollectionTrack, Release } from "./api";
+import type { CollectionSummary, CollectionArtist, CollectionArtistSummary, CollectionAlbum, CollectionTrack, CollectionRelease } from "./api";
 import { useLoad, Status, Table } from "./common";
 import { Button, Input, Card } from "./ui";
 import { TrackDetail } from "./release-operations";
@@ -87,8 +87,7 @@ function ArtistSummary({ id, revision }: { id: number; revision: number }) {
 }
 
 function RelatedReleases({ path, openRelease, revision }: { path: string; openRelease: (id: number) => void; revision: number }) {
-  return <BrowseList<Release> path={path} label="搜索关联发行版" searchable={false} revision={revision} cursor={v => ({ id: v.id })} headers={["发行标题", "版本", "日期", "厂牌", "目录号"]} cells={v =>
-    [<Button variant="outline" aria-label={"打开发行版 #" + v.id} onClick={() => openRelease(v.id)}>{v.title}</Button>, v.edition ?? "未知", v.release_date ?? "未知", v.label ?? "未知", v.catalog_number ?? "未知"]} />;
+  return <BrowseList<CollectionRelease> path={path+"&view=collection"} label="搜索关联发行版" searchable={false} revision={revision} cursor={v => ({ id: v.id })} objectRow={v=><ReleaseObjectRow release={v} open={()=>openRelease(v.id)} identityLabel/>} />;
 }
 
 function AlbumCover({ album }: { album: CollectionAlbum }) {
@@ -123,4 +122,25 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange, e
       {track && <><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setTrack(undefined)}>返回曲目列表</Button><Button variant="outline" onClick={() => openRelease(track.release_id)}>打开所属发行版</Button></div><TrackDetail key={track.id} discID={track.disc_id} releaseID={track.release_id} trackID={track.id} done={onChange} /></>}
     </div>}
   </>;
+}
+
+export function ReleaseObjectRow({release,open,selection,identityLabel=false}:{release:CollectionRelease;open:()=>void;selection?:ReactNode;identityLabel?:boolean}) {
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>setFailed(false),[release.cover_image_id]);
+  return <div className="flex flex-wrap items-center gap-3">
+    {selection}
+    <div className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-muted text-xs text-muted-foreground">
+      {release.cover_image_id&&!failed?<img loading="lazy" className="h-full w-full object-contain" alt={"发行版 #"+release.id+" 本地封面"} src={"/api/cover-images/"+release.cover_image_id} onError={()=>setFailed(true)}/>:failed?"读取失败":"无封面"}
+    </div>
+    <div className="min-w-[120px] flex-1 space-y-1">
+      <button type="button" aria-label={identityLabel?"打开发行版 #"+release.id:undefined} className="min-h-8 text-left font-semibold text-primary hover:underline break-words" onClick={open}>{release.title}</button>
+      <p className="text-sm text-muted-foreground break-words">{release.credit_text || "署名未知"} · {release.release_date ?? "日期未知"} · {release.edition ?? "版本未知"}</p>
+      <p className="text-xs text-muted-foreground break-words">{[release.label,release.catalog_number,"发行版 #"+release.id].filter(Boolean).join(" · ")}</p>
+    </div>
+    <div className="min-w-0 text-sm sm:text-right">
+      <p>{release.held_archives>0?"已声明持有 "+release.held_archives+" 份":"尚无当前持有声明"}</p>
+      <p className="text-muted-foreground">关联 {release.related_archives} 份原始资源</p>
+      <p className="text-muted-foreground">{release.has_active_audio?"有活动音频关联":"尚无活动音频关联"}</p>
+    </div>
+  </div>;
 }
