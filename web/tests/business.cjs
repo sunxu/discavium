@@ -3394,6 +3394,9 @@ async function run() {
     cp.once("dialog",d=>d.accept());await button(partialConfirm,"确认导入 2 项").click();
     const partialResult=card(cp,"本次导入结果");
     await partialResult.getByRole("cell",{name:"已登记原始资源，待识别",exact:true}).nth(1).waitFor();
+    assert.equal(await partialResult.getByRole("cell",{name:"待审核或稍后整理",exact:true}).count(),98,"未选的98个候选应保留在本次结果中");
+    assert.equal(await partialResult.getByRole("row").count(),101,"结果包含当前分析的全部候选");
+    await button(partialResult,"继续整理剩余候选").waitFor();
     assert.equal((await api("/archives?limit=500")).length,beforeNew.length+2);
     assert.equal((await api("/archives/ungrouped-candidates?storage_id="+storage.id+"&dir=.")).length,98);
     await finishImportResult(cp,true);
