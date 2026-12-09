@@ -4313,6 +4313,7 @@ async function run() {
     const adoptedRelease=productEditions[0];
     const adoptedDisc=await write("POST","/discs",{release_id:adoptedRelease.id,number:1});
     const adoptedTrack=await write("POST","/release-tracks",{disc_id:adoptedDisc.id,number:1,title:"Track Alpha"});
+    const manualTrack=await write("POST","/release-tracks",{disc_id:adoptedDisc.id,number:2,title:"Manual target"});
     await button(result,"继续选择并分析目录").click();
     await button(rp,"系统设置").click();await button(rp,"存储管理").click();
     await productStorage.getByLabel("授权根绝对路径").fill(adoptRoot);
@@ -4353,11 +4354,18 @@ async function run() {
     await mapping.getByText("已恢复原目标及逐项选择；修改完成后须重新确认。",{exact:true}).waitFor();
     assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
     assert.equal(await candidateList(workspace).locator('tr[data-current="true"]').getByRole("checkbox").isDisabled(),true);
+    await mapping.getByRole("combobox").selectOption(String(manualTrack.id));
     await rp.reload();await button(rp,"导入音乐").click();
     await mapping.getByText("已恢复原目标及逐项选择；修改完成后须重新确认。",{exact:true}).waitFor();
-    assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
+    assert.equal(await mapping.getByRole("combobox").inputValue(),String(manualTrack.id));
+    await button(mapping,"确认版本与曲目对应").click();
+    await reviewed.getByText("人工改选目标；原位置及标题比较不适用于此对应",{exact:true}).waitFor();
+    rp.once("dialog",d=>d.accept());await button(reviewed,"修改本地曲目对应").click();
+    await mapping.getByText("已恢复原目标及逐项选择；修改完成后须重新确认。",{exact:true}).waitFor();
+    await mapping.getByRole("combobox").selectOption(String(adoptedTrack.id));
     await button(mapping,"确认版本与曲目对应").click();
     await reviewed.waitFor();
+    console.log("V070_LOCAL_EDIT_LATEST_PASS changed_target=true refresh=true manual_evidence=true");
     console.log("V070_LOCAL_REVIEW_RESUME_PASS exact_target=true prior_mapping=true refresh=true new_confirmation=true");
     await button(workspace,"稍后整理").click();
     assert.equal(await workspace.getByRole("region",{name:"已审核发行与曲目"}).count(),0);

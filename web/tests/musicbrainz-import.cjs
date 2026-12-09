@@ -640,11 +640,16 @@ async function run() {
     page.once("dialog",d=>d.accept());await button(workspace,"修改外部曲目对应").click();
     const candidateCheck=workspace.getByRole("region",{name:"收藏候选",exact:true}).locator('tr[data-current="true"]').getByRole("checkbox");
     assert.equal(await candidateCheck.isDisabled(),true);
+    await button(mapping,"核查并恢复原外部对应").click();
+    await mapping.getByText("原目标及逐项选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
+    await mapping.getByRole("combobox").selectOption("");
     await page.reload();await button(page,"导入音乐").click();
     const resumeMapping=workspace.getByRole("region",{name:"外部发行曲目对应"});
     await button(resumeMapping,"核查并恢复原外部对应").click();
     await resumeMapping.getByText("原目标及逐项选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
-    assert.equal(await resumeMapping.getByRole("combobox").inputValue(),"88888888-8888-4888-8888-888888888888");
+    assert.equal(await resumeMapping.getByRole("combobox").inputValue(),"");
+    await resumeMapping.getByRole("combobox").selectOption("88888888-8888-4888-8888-888888888888");
+    console.log("V070_EXTERNAL_EDIT_LATEST_PASS cleared_mapping=true refresh=true");
     assert.equal(await candidateCheck.isDisabled(),true);
     assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
     await button(resumeMapping,"确认外部发行与曲目对应").click();

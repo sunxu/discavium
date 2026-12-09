@@ -22,7 +22,7 @@ function compatibleDate(a:string,b:string){
 }
 const tone=(s:string)=>s==="equal"||s==="position_equal"?"text-emerald-700":s==="different"||s==="ambiguous"||s==="position_absent"?"text-amber-800":"text-muted-foreground";
 
-export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=false,active=false,resume,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];allowCUEAttachment?:boolean;active?:boolean;resume?:ReviewedUngroupedMatch;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string,display?:ReviewDisplay)=>void}) {
+export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=false,active=false,resume,onEdit,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];allowCUEAttachment?:boolean;active?:boolean;resume?:ReviewedUngroupedMatch;onEdit:(v:ReviewedUngroupedMatch|undefined)=>void;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string,display?:ReviewDisplay)=>void}) {
   const titles=new Set(evidence.flatMap(v=>v.fields?.ALBUM?.state==="single"?v.fields.ALBUM.values.map(s=>s.trim().normalize("NFC")).filter(Boolean):[]));
   const multi=evidence.some(v=>v.fields?.ALBUM?.state==="multiple");
   const [query,setQuery]=useState(!multi&&titles.size===1?[...titles][0]:"");
@@ -40,7 +40,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   const [coverage,setCoverage]=useState(resume?.coverage??"unknown");
   const [resumeNotice,setResumeNotice]=useState("");
   function invalidate(){setApproved(false);onAdopt(undefined);}
-  function clearTarget(){setTargetID(undefined);setMappings({});setCoverage("unknown");invalidate();}
+  function clearTarget(){onEdit(undefined);setTargetID(undefined);setMappings({});setCoverage("unknown");invalidate();}
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const running=useRef(false);
@@ -102,11 +102,15 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
     const unique=clear.filter(v=>clear.filter(x=>x.track_id===v.track_id).length===1);
     const current=!!target.review_key&&target.tracks.length>0&&target.tracks.every(v=>v.observation_state==="observed_unverified");
     const chosen=target.tracks.filter(v=>mappings[v.source.location_id]).map(v=>({...v.source,track_id:mappings[v.source.location_id]}));
+    function edit(next:Record<number,number>){
+      setMappings(next);invalidate();
+      if(current)onEdit({release_id:target!.release.id,review_key:target!.review_key!,coverage,mappings:target!.tracks.filter(v=>next[v.source.location_id]).map(v=>({...v.source,track_id:next[v.source.location_id]}))});
+    }
     return <section aria-label="未登记曲目对应" className="space-y-3 border-t border-border pt-3">
       <h3 className="font-medium">曲目对应 · {target.release.title}</h3>{resumeNotice&&<p role="status">{resumeNotice}</p>}
       <p className="text-sm text-muted-foreground">目标 {column(target)}。默认不选音源；已有活动来源的曲目不可再次关联。可以只确认发行归属，保留附加来源待处理。</p>
-      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={disabled} onClick={onShowEdition}>返回版本比较</Button><Button variant="outline" disabled={disabled||!current||!unique.length||chosen.length>0} onClick={()=>{setMappings(Object.fromEntries(unique.map(v=>[v.source.location_id,v.track_id!])));invalidate();}}>批量选择明确对应</Button><Button variant="outline" disabled={disabled||!chosen.length} onClick={()=>{setMappings({});invalidate();}}>清空对应</Button></div>
-      <Table scrollClassName="max-h-[55vh] overflow-auto" headers={["原始音频","碟 / 轨","对应目标"]} rows={target.tracks.map(v=>[<div>{value(v.source_title)}<div className="text-xs text-muted-foreground">{files.get(v.source.location_id)??"未知"}</div></div>,String(v.disc??"未知")+" / "+String(v.track??"未知"),<select aria-label={"选择目标曲目，来源 #"+v.source.location_id} className="max-w-full rounded-md border border-border p-2" disabled={disabled||!current} value={mappings[v.source.location_id]||""} onChange={e=>{setMappings(old=>({...old,[v.source.location_id]:Number(e.target.value)}));invalidate();}}><option value="">不关联</option>{options.map(({disc,track})=><option key={track.id} value={track.id} disabled={!available(track.id)||Object.entries(mappings).some(([id,n])=>Number(id)!==v.source.location_id&&n===track.id)}>碟{disc.number??"未知"} / 轨{track.number??track.raw_number??"未知"} · {track.title??"未知"}{!available(track.id)?"（已有活动音源）":""}</option>)}</select>])}/>
+      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={disabled} onClick={onShowEdition}>返回版本比较</Button><Button variant="outline" disabled={disabled||!current||!unique.length||chosen.length>0} onClick={()=>{edit(Object.fromEntries(unique.map(v=>[v.source.location_id,v.track_id!])));}}>批量选择明确对应</Button><Button variant="outline" disabled={disabled||!chosen.length} onClick={()=>{edit({});}}>清空对应</Button></div>
+      <Table scrollClassName="max-h-[55vh] overflow-auto" headers={["原始音频","碟 / 轨","对应目标"]} rows={target.tracks.map(v=>[<div>{value(v.source_title)}<div className="text-xs text-muted-foreground">{files.get(v.source.location_id)??"未知"}</div></div>,String(v.disc??"未知")+" / "+String(v.track??"未知"),<select aria-label={"选择目标曲目，来源 #"+v.source.location_id} className="max-w-full rounded-md border border-border p-2" disabled={disabled||!current} value={mappings[v.source.location_id]||""} onChange={e=>{edit({...mappings,[v.source.location_id]:Number(e.target.value)});}}><option value="">不关联</option>{options.map(({disc,track})=><option key={track.id} value={track.id} disabled={!available(track.id)||Object.entries(mappings).some(([id,n])=>Number(id)!==v.source.location_id&&n===track.id)}>碟{disc.number??"未知"} / 轨{track.number??track.raw_number??"未知"} · {track.title??"未知"}{!available(track.id)?"（已有活动音源）":""}</option>)}</select>])}/>
       <p role="status">明确选择 {chosen.length} / {target.tracks.length} 首来源；未选择的音频不会启用。计数不证明完整发行。</p>
       {!current&&<p role="alert">来源或结构证据不足，暂不可采用该版本。</p>}
       <Button disabled={disabled||!current||approved} onClick={()=>{onAdopt({release_id:target.release.id,review_key:target.review_key!,coverage,mappings:chosen},column(target),{fields:[["发行名称",target.release.title],["日期",target.release.release_date??"未知"],["版本",target.release.edition??"未知"],["厂牌",target.release.label??"未知"],["目录号",target.release.catalog_number??"未知"],...target.fields.map(v=>[label(v.field)+" · 原始 / 目标",value(v.source)+" / "+(v.target.join("；")||"未知")] as [string,string])],tracks:target.tracks.map(v=>{const opt=options.find(o=>o.track.id===mappings[v.source.location_id]);return {source:files.get(v.source.location_id)??"未知",target:opt?"碟 "+(opt.disc.number??"未知")+" / 轨 "+(opt.track.number??opt.track.raw_number??"未知")+" · "+(opt.track.title??"未知"):"未选择",selected:!!opt,evidence:!opt?"未选择音源，不构成对应证据":opt.track.id===v.track_id?label(v.state)+" / "+label(v.title_state):"人工改选目标；原位置及标题比较不适用于此对应"};})});setApproved(true);}}>确认版本与曲目对应</Button>
@@ -115,7 +119,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   }
   const candidateName=(v:Candidate)=>[v.release.edition,v.release.release_date,v.release.catalog_number].filter(Boolean).join(" · ")||v.release.title;
   const availableTarget=(v:Candidate)=>!!v.review_key&&v.tracks.length>0&&v.tracks.every(t=>t.observation_state==="observed_unverified");
-  const choose=(v:Candidate)=>{if(targetID!==v.release.id){setTargetID(v.release.id);setMappings({});setCoverage("unknown");setResumeNotice("");invalidate();}onShowTracks();};
+  const choose=(v:Candidate)=>{if(targetID!==v.release.id){setTargetID(v.release.id);setMappings({});setCoverage("unknown");setResumeNotice("");invalidate();onEdit({release_id:v.release.id,review_key:v.review_key!,coverage:"unknown",mappings:[]});}onShowTracks();};
   const knownText=(v:string|null|undefined)=>v?.trim()||"未知";
   const allFields=fields.map(f=>({key:f.field,label:label(f.field),local:value(f.source),values:compared.map(c=>{
     const actual=c.fields.find(x=>x.field===f.field);
