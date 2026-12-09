@@ -13,11 +13,12 @@ import (
 const maxDiscoveryLocations = 5000
 
 type ArchiveCandidate struct {
-	Name      string   `json:"name"`
-	StorageID int64    `json:"storage_id"`
-	Directory string   `json:"directory"`
-	Members   []Entry  `json:"members"`
-	Reasons   []string `json:"reasons"`
+	Name      string               `json:"name"`
+	StorageID int64                `json:"storage_id"`
+	Directory string               `json:"directory"`
+	Members   []Entry              `json:"members"`
+	Reasons   []string             `json:"reasons"`
+	CUE       *ArchiveCandidateCUE `json:"cue,omitempty"`
 }
 
 // ArchiveCandidates 只从登记观察生成待审核建议。不同物理目录不自动合并；
@@ -230,5 +231,14 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 			addReason(i, "member_budget_requires_review")
 		}
 	}
-	return out, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	// 完成登记快照后才读取有界 CUE 文本；复用现有固定观察校验。
+	// 摘要仅用于呈现建议，不作为后续确认凭据。
+	s.summarizeArchiveCandidateCUEs(ctx, out)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
