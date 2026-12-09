@@ -8,11 +8,13 @@ import { Status, Table } from "./common";
 export type ArchiveSource = Pick<FileEntry, "location_id" | "original_file_id" | "version_id">;
 export type ReviewedUngroupedMatch = {release_id:number;review_key:string;coverage:string;mappings:(ArchiveSource & {track_id:number})[]};
 export type ReviewedNewRelease = {release:Omit<Release,"id">;credits:ArtistCredit[];discs:{disc:Omit<Disc,"id"|"release_id">;tracks:{track:Omit<Track,"id"|"disc_id">;source:ArchiveSource;credits:ArtistCredit[]}[]}[];coverage:string;fixed_sources:ArchiveSource[]};
-export type ReviewedArchive = { request_key: string; name: string; sources: ArchiveSource[]; holding?:string; local_match?:ReviewedUngroupedMatch;new_release?:ReviewedNewRelease };
+export type ReviewedUngroupedMusicBrainz={release_mbid:string;evidence_key:string;review_key:string;coverage:string;mappings:(ArchiveSource&{track_mbid:string})[]};
+export type ReviewedArchive = { request_key: string; name: string; sources: ArchiveSource[]; holding?:string; local_match?:ReviewedUngroupedMatch;new_release?:ReviewedNewRelease;musicbrainz?:ReviewedUngroupedMusicBrainz };
 type LocalImportReceipt = {request_key:string;archive_id:number;release_id:number;archive_release_link_id:number;coverage:string;evidence:{tracks:unknown[]};mappings:{archive_member_id:number;content_version_id:number;track_id:number;track_asset_link_id:number}[];added_tracks?:unknown[]};
-type ArchiveCreationReceipt = { request_key: string; archive: Archive; confirmed_at: string; sources: (ArchiveSource & { archive_member_id: number })[];local_match?:LocalImportReceipt;new_release?:TagReceipt };
+type MBImportReceipt={request_key:string;preview:{evidence_key:string;source:{id:string}};release:Release;discs:{disc:Disc;tracks:Track[]}[];identities:{object_type:string;external_id:string;local_id:number;created:boolean}[]};
+type ArchiveCreationReceipt = { request_key: string; archive: Archive; confirmed_at: string; sources: (ArchiveSource & { archive_member_id: number })[];local_match?:LocalImportReceipt;new_release?:TagReceipt;musicbrainz?:MBImportReceipt };
 export async function confirmArchive(payload: ReviewedArchive) {
-  const value = await api<ArchiveCreationReceipt>("/archives/ungrouped-confirm", "POST", payload);
+  const value = await api<ArchiveCreationReceipt>(payload.musicbrainz?"/musicbrainz/ungrouped-confirm":"/archives/ungrouped-confirm", "POST", payload);
   if (value.request_key !== payload.request_key || !Number.isSafeInteger(value.archive.id) || value.archive.id <= 0 || value.archive.name !== payload.name.trim() || value.sources.length !== payload.sources.length || value.sources.some((v, i) => v.location_id !== payload.sources[i].location_id || v.original_file_id !== payload.sources[i].original_file_id || v.version_id !== payload.sources[i].version_id || v.archive_member_id <= 0)) throw new Error("建档凭据不匹配，保留原请求重试");
   if(value.archive.collection_state !== (payload.holding || "unknown")) throw new Error("持有事实回执不匹配，保留原请求重试");
   const validID=(id:number)=>Number.isSafeInteger(id)&&id>0;
@@ -28,6 +30,18 @@ export async function confirmArchive(payload: ReviewedArchive) {
       if(!member||found.length!==1||!validID(found[0].track_id)) throw new Error("新曲目来源回执不匹配，保留原请求重试");
     }
     requested={release_id:tag.release_id,review_key:"",coverage:draft.coverage,mappings:draft.fixed_sources.map(v=>{const member=memberFor(v);const source=tag.sources.find(s=>s.archive_member_id===member?.archive_member_id&&s.content_version_id===v.version_id);if(!source)throw new Error("新曲目固定范围不匹配");return {...v,track_id:source.track_id};})};
+  }
+  const external=payload.musicbrainz, mb=value.musicbrainz;
+  if(!!external!==!!mb)throw new Error("外部发行录入回执不匹配，保留原请求重试");
+  if(external&&mb){
+    if(requested||mb.request_key!==payload.request_key||mb.preview.source.id!==external.release_mbid||mb.preview.evidence_key!==external.evidence_key||!validID(mb.release.id)||!Array.isArray(mb.identities)||!Array.isArray(mb.discs))throw new Error("外部来源回执不匹配，保留原请求重试");
+    const tracks=mb.discs.flatMap(d=>d.tracks);
+    requested={release_id:mb.release.id,review_key:"",coverage:external.coverage,mappings:external.mappings.map(v=>{
+      const target=mb.identities.filter(i=>i.object_type==="track"&&i.external_id===v.track_mbid&&i.created);
+      if(target.length!==1||!validID(target[0].local_id)||!tracks.some(t=>t.id===target[0].local_id))throw new Error("外部曲目身份回执不匹配");
+      const {track_mbid,...source}=v;
+      return {...source,track_id:target[0].local_id};
+    })};
   }
   const actual=value.local_match;
   if(!!requested !== !!actual) throw new Error("发行归属回执不匹配，保留原请求重试");
@@ -125,9 +139,9 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
   }
   function startWithFacts(holding?:string,coverage?:string) {
     if (running.current || activeBatch || selectionBusy || batch || !drafts.length) return;
-    const items:BatchItem[]=drafts.map(v=>({...v,state:"waiting",payload:{...v.payload,...(holding?{holding}:{}),...(v.payload.local_match?{local_match:{...v.payload.local_match,coverage:coverage??v.payload.local_match.coverage}}:{}),...(v.payload.new_release?{new_release:{...v.payload.new_release,coverage:coverage??v.payload.new_release.coverage}}:{})}}));
-    const recognized=items.filter(v=>v.payload.local_match||v.payload.new_release).length;
-    const message=recognized?"确认登记 "+items.length+" 份原始收藏，其中 "+recognized+" 项按已审核目标确认发行归属，固定所选 "+items.reduce((n,v)=>n+(v.payload.local_match?.mappings.length??v.payload.new_release?.fixed_sources.length??0),0)+" 条音频关系？":"确认按所列成员创建 "+items.length+" 个独立档案？逐项提交，不自动归属发行版。";
+    const items:BatchItem[]=drafts.map(v=>({...v,state:"waiting",payload:{...v.payload,...(holding?{holding}:{}),...(v.payload.local_match?{local_match:{...v.payload.local_match,coverage:coverage??v.payload.local_match.coverage}}:{}),...(v.payload.new_release?{new_release:{...v.payload.new_release,coverage:coverage??v.payload.new_release.coverage}}:{}),...(v.payload.musicbrainz?{musicbrainz:{...v.payload.musicbrainz,coverage:coverage??v.payload.musicbrainz.coverage}}:{})}}));
+    const recognized=items.filter(v=>v.payload.local_match||v.payload.new_release||v.payload.musicbrainz).length;
+    const message=recognized?"确认登记 "+items.length+" 份原始收藏，其中 "+recognized+" 项按已审核目标确认发行归属，固定所选 "+items.reduce((n,v)=>n+(v.payload.local_match?.mappings.length??v.payload.new_release?.fixed_sources.length??v.payload.musicbrainz?.mappings.length??0),0)+" 条音频关系？":"确认按所列成员创建 "+items.length+" 个独立档案？逐项提交，不自动归属发行版。";
     if (!window.confirm(message)) return;
     void run({items});
   }
