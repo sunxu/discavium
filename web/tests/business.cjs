@@ -3628,9 +3628,10 @@ async function run() {
     await review.getByLabel("档案名称",{exact:true}).fill("V070 second archive");
     await button(review,"仅登记原始资源").click();await confirmCurrentSelection(review);
     cp.once("dialog",d=>d.accept());await button(card(cp,"确认导入"),"确认导入 1 项").click();
-    await card(cp,"本次导入结果").waitFor();await finishImportResult(cp);
-    await button(cp,"原始资源").click();await button(cp,"V070 second archive").click();
+    const additionalResult=card(cp,"本次导入结果");
+    await additionalResult.waitFor();
     const additional = await eventually(async () => (await api("/archives?limit=500")).find(v => v.name === "V070 second archive"), "附加独立档案");
+    await button(additionalResult,"继续识别 #"+additional.id).click();
     const members = await api("/archives/" + additional.id + "/members");
     const sourcePanel = card(cp, "选择登记文件版本");
     await button(sourcePanel, "批量选择明确音频来源").click();
@@ -3653,6 +3654,9 @@ async function run() {
     assert.deepEqual(await api("/release-tracks/" + trackID + "/asset-links"), beforeLinks);
     assert.equal((await api("/releases/" + releaseID + "/archive-links")).length, 2);
     assert.deepEqual(fs.readdirSync(root).map(name => [name, createHash("sha256").update(fs.readFileSync(path.join(root, name))).digest("hex")]), originals);
+    // 结果页保留当前已登记批次；明确结束后选择新的 CUE 目录。
+    await button(cp,"导入音乐").click();
+    await finishImportResult(cp);
     // 同一真实发行版再登记独立 CUE 档案，不经额外的固定音频或恢复机制。
     const cueRoot = path.join(tmp, "additional-cue-guard");
     fs.mkdirSync(cueRoot);
@@ -3673,9 +3677,10 @@ async function run() {
     await cueReview.getByLabel("档案名称",{exact:true}).fill("V070 additional CUE");
     await button(cueReview,"仅登记原始资源").click();await confirmCurrentSelection(cueReview);
     cp.once("dialog",d=>d.accept());await button(card(cp,"确认导入"),"确认导入 1 项").click();
-    await card(cp,"本次导入结果").waitFor();await finishImportResult(cp);
-    await button(cp,"原始资源").click();await button(cp,"V070 additional CUE").click();
+    const cueResult=card(cp,"本次导入结果");
+    await cueResult.waitFor();
     const cueArchive = await eventually(async () => (await api("/archives?limit=500")).find(v => v.name === "V070 additional CUE"), "附加 CUE 独立档案");
+    await button(cueResult,"继续识别 #"+cueArchive.id).click();
     const cueMembers = await api("/archives/" + cueArchive.id + "/members");
     await openSection(cp, "CUE 整轨分轨");
     const cuePanel = card(cp, "CUE 整轨分轨审核");
