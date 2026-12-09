@@ -610,15 +610,20 @@ async function run() {
     assert.deepEqual(await get("/releases"),beforeReleases);
     page.once("dialog",d=>d.dismiss());await button(confirmation,"确认导入 1 项").click();
     assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
-    let payload,receipt;
+    let payload,receipt,finishConfirm;
+    const confirmDone=new Promise(resolve=>{finishConfirm=resolve;});
     await page.route("**/api/musicbrainz/ungrouped-confirm",async route=>{
       payload=route.request().postDataJSON();
       const response=await route.fetch();assert.equal(response.status(),200);
       receipt=await response.json();
-      await route.abort();
+      await route.abort();finishConfirm();
     },{times:1});
     page.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
     await confirmation.getByRole("cell",{name:"结果未知",exact:true}).waitFor();
+    // unknown 在实际请求发送前即持久化；须等待路由截获及服务端提交完成。
+    await Promise.race([confirmDone,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error("未取得实际外部确认回执")),15000);confirmDone.then(()=>clearTimeout(timer));})]);
+    await confirmation.getByRole("button",{name:"继续同一建档批次",exact:true}).waitFor();
+    assert.ok(payload&&receipt,"实际外部确认请求及服务端回执必须已取得");
     assert.equal(payload.musicbrainz.release_mbid,siblingID);
     assert.equal(payload.musicbrainz.mappings[0].track_mbid,"88888888-8888-4888-8888-888888888888");
     assert.equal(receipt.musicbrainz.preview.source.id,siblingID);assert.equal(receipt.local_match.mappings.length,1);
