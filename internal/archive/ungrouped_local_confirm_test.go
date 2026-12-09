@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -129,4 +131,83 @@ func TestUngroupedLocalAtomicImport(t *testing.T) {
 		}
 	}
 	t.Log("V070_ATOMIC_LOCAL_IMPORT_PASS stale_rejected=true scope_checked=true atomic=true explicit_holding=true replay=true occupied_blocked=true attach_only=true original_unchanged=true")
+}
+
+func TestUngroupedLocalMultiDiscImport(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	const count = 60
+	hashes := make(map[string][]byte)
+	for n := 1; n <= count; n++ {
+		disc, track := (n-1)/20+1, (n-1)%20+1
+		name := filepath.Join(root, fmt.Sprintf("%02d.flac", n))
+		data := tagFixture(t, []string{"ALBUM=Multi disc", "ALBUMARTIST=Artist", fmt.Sprintf("DISCNUMBER=%d", disc), fmt.Sprintf("TRACKNUMBER=%d", track), fmt.Sprintf("TITLE=Track %d", n)})
+		check(t, os.WriteFile(name, data, 0600))
+		hashes[name] = data
+	}
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	_, err = s.Scan(ctx, root, false)
+	check(t, err)
+	files, err := s.ListUngrouped(ctx, 0, "", 0, 100)
+	check(t, err)
+	if len(files) != count {
+		t.Fatal(len(files))
+	}
+	sources := make([]UngroupedSource, 0, count)
+	for _, f := range files {
+		sources = append(sources, UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID})
+	}
+	release, err := s.CreateRelease(ctx, Release{Title: "Multi disc"})
+	check(t, err)
+	for n := int64(1); n <= 3; n++ {
+		disc, err := s.CreateDisc(ctx, Disc{ReleaseID: release.ID, Number: &n})
+		check(t, err)
+		for k := int64(1); k <= 20; k++ {
+			title := fmt.Sprintf("Track %d", (n-1)*20+k)
+			_, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: &k, Title: &title})
+			check(t, err)
+		}
+	}
+	preview, err := s.UngroupedLocalCandidates(ctx, sources, ReleaseQuery{Title: "Multi disc"})
+	check(t, err)
+	if preview.ComparedSources != count || len(preview.Candidates) != 1 {
+		t.Fatal(preview)
+	}
+	c := preview.Candidates[0]
+	if c.StructureState != "positions_equal" || len(c.TargetDiscs) != 3 || len(c.Tracks) != count || c.ReviewKey == "" {
+		t.Fatal(c)
+	}
+	mappings := make([]ReviewedUngroupedTrack, 0, count)
+	for _, row := range c.Tracks {
+		if row.TrackID == nil || row.Title != "equal" || row.State != "position_equal" {
+			t.Fatal(row)
+		}
+		mappings = append(mappings, ReviewedUngroupedTrack{UngroupedSource: row.Source, TrackID: *row.TrackID})
+	}
+	groups, err := s.Groups(ctx, 0, 10)
+	check(t, err)
+	if len(groups) != 0 {
+		t.Fatal("只读比较产生档案")
+	}
+	request := ReviewedArchive{RequestKey: "multi-disc-local-import-60", Name: "Multi disc", Sources: sources, LocalMatch: &ReviewedUngroupedMatch{ReleaseID: release.ID, ReviewKey: c.ReviewKey, Coverage: "unknown", Mappings: mappings}}
+	receipt, err := s.ConfirmUngroupedArchive(ctx, request)
+	check(t, err)
+	if receipt.LocalMatch == nil || len(receipt.LocalMatch.Mappings) != count {
+		t.Fatal("实际确认映射不完整")
+	}
+	replay, err := s.ConfirmUngroupedArchive(ctx, request)
+	check(t, err)
+	if !reflect.DeepEqual(receipt, replay) {
+		t.Fatal("同键回执不一致")
+	}
+	for name, want := range hashes {
+		got, err := os.ReadFile(name)
+		check(t, err)
+		if !bytes.Equal(got, want) {
+			t.Fatal("原件被修改")
+		}
+	}
+	t.Log("V070_LARGE_LOCAL_IMPORT_PASS tracks=60 discs=3 actual_receipt=true replay=true originals_unchanged=true")
 }
