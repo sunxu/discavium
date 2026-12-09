@@ -175,14 +175,20 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	source.fourth.Value.Media[0].Tracks[0].ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	// 第二个 CUE 发行仅供并列审核：两张碟、未知时长及不同曲名，禁止按全局轨号猜碟。
 	two := 2
-	alternateDate := "2022"
+	cdFormat, dvdFormat := "CD", "DVD"
+	cdCatalog, dvdCatalog := "FIX-CD", "FIX-CD-DVD"
+	cdBarcode, dvdBarcode := "1111111111111", "2222222222222"
+	source.fourth.Value.Media[0].Format = &cdFormat
+	source.fourth.Value.LabelInfo = []musicbrainz.LabelInfo{{CatalogNumber: &cdCatalog}}
+	source.fourth.Value.Barcode = &cdBarcode
 	otherTitle := "Alternate Track"
 	source.fifth = source.fourth
 	source.fifth.Value.ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-	source.fifth.Value.Date = &alternateDate
+	source.fifth.Value.LabelInfo = []musicbrainz.LabelInfo{{CatalogNumber: &dvdCatalog}}
+	source.fifth.Value.Barcode = &dvdBarcode
 	source.fifth.Value.Media = []musicbrainz.Medium{
-		{Position: &one, TrackCount: &one, Tracks: []musicbrainz.Track{{ID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", Position: &one, Title: &otherTitle}}},
-		{Position: &two, TrackCount: &one, Tracks: []musicbrainz.Track{{ID: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", Position: &one, Title: &trackTitle}}},
+		{Position: &one, Format: &cdFormat, TrackCount: &one, Tracks: []musicbrainz.Track{{ID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", Position: &one, Title: &otherTitle}}},
+		{Position: &two, Format: &dvdFormat, TrackCount: &one, Tracks: []musicbrainz.Track{{ID: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", Position: &one, Title: &trackTitle}}},
 	}
 
 	scope, err := s.RecoveryScope()
