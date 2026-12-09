@@ -95,6 +95,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
     {key:"medium",label:"介质",local:"未知",values:compared.map(()=>({text:"未知",state:"unknown"}))},
     {key:"barcode",label:"条码",local:"未知",values:compared.map(()=>({text:"未知",state:"unknown"}))},
     {key:"discs",label:"登记碟数",local:"未知",values:compared.map(c=>({text:c.target_discs?String(c.target_discs.length):"未知",state:"unknown"}))},
+    {key:"disc_structure",label:"登记碟片结构",local:"见下方原始碟轨",values:compared.map(c=>({text:c.target_discs?.map(d=>"碟 "+(d.disc.number??d.disc.raw_number??"未知")+" · "+d.tracks.length+" 个登记曲位").join("；")||"未知",state:"unknown"}))},
     {key:"tracks",label:"登记轨位数量",local:"已比较来源 "+(result?.compared_sources??0),values:compared.map(c=>({text:c.target_discs?String(c.target_discs.reduce((n,d)=>n+d.tracks.length,0)):"未知",state:c.target_discs?(c.target_discs.reduce((n,d)=>n+d.tracks.length,0)===(result?.compared_sources??0)?"equal":"different"):"unknown"}))},
     {key:"duration",label:"总时长",local:"未知",values:compared.map(()=>({text:"未知",state:"unknown"}))},
     {key:"note",label:"版本说明",local:"未知",values:compared.map(c=>({text:knownText(c.release.edition),state:"unknown"}))}
@@ -132,8 +133,8 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
         <div className="product-local-results">
           <div className="product-local-toolbar"><h3>选择重点版本</h3><span>已选 {selected.length}/3 · 选择只改变对照范围</span></div>
           <div className="product-local-scroll product-local-short">
-            <table><thead><tr>{["比较","发行名称","日期","版本","目录号","曲位证据"].map(v=><th key={v} scope="col">{v}</th>)}</tr></thead>
-            <tbody>{result.candidates.map(v=><tr key={v.release.id}><td><input type="checkbox" aria-label={"比较发行版 #"+v.release.id} checked={selected.includes(v.release.id)} disabled={disabled||(!selected.includes(v.release.id)&&selected.length>=3)} onChange={e=>setSelected(old=>e.target.checked?[...old,v.release.id]:old.filter(id=>id!==v.release.id))}/></td><td>{v.release.title}</td><td>{knownText(v.release.release_date)}</td><td>{knownText(v.release.edition)}</td><td>{knownText(v.release.catalog_number)}</td><td>{label(v.structure_state)}</td></tr>)}</tbody></table>
+            <table><thead><tr>{["比较","发行名称 / 署名","日期","版本","目录号","登记结构 / 曲位证据"].map(v=><th key={v} scope="col">{v}</th>)}</tr></thead>
+            <tbody>{result.candidates.map(v=><tr key={v.release.id}><td><input type="checkbox" aria-label={"比较发行版 #"+v.release.id} checked={selected.includes(v.release.id)} disabled={disabled||(!selected.includes(v.release.id)&&selected.length>=3)} onChange={e=>setSelected(old=>e.target.checked?[...old,v.release.id]:old.filter(id=>id!==v.release.id))}/></td><td>{v.release.title}<span className="product-local-note">{v.fields.find(f=>f.field==="ALBUMARTIST")?.target.join("；")||"署名未知"}</span></td><td>{knownText(v.release.release_date)}</td><td>{knownText(v.release.edition)}</td><td>{knownText(v.release.catalog_number)}</td><td>{v.target_discs?v.target_discs.length+" 碟 · "+v.known_tracks+" 个登记曲位":"登记结构未知"}<span className="product-local-note">{label(v.structure_state)}</span></td></tr>)}</tbody></table>
           </div>
         </div>
         {compared.length>0?<section aria-label="候选版本并列比较" className="product-local-comparison">
