@@ -1033,6 +1033,11 @@ async function run() {
   await reviewedSources.getByText("已确认", { exact: true }).waitFor();
   assert.equal((await api("/release-tracks/" + tracks[1][0].id + "/asset-links")).length, 0);
   assert.equal((await api("/release-tracks/" + track.id + "/asset-links"))[0].content_version_id, source.content_version_id);
+  const activeReleaseSummary=await api("/releases/query?view=collection&id="+firstID);
+  assert.equal(activeReleaseSummary.length,1);
+  assert.equal(activeReleaseSummary[0].has_active_audio,true);
+  assert.equal(activeReleaseSummary[0].held_archives,1);
+  assert.equal(activeReleaseSummary[0].related_archives,1);
   const individualCollection=card(page,"发行版收藏证据");
   await button(individualCollection,"逐档案查看覆盖证据").click();
   const individualRows=await api("/releases/"+firstID+"/collection-archives");
