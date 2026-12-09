@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"path"
 	"strings"
-	
+
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -53,15 +53,15 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 	}
 	// 先保留物理收藏边界。发行字段只用于说明差异，不再充当强制分组键。
 	type member struct {
-		entry        Entry
-		album        string
-		artist       string
-		catalog      string
-		fields       map[string]TagField
-		position     [2]int64
-		known        bool
-		normalized   bool
-		needsReview  bool
+		entry       Entry
+		album       string
+		artist      string
+		catalog     string
+		fields      map[string]TagField
+		position    [2]int64
+		known       bool
+		normalized  bool
+		needsReview bool
 	}
 	type identity struct{ album, artist, catalog string }
 	dirs := make(map[string][]member)
