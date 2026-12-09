@@ -137,7 +137,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
   }
   async function discover() {
     if (locked || pending.current || !filter || chosen.size) return;
-    if (excluded.size && !window.confirm("重新分析将清除本次排除记录及候选拆分，是否继续？")) return;
+    if ((excluded.size || candidates?.some(v => v.reasons.includes("manual_members"))) && !window.confirm("重新分析将清除本次排除记录及候选拆分，是否继续？")) return;
     setExcluded(new Map()); pending.current = true; setBusy(true); setError(""); setCandidates(null); setEvidence(undefined);
     try {
       setCandidates(await api<ArchiveCandidate[]>("/archives/ungrouped-candidates" + filter));
@@ -199,7 +199,7 @@ function UngroupedPreview({ onConfirmed, onBatchChanged }: { onConfirmed: (id: n
   }
   function preview(storageID: string, relativeDir: string) {
     if (pending.current || locked) return;
-    if (excluded.size && !window.confirm("切换分析范围会清除本次排除记录，是否继续？")) return;
+    if ((excluded.size || candidates?.some(v => v.reasons.includes("manual_members"))) && !window.confirm("切换分析范围会清除本次排除记录及候选拆分，是否继续？")) return;
     setExcluded(new Map()); setCandidates(null);
     setStorage(storageID);
     setDir(relativeDir);

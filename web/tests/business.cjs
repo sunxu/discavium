@@ -3198,7 +3198,7 @@ async function run() {
     await button(review, "预览未归组文件").click();
     await button(review, "分析目录候选").click();
     await review.getByRole("heading", { name: "自动候选（2）", exact: true }).waitFor();
-    const first = review.getByRole("row").filter({ hasText: "disc1" }).filter({ has: review.getByRole("button", { name: /^审核候选 #/ }) });
+    const first = review.getByRole("row").filter({ hasText: "disc1" }).filter({ has: cp.getByRole("button", { name: /^审核候选 #/ }) });
     await first.getByRole("button", { name: /^审核候选 #/ }).click();
     await review.getByRole("heading", { name: "待审核候选成员（2/200）", exact: true }).waitFor();
     await button(review, "比较候选标签与碟轨").click();
