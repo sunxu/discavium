@@ -4003,6 +4003,7 @@ async function run() {
     await card(rp,"原始档案").waitFor();
     assert.equal(await card(rp,"登记文件").count(),0);
     assert.equal(await card(rp,"当前档案 #"+heldResource.id).count(),0);
+    await button(card(rp,"原始档案"),heldResource.name).waitFor();
     await shot(rp,"resources",true);await shot(rp,"resources",true,evidence.narrow);
     await button(rp,"文件校验与副本").click();
     await card(rp,"登记文件").waitFor();
