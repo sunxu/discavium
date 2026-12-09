@@ -23,6 +23,7 @@ type browserMusicBrainzSource struct {
 	second  musicbrainz.SourceResult[musicbrainz.Release]
 	third   musicbrainz.SourceResult[musicbrainz.Release]
 	fourth  musicbrainz.SourceResult[musicbrainz.Release]
+	fifth   musicbrainz.SourceResult[musicbrainz.Release]
 }
 
 func (s *browserMusicBrainzSource) Status() musicbrainz.ServiceStatus {
@@ -69,6 +70,10 @@ func (s *browserMusicBrainzSource) Search(_ context.Context, q musicbrainz.Searc
 		count = 2
 		result.Value.Releases = append(result.Value.Releases, musicbrainz.SearchRelease{Release: s.third.Value})
 	}
+	if q.Title == s.fourth.Value.Title {
+		count = 2
+		result.Value.Releases = append(result.Value.Releases, musicbrainz.SearchRelease{Release: s.fifth.Value})
+	}
 	result.FetchedAt = detail.FetchedAt
 	return result, nil
 }
@@ -86,6 +91,8 @@ func (s *browserMusicBrainzSource) Lookup(_ context.Context, id string) (musicbr
 		detail = s.third
 	} else if id == s.fourth.Value.ID {
 		detail = s.fourth
+	} else if id == s.fifth.Value.ID {
+		detail = s.fifth
 	}
 	if id != detail.Value.ID {
 		return musicbrainz.SourceResult[musicbrainz.Release]{}, &musicbrainz.Error{Kind: musicbrainz.Review}
@@ -114,6 +121,9 @@ func (s *browserMusicBrainzSource) WithCachedDetail(_ context.Context, id string
 	}
 	if id == s.fourth.Value.ID {
 		return use(s.fourth)
+	}
+	if id == s.fifth.Value.ID {
+		return use(s.fifth)
 	}
 	return use(s.detail)
 }
@@ -163,6 +173,18 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	source.fourth.Value.Media = append([]musicbrainz.Medium(nil), source.detail.Value.Media...)
 	source.fourth.Value.Media[0].Tracks = append([]musicbrainz.Track(nil), source.detail.Value.Media[0].Tracks...)
 	source.fourth.Value.Media[0].Tracks[0].ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	// 第二个 CUE 发行仅供并列审核：两张碟、未知时长及不同曲名，禁止按全局轨号猜碟。
+	two := 2
+	alternateDate := "2022"
+	otherTitle := "Alternate Track"
+	source.fifth = source.fourth
+	source.fifth.Value.ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	source.fifth.Value.Date = &alternateDate
+	source.fifth.Value.Media = []musicbrainz.Medium{
+		{Position: &one, TrackCount: &one, Tracks: []musicbrainz.Track{{ID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", Position: &one, Title: &otherTitle}}},
+		{Position: &two, TrackCount: &one, Tracks: []musicbrainz.Track{{ID: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", Position: &one, Title: &trackTitle}}},
+	}
+
 	scope, err := s.RecoveryScope()
 	if err != nil {
 		t.Fatal(err)
