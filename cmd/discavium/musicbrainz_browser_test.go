@@ -196,7 +196,12 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	if err := os.WriteFile(cueFile, cueBytes, 0600); err != nil {
 		t.Fatal(err)
 	}
-	encodeCUE := exec.CommandContext(ctx, "flac", "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=1", "--bps=16", "--sample-rate=44100", "-T", "ALBUM=External CUE Fixture", "-T", "ALBUMARTIST=Fixture Artist", "-o", cueAudio, pcm)
+	// CUE 内核当前正式支持双声道；保留 4410 个每声道采样。
+	cuePCM := filepath.Join(t.TempDir(), "cue-stereo.raw")
+	if err := os.WriteFile(cuePCM, make([]byte, 4410*2*2), 0600); err != nil {
+		t.Fatal(err)
+	}
+	encodeCUE := exec.CommandContext(ctx, "flac", "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=2", "--bps=16", "--sample-rate=44100", "-T", "ALBUM=External CUE Fixture", "-T", "ALBUMARTIST=Fixture Artist", "-o", cueAudio, cuePCM)
 	if body, err := encodeCUE.CombinedOutput(); err != nil {
 		t.Fatal(string(body), err)
 	}
