@@ -16,9 +16,10 @@ import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStat
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
 const tabs: [ReviewTab,string][]=[["basic","基本资料"],["members","档案成员"],["edition","发行识别"],["tracks","曲目对应"]];
 const hasCUE=(r:ReviewRow)=>r.members.some(f=>/\.cue$/i.test(f.relative_path));
+const unresolvedAudio=(evidence:ReviewEvidence[])=>evidence.some(v=>["wav","wave","aiff","aif","ape","wv","alac","m4a","mp3","ogg","opus","aac","wma","dsf","dff","tak","tta","mka"].includes(v.file.format));
 const independentAudio=(evidence:ReviewEvidence[])=>{
   const audio=evidence.filter(v=>v.file.format==="flac");
-  return audio.length>=2&&audio.every(v=>v.tag_state==="parsed"&&v.disc.number!=null&&v.track.number!=null&&!v.duplicate_position&&v.file.observation_state==="observed_unverified");
+  return !unresolvedAudio(evidence)&&audio.length>=2&&audio.every(v=>v.tag_state==="parsed"&&v.disc.number!=null&&v.track.number!=null&&!v.duplicate_position&&v.file.observation_state==="observed_unverified");
 };
 const sourceType=(r:ReviewRow)=>hasCUE(r)?(r.choice&&!r.choice.cue?"普通分轨 · 含 CUE":r.choice?.cue?"CUE 曲目":"含 CUE · 待核查"):"普通资源";
 const artist=(r:ReviewRow)=>[...new Set([...(r.cueSummary?.artist?[r.cueSummary.artist]:[]),...(r.evidence?r.evidence.flatMap(v=>v.fields?.ALBUMARTIST?.values??[]):r.candidateArtist?[r.candidateArtist]:[])])].join("；");
@@ -120,6 +121,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
     <Status error={error} loading={loading&&!evidence}/>
     {members.length>200?<p role="alert">当前候选超过 200 个登记位置。成员不会被截断；可逐步拆分或排除，直至每份不超过 200 个成员，再分别审核。</p>:!evidence&&<Button disabled={disabled||loading||!members.length} onClick={()=>setAttempt(v=>v+1)}>重新读取成员证据</Button>}
     {evidence&&<><div hidden={row.tab!=="edition"&&row.tab!=="tracks"&&!(hasCUE(row)&&row.tab==="members")}>
+      {hasCUE(row)&&unresolvedAudio(evidence)&&<p role="status">包含尚未解析的其他音频格式；不能据 FLAC 标签认定 CUE 仅为附属资料。请核查 FILE 来源或明确调整成员；所有原始文件均可保留。</p>}
       {hasCUE(row)&&independentAudio(evidence)&&<section aria-label="含 CUE 的音频结构审核" className="space-y-2">
       <p className="text-sm text-muted-foreground">存在多个具有明确独立曲位的 FLAC。可按独立音频审核并仅保留 CUE 为档案成员，或按 CUE 声明核查实际采样。两种路径不会混用。</p>
       <div className="flex flex-wrap gap-2"><Button variant={ordinary?"default":"outline"} disabled={disabled||ordinary} onClick={()=>{if(window.confirm("按独立 FLAC 审核，不采用 CUE 采样声明？")){draft(undefined);setOrdinary(true);go("edition");}}}>按独立音频审核</Button><Button variant={!ordinary?"default":"outline"} disabled={disabled||!ordinary} onClick={()=>{if(window.confirm("放弃当前分轨审核并转入 CUE 采样核查？")){onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,tab:"members"}));setOrdinary(false);}}}>按 CUE 核查采样</Button></div>
