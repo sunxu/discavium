@@ -13,7 +13,7 @@ function Facts({v}:{v:Summary}){
     {v.additional_source&&<p className="text-sm text-amber-700">附加音源待确认 · 保留原固定来源</p>}</>;
 }
 
-export function ResourceBrowse({revision,disabled,openArchive,openRelease}:{revision:number;disabled:boolean;openArchive:(id:number)=>void;openRelease:(id:number)=>void}){
+export function ResourceBrowse({revision,disabled,openArchive,openRelease}:{revision:number;disabled:boolean;openArchive:(id:number,review?:boolean)=>void;openRelease:(id:number)=>void}){
   const [history,setHistory]=useState([0]);
   const result=useLoad<Summary[]>("/archives/browse?limit=50&after="+history[history.length-1]);
   useEffect(()=>{if(revision)result.reload();},[revision]);
@@ -21,7 +21,7 @@ export function ResourceBrowse({revision,disabled,openArchive,openRelease}:{revi
   return <><Status error={result.error} loading={!rows}/>
     {rows&&<><ul aria-label="原始资源列表" className="divide-y divide-border">{rows.map(v=><li key={v.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="min-w-0 flex-1"><button type="button" disabled={disabled} className="text-left font-semibold text-primary hover:underline break-words" onClick={()=>openArchive(v.id)}>{v.name}</button><Facts v={v}/></div>
-      <Button variant="outline" disabled={disabled} onClick={()=>v.release_count===1&&v.release_id!==null?openRelease(v.release_id):openArchive(v.id)}>{v.release_count===0?"识别发行资料":v.release_count===1?"查看发行资料":"查看各发行版"}</Button>
+      <Button variant="outline" disabled={disabled} onClick={()=>v.release_count===1&&v.release_id!==null?openRelease(v.release_id):openArchive(v.id,v.release_count===0)}>{v.release_count===0?"识别发行资料":v.release_count===1?"查看发行资料":"查看各发行版"}</Button>
     </li>)}</ul>{!rows.length&&<p className="py-4 text-sm text-muted-foreground">{history.length===1?"尚未登记原始资源。从导入音乐选择已登记目录，审核候选后登记。":"暂无更多原始资源。"}</p>}</>}
     <div className="mt-3 flex gap-2"><Button variant="outline" disabled={disabled||history.length===1||!rows} onClick={()=>setHistory(v=>v.slice(0,-1))}>上一页</Button><Button variant="outline" disabled={disabled||!rows||rows.length<50} onClick={()=>{const last=rows?.at(-1);if(last)setHistory(v=>[...v,last.id]);}}>下一页</Button><Button variant="outline" disabled={disabled} onClick={result.reload}>刷新</Button></div>
   </>;
