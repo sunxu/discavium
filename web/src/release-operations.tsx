@@ -145,7 +145,7 @@ function LocalMatchHistoryDetail({ requestKey }: { requestKey: string }) {
     {!!value.added_tracks?.length && <><p>确认时新增曲目（历史资料，不代表当前生效值）：</p><Table headers={["曲目 ID", "碟 ID", "轨号", "原始编号", "标题"]} rows={value.added_tracks.map(v => [v.track.id, v.track.disc_id, v.track.number, v.track.raw_number, v.track.title])} /></>}
   </>}</div>;
 }
-function ArchiveLinks({ releaseID, done }: { releaseID: number; done: () => void }) {
+function ArchiveLinks({ releaseID, done, openArchive }: { releaseID: number; done: () => void; openArchive: (id: number, releaseID: number) => void }) {
   const [archive, setArchive] = useState("");
   const [historyLink, setHistoryLink] = useState<number | null>(null);
   const [coverage, setCoverage] = useState("unknown");
@@ -155,7 +155,7 @@ function ArchiveLinks({ releaseID, done }: { releaseID: number; done: () => void
   const receipt = useLoad<TagReceipt>("/releases/" + releaseID + "/tag-import");
   return <Card title="档案归属（人工确认）">
     <p className="mb-2 text-sm">第 1 步：明确本版与原始档案的关系。先核对档案和声明范围，再确认；完成后在下方选择固定音频来源。</p>
-    <Paged<ArchiveLink> key={revision} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["关联 ID", "档案 ID", "声明范围", "确认时间", "解除时间", "操作"]} cells={v => [v.id, v.archive_id, coverageLabel(v.coverage), v.confirmed_at, v.ended_at ?? "—", <div>{v.ended_at ? <span>历史</span> : <EndLink path={"/archive-release-links/" + v.id} done={refresh} />}<Button variant="outline" onClick={() => setHistoryLink(v.id)}>审核凭据 #{v.id}</Button></div>]} />
+    <Paged<ArchiveLink> key={revision} path={"/releases/" + releaseID + "/archive-links"} id={v => v.id} headers={["关联 ID", "档案 ID", "声明范围", "确认时间", "解除时间", "操作"]} cells={v => [v.id, <Button variant="outline" onClick={() => openArchive(v.archive_id, releaseID)}>打开原始资源 #{v.archive_id}</Button>, coverageLabel(v.coverage), v.confirmed_at, v.ended_at ?? "—", <div>{v.ended_at ? <span>历史</span> : <EndLink path={"/archive-release-links/" + v.id} done={refresh} />}<Button variant="outline" onClick={() => setHistoryLink(v.id)}>审核凭据 #{v.id}</Button></div>]} />
     {historyLink !== null && <LocalMatchHistory key={historyLink + ":" + revision} linkID={historyLink} />}
     {receipt.data && <Button type="button" variant="outline" disabled={mutation.busy} onClick={() => setArchive(String(receipt.data!.archive_id))}>选择已审核录入档案 #{receipt.data.archive_id}</Button>}
     <details className="my-2"><summary>从登记档案选择</summary><Paged<Archive> path="/archives" id={v => v.id} headers={["档案", "名称", "操作"]} cells={v => [v.id, v.name, <Button variant="outline" disabled={mutation.busy} onClick={() => setArchive(String(v.id))}>选择档案</Button>]} /></details>
@@ -306,7 +306,7 @@ function DiscDetail({ discID, releaseID, done }: { discID: number; releaseID: nu
     {track !== null && !creating && <TrackDetail key={track} trackID={track} discID={discID} releaseID={releaseID} done={refresh} />}
   </div>;
 }
-export function ReleaseOperations({ release, onChange }: { release: Release; onChange: () => void }) {
+export function ReleaseOperations({ release, onChange, openArchive }: { release: Release; onChange: () => void; openArchive: (id: number, releaseID: number) => void }) {
   const [disc, setDisc] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -314,7 +314,7 @@ export function ReleaseOperations({ release, onChange }: { release: Release; onC
   const refresh = () => setRevision(v => v + 1);
   return <div className="space-y-4">
     <Disclosure title="档案归属与固定音频" initialOpen>
-      <ArchiveLinks releaseID={release.id} done={() => setLinkRev(v => v + 1)} />
+      <ArchiveLinks releaseID={release.id} done={() => { setLinkRev(v => v + 1); onChange(); }} openArchive={openArchive} />
       <ReviewedSources releaseID={release.id} revision={linkRev} done={refresh} />
     </Disclosure>
     <Disclosure title="碟片与曲目">
