@@ -4,6 +4,11 @@
 
 ## 1. 当前阶段
 
+**2026-12-09 — v0.7.0 S1 建档前 CUE、成员纠错与百级集中确认通过。**
+
+- [#405](https://github.com/sunxu/discavium/pull/405) 首轮 [48260203036](https://github.com/sunxu/discavium/actions/runs/48260203036) 浏览器入口未打开失败，修复后 PR [48260689266](https://github.com/sunxu/discavium/actions/runs/48260689266)、main [48261140121](https://github.com/sunxu/discavium/actions/runs/48261140121) 均 13/13 SUCCESS；三平台 Store/HTTP、实际 Chromium 建档前 CUE 明确来源及旧证据失效通过。
+- [#406](https://github.com/sunxu/discavium/pull/406) PR [48261612960](https://github.com/sunxu/discavium/actions/runs/48261612960)、main [48264525877](https://github.com/sunxu/discavium/actions/runs/48264525877) 均 13/13 SUCCESS，main `3704cdf3f4f964561bb32e5949a4a82a8c3062d2`、tree `a652512ee8a2a451e6bb13f75855853e1b96d7b4`。真实 Chromium 拆分、合并、排除、恢复、100 档案集中确认（100/100、剩余0）、取消不写入、原件不变；87 个必需业务标记通过。跨页面草稿保护及 S2 持久恢复尚未完成，S1 不提前宣告整体验收。
+
 **2026-12-09 — v0.7.0 S1 自动候选发现切片通过。**
 
 - [#404](https://github.com/sunxu/discavium/pull/404) PR [48259347956](https://github.com/sunxu/discavium/actions/runs/48259347956)、main [48259739025](https://github.com/sunxu/discavium/actions/runs/48259739025) 均 13/13 SUCCESS，main `13899124fb753b2b5473d491f8482facd96a38be`、tree `87101636ca69e4897196ff810e7ff6f808ce2ce6`。Store 100 独立目录、600 轨跨页及混合目录正反例、HTTP 范围与成员排除、Chromium 100 候选确认 2 项剩余 98 项及原件不变通过；队列上限扩展至 100，但整批百项实际确认仍 NOT_RUN。完整 CUE 证据及草稿纠错、跨进程恢复尚未通过，不视为 S1 整体完成。
