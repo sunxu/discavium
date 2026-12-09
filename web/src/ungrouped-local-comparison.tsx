@@ -22,7 +22,7 @@ function compatibleDate(a:string,b:string){
 }
 const tone=(s:string)=>s==="equal"||s==="position_equal"?"text-emerald-700":s==="different"||s==="ambiguous"||s==="position_absent"?"text-amber-800":"text-muted-foreground";
 
-export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=false,active=false,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];allowCUEAttachment?:boolean;active?:boolean;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string,display?:ReviewDisplay)=>void}) {
+export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=false,active=false,resume,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];allowCUEAttachment?:boolean;active?:boolean;resume?:ReviewedUngroupedMatch;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string,display?:ReviewDisplay)=>void}) {
   const titles=new Set(evidence.flatMap(v=>v.fields?.ALBUM?.state==="single"?v.fields.ALBUM.values.map(s=>s.trim().normalize("NFC")).filter(Boolean):[]));
   const multi=evidence.some(v=>v.fields?.ALBUM?.state==="multiple");
   const [query,setQuery]=useState(!multi&&titles.size===1?[...titles][0]:"");
@@ -32,8 +32,10 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   const [targetID,setTargetID]=useState<number>();
   const [mappings,setMappings]=useState<Record<number,number>>({});
   const [approved,setApproved]=useState(false);
+  const [coverage,setCoverage]=useState(resume?.coverage??"unknown");
+  const [resumeNotice,setResumeNotice]=useState("");
   function invalidate(){setApproved(false);onAdopt(undefined);}
-  function clearTarget(){setTargetID(undefined);setMappings({});invalidate();}
+  function clearTarget(){setTargetID(undefined);setMappings({});setCoverage("unknown");invalidate();}
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const running=useRef(false);
@@ -49,8 +51,22 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   }
   const suggested=useRef(false);
   useEffect(()=>{
-    if(!active||disabled||cue||eligible===0||eligible>100||suggested.current||!query.trim())return;
+    if(!active||disabled||cue||eligible===0||eligible>100||suggested.current||(!resume&&!query.trim()))return;
     suggested.current=true;
+    if(resume){
+      running.current=true;setBusy(true);setError("");
+      const sources=evidence.map(v=>({location_id:v.file.location_id,original_file_id:v.file.original_file_id,version_id:v.file.version_id}));
+      void api<Result>("/archives/ungrouped-local-candidates","POST",{conditions:{id:resume.release_id},sources}).then(out=>{
+        setResult(out);
+        const target=out.candidates.find(v=>v.release.id===resume.release_id);
+        if(!target?.review_key){setResumeNotice("旧目标无法重新核查，请明确选择版本。");onShowEdition();return;}
+        setSelected([target.release.id]);setTargetID(target.release.id);
+        if(target.review_key!==resume.review_key){setCoverage("unknown");setResumeNotice("原审核证据已变化，旧对应未恢复；请重新核查当前版本及对应。");return;}
+        setMappings(Object.fromEntries(resume.mappings.map(v=>[v.location_id,v.track_id])));
+        setResumeNotice("已恢复原目标及逐项选择；修改完成后须重新确认。");
+      }).catch(e=>{setError(String(e));onShowEdition();}).finally(()=>{running.current=false;setBusy(false);});
+      return;
+    }
     // 仅查询已登记的本地发行资料，不联网、不采用发行、不预选确认。
     void search();
   },[active,disabled,cue,eligible]);
@@ -63,7 +79,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   const column=(c:Candidate)=>[c.release.title,c.release.edition,c.release.release_date,c.release.catalog_number].filter(Boolean).join(" · ");
   const target=result?.candidates.find(c=>c.release.id===targetID);
   if(section==="tracks"){
-    if(!target)return <section className="space-y-2"><p className="text-sm text-muted-foreground">先在发行识别中比较并明确选择目标版本。</p><Button variant="outline" onClick={onShowEdition}>返回发行识别</Button></section>;
+    if(!target)return <section className="space-y-2"><Status error={error} loading={busy}/>{resumeNotice&&<p role="status">{resumeNotice}</p>}<p className="text-sm text-muted-foreground">先在发行识别中比较并明确选择目标版本。</p><Button variant="outline" onClick={onShowEdition}>返回发行识别</Button></section>;
     const available=(id:number)=>!target.active_track_ids.includes(id);
     const options=(target.target_discs??[]).flatMap(({disc,tracks})=>tracks.map(track=>({disc,track})));
     const clear=target.tracks.filter(v=>v.state==="position_equal"&&v.title_state==="equal"&&v.track_id!==null&&v.observation_state==="observed_unverified"&&available(v.track_id));
@@ -71,19 +87,19 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
     const current=!!target.review_key&&target.tracks.length>0&&target.tracks.every(v=>v.observation_state==="observed_unverified");
     const chosen=target.tracks.filter(v=>mappings[v.source.location_id]).map(v=>({...v.source,track_id:mappings[v.source.location_id]}));
     return <section aria-label="未登记曲目对应" className="space-y-3 border-t border-border pt-3">
-      <h3 className="font-medium">曲目对应 · {target.release.title}</h3>
+      <h3 className="font-medium">曲目对应 · {target.release.title}</h3>{resumeNotice&&<p role="status">{resumeNotice}</p>}
       <p className="text-sm text-muted-foreground">目标 {column(target)}。默认不选音源；已有活动来源的曲目不可再次关联。可以只确认发行归属，保留附加来源待处理。</p>
       <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={disabled} onClick={onShowEdition}>返回版本比较</Button><Button variant="outline" disabled={disabled||!current||!unique.length||chosen.length>0} onClick={()=>{setMappings(Object.fromEntries(unique.map(v=>[v.source.location_id,v.track_id!])));invalidate();}}>批量选择明确对应</Button><Button variant="outline" disabled={disabled||!chosen.length} onClick={()=>{setMappings({});invalidate();}}>清空对应</Button></div>
       <Table scrollClassName="max-h-[55vh] overflow-auto" headers={["原始音频","碟 / 轨","对应目标"]} rows={target.tracks.map(v=>[<div>{value(v.source_title)}<div className="text-xs text-muted-foreground">{files.get(v.source.location_id)??"未知"}</div></div>,String(v.disc??"未知")+" / "+String(v.track??"未知"),<select aria-label={"选择目标曲目，来源 #"+v.source.location_id} className="max-w-full rounded-md border border-border p-2" disabled={disabled||!current} value={mappings[v.source.location_id]||""} onChange={e=>{setMappings(old=>({...old,[v.source.location_id]:Number(e.target.value)}));invalidate();}}><option value="">不关联</option>{options.map(({disc,track})=><option key={track.id} value={track.id} disabled={!available(track.id)||Object.entries(mappings).some(([id,n])=>Number(id)!==v.source.location_id&&n===track.id)}>碟{disc.number??"未知"} / 轨{track.number??track.raw_number??"未知"} · {track.title??"未知"}{!available(track.id)?"（已有活动音源）":""}</option>)}</select>])}/>
       <p role="status">明确选择 {chosen.length} / {target.tracks.length} 首来源；未选择的音频不会启用。计数不证明完整发行。</p>
       {!current&&<p role="alert">来源或结构证据不足，暂不可采用该版本。</p>}
-      <Button disabled={disabled||!current||approved} onClick={()=>{onAdopt({release_id:target.release.id,review_key:target.review_key!,coverage:"unknown",mappings:chosen},column(target),{fields:[["发行名称",target.release.title],["日期",target.release.release_date??"未知"],["版本",target.release.edition??"未知"],["厂牌",target.release.label??"未知"],["目录号",target.release.catalog_number??"未知"],...target.fields.map(v=>[label(v.field)+" · 原始 / 目标",value(v.source)+" / "+(v.target.join("；")||"未知")] as [string,string])],tracks:target.tracks.map(v=>{const opt=options.find(o=>o.track.id===mappings[v.source.location_id]);return {source:files.get(v.source.location_id)??"未知",target:opt?"碟 "+(opt.disc.number??"未知")+" / 轨 "+(opt.track.number??opt.track.raw_number??"未知")+" · "+(opt.track.title??"未知"):"未选择",selected:!!opt,evidence:label(v.state)+" / "+label(v.title_state)};})});setApproved(true);}}>确认版本与曲目对应</Button>
+      <Button disabled={disabled||!current||approved} onClick={()=>{onAdopt({release_id:target.release.id,review_key:target.review_key!,coverage,mappings:chosen},column(target),{fields:[["发行名称",target.release.title],["日期",target.release.release_date??"未知"],["版本",target.release.edition??"未知"],["厂牌",target.release.label??"未知"],["目录号",target.release.catalog_number??"未知"],...target.fields.map(v=>[label(v.field)+" · 原始 / 目标",value(v.source)+" / "+(v.target.join("；")||"未知")] as [string,string])],tracks:target.tracks.map(v=>{const opt=options.find(o=>o.track.id===mappings[v.source.location_id]);return {source:files.get(v.source.location_id)??"未知",target:opt?"碟 "+(opt.disc.number??"未知")+" / 轨 "+(opt.track.number??opt.track.raw_number??"未知")+" · "+(opt.track.title??"未知"):"未选择",selected:!!opt,evidence:label(v.state)+" / "+label(v.title_state)};})});setApproved(true);}}>确认版本与曲目对应</Button>
       {approved&&<p role="status">发行及所选对应已审核，尚未提交。</p>}
     </section>;
   }
   const candidateName=(v:Candidate)=>[v.release.edition,v.release.release_date,v.release.catalog_number].filter(Boolean).join(" · ")||v.release.title;
   const availableTarget=(v:Candidate)=>!!v.review_key&&v.tracks.length>0&&v.tracks.every(t=>t.observation_state==="observed_unverified");
-  const choose=(v:Candidate)=>{if(targetID!==v.release.id){setTargetID(v.release.id);setMappings({});invalidate();}onShowTracks();};
+  const choose=(v:Candidate)=>{if(targetID!==v.release.id){setTargetID(v.release.id);setMappings({});setCoverage("unknown");setResumeNotice("");invalidate();}onShowTracks();};
   const knownText=(v:string|null|undefined)=>v?.trim()||"未知";
   const allFields=fields.map(f=>({key:f.field,label:label(f.field),local:value(f.source),values:compared.map(c=>{
     const actual=c.fields.find(x=>x.field===f.field);
@@ -127,7 +143,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
       <Field label="本地候选搜索"><Input value={query} disabled={busy||disabled} onChange={e=>{setQuery(e.target.value);setResult(undefined);setSelected([]);setError("");clearTarget();}}/></Field>
       <Button type="submit" disabled={busy||disabled||!query.trim()}>比较本地发行</Button>
     </form>
-    <Status error={error} loading={busy}/>
+    <Status error={error} loading={busy}/>{resumeNotice&&<p role="status">{resumeNotice}</p>}
     {result&&<>
       <p role="status" className="product-local-note">比较 {result.compared_sources} 首；{result.ignored_members} 个成员未参与标签比较。找到 {result.candidates.length} 个明确发行身份。</p>
       {!result.candidates.length?<p className="product-local-empty">没有本地发行候选。可以使用本地资料新建发行、主动查询外部资料或仅登记资源。</p>:<>
