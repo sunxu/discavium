@@ -1,3 +1,4 @@
+import { reviewStorage } from "./recovery-storage";
 import { useRef, useState } from "react";
 import { api, APIError } from "./api";
 import { Button, Input } from "./ui";
@@ -12,7 +13,7 @@ export const copyRequestKey = "discavium:copy-confirmation";
 const endpoint = "/copy-confirmations";
 function readPending(): Request | null {
   try {
-    const v = JSON.parse(sessionStorage.getItem(copyRequestKey) ?? "null") as Request | null;
+    const v = JSON.parse(reviewStorage.getItem(copyRequestKey) ?? "null") as Request | null;
     return v?.confirmed === true && typeof v.request_key === "string" && typeof v.token === "string" && Number.isSafeInteger(v.left_id) && Number.isSafeInteger(v.right_id) && typeof v.domain_note === "string" ? v : null;
   } catch { return null; }
 }
@@ -41,14 +42,14 @@ export function CopyConfirmationPanel({ comparison }: { comparison: CopyComparis
   }
   function send(input:Request) {
     void perform(async()=>{
-      sessionStorage.setItem(copyRequestKey,JSON.stringify(input));setPending(input);
+      reviewStorage.setItem(copyRequestKey,JSON.stringify(input));setPending(input);
       try {
         const v=await api<Receipt>(endpoint,"POST",input);
         if(v.id<=0||v.request_key!==input.request_key||v.preview.left.id!==input.left_id||v.preview.right.id!==input.right_id||v.preview.token!==input.token||v.domain_note!==input.domain_note) throw new Error("副本确认凭据不匹配，保留原请求");
-        sessionStorage.removeItem(copyRequestKey);setPending(null);setReceipt(v);setDetail(undefined);setAckToken("");setNote({token:"",text:""});setShowHistory(true);setRevision(n=>n+1);
+        reviewStorage.removeItem(copyRequestKey);setPending(null);setReceipt(v);setDetail(undefined);setAckToken("");setNote({token:"",text:""});setShowHistory(true);setRevision(n=>n+1);
       } catch(e) {
         if(e instanceof APIError&&[400,403,404,409,413,415].includes(e.status)) {
-          sessionStorage.removeItem(copyRequestKey);setPending(null);setAckToken("");setNote({token:"",text:""});
+          reviewStorage.removeItem(copyRequestKey);setPending(null);setAckToken("");setNote({token:"",text:""});
         }
         throw e;
       }

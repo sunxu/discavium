@@ -1,3 +1,4 @@
+import { reviewStorage } from "./recovery-storage";
 import { useRef, useState } from "react";
 import { api, APIError } from "./api";
 import type { Release, ReleaseBatchRequest, ReleaseBatchPreview, ReleaseBatchConfirm, ReleaseBatchReceipt, ReleaseBatchSummary } from "./api";
@@ -12,7 +13,7 @@ const operations: Record<string, string> = { set: "设置管理值", cleared: "�
 const selectionKey = (ids: number[]) => [...ids].sort((a, b) => a - b).join(",");
 function readPending(): ReleaseBatchConfirm | null {
   try {
-    const raw = sessionStorage.getItem(storageKey);
+    const raw = reviewStorage.getItem(storageKey);
     if (!raw) return null;
     const v = JSON.parse(raw) as ReleaseBatchConfirm;
     return typeof v.request_key === "string" && typeof v.token === "string" && Array.isArray(v.request.release_ids) ? v : null;
@@ -54,15 +55,15 @@ export function ReleaseBatchPanel({ selected, remove, openRelease, onChange }: {
   function send(input: ReleaseBatchConfirm) {
     const retrying = !!pending;
     void run(async () => {
-      sessionStorage.setItem(storageKey, JSON.stringify(input)); setPending(input);
+      reviewStorage.setItem(storageKey, JSON.stringify(input)); setPending(input);
       let responded = false;
       try {
         const v = await api<ReleaseBatchReceipt>(path + "/confirm", "POST", input);
         responded = true;
         if (v.request_key !== input.request_key || v.token !== input.token || selectionKey(v.request.release_ids) !== selectionKey(input.request.release_ids)) throw new Error("跨发行批次凭据不匹配，保留原请求");
-        sessionStorage.removeItem(storageKey); setPending(null); refresh(v);
+        reviewStorage.removeItem(storageKey); setPending(null); refresh(v);
       } catch (e) {
-        if (!retrying && !responded && e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) { sessionStorage.removeItem(storageKey); setPending(null); setPreview(undefined); }
+        if (!retrying && !responded && e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) { reviewStorage.removeItem(storageKey); setPending(null); setPreview(undefined); }
         throw e;
       }
     });

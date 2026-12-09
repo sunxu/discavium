@@ -1,3 +1,4 @@
+import { reviewStorage } from "./recovery-storage";
 import { useRef, useState } from "react";
 import { api, APIError } from "./api";
 import type { BatchRequest, ParentRequest, BatchPreview, ParentPreview, BatchReceipt, BatchSummary, BatchHistoryRefs, Disc, Track, EffectiveField, CoverView, CoverChange } from "./api";
@@ -49,7 +50,7 @@ export function Receipt({ receipt: v }: { receipt: BatchReceipt }) {
 function BatchContent({ releaseID, onChange }: { releaseID: number; onChange: () => void }) {
   const path = "/releases/" + releaseID + "/metadata";
   const storageKey = "discavium:batch-confirm:" + releaseID;
-  const [pending, setPending] = useState<Pending | null>(() => { try { const raw = sessionStorage.getItem(storageKey); return raw ? JSON.parse(raw) as Pending : null; } catch { return null; } });
+  const [pending, setPending] = useState<Pending | null>(() => { try { const raw = reviewStorage.getItem(storageKey); return raw ? JSON.parse(raw) as Pending : null; } catch { return null; } });
   const [scope, setScope] = useState<Scope>("track");
   const [disc, setDisc] = useState<Disc | null>(null);
   const [selected, setSelected] = useState<Track[]>([]);
@@ -96,13 +97,13 @@ function BatchContent({ releaseID, onChange }: { releaseID: number; onChange: ()
     const retrying = pending !== null;
     let responded = false;
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify(frozen)); setPending(frozen);
+      reviewStorage.setItem(storageKey, JSON.stringify(frozen)); setPending(frozen);
       const v = await api<BatchReceipt>(path + (frozen.kind === "track" ? "/batch-confirm" : "/parent-confirm"), "POST", frozen.payload);
       responded = true;
       if (v.release_id !== releaseID || v.request_key !== frozen.payload.request_key || v.token !== frozen.payload.token || (!!v.parent !== (frozen.kind === "parent"))) throw new Error("批次凭据不匹配，保留原请求");
-      sessionStorage.removeItem(storageKey); setPending(null); refresh(v);
+      reviewStorage.removeItem(storageKey); setPending(null); refresh(v);
     } catch (e) {
-      if (!retrying && !responded && e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) { sessionStorage.removeItem(storageKey); setPending(null); setPreview(undefined); }
+      if (!retrying && !responded && e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) { reviewStorage.removeItem(storageKey); setPending(null); setPreview(undefined); }
       setError(String(e));
     } finally { inFlight.current = false; setBusy(false); }
   }
@@ -141,7 +142,7 @@ function BatchContent({ releaseID, onChange }: { releaseID: number; onChange: ()
 }
 
 export function BatchPanel({ releaseID, onChange }: { releaseID: number; onChange: () => void }) {
-  const [open, setOpen] = useState(() => { try { return sessionStorage.getItem("discavium:batch-confirm:" + releaseID) !== null; } catch { return false; } });
+  const [open, setOpen] = useState(() => { try { return reviewStorage.getItem("discavium:batch-confirm:" + releaseID) !== null; } catch { return false; } });
   const [loaded, setLoaded] = useState(open);
   return <Card title="批量编辑及影响预览"><Button variant="outline" onClick={() => { setLoaded(true); setOpen(v => !v); }}>{open ? "收起批量编辑" : "展开批量编辑"}</Button>{loaded && <div hidden={!open}><BatchContent releaseID={releaseID} onChange={onChange} /></div>}</Card>;
 }

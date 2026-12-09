@@ -1,3 +1,4 @@
+import { reviewStorage } from "./recovery-storage";
 import { useState } from "react";
 import { Button, Card } from "./ui";
 import { Status, Table } from "./common";
@@ -20,9 +21,7 @@ type Item = { key: string; kind: "archive" | "release"; id: number; label: strin
 function readRecords(): { items: Item[]; copyPending: boolean; error: string } {
   try {
     const items: Item[] = [];
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const key = sessionStorage.key(i);
-      if (!key) continue;
+    for (const key of reviewStorage.keys()) {
       for (const [prefix, kind, label] of kinds) {
         const start = "discavium:" + prefix + ":";
         if (!key.startsWith(start)) continue;
@@ -32,7 +31,7 @@ function readRecords(): { items: Item[]; copyPending: boolean; error: string } {
       }
     }
     items.sort((a,b) => a.kind.localeCompare(b.kind) || a.id-b.id || a.label.localeCompare(b.label));
-    return { items, copyPending: sessionStorage.getItem(copyRequestKey) !== null, error: "" };
+    return { items, copyPending: reviewStorage.getItem(copyRequestKey) !== null, error: "" };
   } catch { return { items: [], copyPending: false, error: "当前浏览器会话的冻结记录无法读取" }; }
 }
 export function ReviewRecovery({ openArchive, openRelease, openVerification }: { openArchive: (id: number) => void; openRelease: (id: number) => void; openVerification: () => void }) {
