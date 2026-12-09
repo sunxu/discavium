@@ -152,7 +152,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
   }
   const pending=rows.filter(r=>r.status==="review"||r.status==="deferred").length;
   const currentTracks=current?.cueSummary?.declared_tracks??(current?.evidence?.some(v=>v.tag_state==="parsed")?current.evidence.filter(v=>v.tag_state==="parsed").length:undefined);
-  const reasons:Record<string,string>={grouping_requires_review:"归组证据存在冲突或歧义",optional_tags_require_review:"部分原始标签缺失，需核查归组",duplicate_position:"存在重复碟轨位置",duplicate_identity:"存在重复原始身份",observation_requires_review:"来源观察需复核",attachment_unresolved:"附属资料归属待审核",unresolved_metadata:"原始资料不足",position_unknown:"存在未知曲位",member_budget_requires_review:"成员超出单次审核范围"};
+  const reasons:Record<string,string>={grouping_requires_review:"归组证据存在冲突或歧义",optional_tags_require_review:"可选资料缺失或日期精度不同，需核查归组",core_tags_require_review:"核心资料有缺失、等价写法或未知曲位，请核查归组",duplicate_position:"存在重复碟轨位置",duplicate_identity:"存在重复原始身份",observation_requires_review:"来源观察需复核",attachment_unresolved:"附属资料归属待审核",unresolved_metadata:"原始资料不足",position_unknown:"存在未知曲位",member_budget_requires_review:"成员超出单次审核范围"};
   return <section aria-label="集中审核" className="product-review">
     <ImportStatistics label="候选统计" items={[["发现的资源候选",rows.length],["可集中确认",rows.filter(confirmable).length],["需要人工处理",pending]]}/>
     <section aria-label="收藏候选" className="product-review-picker">
