@@ -236,6 +236,20 @@ func (b *musicBrainzImportTx) saveIdentities(ctx context.Context, key string) er
 // 作为此参数。网络在事务外，重放先读取持久凭据，因此无缓存也可恢复。
 // 仅创建新发行资料，不建立档案归属、收藏事实或固定音频关系。
 func (s *Store) ConfirmMusicBrainzImport(ctx context.Context, input ReviewedMusicBrainzImport, snapshot *musicbrainz.SourceResult[musicbrainz.Release]) (MusicBrainzImportReceipt, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return MusicBrainzImportReceipt{}, err
+	}
+	defer tx.Rollback()
+	out, err := confirmMusicBrainzImportTx(ctx, tx, input, snapshot)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+// 由调用方控制提交，保持已有独立外部导入合同及持久凭据。
+func confirmMusicBrainzImportTx(ctx context.Context, tx *sql.Tx, input ReviewedMusicBrainzImport, snapshot *musicbrainz.SourceResult[musicbrainz.Release]) (MusicBrainzImportReceipt, error) {
 	var out MusicBrainzImportReceipt
 	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey ||
 		len(input.ReleaseMBID) != 36 || len(input.EvidenceKey) != 64 {
@@ -247,11 +261,6 @@ func (s *Store) ConfirmMusicBrainzImport(ctx context.Context, input ReviewedMusi
 	}
 	sum := sha256.Sum256(raw)
 	hash := hex.EncodeToString(sum[:])
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
 	var storedHash, receipt string
 	_, storedHash, receipt, err = readExternalConfirmation(ctx, tx, "musicbrainz", "import", input.RequestKey)
 	if err == nil {
@@ -261,7 +270,7 @@ func (s *Store) ConfirmMusicBrainzImport(ctx context.Context, input ReviewedMusi
 		if err := json.Unmarshal([]byte(receipt), &out); err != nil {
 			return MusicBrainzImportReceipt{}, err
 		}
-		return out, tx.Commit()
+		return out, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return out, err
@@ -357,7 +366,7 @@ func (s *Store) ConfirmMusicBrainzImport(ctx context.Context, input ReviewedMusi
 	if err := b.saveIdentities(ctx, input.RequestKey); err != nil {
 		return MusicBrainzImportReceipt{}, err
 	}
-	return out, tx.Commit()
+	return out, nil
 }
 
 func (s *Store) MusicBrainzImportReceipt(ctx context.Context, releaseID int64) (MusicBrainzImportReceipt, error) {
