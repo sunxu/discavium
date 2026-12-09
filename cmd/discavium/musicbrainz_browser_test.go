@@ -148,7 +148,12 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	source.third.Value.Media = append([]musicbrainz.Medium(nil), source.detail.Value.Media...)
 	source.third.Value.Media[0].Tracks = append([]musicbrainz.Track(nil), source.detail.Value.Media[0].Tracks...)
 	source.third.Value.Media[0].Tracks[0].ID = "88888888-8888-4888-8888-888888888888"
+	scope, err := s.RecoveryScope()
+	if err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
+	registerRecoveryScope(mux, scope)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
 	registerReleaseRoutes(mux, s)
 	registerMusicBrainzRoutes(mux, source)
@@ -162,7 +167,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	registerWebRoutes(mux)
 	server := httptest.NewUnstartedServer(mux)
 	addr := server.Listener.Addr().String()
-	server.Config.Handler = localAPIHandler(mux, addr, addr)
+	server.Config.Handler = localAPIHandler(recoveryScopeGuard(mux, scope), addr, addr)
 	server.Start()
 	defer server.Close()
 	cmd := exec.CommandContext(ctx, "node", "../../web/tests/musicbrainz-import.cjs", server.URL)

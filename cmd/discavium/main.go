@@ -191,7 +191,12 @@ func run(ctx context.Context, args []string) error {
 		}
 		return e
 	}
+	scope, e := s.RecoveryScope()
+	if e != nil {
+		return e
+	}
 	mux := http.NewServeMux()
+	registerRecoveryScope(mux, scope)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("GET /api/storages", func(w http.ResponseWriter, r *http.Request) {
 		items, e := s.Storages(r.Context())
@@ -329,7 +334,7 @@ func run(ctx context.Context, args []string) error {
 	registerVerificationRoutes(mux, s, ctx)
 	registerWebRoutes(mux)
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
-	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: localAPIHandler(markMountChanges(mux, mount, previews), addr, net.JoinHostPort("localhost", strconv.Itoa(*port)))}
+	server := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: localAPIHandler(recoveryScopeGuard(markMountChanges(mux, mount, previews), scope), addr, net.JoinHostPort("localhost", strconv.Itoa(*port)))}
 	l, e := net.Listen("tcp", addr)
 	if e != nil {
 		return e
