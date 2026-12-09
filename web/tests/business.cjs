@@ -410,6 +410,10 @@ async function run() {
   assert.equal(ungroupedAfterEnd.length, 1);
   assert.equal(ungroupedAfterEnd[0].original_file_id, coverFile.original_file_id);
   console.log("N01_UNGROUPED_BROWSER_PASS read_only=true directory=true active_members_excluded=true ended_member_visible=true");
+  // 统一导入入口离开档案详情；返回后重新打开成员工具并选择登记范围。
+  await openSection(page,"添加或补充档案成员");
+  await picker.getByLabel("登记存储").selectOption(String(allFiles[0].storage_id));
+  await button(picker,"筛选登记文件").click();
   await picker.getByLabel("选择原始文件 #" + coverFile.original_file_id, { exact: true }).check();
   page.once("dialog", dialog => dialog.accept());
   await button(picker, "确认添加成员").click();
