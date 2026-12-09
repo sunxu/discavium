@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"sort"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -172,10 +173,13 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 			}
 			add("directory_and_tags")
 		}
-		if len(artists) == 1 {
+		if len(artists) > 0 {
+			names := make([]string, 0, len(artists))
 			for artist := range artists {
-				row.Artist = artist
+				names = append(names, artist)
 			}
+			sort.Strings(names)
+			row.Artist = strings.Join(names, "；")
 		}
 		if incomplete || len(albums) > 1 || len(artists) > 1 {
 			add("core_tags_require_review")
