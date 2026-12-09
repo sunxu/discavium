@@ -84,6 +84,30 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 		hashes[full] = sha256.Sum256(data)
 	}
 
+	// 十轨物理收藏，明确日期、厂牌、目录号和署名差异均不构成独立收藏证据。
+	for n := 1; n <= 10; n++ {
+		artist := "Artist"
+		if n == 6 {
+			artist = "Different credit"
+		}
+		album := "Original album"
+		if n == 7 {
+			album = "Typo in title"
+		}
+		full := filepath.Join(root, "physical-ten", fmt.Sprintf("%02d.flac", n))
+		check(t, os.MkdirAll(filepath.Dir(full), 0700))
+		tags := []string{"ALBUM=" + album, "ALBUMARTIST=" + artist, "TITLE=" + fmt.Sprint(n), "DISCNUMBER=1", fmt.Sprintf("TRACKNUMBER=%d", n), fmt.Sprintf("DATE=2021-%02d", n), fmt.Sprintf("CATALOGNUMBER=CAT-%d", n), fmt.Sprintf("LABEL=Label %d", n)}
+		data := tagFixture(t, tags)
+		check(t, os.WriteFile(full, data, 0600))
+		hashes[full] = sha256.Sum256(data)
+	}
+	for n := 1; n <= 7; n++ {
+		full := filepath.Join(root, "physical-ten", fmt.Sprintf("cover-%d.jpg", n))
+		data := []byte(fmt.Sprint(n))
+		check(t, os.WriteFile(full, data, 0600))
+		hashes[full] = sha256.Sum256(data)
+	}
+
 	// 不完整标签不能成为连接两个明确冲突版本的桥梁。
 	write("conflict", "a.flac", "CAT-A", 1, nil)
 	write("conflict", "b.flac", "CAT-B", 1, nil)
@@ -112,7 +136,7 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 	seen := map[int64]bool{}
 	for _, row := range rows {
 		counts[row.Directory]++
-		if row.Directory != "core-conflict" && row.Artist != "Artist" {
+		if row.Directory != "core-conflict" && row.Directory != "physical-ten" && row.Artist != "Artist" {
 			t.Errorf("明确专辑署名应在候选阶段显示：%+v", row)
 		}
 		hasA, hasB := false, false
@@ -140,12 +164,16 @@ func TestArchiveCandidatesCompatibleIncompleteTags(t *testing.T) {
 	if counts["conflict"] < 2 || members["conflict"] != 3 || counts["independent"] != 1 || members["independent"] != 1 || len(seen) != len(hashes) {
 		t.Errorf("冲突、独立目录或成员覆盖不符：候选=%v 成员=%v", counts, members)
 	}
-	if counts["date-compatible"] != 1 || members["date-compatible"] != 3 || counts["date-conflict"] != 3 || members["date-conflict"] != 3 || counts["date-invalid"] != 2 || members["date-invalid"] != 2 {
-		t.Errorf("日期精度相容或冲突归组不符：候选=%v 成员=%v", counts, members)
+	if counts["date-compatible"] != 1 || members["date-compatible"] != 3 || counts["date-conflict"] != 1 || members["date-conflict"] != 3 || counts["date-invalid"] != 1 || members["date-invalid"] != 2 {
+		t.Errorf("日期资料差异不应拆散物理档案：候选=%v 成员=%v", counts, members)
 	}
-	if counts["core-compatible"] != 1 || members["core-compatible"] != 10 || counts["core-conflict"] != 3 || members["core-conflict"] != 3 {
-		t.Errorf("核心标签局部缺失、Unicode 及歧义归组不符：候选=%v 成员=%v", counts, members)
+	if counts["core-compatible"] != 1 || members["core-compatible"] != 10 || counts["core-conflict"] != 1 || members["core-conflict"] != 3 {
+		t.Errorf("核心标签差异不应独立决定档案身份：候选=%v 成员=%v", counts, members)
 	}
+	if counts["physical-ten"] != 1 || members["physical-ten"] != 17 {
+		t.Fatal("十轨及七张图片必须保留为一份物理收藏建议", counts, members)
+	}
+	t.Log("V070_PHYSICAL_COLLECTION_PASS tracks=10 attachments=7 conflicting_edition_tags=true one_candidate=true")
 	groups, err := s.Groups(ctx, 0, 100)
 	check(t, err)
 	if len(groups) != 0 {
