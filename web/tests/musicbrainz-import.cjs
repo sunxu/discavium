@@ -1133,6 +1133,37 @@ async function run() {
     assert.equal(await external.getByLabel("外部专辑标题",{exact:true}).inputValue(),"连续导入合成专辑");
     assert.equal(await external.getByLabel("外部艺术家",{exact:true}).inputValue(),"合成艺术家");
     assert.equal(sourceRequests,beforeExternal);
+    assert.match(await workspace.getByRole("region",{name:"收藏候选",exact:true}).innerText(),/连续导入合成专辑/);
+    // 先用同一真实采样的差异版本检验局部降级、混合批选与零映射预览，不提交。
+    await external.getByLabel("外部专辑标题",{exact:true}).fill("连续导入差异版本");
+    await button(external,"搜索 MusicBrainz").click();await button(external,"查看外部详情：连续导入差异版本").click();
+    await button(external,"审核此外部发行及对应").click();
+    const mixed=review.getByRole("region",{name:"CUE 外部发行曲目对应"});
+    await mixed.getByLabel("MusicBrainz 目标碟").waitFor();
+    if(await mixed.getByLabel("MusicBrainz 目标碟").inputValue()!=="1")await mixed.getByLabel("MusicBrainz 目标碟").selectOption("1");
+    const mixedRow=n=>mixed.getByRole("row").filter({has:page.getByLabel("选择批量审核 CUE 曲目 "+n,{exact:true})});
+    for(const n of [2,3,5,6,7,8])await mixedRow(n).getByText("强匹配建议 · 待审核",{exact:true}).waitFor();
+    await mixedRow(1).getByText("待逐项审核",{exact:true}).waitFor();assert.match(await mixedRow(1).innerText(),/标题精确文本不同/);
+    await mixedRow(4).getByText("待逐项审核",{exact:true}).waitFor();assert.match(await mixedRow(4).innerText(),/差 2\.000 秒/);
+    await mixed.getByLabel("选择当前筛选的全部曲目",{exact:true}).check();
+    await mixed.getByText(/本次批量审核纳入 6 首，排除 2 首/).waitFor();
+    await button(mixed,"审核所选强匹配（6 首）").click();
+    for(const n of [2,3,5,6,7,8])await mixedRow(n).getByText("已明确审核",{exact:true}).waitFor();
+    assert.equal(await mixed.getByText("已明确审核",{exact:true}).count(),6);
+    await evidence.capture(page,"implementation","cf05-mixed-six-reviewed",evidence.desktop,true);
+    await evidence.capture(page,"implementation","cf05-mixed-six-reviewed",evidence.narrow,true);
+    await button(mixed,"清除所选对应").click();
+    await button(mixed,"重新预览外部 CUE 对应").click();
+    const zeroAck=mixed.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
+    await zeroAck.check();
+    assert.equal(await button(mixed,"确认外部发行（不关联音源）").isEnabled(),true);
+    await mixed.getByText(/拟建立对应 0 首 · 保持未关联 8 首 · 已选待审核 0 首/).waitFor();
+    await evidence.capture(page,"implementation","cf05-zero-mapping-preview",evidence.desktop,true);
+    await zeroAck.uncheck();
+    assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
+    console.log("CF05_MIXED_CUE_BROWSER_PASS suggested=6 excluded=2 duration_delta_ms=2000 zero_preview=true no_write=true");
+    await button(workspace,"返回 CUE 发行识别").click();
+    await external.getByLabel("外部专辑标题",{exact:true}).fill("连续导入合成专辑");
     await button(external,"搜索 MusicBrainz").click();await button(external,"查看外部详情：连续导入合成专辑").click();
     await button(external,"审核此外部发行及对应").click();
     const mapping=review.getByRole("region",{name:"CUE 外部发行曲目对应"});
@@ -1161,6 +1192,7 @@ async function run() {
     await button(workspace,"继续确认当前候选").click();const confirmation=card(page,"确认导入");
     await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
     assert.equal(await confirmation.getByLabel("发行归属范围",{exact:true}).inputValue(),"unknown");
+    await evidence.capture(page,"implementation","cf05-eight-final-confirmation",evidence.desktop,true);
     const confirmed=page.waitForResponse(r=>r.url().endsWith("/musicbrainz/ungrouped-cue-confirm")&&r.request().method()==="POST");
     page.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();const response=await confirmed;
     assert.equal(response.status(),200,await response.text());const receipt=await response.json(),payload=response.request().postDataJSON();
@@ -1168,6 +1200,7 @@ async function run() {
     for(const m of receipt.cue.mappings)assert.equal((await get("/release-tracks/"+m.track_id+"/asset-links")).length,1);
     await result.getByRole("cell",{name:"已识别，已固定 8 首曲目",exact:true}).waitFor();
     assert.equal((await get("/archives")).length,beforeArchives.length+1);assert.equal((await get("/releases")).length,beforeReleases.length+1);
+    await evidence.capture(page,"implementation","cf05-eight-result",evidence.desktop,true);
     assert.equal(externalPreviews,1);assert.deepEqual(errors,[]);
     console.log("CF05_CONTINUOUS_CUE_BROWSER_PASS tracks=8 review_clicks=1 plan_refresh=1 external_refresh=1 failure_retry=true actual_receipt=true");
     }

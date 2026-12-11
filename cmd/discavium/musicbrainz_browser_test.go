@@ -31,6 +31,7 @@ type browserMusicBrainzSource struct {
 	large      musicbrainz.SourceResult[musicbrainz.Release]
 	dependency musicbrainz.SourceResult[musicbrainz.Release]
 	continuous musicbrainz.SourceResult[musicbrainz.Release]
+	mixed      musicbrainz.SourceResult[musicbrainz.Release]
 }
 
 func (s *browserMusicBrainzSource) Status() musicbrainz.ServiceStatus {
@@ -71,6 +72,8 @@ func (s *browserMusicBrainzSource) Search(_ context.Context, q musicbrainz.Searc
 		detail = s.dependency
 	} else if q.Title == s.continuous.Value.Title {
 		detail = s.continuous
+	} else if q.Title == s.mixed.Value.Title {
+		detail = s.mixed
 	} else if q.Title == s.large.Value.Title {
 		detail = s.large
 	}
@@ -110,6 +113,8 @@ func (s *browserMusicBrainzSource) Lookup(_ context.Context, id string) (musicbr
 		detail = s.dependency
 	} else if id == s.continuous.Value.ID {
 		detail = s.continuous
+	} else if id == s.mixed.Value.ID {
+		detail = s.mixed
 	} else if id == s.large.Value.ID {
 		detail = s.large
 	}
@@ -149,6 +154,9 @@ func (s *browserMusicBrainzSource) WithCachedDetail(_ context.Context, id string
 	}
 	if id == s.continuous.Value.ID {
 		return use(s.continuous)
+	}
+	if id == s.mixed.Value.ID {
+		return use(s.mixed)
 	}
 	if id == s.large.Value.ID {
 		return use(s.large)
@@ -368,6 +376,25 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	if _, err := archive.BuildMusicBrainzImportPreview(source.continuous); err != nil {
 		t.Fatal(err)
 	}
+	// 同一 CUE 的独立外部版本：标题和可信时长各一处局部差异，另有一轨缺失时长。
+	source.mixed = musicbrainz.SourceResult[musicbrainz.Release]{FetchedAt: source.detail.FetchedAt, Value: musicbrainz.Release{ID: "18181818-1818-4181-8181-181818181818", Title: "连续导入差异版本", Media: []musicbrainz.Medium{{Position: &one, Format: &cdFormat, TrackCount: &eight}}}}
+	for i, track := range source.continuous.Value.Media[0].Tracks {
+		track.ID = fmt.Sprintf("19191919-1919-4191-8191-%012d", i+1)
+		title := *track.Title
+		if i == 0 {
+			title += "（版本差异）"
+		}
+		track.Title = &title
+		track.Recording = &musicbrainz.Recording{ID: fmt.Sprintf("20202020-2020-4202-8202-%012d", i+1), Title: title}
+		if i == 3 {
+			duration := int64(3000)
+			track.Length = &duration
+		}
+		source.mixed.Value.Media[0].Tracks = append(source.mixed.Value.Media[0].Tracks, track)
+	}
+	if _, err := archive.BuildMusicBrainzImportPreview(source.mixed); err != nil {
+		t.Fatal(err)
+	}
 	encodedCue, err := simplifiedchinese.GB18030.NewEncoder().Bytes([]byte(cueText.String()))
 	if err != nil {
 		t.Fatal(err)
@@ -378,7 +405,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	if err := os.WriteFile(continuousPCM, make([]byte, eight*44100*4), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if body, err := exec.CommandContext(ctx, "flac", "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=2", "--bps=16", "--sample-rate=44100", "-T", "ALBUM="+continuousTitle, "-o", continuousAudio, continuousPCM).CombinedOutput(); err != nil {
+	if body, err := exec.CommandContext(ctx, "flac", "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=2", "--bps=16", "--sample-rate=44100", "--no-utf8-convert", "-T", "ALBUM="+continuousTitle, "-o", continuousAudio, continuousPCM).CombinedOutput(); err != nil {
 		t.Fatal(string(body), err)
 	}
 	continuousHashes := map[string][32]byte{}
