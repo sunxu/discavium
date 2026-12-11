@@ -12,6 +12,8 @@ type GroupBrowse struct {
 	ReleaseCount     int64   `json:"release_count"`
 	ReleaseID        *int64  `json:"release_id"`
 	ReleaseTitle     *string `json:"release_title"`
+	ReleaseEdition   *string `json:"release_edition"`
+	ReleaseCoverage  *string `json:"release_coverage"`
 	AdditionalSource bool    `json:"additional_source"`
 }
 
@@ -30,7 +32,9 @@ func (s *Store) GroupBrowsePage(ctx context.Context, after int64, limit int) ([]
 	 )
 	 SELECT f.id,f.name,f.source_kind,f.collection_state,f.member_count,f.release_count,
 	  CASE WHEN f.release_count=1 THEN f.candidate_id END,
-	  CASE WHEN f.release_count=1 THEN r.title END,f.additional_source
+	  CASE WHEN f.release_count=1 THEN r.title END,
+	  CASE WHEN f.release_count=1 AND (SELECT mode FROM metadata_mode_change WHERE release_id=r.id AND field='edition' ORDER BY id DESC LIMIT 1) IS NOT 'cleared' THEN r.edition END,
+	  CASE WHEN f.release_count=1 THEN (SELECT ar.coverage FROM archive_release_link ar WHERE ar.archive_id=f.id AND ar.release_id=r.id AND ar.ended_at IS NULL) END,f.additional_source
 	 FROM facts f LEFT JOIN release r ON r.id=f.candidate_id ORDER BY f.id`
 	rows, err := s.db.QueryContext(ctx, query, after, limit)
 	if err != nil {
@@ -40,7 +44,7 @@ func (s *Store) GroupBrowsePage(ctx context.Context, after int64, limit int) ([]
 	out := make([]GroupBrowse, 0)
 	for rows.Next() {
 		var v GroupBrowse
-		if err := rows.Scan(&v.ID, &v.Name, &v.SourceKind, &v.CollectionState, &v.MemberCount, &v.ReleaseCount, &v.ReleaseID, &v.ReleaseTitle, &v.AdditionalSource); err != nil {
+		if err := rows.Scan(&v.ID, &v.Name, &v.SourceKind, &v.CollectionState, &v.MemberCount, &v.ReleaseCount, &v.ReleaseID, &v.ReleaseTitle, &v.ReleaseEdition, &v.ReleaseCoverage, &v.AdditionalSource); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -73,7 +77,7 @@ func (s *Store) GroupRelatedReleases(ctx context.Context, id, after int64, limit
 	if id <= 0 || !validReleasePage(after, limit) {
 		return nil, ErrInvalidReleaseData
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT r.id,r.title,r.edition,ar.coverage
+	rows, err := s.db.QueryContext(ctx, `SELECT r.id,r.title,CASE WHEN (SELECT mode FROM metadata_mode_change WHERE release_id=r.id AND field='edition' ORDER BY id DESC LIMIT 1) IS NOT 'cleared' THEN r.edition END,ar.coverage
 	 FROM archive_release_link ar JOIN release r ON r.id=ar.release_id
 	 WHERE ar.archive_id=? AND ar.ended_at IS NULL AND r.id>? ORDER BY r.id LIMIT ?`, id, after, limit)
 	if err != nil {

@@ -336,3 +336,73 @@ func TestCollectionReleaseSummary(t *testing.T) {
 		t.Fatal("明确署名身份筛选错误", page)
 	}
 }
+
+// 同名艺术家身份不可折叠；未知与清除不能冒充已知值。曲目默认不继承发行署名。
+func TestCollectionMusicSummary(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	a, err := s.CreateArtist(ctx, Artist{Name: "Same artist"})
+	check(t, err)
+	b, err := s.CreateArtist(ctx, Artist{Name: "Same artist"})
+	check(t, err)
+	g, err := s.CreateReleaseGroup(ctx, ReleaseGroup{Title: "Album facts"})
+	check(t, err)
+	first, last := "2021", "2023-05-01"
+	r1, err := s.CreateRelease(ctx, Release{Title: "A", GroupID: &g.ID, Date: &first})
+	check(t, err)
+	r2, err := s.CreateRelease(ctx, Release{Title: "B", GroupID: &g.ID, Date: &last})
+	check(t, err)
+	_, err = s.CreateRelease(ctx, Release{Title: "Unknown", GroupID: &g.ID})
+	check(t, err)
+	check(t, s.SetReleaseCredits(ctx, r1.ID, []ArtistCredit{{ArtistID: a.ID, CreditedName: "Same"}}))
+	check(t, s.SetReleaseCredits(ctx, r2.ID, []ArtistCredit{{ArtistID: b.ID, CreditedName: "Same"}}))
+	summary := func() CollectionAlbum {
+		p, err := s.CollectionAlbums(ctx, "Album facts", "", 0, 1)
+		check(t, err)
+		if len(p) != 1 || p[0].ID != g.ID {
+			t.Fatal(p)
+		}
+		return p[0]
+	}
+	v := summary()
+	if v.CreditVariants != 2 || v.CreditText != "" || v.CreditedReleases != 2 || v.FirstYear != "2021" || v.LastYear != "2023" || v.DatedReleases != 2 {
+		t.Fatal(v)
+	}
+	check(t, s.SetMetadataMode(ctx, "release", r2.ID, MetadataModeRequest{Field: "credits", Mode: "cleared"}))
+	check(t, s.SetMetadataMode(ctx, "release", r2.ID, MetadataModeRequest{Field: "release_date", Mode: "cleared"}))
+	v = summary()
+	if v.CreditVariants != 1 || v.CreditText != "Same" || v.CreditedReleases != 1 || v.FirstYear != "2021" || v.LastYear != "2021" || v.DatedReleases != 1 {
+		t.Fatal(v)
+	}
+	d, err := s.CreateDisc(ctx, Disc{ReleaseID: r1.ID})
+	check(t, err)
+	tr, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID})
+	check(t, err)
+	read := func() CollectionTrack {
+		p, err := s.CollectionTracks(ctx, "", tr.ID-1, 1)
+		check(t, err)
+		if len(p) != 1 || p[0].ID != tr.ID {
+			t.Fatal(p)
+		}
+		return p[0]
+	}
+	row := read()
+	if row.TrackCreditMode != "default" || row.TrackCreditText != "" || row.ReleaseCreditText != "Same" {
+		t.Fatal(row)
+	}
+	check(t, s.SetTrackCredits(ctx, tr.ID, []ArtistCredit{{ArtistID: b.ID, CreditedName: "Guest"}}))
+	row = read()
+	if row.TrackCreditText != "Guest" || row.ReleaseCreditText != "Same" {
+		t.Fatal(row)
+	}
+	check(t, s.SetMetadataMode(ctx, "track", tr.ID, MetadataModeRequest{Field: "credits", Mode: "inherit"}))
+	if row = read(); row.TrackCreditMode != "inherit" || row.ReleaseCreditText != "Same" {
+		t.Fatal(row)
+	}
+	check(t, s.SetMetadataMode(ctx, "track", tr.ID, MetadataModeRequest{Field: "credits", Mode: "cleared"}))
+	if row = read(); row.TrackCreditMode != "cleared" {
+		t.Fatal(row)
+	}
+}

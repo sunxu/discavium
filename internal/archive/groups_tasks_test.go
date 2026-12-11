@@ -198,7 +198,7 @@ func TestPendingGroups(t *testing.T) {
 	check(t, err)
 	if len(browse) != 1 || browse[0].ID != groups[1].ID || browse[0].MemberCount != 1 ||
 		browse[0].ReleaseCount != 1 || browse[0].ReleaseID == nil || *browse[0].ReleaseID != release.ID ||
-		browse[0].ReleaseTitle == nil || *browse[0].ReleaseTitle != "Album" || !browse[0].AdditionalSource {
+		browse[0].ReleaseTitle == nil || *browse[0].ReleaseTitle != "Album" || browse[0].ReleaseCoverage == nil || *browse[0].ReleaseCoverage != "partial" || !browse[0].AdditionalSource {
 		t.Fatal(browse)
 	}
 	second, err := s.CreateRelease(ctx, Release{Title: "Other edition"})
@@ -207,7 +207,7 @@ func TestPendingGroups(t *testing.T) {
 	check(t, err)
 	detail, err := s.GroupBrowseDetail(ctx, groups[1].ID)
 	check(t, err)
-	if detail.ReleaseCount != 2 || detail.ReleaseID != nil || detail.ReleaseTitle != nil {
+	if detail.ReleaseCount != 2 || detail.ReleaseID != nil || detail.ReleaseTitle != nil || detail.ReleaseEdition != nil || detail.ReleaseCoverage != nil {
 		t.Fatal("多归属不得任意选择", detail)
 	}
 	related, err := s.GroupRelatedReleases(ctx, groups[1].ID, release.ID, 1)

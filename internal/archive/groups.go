@@ -173,6 +173,7 @@ func (s *Store) Members(ctx context.Context, groupID, after int64, limit int) ([
 type MemberEvidence struct {
 	Member
 	LocationCount    int64  `json:"location_count"`
+	StorageID        int64  `json:"storage_id"`
 	RelativePath     string `json:"relative_path"`
 	Format           string `json:"format"`
 	Size             int64  `json:"size"`
@@ -189,7 +190,7 @@ func (s *Store) MemberEvidencePage(ctx context.Context, groupID, after int64, li
 		SELECT id, original_file_id, confirmed_at, ended_at FROM archive_member
 		WHERE archive_id=? AND id>? ORDER BY id LIMIT ?
 	), locations AS (
-		SELECT p.id AS member_id, l.relative_path, v.format, v.byte_length, b.observation_state,
+		SELECT p.id AS member_id, l.storage_id,l.relative_path, v.format, v.byte_length, b.observation_state,
 			COUNT(*) OVER (PARTITION BY p.id) AS location_count,
 			ROW_NUMBER() OVER (PARTITION BY p.id ORDER BY l.id) AS rn
 		FROM page p
@@ -198,7 +199,7 @@ func (s *Store) MemberEvidencePage(ctx context.Context, groupID, after int64, li
 		JOIN file_location l ON l.id=b.location_id AND l.retired_at IS NULL
 	)
 	SELECT p.id,p.original_file_id,p.confirmed_at,p.ended_at,
-		COALESCE(l.location_count,0),COALESCE(l.relative_path,''),COALESCE(l.format,''),
+		COALESCE(l.location_count,0),COALESCE(l.storage_id,0),COALESCE(l.relative_path,''),COALESCE(l.format,''),
 		COALESCE(l.byte_length,0),COALESCE(l.observation_state,'')
 	FROM page p LEFT JOIN locations l ON l.member_id=p.id AND l.rn=1 ORDER BY p.id`, groupID, after, limit)
 	if err != nil {
@@ -208,7 +209,7 @@ func (s *Store) MemberEvidencePage(ctx context.Context, groupID, after int64, li
 	out := make([]MemberEvidence, 0)
 	for rows.Next() {
 		var m MemberEvidence
-		if err = rows.Scan(&m.ID, &m.OriginalFileID, &m.ConfirmedAt, &m.EndedAt, &m.LocationCount, &m.RelativePath, &m.Format, &m.Size, &m.ObservationState); err != nil {
+		if err = rows.Scan(&m.ID, &m.OriginalFileID, &m.ConfirmedAt, &m.EndedAt, &m.LocationCount, &m.StorageID, &m.RelativePath, &m.Format, &m.Size, &m.ObservationState); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
