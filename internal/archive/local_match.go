@@ -16,14 +16,15 @@ type ReviewedLocalTrack struct {
 }
 
 type ReviewedLocalMatch struct {
-	RequestKey  string               `json:"request_key"`
-	ReleaseID   int64                `json:"release_id"`
-	EvidenceKey string               `json:"evidence_key"`
-	Coverage    string               `json:"coverage"`
-	Sources     []TagSource          `json:"sources"`
-	Mappings    []ReviewedLocalTrack `json:"mappings"`
-	AdditionKey string               `json:"addition_key,omitempty"`
-	Additions   []TagSource          `json:"additions,omitempty"`
+	RequestKey            string               `json:"request_key"`
+	ReleaseID             int64                `json:"release_id"`
+	EvidenceKey           string               `json:"evidence_key"`
+	Coverage              string               `json:"coverage"`
+	Sources               []TagSource          `json:"sources"`
+	Mappings              []ReviewedLocalTrack `json:"mappings"`
+	AdditionKey           string               `json:"addition_key,omitempty"`
+	Additions             []TagSource          `json:"additions,omitempty"`
+	ExpectedArchiveLinkID *int64               `json:"expected_archive_link_id,omitempty"`
 }
 
 type LocalMatchTrackReceipt struct {
@@ -68,6 +69,10 @@ func confirmLocalMatchTxBounded(ctx context.Context, tx *sql.Tx, archiveID int64
 		len(input.EvidenceKey) != 64 || len(input.Sources) == 0 || len(input.Sources) > limit || len(input.Mappings)+len(input.Additions) > len(input.Sources) ||
 		(len(input.Additions) > 0 && len(input.AdditionKey) != 64) || (len(input.Additions) == 0 && input.AdditionKey != "") ||
 		(input.Coverage != "unknown" && input.Coverage != "partial" && input.Coverage != "whole") {
+		return out, ErrInvalidReleaseData
+	}
+	// 发行详情只允许新归属或补齐空闲轨位，不在此新增登记曲目。
+	if input.ExpectedArchiveLinkID != nil && (*input.ExpectedArchiveLinkID < 0 || len(input.Additions) != 0) {
 		return out, ErrInvalidReleaseData
 	}
 	seenSource := make(map[int64]int64)
@@ -136,6 +141,24 @@ func confirmLocalMatchTxBounded(ctx context.Context, tx *sql.Tx, archiveID int64
 	}
 	if candidate.EvidenceKey == "" || candidate.EvidenceKey != input.EvidenceKey {
 		return out, ErrReleaseConflict
+	}
+	// 重放在上方按持久请求摘要返回。首次严格确认才检查预览时归属身份；
+	// 归属已存在时零映射不是业务操作，也不得再次固定已经活动的目标。
+	if input.ExpectedArchiveLinkID != nil {
+		var currentID int64
+		var coverage string
+		err = tx.QueryRowContext(ctx, "SELECT id,coverage FROM archive_release_link WHERE archive_id=? AND release_id=? AND ended_at IS NULL", archiveID, release.ID).Scan(&currentID, &coverage)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return out, err
+		}
+		if currentID != *input.ExpectedArchiveLinkID || (currentID != 0 && (coverage != input.Coverage || len(input.Mappings) == 0)) {
+			return out, ErrReleaseConflict
+		}
+		for _, fixed := range candidate.ActiveTracks {
+			if usedTracks[fixed.TrackID] {
+				return out, ErrReleaseConflict
+			}
+		}
 	}
 	var additions []LocalTrackAddition
 	if len(input.Additions) > 0 {

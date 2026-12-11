@@ -13,7 +13,7 @@ type Candidate = { active_tracks?: ActiveTrack[]; release: Release; fields: Fiel
 type CandidateConditions = { text: string; artist: string; label: string; catalog_number: string };
 type Result = { query: string; conditions?: CandidateConditions; candidates: Candidate[] };
 export type ReviewedLocalTrack = TagSource & { track_id: number };
-export type ReviewedLocalMatch = { request_key: string; release_id: number; evidence_key: string; coverage: string; sources: TagSource[]; mappings: ReviewedLocalTrack[]; addition_key?: string; additions?: TagSource[] };
+export type ReviewedLocalMatch = { request_key: string; release_id: number; evidence_key: string; coverage: string; sources: TagSource[]; mappings: ReviewedLocalTrack[]; addition_key?: string; additions?: TagSource[]; expected_archive_link_id?: number };
 export type LocalMatchReceipt = { request_key: string; archive_id: number; release_id: number; archive_release_link_id: number; coverage: string; evidence: Candidate; mappings: (ReviewedLocalTrack & { track_asset_link_id: number })[]; confirmed_at: string; added_tracks?: TrackAddition[] };
 
 export function localMatchStorageKey(archiveID: number) { return "discavium:local-match:" + archiveID; }
