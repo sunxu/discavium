@@ -3,7 +3,8 @@ import { api, APIError } from "./api";
 import type { Archive, ArchiveLink, Release } from "./api";
 import { ReleaseDetailCUEFlow, pendingDetailCUE, type FrozenCUE } from "./release-detail-cue-flow";
 import { Button, Card } from "./ui";
-import { Paged, Status, coverageLabel } from "./common";
+import { Paged, Status, coverageLabel, useLoad } from "./common";
+import { ArchiveChoiceEvidence } from "./release-detail-archive-choice";
 import { sourceLabel, holdingLabel } from "./collection";
 import { TagReviewWorkflow } from "./tag-review";
 import { localMatchStorageKey } from "./local-candidates";
@@ -46,6 +47,8 @@ function sameLink(a:ArchiveLink|null,b:ArchiveLink|null){
 export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,changed}:{release:Release;initialArchiveID?:number;close:()=>void;changed:()=>void}) {
   const releaseID=release.id,title=release.title;
   const [cueMode,setCueMode]=useState(false);
+  const [cueGeneration,setCueGeneration]=useState<number>();
+  const roots=useLoad<{id:number;root_path:string}[]>("/storages?limit=500&after=0");
   const [cueRecovery,setCueRecovery]=useState<FrozenCUE>();
   const [stage,setStage]=useState<"choose"|"review"|"preview">("choose");
   const [choice,setChoice]=useState<Choice>();
@@ -102,6 +105,7 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
         return link;
       },crypto.randomUUID(),controller.signal);
       if(controller.signal.aborted)return;
+      if(p.rows.some(v=>!v.sourceDisplay))throw Error("已审核文件位置证据不完整，请返回审核重新选择。");
       setPlan(p);setStage("preview");focus();
     }catch(e){if(!controller.signal.aborted)setError(String(e));}
     finally{if(reading.current===controller){reading.current=null;running.current=false;if(!controller.signal.aborted)setBusy(false);}}
@@ -140,8 +144,11 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
     }finally{running.current=false;setBusy(false);}
   }
   const locked=!!pending||busy;
-  if(cueMode&&(cueRecovery||choice))return <ReleaseDetailCUEFlow key={cueRecovery?.archiveID??choice!.source.id} release={release} archiveID={cueRecovery?.archiveID??choice!.source.id} link={choice?.link??null} recovery={cueRecovery} close={close} changed={changed} back={cueRecovery?undefined:()=>setCueMode(false)}/>;
-  return <section aria-label="发行详情来源整理" className="rounded-lg border border-border bg-card p-3 space-y-3 min-w-0">
+  if(cueRecovery)return <ReleaseDetailCUEFlow key={cueRecovery.archiveID} release={release} archiveID={cueRecovery.archiveID} link={null} recovery={cueRecovery} close={close} changed={changed}/>;
+  const retainCue=choice!==undefined&&cueGeneration===choice.generation&&!receipt&&!pending;
+  return <>
+  {retainCue&&<div hidden={!cueMode} inert={!cueMode}><ReleaseDetailCUEFlow key={choice!.source.id+":"+choice!.generation} release={release} archiveID={choice!.source.id} link={choice!.link} active={cueMode} close={close} changed={changed} back={()=>{setCueMode(false);focus();}}/></div>}
+  <section hidden={cueMode} inert={cueMode} aria-label="发行详情来源整理" className="rounded-lg border border-border bg-card p-3 space-y-3 min-w-0">
     <div className="flex flex-wrap justify-between gap-2"><h2 ref={heading} tabIndex={-1} className="font-semibold break-words">继续整理 · {title}</h2><Button type="button" variant="outline" disabled={locked} onClick={close}>{receipt?"完成":"取消来源整理"}</Button></div>
     <p className="text-sm">目标发行 #{releaseID}。普通分轨与 CUE 审核仅返回明确草稿；最终确认前不写入。保留原固定音源。</p>
     <Status error={error} loading={busy}/>
@@ -151,13 +158,14 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
         <p className="text-sm">{sourceLabel(v.source_kind)} · {holdingLabel(v.collection_state)} · {v.member_count} 个活动成员</p>
         <p className="text-sm">{v.release_count===0?"尚未归属":v.release_count===1?"发行 #"+v.release_id+" · "+(v.release_title??"未知")+" · "+(v.release_edition??"版本未知"):"关联 "+v.release_count+" 个发行"}</p>
         {v.additional_source&&<p className="rd-attention">附加来源待确认</p>}
+        <ArchiveChoiceEvidence archiveID={v.id} roots={roots.data??[]}/>
         <Button type="button" variant="outline" disabled={busy} onClick={()=>void choose(v.id)}>审核普通分轨档案 #{v.id}</Button>
       </div>} emptyMessage="没有已登记原始资源，请先导入或登记资源。"/>
     </Card>}
     {!receipt&&choice&&<div hidden={stage!=="review"||!!pending} inert={busy||!!pending}>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={()=>{setStage("choose");setPlan(undefined);setAck(false);focus();}}>返回选择档案</Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={()=>setCueMode(true)}>改用 CUE 整轨分轨审核</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={()=>{setCueGeneration(choice.generation);setCueMode(true);}}>改用 CUE 整轨分轨审核</Button>
         <span className="font-medium break-words">{choice.source.name} · #{choice.source.id}</span>
       </div>
       <p className="text-sm">当前归属：{choice.link?coverageLabel(choice.link.coverage)+" · #"+choice.link.id:"无活动归属，需明确声明"}</p>
@@ -167,7 +175,13 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
       <h3 className="font-medium">操作预览</h3>
       <p>档案 #{plan.draft.archiveID} → 发行 #{releaseID} · {plan.existingLinkID===null?"新建独立归属":"保留归属 #"+plan.existingLinkID} · {coverageLabel(plan.payload.coverage)}</p>
       <p>新增关联 {plan.payload.mappings.length} 首 · 保持原目标关系 {plan.unchangedTrackIDs.length} 首 · 本次未选择来源 {plan.rows.filter(v=>v.action==="unassociated").length} 个 · 操作后仍未关联 {plan.remainingUnassociated} 首。</p>
-      <ul className="divide-y divide-border">{plan.rows.map(v=><li className="py-2 text-sm [overflow-wrap:anywhere]" key={v.source.archive_member_id}>成员 #{v.source.archive_member_id} / 版本 #{v.source.content_version_id} → {v.targetTrackID===null?"不关联":"曲目 #"+v.targetTrackID} · {v.action==="new"?"新增":v.action==="unchanged"?"不变":"未关联"}：{v.reason}</li>)}</ul>
+      <div className="rd-plan-head" aria-hidden="true"><span>已审核来源</span><span>目标曲目</span><span>操作</span></div>
+      <ul aria-label="逐项操作" className="divide-y divide-border">{plan.rows.map(v=><li className="rd-plan-row" key={v.source.archive_member_id}>
+        <div><span className="rd-plan-label">已审核来源</span><strong>{v.sourceDisplay?.path.split(/[\\/]/).at(-1)||v.sourceTitle||"文件名未知"}</strong><p className="rd-muted">{roots.data?.find(r=>r.id===v.sourceDisplay?.storage_id)?.root_path??("存储 #"+v.sourceDisplay?.storage_id)} / {v.sourceDisplay?.path}</p><p className="rd-muted">{v.sourceTitle||"标签标题未知"} · 标签碟 {v.sourceDisc??"未知"} / 轨 {v.sourceTrack??"未知"}</p></div>
+        <div><span className="rd-plan-label">目标曲目</span>{v.target?<><strong>CD{v.target.disc.number??v.target.disc.raw_number??"未知"}-{String(v.target.track.number??v.target.track.raw_number??"未知").padStart(2,"0")} {v.target.track.title??"未登记标题"}</strong></>:<span>本次不关联</span>}</div>
+        <div><span className="rd-plan-label">操作</span><strong>{v.action==="new"?"新增关联":v.action==="unchanged"?"保持原关系":"未关联"}</strong><p className="rd-muted">{v.reason}</p></div>
+        <details className="rd-plan-evidence rd-muted"><summary>技术标识</summary>成员 #{v.source.archive_member_id} · 文件 #{v.sourceDisplay?.original_file_id} · 位置 #{v.sourceDisplay?.location_id} · 版本 #{v.source.content_version_id}{v.target&&<> · 碟 #{v.target.disc.id} · 曲目 #{v.target.track.id}</>}</details>
+      </li>)}</ul>
       <p className="rd-muted">未选关系、原件、收藏事实、资料和虚拟输出契约不作额外修改。声明整版不代表完整原抓。</p>
       <label className="flex gap-2 items-start text-sm"><input type="checkbox" checked={ack} disabled={busy} onChange={e=>setAck(e.target.checked)}/>我已核对目标、来源版本、归属声明及逐项操作</label>
       <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy} onClick={()=>{setStage("review");setPlan(undefined);setAck(false);focus();}}>返回审核并保留草稿</Button><Button type="button" disabled={!ack||busy} onClick={()=>void submit({archiveID:plan.draft.archiveID,payload:plan.payload},false)}>确认本次来源整理</Button></div>
@@ -178,5 +192,5 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
       <Button type="button" disabled={busy} onClick={()=>void submit(pending,true)}>重试同一归属请求</Button>
     </section>}
     {receipt&&<section aria-label="发行详情实际确认回执" className="space-y-2"><h3 className="font-semibold">已确认本次来源整理</h3><p role="status">档案归属 #{receipt.archive_release_link_id} · 发行 #{receipt.release_id} · 新增固定 {receipt.mappings.length} 首</p><p className="rd-muted break-all">请求键：{receipt.request_key} · {receipt.confirmed_at}</p><ul>{receipt.mappings.map(v=><li key={v.track_asset_link_id}>曲目 #{v.track_id} · 成员 #{v.archive_member_id} · 关系 #{v.track_asset_link_id}</li>)}</ul><Button type="button" onClick={close}>返回发行详情</Button></section>}
-  </section>;
+  </section></>;
 }

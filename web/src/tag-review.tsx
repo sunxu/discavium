@@ -13,10 +13,10 @@ import { CreditFields, creditPayload } from "./release-operations";
 import { MusicBrainzQuery } from "./musicbrainz-query";
 import type { CreditDraft } from "./release-operations";
 
-type Selected = TagSource & { path: string; original_file_id: number };
+type Selected = TagSource & { path: string; original_file_id: number; location_id:number; storage_id:number };
 type SourceAudit = { member: Member; files: FileEntry[]; state: "clear" | "attachment" | "review" | "overflow" };
 const eligible = (file: FileEntry) => file.format === "flac" && file.parse_state === "metadata_parsed" && file.observation_state === "observed_unverified";
-const sourceOf = (member: Member, file: FileEntry): Selected => ({ archive_member_id: member.id, content_version_id: file.version_id, original_file_id: file.original_file_id, path: file.relative_path });
+const sourceOf = (member: Member, file: FileEntry): Selected => ({ archive_member_id: member.id, content_version_id: file.version_id, original_file_id: file.original_file_id, path: file.relative_path, location_id:file.location_id, storage_id:file.storage_id });
 type DiscDraft = { key: number; number: string; raw: string };
 type TrackDraft = { tag: TagTrack; discKey: number; number: string; raw: string; title: string; include: boolean; credits: CreditDraft[] };
 
@@ -357,7 +357,7 @@ export function TagReviewWorkflow({ archiveID, openRelease, detail }: { archiveI
     </section>
     <section id={reviewPrefix+"-edition"} tabIndex={-1} aria-label="普通分轨发行识别" className="scroll-mt-3 space-y-2">
       <h3 className="font-medium">发行候选与归属审核</h3>
-      {preview && !receipt && !localLocked ? detail ? <ExactLocalCandidates preview={preview} detail={{...detail,archiveID}} disabled={busy||!!pending}/> : <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} submit={payload => void sendLocal(payload)} /><Disclosure title="比较普通分轨 MusicBrainz 外部发行证据" lazy><MusicBrainzQuery key={preview.tracks.map(v=>v.source.archive_member_id+":"+v.source.content_version_id).join(",")} openRelease={openRelease} selectedReleaseID={null} selectBinding={()=>{}} tagContext={{preview,disabled:busy || !!pending}} /></Disclosure></div> : <p className="text-sm text-muted-foreground">读取明确来源的原始标签后可比较候选；已冻结请求及凭据在下方查看。</p>}
+      {preview && !receipt && !localLocked ? detail ? <ExactLocalCandidates preview={preview} detail={{...detail,archiveID,onReturn:draft=>detail.onReturn({...draft,sourceDisplays:selected.map(v=>({...v}))})}} disabled={busy||!!pending}/> : <div hidden={!!pending}><LocalCandidates preview={preview} openRelease={openRelease} disabled={busy || !!pending} submit={payload => void sendLocal(payload)} /><Disclosure title="比较普通分轨 MusicBrainz 外部发行证据" lazy><MusicBrainzQuery key={preview.tracks.map(v=>v.source.archive_member_id+":"+v.source.content_version_id).join(",")} openRelease={openRelease} selectedReleaseID={null} selectBinding={()=>{}} tagContext={{preview,disabled:busy || !!pending}} /></Disclosure></div> : <p className="text-sm text-muted-foreground">读取明确来源的原始标签后可比较候选；已冻结请求及凭据在下方查看。</p>}
     </section>
     <section hidden={!!detail} id={reviewPrefix+"-tracks"} tabIndex={-1} aria-label="普通分轨曲目对应" className="scroll-mt-3 space-y-2">
       <h3 className="font-medium">独立发行碟轨审核</h3>

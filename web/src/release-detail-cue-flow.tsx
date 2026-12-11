@@ -45,7 +45,7 @@ function makePayload(releaseID:number,archiveID:number,p:Preview,mappings:Mappin
   return {request_key:crypto.randomUUID(),preview:p.request,token:p.token,coverage,mappings:mappings.map(v=>({...v})),expected_release_id:releaseID,expected_archive_link_id:link?.id??0};
 }
 type Plan={preview:Preview;payload:Reviewed};
-export function ReleaseDetailCUEFlow({release,archiveID,link,recovery,close,back,changed}:{release:Release;archiveID:number;link:ArchiveLink|null;recovery?:FrozenCUE;close:()=>void;back?:()=>void;changed:()=>void}){
+export function ReleaseDetailCUEFlow({release,archiveID,link,recovery,close,back,changed,active=true}:{release:Release;archiveID:number;link:ArchiveLink|null;recovery?:FrozenCUE;close:()=>void;back?:()=>void;changed:()=>void;active?:boolean}){
   const [plan,setPlan]=useState<Plan>();
   const [pending,setPending]=useState<Reviewed|undefined>(recovery?.payload);
   const [receipt,setReceipt]=useState<Receipt>();
@@ -55,7 +55,8 @@ export function ReleaseDetailCUEFlow({release,archiveID,link,recovery,close,back
   const running=useRef(false);
   const controller=useRef<AbortController|null>(null);
   const heading=useRef<HTMLHeadingElement>(null);
-  useEffect(()=>{heading.current?.focus();return()=>controller.current?.abort();},[]);
+  useEffect(()=>()=>controller.current?.abort(),[]);
+  useEffect(()=>{if(active)heading.current?.focus();},[active]);
   function focus(){requestAnimationFrame(()=>heading.current?.focus());}
   async function repreview(p:Preview,mappings:Mapping[],coverage:string){
     if(running.current||pending||receipt)return;
@@ -102,7 +103,7 @@ export function ReleaseDetailCUEFlow({release,archiveID,link,recovery,close,back
   return <section aria-label="发行详情 CUE 来源整理" className="rounded-lg border border-border bg-card p-3 space-y-3 min-w-0">
     <h2 ref={heading} tabIndex={-1} className="font-semibold break-words">CUE 继续整理 · {release.title}</h2>
     <p className="text-sm">档案 #{archiveID} → 发行 #{release.id}。原件及已固定来源保持不变。</p>
-    <div className="flex flex-wrap gap-2">{back&&!pending&&!receipt&&<Button type="button" variant="outline" disabled={busy} onClick={back}>返回选择审核方式</Button>}<Button type="button" variant="outline" disabled={busy||!!pending} onClick={close}>{receipt?"返回发行详情":"取消 CUE 来源整理"}</Button></div>
+    <div className="flex flex-wrap gap-2">{back&&!pending&&!receipt&&<Button type="button" variant="outline" disabled={busy} onClick={()=>{setPlan(undefined);setAck(false);back();}}>返回选择审核方式</Button>}<Button type="button" variant="outline" disabled={busy||!!pending} onClick={close}>{receipt?"返回发行详情":"取消 CUE 来源整理"}</Button></div>
     <Status error={error} loading={busy}/>
     {!recovery&&!receipt&&<div hidden={!!pending||!!plan} inert={busy||!!pending||!!plan}><CUEReview archiveID={archiveID} openRelease={()=>{}} detail={{release,coverage:link?.coverage,onReturn:(p,m,c)=>void repreview(p,m,c)}}/></div>}
     {!pending&&!receipt&&plan&&target&&<section aria-label="发行详情 CUE 最终操作预览" className="space-y-3">

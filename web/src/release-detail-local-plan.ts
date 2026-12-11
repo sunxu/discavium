@@ -1,4 +1,4 @@
-import type { ArchiveLink, TagSource } from "./api";
+import type { ArchiveLink, TagSource, Disc, Track } from "./api";
 import type { LocalMatchReceipt, ReviewedLocalMatch, ReviewedLocalTrack } from "./local-candidates";
 import { readReleaseDetailLocalPreview } from "./release-detail-local-preview";
 
@@ -11,12 +11,20 @@ export type LocalReviewDraft = {
   coverage: Coverage;
   sources: readonly TagSource[];
   mappings: readonly ReviewedLocalTrack[];
+  // 仅用于人类可读预览，不进入确认请求或证据键。
+  sourceDisplays?: readonly SourceDisplay[];
 };
+export type SourceDisplay = TagSource & { path:string; original_file_id:number; location_id:number; storage_id:number };
 export type LocalPlanRow = {
   source: TagSource;
   targetTrackID: number | null;
   action: "new" | "unchanged" | "unassociated";
   reason: string;
+  sourceDisplay?: SourceDisplay;
+  sourceTitle: string;
+  sourceDisc: number|null;
+  sourceTrack: number|null;
+  target?: {disc:Disc;track:Track};
 };
 export type LocalPlan = {
   draft: LocalReviewDraft;
@@ -62,11 +70,13 @@ export function buildLocalPlan(draft: LocalReviewDraft, candidate: Candidate, li
   }
   if (!expected.size || actual.size !== expected.size) throw new Error("来源范围不完整");
   const targets = new Set<number>();
+  const targetDetails = new Map<number,{disc:Disc;track:Track}>();
   for (const disc of candidate.target_discs ?? []) {
     if (disc.disc.release_id !== draft.releaseID) throw new Error("目标碟片身份不一致");
     for (const track of disc.tracks) {
       if (!validID(track.id) || track.disc_id !== disc.disc.id || targets.has(track.id)) throw new Error("目标曲目身份无效或重复");
       targets.add(track.id);
+      targetDetails.set(track.id,{disc:disc.disc,track});
     }
   }
   if (targets.size !== candidate.known_tracks) throw new Error("目标曲目范围不完整");
@@ -90,12 +100,14 @@ export function buildLocalPlan(draft: LocalReviewDraft, candidate: Candidate, li
   const mappings: ReviewedLocalTrack[] = [];
   const rows: LocalPlanRow[] = candidate.tracks.map(row => {
     const source = copySource(row.source);
+    const sourceDisplay=draft.sourceDisplays?.find(v=>sameSource(v,source));
+    const display={source,sourceDisplay,sourceTitle:row.source_title.values.join(" / "),sourceDisc:row.disc,sourceTrack:row.track};
     const picked = selected.get(source.archive_member_id);
     const existing = [...active.values()].find(v => v.reusable_source && sameSource(v.reusable_source, source));
-    if (existing) return {source, targetTrackID: existing.track_id, action: "unchanged", reason: "已有固定关系，保持不变"};
-    if (!picked) return {source, targetTrackID: null, action: "unassociated", reason: "本次未明确选择对应"};
+    if (existing) return {...display, targetTrackID: existing.track_id, target:targetDetails.get(existing.track_id), action: "unchanged", reason: "已有固定关系，保持不变"};
+    if (!picked) return {...display, targetTrackID: null, action: "unassociated", reason: "本次未明确选择对应"};
     mappings.push(picked);
-    return {source, targetTrackID: picked.track_id, action: "new", reason: "明确审核的空闲轨位"};
+    return {...display, targetTrackID: picked.track_id, target:targetDetails.get(picked.track_id), action: "new", reason: "明确审核的空闲轨位"};
   });
   if (link && !mappings.length) throw new Error("已有相同归属且无新增对应，本次没有业务变化");
   const payload: ReviewedLocalMatch = {request_key: requestKey, release_id: draft.releaseID, evidence_key: draft.evidenceKey, coverage: draft.coverage, expected_archive_link_id: link?.id ?? 0, sources: candidate.tracks.map(row => copySource(row.source)), mappings};
