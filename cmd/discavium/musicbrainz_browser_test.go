@@ -2,17 +2,20 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/sunxu/discavium/internal/archive"
 	"github.com/sunxu/discavium/internal/musicbrainz"
+	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
 // 仅测试二进制包含合成来源；真实管理路由、数据库及嵌入前端保持不变。
@@ -27,6 +30,7 @@ type browserMusicBrainzSource struct {
 	fifth      musicbrainz.SourceResult[musicbrainz.Release]
 	large      musicbrainz.SourceResult[musicbrainz.Release]
 	dependency musicbrainz.SourceResult[musicbrainz.Release]
+	continuous musicbrainz.SourceResult[musicbrainz.Release]
 }
 
 func (s *browserMusicBrainzSource) Status() musicbrainz.ServiceStatus {
@@ -65,6 +69,8 @@ func (s *browserMusicBrainzSource) Search(_ context.Context, q musicbrainz.Searc
 		detail = s.fourth
 	} else if q.Title == s.dependency.Value.Title {
 		detail = s.dependency
+	} else if q.Title == s.continuous.Value.Title {
+		detail = s.continuous
 	} else if q.Title == s.large.Value.Title {
 		detail = s.large
 	}
@@ -102,6 +108,8 @@ func (s *browserMusicBrainzSource) Lookup(_ context.Context, id string) (musicbr
 		detail = s.fifth
 	} else if id == s.dependency.Value.ID {
 		detail = s.dependency
+	} else if id == s.continuous.Value.ID {
+		detail = s.continuous
 	} else if id == s.large.Value.ID {
 		detail = s.large
 	}
@@ -138,6 +146,9 @@ func (s *browserMusicBrainzSource) WithCachedDetail(_ context.Context, id string
 	}
 	if id == s.dependency.Value.ID {
 		return use(s.dependency)
+	}
+	if id == s.continuous.Value.ID {
+		return use(s.continuous)
 	}
 	if id == s.large.Value.ID {
 		return use(s.large)
@@ -334,6 +345,53 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	if _, err := s.Scan(ctx, dependencyRoot, false); err != nil {
 		t.Fatal(err)
 	}
+	// CF05：独立八轨、单 FILE、GB18030 合成原件。所有已知时长精确相等，第二轨外部时长未知。
+	continuousRoot := t.TempDir()
+	continuousAudio := filepath.Join(continuousRoot, "whole.flac")
+	continuousCue := filepath.Join(continuousRoot, "whole.cue")
+	continuousPCM := filepath.Join(t.TempDir(), "continuous.raw")
+	const continuousTitle = "连续导入合成专辑"
+	eight := 8
+	source.continuous = musicbrainz.SourceResult[musicbrainz.Release]{FetchedAt: source.detail.FetchedAt, Value: musicbrainz.Release{ID: "15151515-1515-4151-8151-151515151515", Title: continuousTitle, Media: []musicbrainz.Medium{{Position: &one, Format: &cdFormat, TrackCount: &eight}}}}
+	var cueText strings.Builder
+	fmt.Fprintf(&cueText, "TITLE \"%s\"\nPERFORMER \"合成艺术家\"\nFILE \"whole.flac\" WAVE\n", continuousTitle)
+	for n := 1; n <= eight; n++ {
+		pos, number, title := n, fmt.Sprint(n), fmt.Sprintf("合成曲目 %d", n)
+		duration := int64(1000)
+		track := musicbrainz.Track{ID: fmt.Sprintf("16161616-1616-4161-8161-%012d", n), Position: &pos, Number: &number, Title: &title, Length: &duration, Recording: &musicbrainz.Recording{ID: fmt.Sprintf("17171717-1717-4171-8171-%012d", n), Title: title}}
+		if n == 2 {
+			track.Length = nil
+		}
+		source.continuous.Value.Media[0].Tracks = append(source.continuous.Value.Media[0].Tracks, track)
+		fmt.Fprintf(&cueText, "TRACK %02d AUDIO\nTITLE \"%s\"\nINDEX 01 00:%02d:00\n", n, title, n-1)
+	}
+	if _, err := archive.BuildMusicBrainzImportPreview(source.continuous); err != nil {
+		t.Fatal(err)
+	}
+	encodedCue, err := simplifiedchinese.GB18030.NewEncoder().Bytes([]byte(cueText.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(continuousCue, encodedCue, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(continuousPCM, make([]byte, eight*44100*4), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := exec.CommandContext(ctx, "flac", "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=2", "--bps=16", "--sample-rate=44100", "-T", "ALBUM="+continuousTitle, "-o", continuousAudio, continuousPCM).CombinedOutput(); err != nil {
+		t.Fatal(string(body), err)
+	}
+	continuousHashes := map[string][32]byte{}
+	for _, name := range []string{continuousCue, continuousAudio} {
+		body, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		continuousHashes[name] = sha256.Sum256(body)
+	}
+	if _, err := s.Scan(ctx, continuousRoot, false); err != nil {
+		t.Fatal(err)
+	}
 	mux.HandleFunc("GET /api/storages", func(w http.ResponseWriter, r *http.Request) {
 		items, err := s.Storages(r.Context())
 		if err != nil {
@@ -367,7 +425,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	releases, err := s.Releases(ctx, 0, 10)
-	if err != nil || len(releases) != 6 {
+	if err != nil || len(releases) != 7 {
 		t.Fatal(releases, err)
 	}
 	receipt, err := s.MusicBrainzImportReceipt(ctx, releases[0].ID)
@@ -421,7 +479,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(thirdLinks, err)
 	}
 	groups, err := s.Groups(ctx, 0, 10)
-	if err != nil || len(groups) != 4 || groups[3].CollectionState != "held" || groups[0].CollectionState != "held" || groups[1].CollectionState != "held" || groups[2].CollectionState != "held" {
+	if err != nil || len(groups) != 5 || groups[4].CollectionState != "held" || groups[3].CollectionState != "held" || groups[0].CollectionState != "held" || groups[1].CollectionState != "held" || groups[2].CollectionState != "held" {
 		t.Fatal(groups, err)
 	}
 	body, err := os.ReadFile(output)
@@ -507,4 +565,25 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		}
 	}
 	t.Log("CUE_EXTERNAL_DEPENDENCY_REPAIR_STORE_PASS links=2 original_unchanged=true coverage=unknown")
+	continuousReceipt, err := s.MusicBrainzImportReceipt(ctx, releases[6].ID)
+	if err != nil || continuousReceipt.Preview.Source.ID != source.continuous.Value.ID || len(continuousReceipt.Discs) != 1 || len(continuousReceipt.Discs[0].Tracks) != 8 {
+		t.Fatal(continuousReceipt, err)
+	}
+	for _, track := range continuousReceipt.Discs[0].Tracks {
+		links, err := s.TrackAssetLinks(ctx, track.ID, 0, 10)
+		if err != nil || len(links) != 1 {
+			t.Fatal(track, links, err)
+		}
+	}
+	continuousLinks, err := s.ArchiveReleaseLinks(ctx, releases[6].ID, 0, 10)
+	if err != nil || len(continuousLinks) != 1 || continuousLinks[0].Coverage != "unknown" {
+		t.Fatal(continuousLinks, err)
+	}
+	for name, expected := range continuousHashes {
+		body, err := os.ReadFile(name)
+		if err != nil || sha256.Sum256(body) != expected {
+			t.Fatal("八轨原件摘要变化", name, err)
+		}
+	}
+	t.Log("CF05_CONTINUOUS_CUE_STORE_PASS tracks=8 links=8 coverage=unknown originals_sha256_unchanged=true")
 }
