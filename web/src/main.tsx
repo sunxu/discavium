@@ -136,7 +136,7 @@ function ReleaseDetail({ id, bindingCandidate, onChange, openArchive, openRelate
   const reveal = (name: string) => setEntry(v => ({ name, revision: v.revision + 1 }));
   const signal = (name: string) => entry.name === name ? name + ":" + entry.revision : undefined;
   function refresh() { detail.reload(); summary.reload(); setRevision(v => v + 1); onChange(); }
-  function filterUnassociated() { setUnassociated(true); document.getElementById("release-detail-tracks")?.scrollIntoView({ block: "start" }); }
+  function filterUnassociated() { setUnassociated(true); document.getElementById("release-detail-tracks-"+id)?.scrollIntoView({ block: "start" }); }
   return <div className="space-y-4 min-w-0">
     <Status error={detail.error} loading={!release}/>
     {release && <>

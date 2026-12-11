@@ -123,7 +123,7 @@ export function ReleaseDetailTracks({releaseID,summary,revision,unassociated,set
   }
   function discsLoaded(ids:number[]){if(restore.current&&!ids.includes(restore.current.discID))noLongerVisible();}
   useEffect(()=>{restore.current=null;setSelected(undefined);},[unassociated,query]);
-  return <section id="release-detail-tracks" aria-label="分碟曲目" className="rd-tracks-panel">
+  return <section id={"release-detail-tracks-"+releaseID} aria-label="分碟曲目" className="rd-tracks-panel">
     <h2 className="text-lg font-semibold">分碟曲目{summary?" · "+summary.track_count+" 首":""}</h2>
     <form className="rd-search" onSubmit={submit}><label className="rd-search-input"><span className="sr-only">搜索曲目标题或编号</span><input ref={search} className="w-full rounded-md border border-border bg-card px-3 py-2 text-sm" placeholder="搜索曲目标题或编号" value={input} onChange={e=>setInput(e.target.value)}/></label><Button type="submit">搜索曲目</Button><Button variant="outline" type="button" onClick={()=>{setInput("");setQuery("");setSelected(undefined);setFeedback("");}}>清除曲目搜索</Button></form>
     <div className="flex flex-wrap gap-2"><Button variant={!unassociated?"default":"outline"} type="button" aria-pressed={!unassociated} onClick={()=>setUnassociated(false)}>全部曲目</Button><Button variant={unassociated?"default":"outline"} type="button" aria-pressed={unassociated} onClick={()=>setUnassociated(true)}>未关联{summary?" "+summary.unassociated_tracks+" 首":""}</Button></div>

@@ -61,3 +61,9 @@
  .rd-track-duration { grid-column:2; } .rd-track-state { grid-column:3; }
  .rd-track-columns { display:none; }
 }
+
+/* 编辑采用独立模态，后台页面保持原位置；窄屏在对话框内部滚动。 */
+.rd-edit-dialog { position:fixed; inset:0; margin:auto; width:min(640px,calc(100% - 24px)); max-width:calc(100% - 24px); max-height:calc(100dvh - 24px); overflow:auto; overscroll-behavior:contain; padding:18px; border:1px solid var(--color-border); border-radius:9px; background:var(--color-card); color:var(--color-foreground); }
+.rd-edit-dialog::backdrop { background:rgba(23,32,51,.38); }
+.rd-edit-actions { position:sticky; bottom:-18px; padding:10px 0; background:var(--color-card); border-top:1px solid var(--color-border); }
+@media(max-width:680px){ .rd-edit-dialog {padding:12px;} .rd-edit-actions {bottom:-12px;} }

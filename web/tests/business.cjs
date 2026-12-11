@@ -749,38 +749,54 @@ async function run() {
     const releaseDetails = page.getByRole("region",{name:"发行详情头部"});
     await button(releaseDetails,"编辑发行资料").waitFor();
     assert.equal(await releaseDetails.getByLabel("发行版标题").count(),0);
+    const editDialog=page.getByRole("dialog",{name:"编辑发行资料"});
     await button(releaseDetails,"编辑发行资料").click();
-    await releaseDetails.getByLabel("发行版标题").fill("未保存的临时修改");
-    await releaseDetails.getByLabel("地区",{exact:true}).fill("Cancelled region");
-    await releaseDetails.getByLabel("条码",{exact:true}).fill("000001");
-    await releaseDetails.getByLabel("介质",{exact:true}).fill("CD");
+    await editDialog.waitFor();
+    assert.equal(await editDialog.evaluate(el=>el.matches(":modal")),true);
+    await editDialog.getByLabel("发行版标题").fill("未保存的临时修改");
+    await editDialog.getByLabel("地区",{exact:true}).fill("Cancelled region");
+    await editDialog.getByLabel("条码",{exact:true}).fill("000001");
+    await editDialog.getByLabel("介质",{exact:true}).fill("CD");
     for(const size of [{width:1440,height:900},evidence.desktop,evidence.narrow,{width:320,height:900}]){
       const old=page.viewportSize();await page.setViewportSize(size);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"主编辑器不应横向溢出 "+size.width);
+      assert.ok(await editDialog.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&el.scrollWidth<=el.clientWidth+1;}),"模态必须在视口内且无横向溢出 "+size.width);
       await shot(page,"release-detail-edit",true,size);
       if(old)await page.setViewportSize(old);
     }
     const editBefore=await api("/releases/"+firstID+"/metadata/detail-edit");
-    const editForm=releaseDetails.getByRole("form",{name:"编辑发行资料"});
+    const editForm=editDialog.getByRole("form",{name:"编辑发行资料"});
     const editRoute = "**/api/releases/" + firstID + "/metadata/detail-edit";
-    await page.route(editRoute, async route => { if (route.request().method() === "PUT") await route.fulfill({status:409,body:"测试：保存冲突"}); else await route.continue(); });
-    await button(releaseDetails,"保存").click();
-    await releaseDetails.getByRole("alert").filter({hasText:"测试：保存冲突"}).waitFor();
-    assert.equal(await releaseDetails.getByLabel("发行版标题").inputValue(),"未保存的临时修改");
+    let resolveEdit;const editGate=new Promise(resolve=>{resolveEdit=resolve;});
+    await page.route(editRoute, async route => { if (route.request().method() === "PUT") {await editGate;await route.fulfill({status:409,body:"测试：保存冲突"});} else await route.continue(); });
+    const sentEdit=page.waitForRequest(req=>req.url().endsWith("/metadata/detail-edit")&&req.method()==="PUT");
+    await button(editDialog,"保存").click();await sentEdit;
+    try{
+      await page.keyboard.press("Escape");
+      assert.equal(await editDialog.evaluate(el=>el.open),true,"提交中不允许 Escape 关闭");
+      assert.equal(await button(editDialog,"取消编辑").isDisabled(),true);
+    }finally{resolveEdit();}
+    await editDialog.getByRole("alert").filter({hasText:"测试：保存冲突"}).waitFor();
+    assert.equal(await editDialog.getByLabel("发行版标题").inputValue(),"未保存的临时修改");
     await page.unroute(editRoute);
-    await button(releaseDetails,"取消编辑").click();
+    await button(editDialog,"取消编辑").click();
     await editForm.waitFor({state:"hidden"});
     await button(releaseDetails,"编辑发行资料").waitFor();
     assert.equal((await api("/releases/"+firstID)).title,originalRelease.title);
     assert.deepEqual(await api("/releases/"+firstID+"/metadata/detail-edit"),editBefore,"冲突、取消不写入任何发行资料");
+    await eventually(async()=>button(releaseDetails,"编辑发行资料").evaluate(el=>el===document.activeElement),"取消后恢复编辑入口焦点");
     await button(releaseDetails,"编辑发行资料").click();
-    await releaseDetails.getByLabel("条码",{exact:true}).fill("000001");
-    await releaseDetails.getByLabel("地区",{exact:true}).fill("Japan");
-    await releaseDetails.getByLabel("介质",{exact:true}).fill("CD");
-    await button(releaseDetails,"设为空列表").click();
-    await button(releaseDetails,"添加流派").click();
-    await releaseDetails.getByLabel("流派 1",{exact:true}).fill("Test detail genre");
-    await button(releaseDetails,"保存").click();
+    await editDialog.getByLabel("发行版标题").fill("Escape 取消");
+    await page.keyboard.press("Escape");await editDialog.waitFor({state:"hidden"});
+    assert.deepEqual(await api("/releases/"+firstID+"/metadata/detail-edit"),editBefore,"Escape 不写入");
+    await button(releaseDetails,"编辑发行资料").click();
+    await editDialog.getByLabel("条码",{exact:true}).fill("000001");
+    await editDialog.getByLabel("地区",{exact:true}).fill("Japan");
+    await editDialog.getByLabel("介质",{exact:true}).fill("CD");
+    await button(editDialog,"设为空列表").click();
+    await button(editDialog,"添加流派").click();
+    await editDialog.getByLabel("流派 1",{exact:true}).fill("Test detail genre");
+    await button(editDialog,"保存").click();
     await editForm.waitFor({state:"hidden"});
     await button(releaseDetails,"编辑发行资料").waitFor();
     const editAfter=await api("/releases/"+firstID+"/metadata/detail-edit");
@@ -789,21 +805,22 @@ async function run() {
     await card(page,"当前资料").getByText("000001",{exact:true}).waitFor();
     // 同一主编辑器可将可选字段恢复未知；保持后续独立元数据场景的基线。
     await button(releaseDetails,"编辑发行资料").click();
-    await releaseDetails.getByLabel("条码",{exact:true}).fill("");
-    await releaseDetails.getByLabel("地区",{exact:true}).fill("");
-    await releaseDetails.getByLabel("介质",{exact:true}).fill("");
-    if(editBefore.genres===null)await button(releaseDetails,"设为未知").click();
+    await editDialog.getByLabel("条码",{exact:true}).fill("");
+    await editDialog.getByLabel("地区",{exact:true}).fill("");
+    await editDialog.getByLabel("介质",{exact:true}).fill("");
+    if(editBefore.genres===null)await button(editDialog,"设为未知").click();
     else{
-      await button(releaseDetails,"设为空列表").click();
+      await button(editDialog,"设为空列表").click();
       for(let n=0;n<editBefore.genres.length;n++){
-        await button(releaseDetails,"添加流派").click();
-        await releaseDetails.getByLabel("流派 "+(n+1),{exact:true}).fill(editBefore.genres[n]);
+        await button(editDialog,"添加流派").click();
+        await editDialog.getByLabel("流派 "+(n+1),{exact:true}).fill(editBefore.genres[n]);
       }
     }
-    await button(releaseDetails,"保存").click();
+    await button(editDialog,"保存").click();
     await editForm.waitFor({state:"hidden"});
     assert.deepEqual(await api("/releases/"+firstID+"/metadata/detail-edit"),editBefore);
     console.log("P301_DETAIL_PRIMARY_EDIT_BROWSER_PASS nine_fields=true cancel_no_write=true conflict_retained=true single_save=true summary=true");
+    console.log("P301_DETAIL_EDIT_MODAL_BROWSER_PASS modal=true busy_escape_blocked=true cancel_escape_no_write=true focus=true four_viewports=true");
     const summary = page.getByRole("region",{name:"发行详情头部"});
     await summary.getByRole("heading",{name:originalRelease.title,exact:true}).waitFor();
     await summary.getByText("已登记署名：Fixture Artist",{exact:true}).waitFor();
