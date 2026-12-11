@@ -91,6 +91,26 @@ function RelatedReleases({ path, openRelease, revision }: { path: string; openRe
   return <BrowseList<CollectionRelease> path={path+"&view=collection"} label="搜索关联发行版" searchable={false} revision={revision} cursor={v => ({ id: v.id })} objectRow={v=><ReleaseObjectRow release={v} open={()=>openRelease(v.id)} identityLabel/>} />;
 }
 
+export type RelatedCollectionTarget={kind:"artist"|"group";id:number};
+export function RelatedCollectionView({target,revision,openRelease,back}:{target:RelatedCollectionTarget;revision:number;openRelease:(id:number)=>void;back:()=>void}){
+  const identity=useLoad<{id:number;name?:string;title?:string}>((target.kind==="artist"?"/artists/":"/release-groups/")+target.id);
+  const [holding,setHolding]=useState("");
+  const title=(target.kind==="artist"?"艺术家 #":"发行组 #")+target.id;
+  return <Card title={title}>
+    <Button variant="outline" onClick={back}>返回发行详情</Button>
+    <Status error={identity.error} loading={!identity.data}/>
+    {identity.data?.id===target.id&&<>
+      <h3 className="my-3 text-lg font-semibold break-words">{identity.data.name??identity.data.title}</h3>
+      {target.kind==="artist"?<>
+        <p className="text-sm text-muted-foreground">按明确艺术家身份浏览，不合并同名艺术家。</p>
+        <ArtistSummary id={target.id} revision={revision}/>
+        <label className="my-3 flex items-center gap-2 text-sm"><span>艺术家收藏筛选</span><select value={holding} onChange={e=>setHolding(e.target.value)}><option value="">全部</option><option value="held">已声明持有</option><option value="not_held">尚无当前持有声明</option></select></label>
+      </>:<p className="text-sm text-muted-foreground">同一明确发行组的不同版本独立管理。</p>}
+      <RelatedReleases key={target.kind+":"+target.id} path={"/releases/query?"+(target.kind==="artist"?"artist_id=":"group_id=")+target.id+(holding&&target.kind==="artist"?"&holding="+holding:"")} openRelease={openRelease} revision={revision}/>
+    </>}
+  </Card>;
+}
+
 function AlbumCover({ album }: { album: CollectionAlbum }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [album.cover_image_id]);
@@ -143,7 +163,7 @@ export function ReleaseObjectRow({release,open,selection,identityLabel=false}:{r
       {release.cover_image_id&&!failed?<img loading="lazy" className="h-full w-full object-contain" alt={"发行版 #"+release.id+" 本地封面"} src={"/api/cover-images/"+release.cover_image_id} onError={()=>setFailed(true)}/>:failed?"读取失败":"无封面"}
     </div>
     <div className="min-w-[120px] flex-1 space-y-1">
-      <button type="button" aria-label={identityLabel?"打开发行版 #"+release.id:undefined} className="min-h-8 text-left font-semibold text-primary hover:underline break-words" onClick={open}>{release.title}</button>
+      <button type="button" data-release-open={release.id} aria-label={identityLabel?"打开发行版 #"+release.id:undefined} className="min-h-8 text-left font-semibold text-primary hover:underline break-words" onClick={open}>{release.title}</button>
       <p className="text-sm text-muted-foreground break-words">{release.credit_text || "署名未知"} · {release.release_date ?? "日期未知"} · {release.edition ?? "版本未知"}</p>
       <p className="text-xs text-muted-foreground break-words">{[release.label,release.catalog_number,"发行版 #"+release.id].filter(Boolean).join(" · ")}</p>
     </div>

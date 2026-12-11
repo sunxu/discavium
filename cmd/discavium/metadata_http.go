@@ -9,6 +9,70 @@ import (
 )
 
 func registerMetadataRoutes(mux *http.ServeMux, s *archive.Store) {
+	const detailEditPath = "/api/releases/{id}/metadata/detail-edit"
+	mux.HandleFunc("GET "+detailEditPath, func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		v, err := s.ReleaseDetailEdit(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, v)
+	})
+	mux.HandleFunc("PUT "+detailEditPath, func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var v *archive.ReleaseDetailEditRequest
+		if !decodeManagementJSON(w, r, &v) {
+			return
+		}
+		if v == nil || v.Expected == nil || v.Value == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		if err := s.SetReleaseDetailEdit(r.Context(), id, *v); err != nil {
+			managementError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	const editionPath = "/api/releases/{id}/metadata/edition-details"
+	mux.HandleFunc("GET "+editionPath, func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		v, err := s.ReleaseEditionDetails(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, v)
+	})
+	mux.HandleFunc("PUT "+editionPath, func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var v *archive.ReleaseEditionDetails
+		if !decodeManagementJSON(w, r, &v) {
+			return
+		}
+		if v == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		if err := s.SetReleaseEditionDetails(r.Context(), id, *v); err != nil {
+			managementError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	registerReleaseBatchRoutes(mux, s)
 	registerChildList(mux, "/api/releases/{id}/metadata/batches", s.MetadataBatches)
 	mux.HandleFunc("POST /api/releases/{id}/metadata/parent-confirm", func(w http.ResponseWriter, r *http.Request) {

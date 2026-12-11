@@ -5,12 +5,12 @@ CREATE TABLE metadata_change (
     release_id INTEGER REFERENCES release(id),
     disc_id INTEGER REFERENCES disc(id),
     track_id INTEGER REFERENCES release_track(id),
-    field TEXT NOT NULL CHECK(field IN ('declared_total','genres','composers','comment','title','edition','release_date','label','catalog_number','number','raw_number')),
+    field TEXT NOT NULL CHECK(field IN ('declared_total','genres','composers','comment','title','edition','release_date','label','catalog_number','region','barcode','medium','number','raw_number')),
     previous_json TEXT NOT NULL,
     value_json TEXT NOT NULL,
     changed_at TEXT NOT NULL,
     CHECK((release_id IS NOT NULL)+(disc_id IS NOT NULL)+(track_id IS NOT NULL)=1),
-    CHECK((release_id IS NOT NULL AND field IN ('declared_total','genres','composers','comment','title','edition','release_date','label','catalog_number'))
+    CHECK((release_id IS NOT NULL AND field IN ('declared_total','genres','composers','comment','title','edition','release_date','label','catalog_number','region','barcode','medium'))
        OR (disc_id IS NOT NULL AND field IN ('declared_total','number','raw_number'))
        OR (track_id IS NOT NULL AND field IN ('genres','composers','comment','title','number','raw_number')))
 );

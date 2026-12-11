@@ -7,7 +7,7 @@ import type { Archive, Release, CollectionSummary, CollectionRelease } from "./a
 import { Button, Card, Disclosure, Input } from "./ui";
 import { Field, Paged, Status, useLoad } from "./common";
 import { ReleaseOperations, IdentityManagement } from "./release-operations";
-import { CollectionBrowse, CollectionHeader, CollectionTabs, CollectionEmpty, ReleaseObjectRow, type CollectionDimension } from "./collection-browse";
+import { CollectionBrowse, CollectionHeader, CollectionTabs, CollectionEmpty, ReleaseObjectRow, RelatedCollectionView, type RelatedCollectionTarget, type CollectionDimension } from "./collection-browse";
 import { TagReviewWorkflow } from "./tag-review";
 import { CUEReview, readCUEPending } from "./cue-review";
 import { ImportPage, PendingImportTasks } from "./import-page";
@@ -15,7 +15,11 @@ import { MusicBrainzQuery, MusicBrainzImportHistory } from "./musicbrainz-query"
 import { MusicBrainzBindingPanel } from "./musicbrainz-binding";
 import { MetadataPanel } from "./metadata-panel";
 import { CoverPanel } from "./cover-panel";
-import { ReleaseSummary } from "./release-summary";
+import { ReleaseDetailOverview, type DetailSummary } from "./release-detail-overview";
+import { ReleaseDetailTracks } from "./release-detail-tracks";
+import { ReleaseDetailEditor } from "./release-detail-editor";
+import { ReleaseDetailOrdinaryFlow, hasDetailLocalRecovery } from "./release-detail-ordinary-flow";
+import { hasDetailCUERecovery } from "./release-detail-cue-flow";
 import { NamedPicker } from "./named-picker";
 import { BatchPanel } from "./batch-panel";
 import { ReleaseBatchPanel } from "./release-batch-panel";
@@ -31,9 +35,9 @@ import { PendingEvidence, PendingResourceTasks } from "./pending-evidence";
 import type { PendingCategory, PendingReleaseFilter, ResourceTaskKind, ResourceTaskHistory } from "./pending-evidence";
 import "./index.css";
 
-function Overview({ initialPendingCategory, openArchive, openRelease, openPendingRelease, openUngrouped, openVerification, openStorage, openCandidate, taskHistory, onTaskHistory }: { taskHistory:ResourceTaskHistory;onTaskHistory:(kind:ResourceTaskKind,v:number[])=>void;openCandidate:(rowID?:string)=>void; initialPendingCategory?: PendingCategory; openPendingRelease: (id: number, filter: PendingReleaseFilter) => void; openStorage: () => void; openArchive: (id: number, review?: boolean) => void; openRelease: (id: number) => void; openUngrouped: () => void; openVerification: (filter?: FileReviewFilter) => void }) {
+function Overview({ initialPendingCategory, openArchive, openRelease, openPendingRelease, openUngrouped, openVerification, openStorage, openCandidate, taskHistory, onTaskHistory, evidenceRevision, evidenceReady }: { evidenceRevision?:number;evidenceReady?:()=>void;taskHistory:ResourceTaskHistory;onTaskHistory:(kind:ResourceTaskKind,v:number[])=>void;openCandidate:(rowID?:string)=>void; initialPendingCategory?: PendingCategory; openPendingRelease: (id: number, filter: PendingReleaseFilter) => void; openStorage: () => void; openArchive: (id: number, review?: boolean) => void; openRelease: (id: number) => void; openUngrouped: () => void; openVerification: (filter?: FileReviewFilter) => void }) {
   const storages = useLoad<{ id: number }[]>("/storages?limit=1");
-  return <div className="space-y-4"><header><h2 className="text-xl font-semibold">待办事项</h2><p className="text-sm text-muted-foreground">继续现有整理任务，不新增任务分级。</p></header><PendingImportTasks openImport={openCandidate}/><PendingResourceTasks openArchive={openArchive} history={taskHistory} onHistory={onTaskHistory}/><ReviewRecovery openArchive={openArchive} openRelease={openRelease} openVerification={openVerification} /><PendingEvidence initialCategory={initialPendingCategory} openRelease={openPendingRelease} openUngrouped={openUngrouped} openVerification={openVerification} />{storages.data?.length === 0 && <Card title="首次建档"><p className="mb-3 text-sm text-muted-foreground">当前尚未登记存储目录。请选择已有音乐目录并主动扫描；不会自动扫描或移动原件。</p><Button onClick={openStorage}>选择目录并主动扫描</Button></Card>}</div>;
+  return <div className="space-y-4"><header><h2 className="text-xl font-semibold">待办事项</h2><p className="text-sm text-muted-foreground">继续现有整理任务，不新增任务分级。</p></header><PendingImportTasks openImport={openCandidate}/><PendingResourceTasks openArchive={openArchive} history={taskHistory} onHistory={onTaskHistory}/><ReviewRecovery key={evidenceRevision??0} openArchive={openArchive} openRelease={openRelease} openVerification={openVerification} /><PendingEvidence initialCategory={initialPendingCategory} revision={evidenceRevision} onReady={evidenceReady} openRelease={openPendingRelease} openUngrouped={openUngrouped} openVerification={openVerification} />{storages.data?.length === 0 && <Card title="首次建档"><p className="mb-3 text-sm text-muted-foreground">当前尚未登记存储目录。请选择已有音乐目录并主动扫描；不会自动扫描或移动原件。</p><Button onClick={openStorage}>选择目录并主动扫描</Button></Card>}</div>;
 }
 function ArchiveReviewWorkspaces({ archiveID, openRelease }: { archiveID: number; openRelease: (id: number) => void }) {
   const [mode, setMode] = useState<"ordinary" | "cue">(() => readCUEPending(archiveID) ? "cue" : "ordinary");
@@ -118,31 +122,82 @@ function ReleaseEditor({ current, done, cancel }: { current?: Release; done: (id
 function hasFrozen(key: string) {
   try { return reviewStorage.getItem(key) !== null; } catch { return false; }
 }
-function ReleaseDetail({ id, bindingCandidate, onChange, openArchive }: { id: number; bindingCandidate?: string; onChange: () => void; openArchive: (id: number, releaseID: number) => void }) {
+function ReleaseDetail({ id, bindingCandidate, onChange, openArchive, openRelated }: { id: number; bindingCandidate?: string; onChange: () => void; openArchive: (id: number, releaseID: number) => void; openRelated:(target:RelatedCollectionTarget)=>void }) {
   const detail = useLoad<Release>("/releases/" + id);
-  const [summaryRevision, setSummaryRevision] = useState(0);
+  const summary = useLoad<DetailSummary>("/releases/" + id + "/detail-summary");
+  const [lastRelease, setLastRelease] = useState<Release>();
+  const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState(false);
-  return <div className="space-y-4">
-    {detail.data && <ReleaseSummary key={id + ":" + summaryRevision} release={detail.data} />}
-    <Card title={"发行版 #" + id}><Status error={detail.error} loading={!detail.data} />{detail.data && (editing ? <ReleaseEditor key={id} current={detail.data} cancel={() => setEditing(false)} done={() => { setEditing(false); detail.reload(); onChange(); }} /> : <><dl className="grid gap-3 sm:grid-cols-2">{[["标题", detail.data.title], ["版本说明", detail.data.edition], ["发行日期", detail.data.release_date], ["厂牌", detail.data.label], ["目录号", detail.data.catalog_number]].map(([label, value]) => <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="break-words">{value ?? "未登记"}</dd></div>)}</dl><Button className="mt-3" variant="outline" onClick={() => setEditing(true)}>编辑发行资料</Button></>)}</Card>
-    <ReleaseCollectionPanel releaseID={id} />
-    <p className="text-sm text-muted-foreground">整理顺序：核查发行资料 → 明确档案归属 → 确认固定音频来源 → 检查碟轨、封面及标签 → 在虚拟曲库选择挂载。外部资料按需采用。</p>
-    {detail.data && <ReleaseOperations release={detail.data} onChange={() => { detail.reload(); onChange(); }} openArchive={openArchive} />}
-    <Disclosure title="发行版元数据、封面与批量编辑" initialOpen={hasFrozen("discavium:batch-confirm:" + id)}>
-      <BatchPanel releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
-      {detail.data && <CoverPanel kind="release" id={id} releaseID={id} onChange={() => { setSummaryRevision(v => v + 1); onChange(); }} />}
-      {detail.data && <MetadataPanel kind="release" id={id} releaseID={id} onChange={() => { detail.reload(); onChange(); }} />}
-    </Disclosure>
-    <Disclosure title="MusicBrainz 外部资料与来源历史" reveal={bindingCandidate} initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-track-map:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)}>
-      <MusicBrainzImportHistory releaseID={id} onChange={() => { detail.reload(); onChange(); }} />
-      <MusicBrainzBindingPanel releaseID={id} candidate={bindingCandidate} onChange={() => { detail.reload(); onChange(); }} />
-    </Disclosure>
+  const [unassociated, setUnassociated] = useState(false);
+  const [sourceFlow,setSourceFlow] = useState<{archiveID?:number} | null>(()=>(hasDetailLocalRecovery(id)||hasDetailCUERecovery(id))?{}:null);
+  const [entry, setEntry] = useState({ name: "", revision: 0 });
+  useEffect(() => { if (detail.data?.id === id) setLastRelease(detail.data); }, [detail.data, id]);
+  const release = detail.data?.id === id ? detail.data : lastRelease?.id === id ? lastRelease : undefined;
+  const reveal = (name: string) => setEntry(v => ({ name, revision: v.revision + 1 }));
+  const signal = (name: string) => entry.name === name ? name + ":" + entry.revision : undefined;
+  function refresh() { detail.reload(); summary.reload(); setRevision(v => v + 1); onChange(); }
+  function filterUnassociated() { setUnassociated(true); document.getElementById("release-detail-tracks-"+id)?.scrollIntoView({ block: "start" }); }
+  return <div className="space-y-4 min-w-0">
+    <Status error={detail.error} loading={!release}/>
+    {release && <>
+      <ReleaseDetailOverview release={release} revision={revision} summary={summary.data} summaryError={summary.error}
+        edit={() => setEditing(true)} cover={() => reveal("cover")} fields={() => reveal("fields")} identity={() => reveal("identity")} external={() => reveal("external")} sources={() => setSourceFlow(old=>old??{})} reviewSource={archiveID=>setSourceFlow(old=>old??{archiveID})} filterUnassociated={filterUnassociated} openArchive={openArchive} openArtist={artistID=>openRelated({kind:"artist",id:artistID})} openGroup={groupID=>openRelated({kind:"group",id:groupID})}
+        editor={editing ? <ReleaseDetailEditor key={id} releaseID={id} cancel={()=>setEditing(false)} done={()=>{setEditing(false);refresh();}}/> : undefined}/>
+      {sourceFlow&&<ReleaseDetailOrdinaryFlow release={release} initialArchiveID={sourceFlow.archiveID} close={()=>setSourceFlow(null)} changed={refresh}/>}
+      <ReleaseDetailTracks releaseID={id} summary={summary.data} revision={revision} unassociated={unassociated} setUnassociated={setUnassociated} onChange={refresh}/>
+      <Disclosure title="收藏证据与确认历史" lazy initialOpen={hasFrozen("discavium:collection-reference:" + id)}>
+        <ReleaseCollectionPanel releaseID={id}/>
+      </Disclosure>
+      <Disclosure title="外部资料与字段来源" reveal={bindingCandidate??signal("external")} focusOnReveal initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-track-map:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)} lazy>
+        <MusicBrainzImportHistory releaseID={id} onChange={refresh}/>
+        <MusicBrainzBindingPanel releaseID={id} candidate={bindingCandidate} onChange={refresh}/>
+      </Disclosure>
+      <Disclosure title="高级管理与关系修正" reveal={signal("archive")??signal("identity")??signal("cover")??signal("fields")} initialOpen={hasFrozen("discavium:batch-confirm:" + id)} lazy>
+        <p className="text-sm text-muted-foreground">仅在需要时修正本版归组、署名、碟轨结构、固定关系及字段历史。跨发行批量操作仍在发行版列表。</p>
+        <ReleaseOperations release={release} onChange={refresh} openArchive={openArchive} revealArchive={signal("archive")} revealIdentity={signal("identity")} />
+        <Disclosure title="发行版元数据、封面与批量编辑" reveal={signal("cover")??signal("fields")} initialOpen={hasFrozen("discavium:batch-confirm:" + id)} lazy>
+          <MetadataPanel kind="release" id={id} releaseID={id} onChange={refresh} onLocalChange={refresh} reveal={signal("fields")}/>
+          <CoverPanel kind="release" id={id} releaseID={id} onChange={refresh} reveal={signal("cover")}/>
+          <BatchPanel releaseID={id} onChange={refresh}/>
+        </Disclosure>
+      </Disclosure>
+    </>}
   </div>;
+}
+type ReturnPosition={element:HTMLElement|null;releaseID?:number;key?:string;left:number;top:number};
+function capturePosition(releaseID?:number):ReturnPosition {
+  const element=document.activeElement instanceof HTMLElement?document.activeElement:null;
+  return {element,releaseID,key:element?.dataset.returnKey,left:window.scrollX,top:window.scrollY};
+}
+function restorePosition(position:ReturnPosition){
+  requestAnimationFrame(()=>{
+    const candidate=position.element?.isConnected&&position.element.getClientRects().length?position.element:
+      position.key?[...document.querySelectorAll<HTMLElement>("[data-return-key]")].find(el=>el.dataset.returnKey===position.key&&el.getClientRects().length>0):
+      position.releaseID===undefined?undefined:[...document.querySelectorAll<HTMLElement>('[data-release-open="'+position.releaseID+'"]')].find(el=>el.getClientRects().length>0);
+    candidate?.focus({preventScroll:true});
+    window.scrollTo({left:position.left,top:position.top,behavior:"instant"});
+  });
 }
 function ReleasesPage({ initialID, initialFilter, openArchive, openImport, openResources }: { initialID: number | null; initialFilter?: PendingReleaseFilter; openArchive: (id: number, releaseID: number) => void; openImport:()=>void; openResources:()=>void }) {
   const [dimension, setDimension] = useState<CollectionDimension>(()=>initialID !== null || initialFilter || hasFrozen("discavium:musicbrainz-import") || hasFrozen("discavium:release-batch-confirm") ? "release" : "album");
   const [returnDimension, setReturnDimension] = useState<CollectionDimension>();
+  const returnPosition=useRef<ReturnPosition|undefined>(undefined);
+  // Keep the actual list mounted while displaying its release. Search, filters,
+  // selected artist/group, cursor and scroll are not reconstructed from a guessed ID.
   const [selected, setSelected] = useState<number | null>(initialID);
+  const [related,setRelated]=useState<{target:RelatedCollectionTarget;origin:number;position:ReturnPosition}>();
+  const [relatedShowing,setRelatedShowing]=useState(false);
+  const [relatedVisit,setRelatedVisit]=useState<number>();
+  const relatedPosition=useRef<ReturnPosition|undefined>(undefined);
+  function openRelated(target:RelatedCollectionTarget){
+    if(selected===null)return;
+    relatedPosition.current=undefined;setRelated({target,origin:selected,position:capturePosition(selected)});setRelatedShowing(true);setRelatedVisit(undefined);window.scrollTo(0,0);
+  }
+  function closeRelated(){
+    const position=related?.position;
+    relatedPosition.current=undefined;setRelatedShowing(false);setRelatedVisit(undefined);setRelated(undefined);
+    if(position)restorePosition(position);
+  }
   const [listRevision, setListRevision] = useState(0);
   const [batchSelection, setBatchSelection] = useState<Release[]>([]);
   const [batchRevision, setBatchRevision] = useState(0);
@@ -184,11 +239,13 @@ function ReleasesPage({ initialID, initialFilter, openArchive, openImport, openR
     setQuery(""); setTitleQuery(""); setArtistQuery(""); setLabelQuery(""); setCatalogQuery(""); setArtistID(""); setGroupID(""); setUngrouped(false); setHoldingQuery(""); setSourceConflict(false); setUnassociatedTrack(false); setSearch("");
   }
   function updated(id: number) { setBindingCandidate(undefined); setSelected(id); setCreate(false); setRevision(v => v + 1); }
-  function backToList() { const target = returnDimension ?? "release"; setSelected(null); setCreate(false); setShowExternal(false); setBindingCandidate(undefined); setReturnDimension(undefined); setDimension(target); setListRevision(v=>v+1); }
+  function backToList() { if(related){closeRelated();return;} const target = returnDimension ?? "release"; const position=returnPosition.current;returnPosition.current=undefined;setSelected(null); setCreate(false); setShowExternal(false); setBindingCandidate(undefined); setReturnDimension(undefined); setDimension(target); if(position)restorePosition(position);else setListRevision(v=>v+1); }
   const reviewingRelease = selected !== null && !create;
   const showList = !reviewingRelease && !create && !showExternal;
-  function openFromBrowse(id: number) { setReturnDimension(dimension); updated(id); setDimension("release"); }
-  return <div className="space-y-4"><CollectionHeader result={summary} openImport={openImport} openResources={openResources}/><div className="space-y-3 rounded-[9px] border border-border bg-card p-4 sm:p-5"><CollectionTabs dimension={dimension} change={v => { if (v===dimension) return; setReturnDimension(undefined); setSelected(null); setCreate(false); setShowExternal(false); setBindingCandidate(undefined); setDimension(v); }} /><CollectionBrowse empty={empty} dimension={dimension} revision={revision} openRelease={openFromBrowse} onChange={() => setRevision(v => v + 1)} /><div hidden={dimension !== "release"} role="tabpanel" id="collection-panel-release" aria-labelledby="collection-tab-release" className="space-y-4">{!showList && <div className="flex flex-wrap items-center gap-2"><Button variant="outline" disabled={hasFrozen("discavium:musicbrainz-import")} onClick={backToList}>{returnDimension ? "返回收藏浏览" : "返回发行版列表"}</Button>{reviewingRelease && <span className="text-sm text-muted-foreground">正在查看发行版 #{selected}</span>}</div>}<div hidden={!showList}><Card title="发行版" className="border-0 p-0" headingClassName="sr-only"><form className="my-3 flex flex-wrap items-end gap-2" onSubmit={submitSearch}><Field label="搜索发行版"><Input value={query} onChange={e => setQuery(e.target.value)} placeholder="标题、版本、厂牌、目录号" /></Field><Button type="submit">搜索</Button><Button type="button" variant="outline" onClick={clearSearch}>清除搜索</Button><Button type="button" variant="outline" aria-expanded={advancedSearch} onClick={()=>setAdvancedSearch(v=>!v)}>高级筛选</Button><div hidden={!advancedSearch} className={advancedSearch ? "w-full flex flex-wrap items-end gap-2" : "hidden"}><Field label="标题条件"><Input value={titleQuery} onChange={e => setTitleQuery(e.target.value)} /></Field><Field label="艺术家条件"><Input value={artistQuery} onChange={e => setArtistQuery(e.target.value)} /></Field><Field label="厂牌条件"><Input value={labelQuery} onChange={e => setLabelQuery(e.target.value)} /></Field><Field label="精确目录号"><Input value={catalogQuery} onChange={e => setCatalogQuery(e.target.value)} /></Field><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ungrouped} onChange={e => { setUngrouped(e.target.checked); if (e.target.checked) setGroupID(""); }} />仅未归组</label><Field label="发行收藏条件"><select value={holdingQuery} onChange={e => setHoldingQuery(e.target.value)}><option value="">不限</option><option value="held">有当前持有档案</option><option value="unassociated">当前无档案归属</option><option value="unknown">含未知持有状态档案</option><option value="former">含曾持有档案</option><option value="lost">含已丢失档案</option></select></Field><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sourceConflict} onChange={e => setSourceConflict(e.target.checked)}/>含活动音频版本的已知内容冲突</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={unassociatedTrack} onChange={e => setUnassociatedTrack(e.target.checked)}/>含无活动音频关联曲目</label><Button type="button" variant="outline" onClick={() => setIdentityFilter(v => !v)}>{identityFilter ? "收起精确身份筛选" : "按艺术家或发行组浏览"}</Button>{identityFilter && <div className="w-full space-y-2 rounded-md border border-border p-3"><p className="text-sm">选择已登记的明确身份。同名艺术家或发行组仍相互独立；可叠加现有收藏条件，未归组与指定发行组互斥。</p><NamedPicker path="/artists" kind="筛选艺术家" label="已选艺术家身份" value={artistID} onChange={setArtistID} disabled={false} clearable /><NamedPicker path="/release-groups" kind="筛选发行组" label="已选发行组身份" value={groupID} onChange={v => { setGroupID(v); if (v) setUngrouped(false); }} disabled={false} clearable /></div>}</div></form><Paged<CollectionRelease> key={search} refreshKey={revision + listRevision} emptyContent={!search?empty:undefined} emptyMessage={search ? "没有符合筛选条件的记录" : "暂无记录"} path={"/releases/query?view=collection"+(search?"&"+search:"")} id={v => v.id} objectRow={v=><ReleaseObjectRow release={v} open={()=>{setBindingCandidate(undefined);setSelected(v.id);setCreate(false);setShowExternal(hasFrozen("discavium:musicbrainz-import"));}} selection={<input type="checkbox" aria-label={"选择批次发行版 #" + v.id} checked={batchSelection.some(r => r.id === v.id)} disabled={batchSelection.length >= 20 && !batchSelection.some(r => r.id === v.id)} onChange={() => setBatchSelection(old => old.some(r => r.id === v.id) ? old.filter(r => r.id !== v.id) : old.length < 20 ? [...old, v] : old)} />}/>} /><ReleaseBatchPanel selected={batchSelection} remove={id => setBatchSelection(old => old.filter(r => r.id !== id))} openRelease={updated} onChange={() => { setRevision(v => v + 1); setBatchRevision(v => v + 1); }} /></Card><Disclosure title="高级资料维护" lazy><p className="text-sm text-muted-foreground">仅在确实需要独立维护登记资料时使用；普通导入和浏览不要求预建身份。</p><IdentityManagement onChange={() => setRevision(v => v + 1)} /><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => {setCreate(v=>!v);setShowExternal(false);}}>{create ? "取消新建" : "新建发行版"}</Button><Button variant="outline" onClick={()=>{setSelected(null);setCreate(false);setShowExternal(true);}}>登记外部发行资料</Button></div></Disclosure></div>{create && <Card title="新建独立发行资料"><ReleaseEditor done={updated} /></Card>}{selected !== null && !create && <ReleaseDetail key={selected + ":" + batchRevision} id={selected} bindingCandidate={bindingCandidate?.releaseID === selected ? bindingCandidate.mbid : undefined} onChange={() => setRevision(v => v + 1)} openArchive={openArchive} />}{selected!==null && !create && <Button variant="outline" aria-expanded={showExternal} onClick={()=>setShowExternal(v=>!v)}>查询 MusicBrainz 外部资料</Button>}{(showExternal || hasFrozen("discavium:musicbrainz-import")) && <section aria-label="主动外部资料审核" className="space-y-2"><Button variant="outline" disabled={hasFrozen("discavium:musicbrainz-import")} onClick={()=>setShowExternal(false)}>关闭外部资料审核</Button><MusicBrainzQuery openRelease={updated} selectedReleaseID={!create ? selected : null} selectBinding={mbid => { if (selected !== null && !create) setBindingCandidate({ releaseID: selected, mbid }); }} /></section>}</div></div></div>;
+  function openFromBrowse(id: number) { returnPosition.current=capturePosition(id);setReturnDimension(dimension);setBindingCandidate(undefined);setSelected(id);setCreate(false);setDimension("release");window.scrollTo(0,0); }
+  return <div className="space-y-4">{!reviewingRelease && <CollectionHeader result={summary} openImport={openImport} openResources={openResources}/>}<div className={reviewingRelease?"space-y-3 min-w-0":"space-y-3 rounded-[9px] border border-border bg-card p-4 sm:p-5"}><div hidden={reviewingRelease}><CollectionTabs dimension={dimension} change={v => { if (v===dimension) return; setReturnDimension(undefined); setSelected(null); setCreate(false); setShowExternal(false); setBindingCandidate(undefined); setDimension(v); }} /><CollectionBrowse empty={empty} dimension={dimension} revision={revision} openRelease={openFromBrowse} onChange={() => setRevision(v => v + 1)} /></div><div hidden={dimension !== "release"} role="tabpanel" id="collection-panel-release" aria-labelledby={reviewingRelease?undefined:"collection-tab-release"} aria-label={reviewingRelease?"发行详情":undefined} className="space-y-4">{!showList && !related && <div className="flex flex-wrap items-center gap-2"><Button variant="outline" disabled={hasFrozen("discavium:musicbrainz-import")} onClick={backToList}>{related?"返回发行详情":returnDimension ? "返回收藏浏览" : "返回发行版列表"}</Button></div>}<div hidden={!showList}><Card title="发行版" className="border-0 p-0" headingClassName="sr-only"><form className="my-3 flex flex-wrap items-end gap-2" onSubmit={submitSearch}><Field label="搜索发行版"><Input value={query} onChange={e => setQuery(e.target.value)} placeholder="标题、版本、厂牌、目录号" /></Field><Button type="submit">搜索</Button><Button type="button" variant="outline" onClick={clearSearch}>清除搜索</Button><Button type="button" variant="outline" aria-expanded={advancedSearch} onClick={()=>setAdvancedSearch(v=>!v)}>高级筛选</Button><div hidden={!advancedSearch} className={advancedSearch ? "w-full flex flex-wrap items-end gap-2" : "hidden"}><Field label="标题条件"><Input value={titleQuery} onChange={e => setTitleQuery(e.target.value)} /></Field><Field label="艺术家条件"><Input value={artistQuery} onChange={e => setArtistQuery(e.target.value)} /></Field><Field label="厂牌条件"><Input value={labelQuery} onChange={e => setLabelQuery(e.target.value)} /></Field><Field label="精确目录号"><Input value={catalogQuery} onChange={e => setCatalogQuery(e.target.value)} /></Field><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ungrouped} onChange={e => { setUngrouped(e.target.checked); if (e.target.checked) setGroupID(""); }} />仅未归组</label><Field label="发行收藏条件"><select value={holdingQuery} onChange={e => setHoldingQuery(e.target.value)}><option value="">不限</option><option value="held">有当前持有档案</option><option value="unassociated">当前无档案归属</option><option value="unknown">含未知持有状态档案</option><option value="former">含曾持有档案</option><option value="lost">含已丢失档案</option></select></Field><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sourceConflict} onChange={e => setSourceConflict(e.target.checked)}/>含活动音频版本的已知内容冲突</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={unassociatedTrack} onChange={e => setUnassociatedTrack(e.target.checked)}/>含无活动音频关联曲目</label><Button type="button" variant="outline" onClick={() => setIdentityFilter(v => !v)}>{identityFilter ? "收起精确身份筛选" : "按艺术家或发行组浏览"}</Button>{identityFilter && <div className="w-full space-y-2 rounded-md border border-border p-3"><p className="text-sm">选择已登记的明确身份。同名艺术家或发行组仍相互独立；可叠加现有收藏条件，未归组与指定发行组互斥。</p><NamedPicker path="/artists" kind="筛选艺术家" label="已选艺术家身份" value={artistID} onChange={setArtistID} disabled={false} clearable /><NamedPicker path="/release-groups" kind="筛选发行组" label="已选发行组身份" value={groupID} onChange={v => { setGroupID(v); if (v) setUngrouped(false); }} disabled={false} clearable /></div>}</div></form><Paged<CollectionRelease> key={search} refreshKey={revision + listRevision} emptyContent={!search?empty:undefined} emptyMessage={search ? "没有符合筛选条件的记录" : "暂无记录"} path={"/releases/query?view=collection"+(search?"&"+search:"")} id={v => v.id} objectRow={v=><ReleaseObjectRow release={v} open={()=>{returnPosition.current=capturePosition(v.id);setBindingCandidate(undefined);setSelected(v.id);setCreate(false);setShowExternal(hasFrozen("discavium:musicbrainz-import"));window.scrollTo(0,0);}} selection={<input type="checkbox" aria-label={"选择批次发行版 #" + v.id} checked={batchSelection.some(r => r.id === v.id)} disabled={batchSelection.length >= 20 && !batchSelection.some(r => r.id === v.id)} onChange={() => setBatchSelection(old => old.some(r => r.id === v.id) ? old.filter(r => r.id !== v.id) : old.length < 20 ? [...old, v] : old)} />}/>} /><ReleaseBatchPanel selected={batchSelection} remove={id => setBatchSelection(old => old.filter(r => r.id !== id))} openRelease={updated} onChange={() => { setRevision(v => v + 1); setBatchRevision(v => v + 1); }} /></Card><Disclosure title="高级资料维护" lazy><p className="text-sm text-muted-foreground">仅在确实需要独立维护登记资料时使用；普通导入和浏览不要求预建身份。</p><IdentityManagement onChange={() => setRevision(v => v + 1)} /><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => {setCreate(v=>!v);setShowExternal(false);}}>{create ? "取消新建" : "新建发行版"}</Button><Button variant="outline" onClick={()=>{setSelected(null);setCreate(false);setShowExternal(true);}}>登记外部发行资料</Button></div></Disclosure></div>{create && <Card title="新建独立发行资料"><ReleaseEditor done={updated} /></Card>}{selected !== null && !create && <div hidden={!!related&&(relatedShowing||relatedVisit!==undefined)}><ReleaseDetail key={selected + ":" + batchRevision} id={selected} bindingCandidate={bindingCandidate?.releaseID === selected ? bindingCandidate.mbid : undefined} onChange={() => setRevision(v => v + 1)} openArchive={openArchive} openRelated={openRelated}/></div>}
+    {related&&<div hidden={!relatedShowing}><RelatedCollectionView key={related.target.kind+":"+related.target.id} target={related.target} revision={revision} back={closeRelated} openRelease={id=>{if(id===related.origin){closeRelated();return;}relatedPosition.current=capturePosition(id);setRelatedVisit(id);setRelatedShowing(false);window.scrollTo(0,0);}}/></div>}
+    {related&&relatedVisit!==undefined&&<div hidden={relatedShowing} className="space-y-3"><Button variant="outline" onClick={()=>{setRelatedShowing(true);if(relatedPosition.current)restorePosition(relatedPosition.current);}}>返回关联发行列表</Button><ReleaseDetail key={relatedVisit} id={relatedVisit} onChange={()=>setRevision(v=>v+1)} openArchive={openArchive} openRelated={target=>{relatedPosition.current=undefined;setRelated({...related,target});setRelatedShowing(true);setRelatedVisit(undefined);window.scrollTo(0,0);}}/></div>}{selected!==null && !create && !related && <Button variant="outline" aria-expanded={showExternal} onClick={()=>setShowExternal(v=>!v)}>查询 MusicBrainz 外部资料</Button>}{(!related&& (showExternal || hasFrozen("discavium:musicbrainz-import"))) && <section aria-label="主动外部资料审核" className="space-y-2"><Button variant="outline" disabled={hasFrozen("discavium:musicbrainz-import")} onClick={()=>setShowExternal(false)}>关闭外部资料审核</Button><MusicBrainzQuery openRelease={updated} selectedReleaseID={!create ? selected : null} selectBinding={mbid => { if (selected !== null && !create) setBindingCandidate({ releaseID: selected, mbid }); }} /></section>}</div></div></div>;
 }
 function SettingsPage({ initialStorage = false, returnToImport }: { initialStorage?: boolean; returnToImport?: () => void }) {
   const [storage, setStorage] = useState(initialStorage);
@@ -198,42 +255,78 @@ const tabs = ["音乐收藏", "导入音乐", "待办事项", "原始资源", "�
 function App() {
   const [tab, setTab] = useState<typeof tabs[number]>("音乐收藏");
   const [releaseID, setReleaseID] = useState<number | null>(null);
+  const [collectionVisit,setCollectionVisit]=useState(0);
+  const [pendingOrigin,setPendingOrigin]=useState(false);
+  const [pendingVisit,setPendingVisit]=useState(0);
+  const [pendingRevision,setPendingRevision]=useState(0);
+  const pendingPosition=useRef<ReturnPosition|undefined>(undefined);
+  const [archiveOrigin,setArchiveOrigin]=useState(false);
+  const archivePosition=useRef<ReturnPosition|undefined>(undefined);
+  const [visitArchiveID,setVisitArchiveID]=useState<number|null>(null);
   const [pendingReleaseFilter, setPendingReleaseFilter] = useState<PendingReleaseFilter>();
   const [returnCategory, setReturnCategory] = useState<PendingCategory>();
   const [archiveID, setArchiveID] = useState<number | null>(null);
   const [reviewArchive,setReviewArchive]=useState<number|null>(null);
   const [resourceReturn, setResourceReturn] = useState<number>();
+  const resourcePosition=useRef<ReturnPosition|undefined>(undefined);
   const [pendingArchiveReturn,setPendingArchiveReturn]=useState(false);
   const [taskHistory,setTaskHistory]=useState<ResourceTaskHistory>({unidentified:[0],additional_source:[0]});
   const [storageFromImport, setStorageFromImport] = useState(false);
   const [candidateFocus,setCandidateFocus]=useState<string>();
-  function openRelease(id: number) { setPendingArchiveReturn(false);setResourceReturn(undefined); setPendingReleaseFilter(undefined); setReleaseID(id); setTab("音乐收藏"); }
-  function openPendingRelease(id: number, filter: PendingReleaseFilter) { setPendingArchiveReturn(false);setResourceReturn(undefined); setPendingReleaseFilter(filter); setReleaseID(id); setTab("音乐收藏"); }
+  function openRelease(id: number) {
+    if(tab==="原始资源"&&resourceReturn===id){returnAssociatedRelease();return;}
+    if(tab==="原始资源"&&resourceReturn===undefined){
+      archivePosition.current=capturePosition();setArchiveOrigin(true);
+    }else if(tab!=="原始资源"){setArchiveOrigin(false);}
+    setPendingArchiveReturn(false);setResourceReturn(undefined);setPendingOrigin(false);setPendingReleaseFilter(undefined);setReleaseID(id);setCollectionVisit(v=>v+1);setTab("音乐收藏");window.scrollTo(0,0);
+  }
+  function openPendingRelease(id: number, filter: PendingReleaseFilter) {
+    pendingPosition.current=capturePosition();setPendingOrigin(true);setArchiveOrigin(false);
+    setPendingArchiveReturn(false);setResourceReturn(undefined);setPendingReleaseFilter(filter);setReleaseID(id);setCollectionVisit(v=>v+1);setTab("音乐收藏");window.scrollTo(0,0);
+  }
+  function pendingEvidenceReady(){
+    const position=pendingPosition.current;
+    if(tab==="待办事项"&&position){pendingPosition.current=undefined;restorePosition(position);}
+  }
+  function returnOriginArchive(){
+    const position=archivePosition.current;archivePosition.current=undefined;
+    setArchiveOrigin(false);setResourceReturn(undefined);setTab("原始资源");if(position)restorePosition(position);
+  }
   const [ungroupedPreview, setUngroupedPreview] = useState(false);
   const [fileReview, setFileReview] = useState<FileReviewFilter>("");
   const [verificationOpen,setVerificationOpen]=useState(false);
   function openArchive(id: number, review = true) { setPendingArchiveReturn(false);setReviewArchive(review ? id : null);setVerificationOpen(false);setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setArchiveID(id); setTab("原始资源"); }
   function openPendingArchive(id:number,review=true){openArchive(id,review);setPendingArchiveReturn(true);}
-  function openAssociatedArchive(id: number, from: number) { openArchive(id,false); setResourceReturn(from); }
+  function openAssociatedArchive(id: number, from: number) {
+    resourcePosition.current=capturePosition();
+    if(archiveOrigin){setVisitArchiveID(id);setTab("原始资源");}else openArchive(id,false);
+    setResourceReturn(from);window.scrollTo(0,0);
+  }
+  function returnAssociatedRelease(){const position=resourcePosition.current;resourcePosition.current=undefined;setResourceReturn(undefined);setTab("音乐收藏");if(position)restorePosition(position);}
   function openStorage() { setCandidateFocus(undefined); setUngroupedPreview(false); setStorageFromImport(false); setTab("导入音乐"); }
   function configureStorage() { setStorageFromImport(true); setTab("系统设置"); }
   function openCandidate(rowID?:string){openUngrouped();setCandidateFocus(rowID);}
   function openUngrouped() { setPendingArchiveReturn(false);setCandidateFocus(undefined); setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(true); setArchiveID(null); setTab("导入音乐"); }
   function openVerification(filter: FileReviewFilter = "") { setPendingArchiveReturn(false);setVerificationOpen(true);setResourceReturn(undefined); setFileReview(filter); setUngroupedPreview(false); setArchiveID(null); setTab("原始资源"); }
   function returnToPending() {
+    if(pendingOrigin){setPendingOrigin(false);setPendingRevision(v=>v+1);}
     setReturnCategory(tab === "音乐收藏" ? pendingReleaseFilter : ungroupedPreview ? "ungrouped" : undefined);
     setPendingReleaseFilter(undefined); setFileReview(""); setUngroupedPreview(false); setTab("待办事项");
   }
   return <div className="app-shell">
     <header className="app-sidebar">
       <div className="flex items-center gap-2.5"><span aria-hidden="true" className="grid h-[29px] w-[29px] shrink-0 place-items-center rounded-full border-2 border-primary"><span className="h-[9px] w-[9px] rounded-full border border-primary"/></span><h1 className="text-[21px] font-semibold tracking-tight">Discavium</h1></div>
-      <nav aria-label="管理入口" className="app-nav">{tabs.map(t => <button key={t} type="button" className="app-nav-item" onClick={() => { setPendingArchiveReturn(false);setCandidateFocus(undefined); setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setStorageFromImport(false); setPendingReleaseFilter(undefined); setReturnCategory(undefined); if(t==="音乐收藏") setReleaseID(null); if(t==="原始资源"){setReviewArchive(null);setArchiveID(null);setVerificationOpen(false);} setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</button>)}</nav>
+      <nav aria-label="管理入口" className="app-nav">{tabs.map(t => <button key={t} type="button" className="app-nav-item" onClick={() => { setPendingOrigin(false);setArchiveOrigin(false);pendingPosition.current=undefined;archivePosition.current=undefined;resourcePosition.current=undefined;setPendingArchiveReturn(false);setCandidateFocus(undefined); setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setStorageFromImport(false); setPendingReleaseFilter(undefined); setReturnCategory(undefined); if(t==="待办事项")setPendingVisit(v=>v+1);if(t==="音乐收藏"){setReleaseID(null);setCollectionVisit(v=>v+1);} if(t==="原始资源"){setReviewArchive(null);setArchiveID(null);setVerificationOpen(false);} setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</button>)}</nav>
     </header>
     <main className="app-main">
       {((tab === "音乐收藏" && pendingReleaseFilter) || (tab === "导入音乐" && ungroupedPreview) || (tab === "原始资源" && fileReview)) && <div className="mb-3"><Button variant="outline" onClick={returnToPending}>返回待核查业务证据</Button></div>}
-      {tab === "待办事项" ? <Overview openCandidate={openCandidate} initialPendingCategory={returnCategory} openPendingRelease={openPendingRelease} openStorage={openStorage} openArchive={openPendingArchive} openRelease={openRelease} openUngrouped={openUngrouped} openVerification={openVerification} taskHistory={taskHistory} onTaskHistory={(kind,v)=>setTaskHistory(old=>({...old,[kind]:v}))} />
-      : tab === "原始资源" ? <>{pendingArchiveReturn&&<Button className="mb-3" variant="outline" onClick={()=>{setPendingArchiveReturn(false);setArchiveID(null);setReviewArchive(null);setTab("待办事项");}}>返回待办事项</Button>}{resourceReturn !== undefined && <Button className="mb-3" variant="outline" onClick={() => openRelease(resourceReturn)}>返回所属发行版</Button>}<ArchivePage initialReviewArchive={reviewArchive} verificationOpen={verificationOpen} openFileReview={()=>openVerification()} closeFileReview={()=>{setVerificationOpen(false);setFileReview("");}} openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} openImport={openUngrouped} initialReview={fileReview} /></>
-      : tab === "音乐收藏" ? <div className="space-y-4"><ReleasesPage openImport={openStorage} openResources={()=>{setReviewArchive(null);setVerificationOpen(false);setArchiveID(null);setFileReview("");setUngroupedPreview(false);setResourceReturn(undefined);setTab("原始资源");}} key={(pendingReleaseFilter ?? "all") + ":" + (releaseID ?? "browse")} initialID={releaseID} initialFilter={pendingReleaseFilter} openArchive={openAssociatedArchive} /></div>
+      {(tab === "音乐收藏" || resourceReturn !== undefined) && <div hidden={tab!=="音乐收藏"} className="space-y-4"><ReleasesPage openImport={openStorage} openResources={()=>{setReviewArchive(null);setVerificationOpen(false);setArchiveID(null);setFileReview("");setUngroupedPreview(false);setResourceReturn(undefined);setTab("原始资源");}} key={collectionVisit+":"+(pendingReleaseFilter ?? "all") + ":" + (releaseID ?? "browse")} initialID={releaseID} initialFilter={pendingReleaseFilter} openArchive={openAssociatedArchive} /></div>}
+      {tab==="音乐收藏"&&archiveOrigin&&<Button className="mb-3" variant="outline" onClick={returnOriginArchive}>返回原始资源</Button>}
+      {(tab==="待办事项"||pendingOrigin)&&<div hidden={tab!=="待办事项"}><Overview key={pendingVisit} openCandidate={openCandidate} initialPendingCategory={returnCategory} evidenceRevision={pendingRevision} evidenceReady={pendingEvidenceReady} openPendingRelease={openPendingRelease} openStorage={openStorage} openArchive={openPendingArchive} openRelease={openRelease} openUngrouped={openUngrouped} openVerification={openVerification} taskHistory={taskHistory} onTaskHistory={(kind,v)=>setTaskHistory(old=>({...old,[kind]:v}))}/></div>}
+      {tab==="原始资源"&&<>{pendingArchiveReturn&&<Button className="mb-3" variant="outline" onClick={()=>{setPendingArchiveReturn(false);setArchiveID(null);setReviewArchive(null);setTab("待办事项");}}>返回待办事项</Button>}{resourceReturn!==undefined&&<Button className="mb-3" variant="outline" onClick={returnAssociatedRelease}>返回所属发行版</Button>}</>}
+      {(tab==="原始资源"||archiveOrigin)&&<div hidden={tab!=="原始资源"||(archiveOrigin&&resourceReturn!==undefined)}><ArchivePage initialReviewArchive={reviewArchive} verificationOpen={verificationOpen} openFileReview={()=>openVerification()} closeFileReview={()=>{setVerificationOpen(false);setFileReview("");}} openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} openImport={openUngrouped} initialReview={fileReview}/></div>}
+      {tab==="原始资源"&&archiveOrigin&&resourceReturn!==undefined&&<ArchivePage initialReviewArchive={null} verificationOpen={false} openFileReview={()=>{setArchiveOrigin(false);openVerification();}} closeFileReview={()=>{}} openRelease={openRelease} selected={visitArchiveID} setSelected={setVisitArchiveID} openImport={()=>{setArchiveOrigin(false);openUngrouped();}} initialReview=""/>}
+      {tab === "待办事项" || tab === "原始资源" || tab === "音乐收藏" ? null
       : tab === "导入音乐" ? <div className="space-y-4">
         {<ImportPage initialFocus={candidateFocus} openStorage={configureStorage} openArchive={openArchive} openRelease={openRelease} openPending={()=>setTab("待办事项")} openCollection={()=>{setReleaseID(null);setTab("音乐收藏");}} />}</div>
       : tab === "虚拟曲库" ? <div className="space-y-4"><header><h2 className="text-xl font-semibold">虚拟曲库</h2><p className="text-sm text-muted-foreground">准备、预览和挂载已确认固定来源；不改变原始文件。</p></header><VirtualMountPage /></div> : <SettingsPage initialStorage={storageFromImport} returnToImport={storageFromImport ? openStorage : undefined} />}

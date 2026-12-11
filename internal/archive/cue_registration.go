@@ -173,6 +173,12 @@ type CUERegistrationResult struct {
 }
 
 func validCUERegistrationInput(input ReviewedCUE) bool {
+	if input.ExpectedArchiveLinkID != nil {
+		return *input.ExpectedArchiveLinkID >= 0 && input.ExpectedReleaseID > 0 && input.Preview.TargetDiscID > 0 && input.Registration == nil && len(input.Mappings) <= 99 && (*input.ExpectedArchiveLinkID == 0 || len(input.Mappings) > 0)
+	}
+	if input.ExpectedReleaseID != 0 {
+		return false
+	}
 	if input.Registration == nil {
 		return input.Preview.TargetDiscID > 0 && len(input.Mappings) > 0 && len(input.Mappings) <= 99
 	}

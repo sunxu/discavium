@@ -1,0 +1,76 @@
+/* 发行详情复用公共色彩、字体及卡片。 */
+.release-detail-overview { display:grid; gap:14px; min-width:0; }
+.rd-header { display:flex; align-items:flex-start; gap:20px; min-width:0; padding:2px 0 5px; }
+.rd-cover { width:126px; height:126px; flex:none; border:1px solid var(--color-border); border-radius:6px; overflow:hidden; background:var(--color-muted); display:grid; place-items:center; color:var(--color-muted-foreground); font-size:12px; text-align:center; }
+.rd-cover img { width:100%; height:100%; object-fit:contain; }
+.rd-identity { flex:1; min-width:0; display:grid; gap:6px; }
+.rd-identity h2 { font-size:27px; line-height:1.25; font-weight:650; overflow-wrap:anywhere; }
+.rd-credit { font-size:16px; overflow-wrap:anywhere; }
+.rd-actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; }
+.rd-summary-grid { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:14px; }
+.rd-summary-panel { min-width:0; display:flex; flex-direction:column; align-items:stretch; gap:10px; }
+.rd-summary-panel h2 { margin-bottom:0; font-size:17px; }
+.rd-facts { display:grid; grid-template-columns:minmax(85px,1fr) minmax(0,1.6fr); gap:6px 12px; font-size:14px; }
+.rd-facts dt,.rd-muted { color:var(--color-muted-foreground); }
+.rd-facts dd,.rd-muted,.rd-link { overflow-wrap:anywhere; }
+.rd-muted { font-size:12px; }
+.rd-attention { color:#92400e; border-left:3px solid #b17724; padding:8px 10px; background:#fdf9ef; font-size:13px; overflow-wrap:anywhere; }
+.rd-link { text-align:left; text-decoration:underline; color:var(--color-primary); }
+.rd-held-sources { min-width:0; border-top:1px solid var(--color-border); padding-top:10px; }
+.rd-held-sources h3 { font-size:14px; font-weight:600; }
+.rd-held-sources table { table-layout:fixed; }
+.rd-held-sources th,.rd-held-sources td { overflow-wrap:anywhere; }
+.rd-tracks-panel,.rd-inspector { min-width:0; border:1px solid var(--color-border); background:var(--color-card); border-radius:9px; padding:16px; display:grid; gap:12px; }
+.rd-search,.rd-pagination { display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:13px; }
+.rd-search-input { flex:1 1 180px; min-width:0; }
+.rd-disc { border-top:1px solid var(--color-border); padding-top:10px; min-width:0; }
+.rd-disc summary { cursor:pointer; font-weight:600; padding:6px 0; }
+.rd-track-row { display:grid; grid-template-columns:40px minmax(0,2fr) minmax(0,1.4fr) minmax(64px,.65fr) minmax(90px,1fr); gap:8px; align-items:center; padding:9px 0; border-bottom:1px solid var(--color-border); font-size:13px; }
+.rd-track-row>* { min-width:0; overflow-wrap:anywhere; }
+.rd-track-title { color:var(--color-primary); text-align:left; font-weight:600; }
+.rd-track-title:hover { text-decoration:underline; }
+.rd-track-warning { color:#92400e; }
+.rd-cover:focus-visible,.rd-link:focus-visible,.rd-track-title:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+@media(max-width:900px) { .rd-header { flex-wrap:wrap; } .rd-actions { justify-content:flex-start; } }
+@media(max-width:680px) {
+ .rd-header { gap:12px; } .rd-cover { width:76px; height:76px; } .rd-identity h2 { font-size:21px; } .rd-credit { font-size:14px; } .rd-actions { width:100%; }
+ .rd-summary-grid { grid-template-columns:minmax(0,1fr); gap:10px; } .rd-summary-panel,.rd-tracks-panel,.rd-inspector { padding:12px; }
+ .rd-search-input { flex-basis:100%; } .rd-track-row { grid-template-columns:32px minmax(0,1fr) minmax(0,1fr); gap:6px; align-items:start; }
+ .rd-track-title { grid-column:2/-1; } .rd-track-credit { grid-column:2/-1; } .rd-track-duration { grid-column:2; } .rd-track-state { grid-column:3; }
+}
+
+/* 冻结原型中的覆盖主指标及紧凑曲目标题/署名层级。 */
+.rd-holding-line,.rd-coverage-line { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; font-size:14px; }
+.rd-positive { color:#267855; }
+.rd-coverage-line strong { font-size:23px; font-weight:600; font-variant-numeric:tabular-nums; }
+.rd-coverage-meter { width:100%; height:5px; border:0; border-radius:3px; overflow:hidden; background:var(--color-border); color:#398065; accent-color:#398065; }
+.rd-coverage-meter::-webkit-progress-bar { background:var(--color-border); }
+.rd-coverage-meter::-webkit-progress-value { background:#398065; }
+.rd-coverage-meter::-moz-progress-bar { background:#398065; }
+.rd-note { padding:8px; background:var(--color-muted); border-radius:5px; }
+.rd-track-row { grid-template-columns:46px minmax(0,1fr) minmax(64px,.22fr) minmax(110px,.30fr); gap:10px; min-height:55px; }
+.rd-track-name { display:grid; gap:3px; align-content:center; min-width:0; }
+.rd-track-title { text-decoration:underline; font-weight:550; overflow-wrap:anywhere; }
+.rd-track-credit { color:var(--color-muted-foreground); font-size:12px; overflow-wrap:anywhere; }
+.rd-track-state:not(.rd-track-warning) { color:#267855; }
+.rd-track-columns { display:grid; grid-template-columns:46px minmax(0,1fr) minmax(64px,.22fr) minmax(110px,.30fr); gap:10px; padding:7px 0; font-size:12px; color:var(--color-muted-foreground); background:var(--color-muted); }
+@media(max-width:680px){
+ .rd-track-row { grid-template-columns:30px minmax(0,1fr) minmax(86px,.6fr); gap:6px; }
+ .rd-track-name { grid-column:2/-1; }
+ .rd-track-title,.rd-track-credit { grid-column:auto; }
+ .rd-track-duration { grid-column:2; } .rd-track-state { grid-column:3; }
+ .rd-track-columns { display:none; }
+}
+
+/* 编辑采用独立模态，后台页面保持原位置；窄屏在对话框内部滚动。 */
+.rd-edit-dialog { position:fixed; inset:0; margin:auto; width:min(640px,calc(100% - 24px)); max-width:calc(100% - 24px); max-height:calc(100dvh - 24px); overflow:auto; overscroll-behavior:contain; padding:18px; border:1px solid var(--color-border); border-radius:9px; background:var(--color-card); color:var(--color-foreground); }
+.rd-edit-dialog::backdrop { background:rgba(23,32,51,.38); }
+.rd-edit-actions { position:sticky; bottom:-18px; padding:10px 0; background:var(--color-card); border-top:1px solid var(--color-border); }
+@media(max-width:680px){ .rd-edit-dialog {padding:12px;} .rd-edit-actions {bottom:-12px;} }
+
+.rd-choice-location { padding:8px; background:var(--color-muted); border-radius:5px; margin:6px 0; overflow-wrap:anywhere; font-size:13px; }
+.rd-plan-head,.rd-plan-row { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(100px,.7fr); gap:8px 14px; padding:10px 0; overflow-wrap:anywhere; font-size:14px; }
+.rd-plan-head { color:var(--color-muted-foreground); border-bottom:1px solid var(--color-border); font-size:12px; }
+.rd-plan-evidence { grid-column:1/-1; }
+.rd-plan-label { display:none; }
+@media(max-width:680px){ .rd-plan-head {display:none;} .rd-plan-row {grid-template-columns:minmax(0,1fr);} .rd-plan-label {display:block;color:var(--color-muted-foreground);font-size:12px;} }

@@ -362,3 +362,111 @@ func TestReviewedLocalTrackCompletion(t *testing.T) {
 	}
 	t.Log("BETA2_LOCAL_COMPLETION_PASS atomic=true stale=true declared_total=true exact_sources=true no_new_disc=true old_receipt=true replay=true later_edit=true backup=true source_unchanged=true")
 }
+
+func TestReleaseDetailStrictLocalMatch(t *testing.T) {
+	ctx := t.Context()
+	root, data := t.TempDir(), t.TempDir()
+	raw := tagFixture(t, []string{"ALBUM=Album", "TITLE=First", "DISCNUMBER=1", "TRACKNUMBER=1"})
+	check(t, os.WriteFile(filepath.Join(root, "a.flac"), raw, 0600))
+	s, err := Open(ctx, data)
+	check(t, err)
+	defer func() { s.Close() }()
+	_, err = s.Scan(ctx, root, false)
+	check(t, err)
+	files, err := s.List(ctx, 0, 10)
+	check(t, err)
+	g, err := s.CreateGroup(ctx, "source")
+	check(t, err)
+	check(t, s.AddMember(ctx, g.ID, files[0].OriginalFileID))
+	members, err := s.Members(ctx, g.ID, 0, 10)
+	check(t, err)
+	source := TagSource{MemberID: members[0].ID, VersionID: files[0].VersionID}
+	r, err := s.CreateRelease(ctx, Release{Title: "Album"})
+	check(t, err)
+	other, err := s.CreateRelease(ctx, Release{Title: "Album"})
+	check(t, err)
+	one := int64(1)
+	d, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID, Number: &one})
+	check(t, err)
+	title := "First"
+	track, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &one, Title: &title})
+	check(t, err)
+	getEvidence := func() string {
+		t.Helper()
+		p, err := s.LocalReleaseCandidatesQuery(ctx, g.ID, []TagSource{source}, ReleaseQuery{ID: r.ID})
+		check(t, err)
+		if len(p.Candidates) != 1 || p.Candidates[0].Release.ID != r.ID || p.Candidates[0].EvidenceKey == "" {
+			t.Fatal(p, other)
+		}
+		return p.Candidates[0].EvidenceKey
+	}
+	current, err := s.ReleaseDetailArchiveLink(ctx, r.ID, g.ID)
+	check(t, err)
+	if current != nil {
+		t.Fatal("未归属档案返回活动关系", current)
+	}
+	zero := int64(0)
+	// 零映射仅允许建立新的独立归属。
+	input := ReviewedLocalMatch{RequestKey: "detail-attribution-only", ReleaseID: r.ID, EvidenceKey: getEvidence(), Coverage: "partial", Sources: []TagSource{source}, Mappings: []ReviewedLocalTrack{}, ExpectedArchiveLinkID: &zero}
+	receipt, err := s.ConfirmLocalMatch(ctx, g.ID, input)
+	check(t, err)
+	if receipt.LinkID <= 0 || len(receipt.Mappings) != 0 {
+		t.Fatal(receipt)
+	}
+	current, err = s.ReleaseDetailArchiveLink(ctx, r.ID, g.ID)
+	check(t, err)
+	if current == nil || current.ID != receipt.LinkID || current.Coverage != "partial" {
+		t.Fatal(current)
+	}
+	again, err := s.ConfirmLocalMatch(ctx, g.ID, input)
+	check(t, err)
+	if !reflect.DeepEqual(again, receipt) {
+		t.Fatal("重放改变归属凭据", again)
+	}
+	stale := input
+	stale.RequestKey = "detail-stale-attribution"
+	stale.EvidenceKey = getEvidence()
+	stale.Mappings = []ReviewedLocalTrack{{TagSource: source, TrackID: track.ID}}
+	if _, err = s.ConfirmLocalMatch(ctx, g.ID, stale); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("接受已变化的预览归属", err)
+	}
+	empty := stale
+	empty.RequestKey = "detail-noop-attribution"
+	empty.ExpectedArchiveLinkID = &receipt.LinkID
+	empty.Mappings = []ReviewedLocalTrack{}
+	if _, err = s.ConfirmLocalMatch(ctx, g.ID, empty); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("接受无实际变化的空操作", err)
+	}
+	stale.RequestKey = "detail-map-empty-position"
+	stale.ExpectedArchiveLinkID = &receipt.LinkID
+	fixed, err := s.ConfirmLocalMatch(ctx, g.ID, stale)
+	check(t, err)
+	if fixed.LinkID != receipt.LinkID || len(fixed.Mappings) != 1 || fixed.Mappings[0].TrackID != track.ID {
+		t.Fatal(fixed)
+	}
+	repeat := stale
+	repeat.RequestKey = "detail-repeat-fixed-position"
+	repeat.EvidenceKey = getEvidence()
+	if _, err = s.ConfirmLocalMatch(ctx, g.ID, repeat); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("重复固定已关联目标", err)
+	}
+	history, err := s.LocalMatchHistory(ctx, receipt.LinkID, 0, 10)
+	check(t, err)
+	if len(history) != 2 {
+		t.Fatal("拒绝请求留下凭据", history)
+	}
+	check(t, s.Close())
+	s, err = Open(ctx, data)
+	check(t, err)
+	again, err = s.ConfirmLocalMatch(ctx, g.ID, stale)
+	check(t, err)
+	if !reflect.DeepEqual(again, fixed) {
+		t.Fatal("重启后不能重放严格确认", again)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "a.flac"))
+	check(t, err)
+	if !bytes.Equal(got, raw) {
+		t.Fatal("原件变化")
+	}
+	t.Log("P301_STRICT_LOCAL_MATCH_PASS exact_release=true attribution_only=true stale_link_rejected=true noop_rejected=true fixed_rejected=true restart_replay=true")
+}

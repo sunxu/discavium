@@ -10,7 +10,7 @@ CREATE TABLE metadata_mode_change (
     changed_at TEXT NOT NULL,
     CHECK(previous_mode != mode),
     CHECK((release_id IS NOT NULL)+(disc_id IS NOT NULL)+(track_id IS NOT NULL)=1),
-    CHECK((release_id IS NOT NULL AND field IN ('title','edition','release_date','label','catalog_number','declared_total','genres','composers','comment','credits'))
+    CHECK((release_id IS NOT NULL AND field IN ('title','edition','release_date','label','catalog_number','region','barcode','medium','declared_total','genres','composers','comment','credits'))
        OR (disc_id IS NOT NULL AND field IN ('number','raw_number','declared_total'))
        OR (track_id IS NOT NULL AND field IN ('title','number','raw_number','genres','composers','comment','credits'))),
     CHECK((mode!='inherit' AND previous_mode!='inherit') OR (track_id IS NOT NULL AND field IN ('genres','composers','credits')))
