@@ -95,6 +95,7 @@ func (s *Store) CollectionAlbums(ctx context.Context, query, afterKind string, a
 
 // 汇总当前分页内的所有实际版本。署名签名含明确艺术家身份及顺序，不以同名合并；
 // 多种署名不任选代表。年份为已知版本的范围，未知版本由计数单独表达。
+// CROSS JOIN 固定当前页身份为外层循环：按组索引或发行主键读取，避免大库扫描全部未归组发行。
 func readAlbumMusicSummary(ctx context.Context, tx *sql.Tx, page []CollectionAlbum) error {
 	if len(page) == 0 {
 		return nil
@@ -106,9 +107,9 @@ func readAlbumMusicSummary(ctx context.Context, tx *sql.Tx, page []CollectionAlb
 	values := strings.TrimSuffix(strings.Repeat("(?,?,?),", len(page)), ",")
 	rows, err := tx.QueryContext(ctx, `WITH selected(idx,kind,id) AS (VALUES `+values+`),
  members AS (
- SELECT p.idx,r.id,r.release_date FROM selected p JOIN release r ON r.group_id=p.id WHERE p.kind='group'
+ SELECT p.idx,r.id,r.release_date FROM selected p CROSS JOIN release r ON r.group_id=p.id WHERE p.kind='group'
  UNION ALL
- SELECT p.idx,r.id,r.release_date FROM selected p JOIN release r ON r.id=p.id WHERE p.kind='release' AND r.group_id IS NULL
+ SELECT p.idx,r.id,r.release_date FROM selected p CROSS JOIN release r ON r.id=p.id WHERE p.kind='release' AND r.group_id IS NULL
  ), facts AS (
  SELECT m.idx,
  CASE WHEN (SELECT mode FROM metadata_mode_change WHERE release_id=m.id AND field='credits' ORDER BY id DESC LIMIT 1) IS NOT 'cleared'
