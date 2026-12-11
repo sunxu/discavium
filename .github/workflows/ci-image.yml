@@ -1,11 +1,11 @@
 name: CI Linux image candidate
 on:
-  push:
-    branches: [experiment/ci-linux-image-v16]
-    paths: ['.github/ci/**', '.github/workflows/ci-image.yml']
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: discavium-ci-image-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     if: github.repository == 'sunxu/discavium' && (github.ref == 'refs/heads/experiment/ci-linux-image-v16' || github.ref == 'refs/heads/main')
