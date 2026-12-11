@@ -1,5 +1,11 @@
 # 项目当前状态
 
+**2026-12-11 — P3-01 发行详情 v0.2.1 设计冻结；生产施工及发布尚未完成。**
+
+- Owner 转交独立产品复审 PASS 并批准冻结 v0.2.1；两项遗留（音源辨识与对应审核、返回与草稿保留）均关闭，不再建设新设计候选。原交付 ZIP SHA-256 `520fc0e7c7eabd5ae0c7e91b4cf8d1d97401054eca97f675ebf40582f7b89bc5`，25 文件、17 截图、清单 24/24；独立报告实际 Chromium 34/34、JS 错误与外部 HTTP(S) 请求均为 0。原型 [release-detail.html](design/release-detail.html) SHA-256 `f3bd255314252fc938a9a5c2d21497251632d4f752be37ab3a4a9c280fe91fcc`，Git Blob `8b157e71f9c1582a864f27a57b3808b601eae5dd`，原始交付字节一致。仅保存稳定原型与必要权威定义，不上传 ZIP、截图、测试或任务书；独立报告由 Owner 转交。
+- 基线 [main `dba10096ceba72010d80e027de92e5cadd1b5cf1`](https://github.com/sunxu/discavium/commit/dba10096ceba72010d80e027de92e5cadd1b5cf1)、Tree `399cc7229c5204b5e9b3b0beb2983ee36a52001d`；[#459](https://github.com/sunxu/discavium/pull/459) 独立复审及 [main L3-Full #48786814875](https://github.com/sunxu/discavium/actions/runs/48786814875) 13/13 SUCCESS（184秒）。P3-02/03、P4-01/02 及窄屏 P2-03 已关闭。此前 [#455](https://github.com/sunxu/discavium/pull/455) 按 Owner 范围裁决合并，保留真实原件 NOT_RUN 及两项部分覆盖记录，不重新建设。
+- 当前剩余专项为 P3-01；按 DESIGN §8 及冻结 v0.2.1 形成独立开发、审核任务书，施工另按明确授权执行。原型 PASS 不代替生产 API、真实对应、审核交接、事务、长列表滚动恢复或现场验证；生产候选尚未完成。P3-01 独立通过后再进入 P6 综合验收、最终冷 L4、候选附件核验及 Owner 真人/发布裁决。继承不受影响的已关闭成果，不重复 CI、不重建容量夹具，不自动发布、部署、切换实例或启动下一版本。下列旧阶段记录保留历史含义。
+
 **2026-12-10 — 第二次现场验收 FAIL；S4 重开，S5 HOLD，发布 HOLD。**
 
 - Owner 对冻结候选 `0e3e9edd1b4979cc810d831e552e46b73203e128` 的真实使用明确裁决：UI 与交互仍远离原型，验收不通过。撤回下方 S4 产品一致性 PASS / 收口判断；保留原受测树的技术证据（最终冷 L4 [48381191304](https://github.com/sunxu/discavium/actions/runs/48381191304) SUCCESS，不能替代产品验收）。
