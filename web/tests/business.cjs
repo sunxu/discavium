@@ -4921,7 +4921,7 @@ async function run() {
     const fieldToggle=comparison.getByRole("checkbox",{name:"仅显示差异及未知"});
     await fieldToggle.uncheck();
     for(const field of ["地区","介质","条码","总时长","MusicBrainz Release MBID","Disc ID"]){
-      const row=comparison.getByRole("row").filter({has:comparison.getByRole("rowheader",{name:field,exact:true})});
+      const row=comparison.getByRole("rowheader",{name:field,exact:true}).locator("..");
       assert.match(await row.innerText(),/未提供 \/ 未比对/);
     }
     assert.match(await comparison.getByRole("row").filter({hasText:"曲目数（本地声明 / 发行登记）"}).innerText(),/2\s+4\s+1/);
