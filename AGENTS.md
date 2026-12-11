@@ -80,9 +80,11 @@
 - 镜像不可拉取、工具不符或策略漏测时 HOLD；通过独立修复 PR 恢复上一合格 digest（首次采用前候选为 `sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033`，技术验收合格但性能非正式采用）及对应镜像文件/预检/缓存配置，或恢复 CI45 已合格宿主路径（基线 `e82995c0e1f67e1c393ac3321e2f4a2609a594dc` 的 ci.yml 与校验器，保留 Node24）；保持独立 Full、冷 L4、合并后 main 验收，不自动降级、不修改保护。回退不是跳过当前失败。
 - 所有 JavaScript Actions 固定已核验 Node24 runtime 的官方 release 完整 SHA 并注释版本；产品 Node22、Go 1.26.12 与依赖锁仍独立。运行时升级不混入产品升级或隐藏弃用告警。保留 L1/L2、L3 分类、正式 main push 与冷 L4 门槛。
 
-### 2.3 提交消息
+### 2.3 提交消息与 PR 语言规范
 
-Git commit message 使用英文，遵循 Conventional Commits 风格，例如：
+Git commit message 与 GitHub PR 标题统一使用英文，遵循 Conventional Commits 风格；PR 正文默认使用简体中文，技术名称、标识符及原始证据保留原文。此规则适用于后续 PR（含 Draft）；已合并或关闭的历史 PR 标题不因语言规范调整而改写。Release 标题及正文继续遵循第 2.4 节。
+
+示例：
 
 ```text
 feat: add FLAC metadata parser
