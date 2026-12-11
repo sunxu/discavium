@@ -4633,6 +4633,92 @@ async function run() {
     console.log("V070_ATOMIC_CUE_IMPORT_BROWSER_PASS pre_registration=true exact_samples=true explicit_new=true cancel_no_write=true actual_member_ids=true whole_explicit=true original_unchanged=true");
     }
 
+
+    {
+    // 历史现场异常的脱敏复现：单 FILE GB18030 八轨、44.1 kHz/16 bit，
+    // 无音频标签、连续区间。区间由历史记录的毫秒时长按 75 帧/秒还原，
+    // 与记录的总采样一致；不是原始 CUE 文本或音乐。仅用匿名声明与合成静音。
+    const replayRoot=path.join(tmp,"cue-eight-track-replay");fs.mkdirSync(replayRoot);
+    const boundaries=[0,5385,20219,38724,62091,78413,98925,117656,133913];
+    const total=78740844;
+    assert.equal(boundaries.at(-1)*588,total);
+    const wav=Buffer.alloc(44);wav.write("RIFF",0);wav.writeUInt32LE(36+total*4,4);
+    wav.write("WAVEfmt ",8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(2,22);
+    wav.writeUInt32LE(44100,24);wav.writeUInt32LE(176400,28);wav.writeUInt16LE(4,32);wav.writeUInt16LE(16,34);
+    wav.write("data",36);wav.writeUInt32LE(total*4,40);
+    const wavPath=path.join(tmp,"cue-eight-track-replay.wav"),fd=fs.openSync(wavPath,"wx");
+    try{fs.writeSync(fd,wav);fs.ftruncateSync(fd,44+total*4);}finally{fs.closeSync(fd);}
+    const audioPath=path.join(replayRoot,"whole.flac");
+    execFileSync("flac",["--silent","--verify","-o",audioPath,wavPath]);fs.unlinkSync(wavPath);
+    execFileSync("flac",["--silent","-t",audioPath]);
+    const declarations=Buffer.from("5449544c452022c4e4c3fbcad5b2d8220a504552464f524d45522022c4e4c3fbcaf0c3fb220a","hex");
+    const rows=boundaries.slice(0,-1).map((f,i)=>{
+      const index=[Math.floor(f/4500),Math.floor(f/75)%60,f%75].map(v=>String(v).padStart(2,"0")).join(":");
+      return "TRACK "+String(i+1).padStart(2,"0")+" AUDIO\nTITLE \"Track "+(i+1)+"\"\nINDEX 01 "+index+"\n";
+    });
+    const raw=Buffer.concat([declarations,Buffer.from('FILE "whole.flac" WAVE\n'+rows.join(""))]);
+    assert.match(new TextDecoder("gb18030",{fatal:true}).decode(raw),/TITLE "匿名收藏"/);
+    fs.writeFileSync(path.join(replayRoot,"whole.cue"),raw);
+    const replaySnapshot=()=>["whole.flac","whole.cue"].map(v=>createHash("sha256").update(fs.readFileSync(path.join(replayRoot,v))).digest("hex"));
+    const originals=replaySnapshot();
+    await button(result,"继续选择并分析目录").click();
+    await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+    await productStorage.getByLabel("授权根绝对路径").fill(replayRoot);
+    rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+    await productStorage.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const storage=(await api("/storages?limit=500")).find(v=>v.root_path===replayRoot);
+    assert.ok(storage);
+    const beforeArchives=await api("/archives?limit=500"),beforeReleases=await api("/releases?limit=500");
+    await button(rp,"导入音乐").click();
+    const replayScope=card(rp,"选择要整理的音乐目录");
+    await replayScope.getByLabel("音乐目录",{exact:true}).selectOption(String(storage.id));
+    await button(replayScope,"分析目录").click();
+    await candidateList(workspace).getByRole("heading",{name:/收藏候选 1\/1 项/}).waitFor();
+    await focusCandidate(workspace,0);await button(workspace,"档案成员").click();
+    await workspace.getByText(/当前档案包含 2 个成员/).waitFor();
+    const review=workspace.getByRole("region",{name:"未登记 CUE 集中审核"});
+    await review.getByLabel("CUE 编码",{exact:true}).selectOption("GB18030");
+    await button(review,"读取 CUE 与 FILE 来源").click();
+    const binding=review.getByLabel("绑定 FILE whole.flac",{exact:true});
+    await binding.waitFor();assert.ok(await binding.inputValue());
+    await button(candidateList(workspace),"匿名收藏").waitFor();
+    await button(review,"继续发行识别").click();await button(review,"审核 CUE 新发行资料").click();
+    const planned=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-cue-plan")&&res.request().method()==="POST");
+    await button(review,"预览固定采样与曲目对应").click();
+    const response=await planned;assert.equal(response.status(),200,await response.text());
+    const plan=await response.json();
+    assert.deepEqual(plan.samples.map(v=>v.samples),boundaries.slice(1).map((f,i)=>(f-boundaries[i])*588));
+    assert.equal(plan.samples.reduce((n,v)=>n+v.samples,0),total);
+    for(let n=1;n<=8;n++){
+      await review.getByRole("button",{name:"查看 CUE 曲目 "+n+" 证据",exact:true}).click();
+      const choice=review.getByRole("checkbox",{name:"登记并固定 CUE 曲目 "+n,exact:true});
+      assert.equal(await choice.isChecked(),false);await choice.check();
+    }
+    for(const width of [1440,390,320])await shot(rp,"cue-eight-track-anonymous-replay",true,{width,height:900});
+    assert.deepEqual(await api("/archives?limit=500"),beforeArchives);
+    assert.deepEqual(await api("/releases?limit=500"),beforeReleases);
+    await review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/}).check();
+    await button(review,"确认 CUE 发行与曲目对应").click();await confirmCurrentSelection(workspace);
+    await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
+    await confirmation.getByLabel("发行归属范围",{exact:true}).selectOption("whole");
+    rp.once("dialog",d=>d.dismiss());await button(confirmation,"确认导入 1 项").click();
+    assert.deepEqual(await api("/archives?limit=500"),beforeArchives);
+    assert.deepEqual(await api("/releases?limit=500"),beforeReleases);
+    const confirmed=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-confirm")&&res.request().method()==="POST");
+    rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
+    const committed=await confirmed;assert.equal(committed.status(),200,await committed.text());
+    const receipt=await committed.json();
+    assert.equal(receipt.cue_review_token,plan.token);assert.equal(receipt.cue.coverage,"whole");
+    assert.equal(receipt.cue.mappings.length,8);assert.equal(receipt.cue.release_track_count,8);
+    await result.getByRole("cell",{name:"已识别，已固定 8 首曲目",exact:true}).waitFor();
+    assert.equal((await api("/archives?limit=500")).length,beforeArchives.length+1);
+    const releases=await api("/releases?limit=500");assert.equal(releases.length,beforeReleases.length+1);
+    assert.equal(releases.find(v=>v.id===receipt.cue.registration.target.release.id).title,"匿名收藏");
+    for(const m of receipt.cue.mappings){const links=await api("/release-tracks/"+m.track_id+"/asset-links");assert.equal(links.length,1);assert.equal(links[0].id,m.track_asset_link_id);}
+    assert.deepEqual(replaySnapshot(),originals);
+    console.log("CUE_HISTORICAL_ANONYMIZED_REPLAY_PASS gb18030=true files=1 tracks=8 total_samples=78740844 exact_intervals=true cancel_no_write=true links=8 source_unchanged=true synthetic_audio=true");
+    }
+
     // 独立档案的归属分别进入冻结请求，刷新不得覆盖其他声明。
     {
     const root=path.join(tmp,"mixed-coverage-import");fs.mkdirSync(root);
