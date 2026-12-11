@@ -12,7 +12,7 @@ export type ReviewedUngroupedMatch = {release_id:number;review_key:string;covera
 export type ReviewedNewRelease = {release:Omit<Release,"id">;credits:ArtistCredit[];discs:{disc:Omit<Disc,"id"|"release_id">;tracks:{track:Omit<Track,"id"|"disc_id">;source:ArchiveSource;credits:ArtistCredit[]}[]}[];coverage:string;fixed_sources:ArchiveSource[]};
 export type ReviewedUngroupedMusicBrainz={release_mbid:string;evidence_key:string;review_key:string;coverage:string;mappings:(ArchiveSource&{track_mbid:string})[]};
 export type UngroupedCUEPlanRequest={cue:ArchiveSource;audio:ArchiveSource;additional_audio?:ArchiveSource[];target_disc_id:number;mode:number;encoding:string;show_short_htoa:boolean};
-export type ReviewedCUEMusicBrainz={release_mbid:string;evidence_key:string;review_key:string;medium_position:number;mappings:{number:number;track_mbid:string}[]};
+export type ReviewedCUEMusicBrainz={release_mbid:string;evidence_key:string;review_key:string;medium_position:number;mappings:{number:number;track_mbid:string;manual_correspondence?:boolean}[]};
 export type ReviewedUngroupedCUE={plan:UngroupedCUEPlanRequest;token:string;coverage:string;mappings:CUEMapping[];registration?:CUERegistrationInput;external?:ReviewedCUEMusicBrainz};
 export const cueTrackCount=(v:ReviewedUngroupedCUE)=>v.external?v.external.mappings.length:v.mappings.length+(v.registration?.additions.length??0);
 export type ReviewedArchive = { request_key: string; name: string; sources: ArchiveSource[]; holding?:string; local_match?:ReviewedUngroupedMatch;new_release?:ReviewedNewRelease;musicbrainz?:ReviewedUngroupedMusicBrainz;cue?:ReviewedUngroupedCUE };
@@ -62,7 +62,7 @@ export async function confirmArchive(payload: ReviewedArchive) {
       const discs=mb.discs.filter(v=>v.disc.number===ext.medium_position&&v.disc.release_id===mb.release.id);
       if(discs.length!==1||!validID(discs[0].disc.id)||receiptTarget(cr)?.release.id!==mb.release.id)throw new Error("CUE 外部目标碟回执不匹配");
       targetDiscID=discs[0].disc.id;
-      mappings=ext.mappings.map(v=>{const ids=mb.identities.filter(i=>i.object_type==="track"&&i.external_id===v.track_mbid&&i.created);if(ids.length!==1||!validID(ids[0].local_id)||!discs[0].tracks.some(t=>t.id===ids[0].local_id&&t.number===v.number))throw new Error("CUE 外部轨位回执不匹配");return {number:v.number,track_id:ids[0].local_id};});
+      mappings=ext.mappings.map(v=>{const ids=mb.identities.filter(i=>i.object_type==="track"&&i.external_id===v.track_mbid&&i.created);if(ids.length!==1||!validID(ids[0].local_id)||!discs[0].tracks.some(t=>t.id===ids[0].local_id&&t.number!=null&&(v.manual_correspondence||t.number===v.number)))throw new Error("CUE 外部轨位回执不匹配");return {number:v.number,track_id:ids[0].local_id,...(v.manual_correspondence?{manual_correspondence:true}:{})};});
     }
     const request:CUERequest={archive_id:value.archive.id,target_disc_id:targetDiscID,cue:bind(plan.cue),audio:bind(plan.audio),additional_audio:(plan.additional_audio??[]).map(bind),mode:plan.mode,encoding:plan.encoding,show_short_htoa:plan.show_short_htoa};
     if(!/^[0-9a-f]{64}$/.test(cr.preview.token)||!receiptMatches(cr,{request_key:payload.request_key,preview:request,token:cr.preview.token,coverage:cue.coverage,mappings,registration:cue.registration}))throw new Error("CUE 正式采样与曲目回执不匹配，保留原请求重试");

@@ -21,8 +21,9 @@ type UngroupedCUEMusicBrainzPreview struct {
 }
 
 type ReviewedCUEMusicBrainzTrack struct {
-	Number    int    `json:"number"`
-	TrackMBID string `json:"track_mbid"`
+	Number               int    `json:"number"`
+	TrackMBID            string `json:"track_mbid"`
+	ManualCorrespondence bool   `json:"manual_correspondence,omitempty"`
 }
 
 type ReviewedCUEMusicBrainz struct {
@@ -111,21 +112,37 @@ func validateCUEMusicBrainzChoice(ctx context.Context, tx *sql.Tx, plan Ungroupe
 	if selected == nil {
 		return ErrReleaseConflict
 	}
-	// 复用现有 CUE 确认合同：当前只允许相同明确规范轨号；标题/时长差异可人工审核，
-	// 但跨碟、重复、无可信采样、Recording ID 或任意轨号对应均不能扩大底层范围。
+	// 同位置仍使用原比较证据；人工跨位置必须属于明确选定碟的真实 Track ID，
+	// 有唯一实际可确认采样，且目标与来源均不得重复。不得使用 Recording ID。
 	allowed := make(map[int]string)
 	for _, row := range selected.Rows {
 		if row.CUENumber > 0 && row.Samples > 0 && row.PositionState == "position_equal" && row.ExternalID != "" {
 			allowed[row.CUENumber] = row.ExternalID
 		}
 	}
-	used := make(map[string]bool)
+	targets := make(map[string]int)
+	for _, medium := range p.Import.Source.Media {
+		if medium.Position == nil || *medium.Position != choice.MediumPosition {
+			continue
+		}
+		for _, track := range medium.Tracks {
+			if track.Position != nil && *track.Position > 0 && track.ID != "" {
+				targets[track.ID]++
+			}
+		}
+	}
+	used, numbers := make(map[string]bool), make(map[int]bool)
 	for _, m := range choice.Mappings {
-		if m.TrackMBID == "" || allowed[m.Number] != m.TrackMBID || used[m.TrackMBID] {
+		validSamples := 0
+		for _, sample := range plan.Samples {
+			if sample.Number == m.Number && sample.Confirmable && sample.Samples > 0 {
+				validSamples++
+			}
+		}
+		if m.Number < 1 || m.Number > 99 || validSamples != 1 || targets[m.TrackMBID] != 1 || used[m.TrackMBID] || numbers[m.Number] || (!m.ManualCorrespondence && allowed[m.Number] != m.TrackMBID) {
 			return ErrReleaseConflict
 		}
-		used[m.TrackMBID] = true
-		delete(allowed, m.Number)
+		used[m.TrackMBID], numbers[m.Number] = true, true
 	}
 	return nil
 }
@@ -182,7 +199,7 @@ func (s *Store) adoptCUEMusicBrainzTx(ctx context.Context, tx *sql.Tx, created A
 		if id <= 0 {
 			return mb, receipt, ErrReleaseConflict
 		}
-		choice.Mappings = append(choice.Mappings, CUETrackMapping{Number: m.Number, TrackID: id})
+		choice.Mappings = append(choice.Mappings, CUETrackMapping{Number: m.Number, TrackID: id, ManualCorrespondence: m.ManualCorrespondence})
 	}
 	// 已核查真实未登记来源。此时才绑定新建的目标碟；正式凭据不含虚构 ID。
 	work.frozen.target, work.proposal.Preview.Target = target, target
