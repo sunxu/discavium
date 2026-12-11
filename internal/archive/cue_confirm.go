@@ -69,12 +69,14 @@ func cueMappingTargetAllowed(target CUETargetTrack, mapping CUETrackMapping, dis
 }
 
 type ReviewedCUE struct {
-	RequestKey   string                `json:"request_key"`
-	Preview      CUEPreviewRequest     `json:"preview"`
-	Token        string                `json:"token"`
-	Coverage     string                `json:"coverage"`
-	Mappings     []CUETrackMapping     `json:"mappings"`
-	Registration *CUERegistrationInput `json:"registration,omitempty"`
+	RequestKey            string                `json:"request_key"`
+	Preview               CUEPreviewRequest     `json:"preview"`
+	Token                 string                `json:"token"`
+	Coverage              string                `json:"coverage"`
+	Mappings              []CUETrackMapping     `json:"mappings"`
+	Registration          *CUERegistrationInput `json:"registration,omitempty"`
+	ExpectedArchiveLinkID *int64                `json:"expected_archive_link_id,omitempty"`
+	ExpectedReleaseID     int64                 `json:"expected_release_id,omitempty"`
 }
 type CUEConfirmedTrack struct {
 	CUETrackMapping
@@ -212,6 +214,22 @@ func (s *Store) applyReviewedCUETx(ctx context.Context, tx *sql.Tx, input Review
 		// 新曲目在同一事务内可读取真实生效资料和封面；不跳过复合资源预检。
 		if err := s.preflightCUEConfirmationTx(ctx, work, mappings, audio, tx); err != nil {
 			return CUEConfirmationReceipt{}, err
+		}
+	}
+	// 发行详情的严格确认独立核验归属身份，避免预览后新增或解除关系被默默接受。
+	// 零映射仅允许建立新归属；既有普通 CUE 请求继续使用原契约。
+	if input.ExpectedArchiveLinkID != nil {
+		if work.Target == nil || work.Target.Release.ID != input.ExpectedReleaseID {
+			return CUEConfirmationReceipt{}, ErrReleaseConflict
+		}
+		var currentID int64
+		var coverage string
+		err = tx.QueryRowContext(ctx, "SELECT id,coverage FROM archive_release_link WHERE archive_id=? AND release_id=? AND ended_at IS NULL", input.Preview.ArchiveID, work.Target.Release.ID).Scan(&currentID, &coverage)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return CUEConfirmationReceipt{}, err
+		}
+		if currentID != *input.ExpectedArchiveLinkID || (currentID != 0 && (coverage != input.Coverage || len(mappings) == 0)) {
+			return CUEConfirmationReceipt{}, ErrReleaseConflict
 		}
 	}
 	link, err := confirmArchiveReleaseTx(ctx, tx, input.Preview.ArchiveID, work.Target.Release.ID, input.Coverage)

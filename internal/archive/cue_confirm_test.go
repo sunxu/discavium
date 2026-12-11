@@ -240,3 +240,95 @@ func TestCUEExplicitCoverage(t *testing.T) {
 	}
 	t.Log("V060_CUE_EXPLICIT_COVERAGE_PASS three_values=true invalid_rejected=true no_auto_whole=true verified_complete_unknown=true replay=true source_unchanged=true")
 }
+
+func TestReleaseDetailStrictCUEConfirmation(t *testing.T) {
+	ctx := t.Context()
+	s, req, root, data, audio, cueData := cueAuthorizedFixture(t, cue.EncodingUTF16LE)
+	defer func() { s.Close() }()
+	r, err := s.CreateRelease(ctx, Release{Title: "CUE detail"})
+	check(t, err)
+	other, err := s.CreateRelease(ctx, Release{Title: "CUE detail"})
+	check(t, err)
+	d, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID})
+	check(t, err)
+	req.TargetDiscID = d.ID
+	one := int64(1)
+	track, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &one})
+	check(t, err)
+	preview, err := s.PreviewCUE(ctx, req)
+	check(t, err)
+	zero := int64(0)
+	input := ReviewedCUE{RequestKey: "detail-cue-attribution", Preview: req, Token: preview.Token, Coverage: "partial", Mappings: []CUETrackMapping{}, ExpectedArchiveLinkID: &zero, ExpectedReleaseID: r.ID}
+	wrong := input
+	wrong.ExpectedReleaseID = other.ID
+	if _, err = s.ConfirmCUE(ctx, wrong); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("接受错误发行身份", err)
+	}
+	legacy := input
+	legacy.ExpectedArchiveLinkID = nil
+	legacy.ExpectedReleaseID = 0
+	if _, err = s.ConfirmCUE(ctx, legacy); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("旧请求接受空映射", err)
+	}
+	receipt, err := s.ConfirmCUE(ctx, input)
+	check(t, err)
+	if receipt.ArchiveReleaseLinkID <= 0 || len(receipt.Mappings) != 0 {
+		t.Fatal(receipt)
+	}
+	again, err := s.ConfirmCUE(ctx, input)
+	check(t, err)
+	if !reflect.DeepEqual(receipt, again) {
+		t.Fatal("仅归属重放变化")
+	}
+	preview, err = s.PreviewCUE(ctx, req)
+	check(t, err)
+	stale := input
+	stale.RequestKey = "detail-cue-stale-link"
+	stale.Token = preview.Token
+	stale.Mappings = []CUETrackMapping{{Number: 1, TrackID: track.ID}}
+	if _, err = s.ConfirmCUE(ctx, stale); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("接受已变化的归属", err)
+	}
+	noop := input
+	noop.RequestKey = "detail-cue-noop-0001"
+	noop.ExpectedArchiveLinkID = &receipt.ArchiveReleaseLinkID
+	if _, err = s.ConfirmCUE(ctx, noop); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("接受已有归属的空操作", err)
+	}
+	stale.RequestKey = "detail-cue-fixed-0001"
+	stale.ExpectedArchiveLinkID = &receipt.ArchiveReleaseLinkID
+	fixed, err := s.ConfirmCUE(ctx, stale)
+	check(t, err)
+	if len(fixed.Mappings) != 1 || fixed.ArchiveReleaseLinkID != receipt.ArchiveReleaseLinkID {
+		t.Fatal(fixed)
+	}
+	preview, err = s.PreviewCUE(ctx, req)
+	check(t, err)
+	repeat := stale
+	repeat.RequestKey = "detail-cue-repeat-0001"
+	repeat.Token = preview.Token
+	if _, err = s.ConfirmCUE(ctx, repeat); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("接受已占用目标", err)
+	}
+	var count int
+	check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM cue_confirmation").Scan(&count))
+	if count != 2 {
+		t.Fatal("拒绝后产生凭据", count)
+	}
+	check(t, s.Close())
+	s, err = Open(ctx, data)
+	check(t, err)
+	again, err = s.ConfirmCUE(ctx, stale)
+	check(t, err)
+	if !reflect.DeepEqual(fixed, again) {
+		t.Fatal("重启后回执变化")
+	}
+	for name, want := range map[string][]byte{"A.flac": audio, "A.cue": cueData} {
+		got, err := os.ReadFile(filepath.Join(root, name))
+		check(t, err)
+		if !bytes.Equal(want, got) {
+			t.Fatal("原件变化", name)
+		}
+	}
+	t.Log("P301_STRICT_CUE_CONFIRM_PASS exact_release=true attribution_only=true stale_link_rejected=true noop_rejected=true fixed_rejected=true restart_replay=true originals_unchanged=true")
+}
