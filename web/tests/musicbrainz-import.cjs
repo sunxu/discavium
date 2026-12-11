@@ -604,6 +604,7 @@ async function run() {
     const review=workspace.getByRole("region",{name:"未登记 MusicBrainz 审核"});
     const externalReview=card(page,"MusicBrainz 普通分轨外部候选比较");
     await externalReview.getByText(/当前：可用/).waitFor();
+    assert.equal(await externalReview.getByLabel("外部专辑标题",{exact:true}).inputValue(),"External CUE Fixture");
     await button(externalReview,"填入原始标签查询条件（不发送）").click();
     assert.equal(sourceRequests,beforeExternal);
     await button(externalReview,"搜索 MusicBrainz").click();
@@ -671,9 +672,12 @@ async function run() {
     assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
     await button(resumeMapping,"确认外部发行及所选 1 首对应").click();
     console.log("V070_EXTERNAL_REVIEW_RESUME_PASS exact_target=true prior_mapping=true refresh=true explicit_reconfirmation=true no_write=true");
-    await candidateCheck.check();
-    await button(workspace,"审核并确认所选").click();
+    assert.equal(await candidateCheck.isChecked(),false);
+    await button(workspace,"继续确认当前候选").click();
     const confirmation=card(page,"确认导入");
+    await button(confirmation,"返回审核").click();
+    assert.equal(await candidateCheck.isChecked(),false);
+    await button(workspace,"继续确认当前候选").click();
     await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
     await confirmation.getByLabel("发行归属范围",{exact:true}).selectOption("partial");
     assert.deepEqual(await get("/archives"),beforeArchives);
@@ -863,10 +867,9 @@ async function run() {
     const externalAck=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
     const confirmExternalTrack=button(externalInspector,"确认此外部曲目对应");
     assert.equal(await externalAck.isDisabled(),true);
-    assert.equal(await confirmExternalTrack.isDisabled(),true);
-    await button(mapping,"重新预览外部 CUE 对应").click();
-    await cueIdentity.getByText("已取得当前固定采样计划（尚未提交）",{exact:true}).waitFor();
+    assert.equal(await confirmExternalTrack.isDisabled(),false);
     await confirmExternalTrack.click();
+    await cueIdentity.getByText("已取得当前固定采样计划（尚未提交）",{exact:true}).waitFor();
     const externalOperations=mapping.getByRole("region",{name:"CUE 外部最终操作预览"});
     await externalOperations.getByText("展开逐曲目操作预览",{exact:true}).click();
     assert.equal(await externalOperations.getByRole("cell",{name:"建立对应",exact:true}).count(),1);
@@ -906,7 +909,8 @@ async function run() {
     await openExternalTrack();assert.equal(await selected.isChecked(),false);assert.equal(await externalTarget.inputValue(),"");
     await externalTarget.selectOption(manualTarget);
     assert.equal(await externalAck.isDisabled(),true);
-    await button(mapping,"重新预览外部 CUE 对应").click();await confirmExternalTrack.click();
+    await confirmExternalTrack.click();
+    await cueIdentity.getByText("已取得当前固定采样计划（尚未提交）",{exact:true}).waitFor();
     console.log("V070_CUE_EXTERNAL_EDIT_LATEST_PASS cleared_mapping=true refresh=true");
     const ack=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
     assert.equal(await ack.isChecked(),false);assert.equal(await candidateCheck.isDisabled(),true);
@@ -1055,6 +1059,12 @@ async function run() {
     const preview=mapping.getByRole("region",{name:"CUE 外部最终操作预览"});
     const ack=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
     const choose=async(n,id)=>{await open(n);await target(n).selectOption(id);await button(mapping,"重新预览外部 CUE 对应").click();await button(mapping.getByRole("region",{name:"当前 CUE 曲目详情"}),"确认此外部曲目对应").click();await row(n).getByText("已明确审核",{exact:true}).waitFor();};
+    await button(mapping,"审核全部已预选强匹配（3 首）").click();
+    for(const n of [1,2,3])await row(n).getByText("已明确审核",{exact:true}).waitFor();
+    assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
+    await mapping.getByLabel("选择当前筛选的全部曲目",{exact:true}).check();
+    await button(mapping,"清除所选对应").click();
+    await button(mapping,"取消批量选择").click();
     await choose(1,mbid(2));
     await preview.getByText("展开逐曲目操作预览",{exact:true}).click();
     const op=preview.getByRole("row").filter({has:page.getByRole("cell",{name:"CUE 轨 1 · Same title",exact:true})});

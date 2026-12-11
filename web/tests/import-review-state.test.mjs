@@ -1,4 +1,5 @@
 import {test} from "node:test";
+import {externalStrongMappings} from "../src/cue-external-suggestions.ts";
 import {cueQueryDefaults,resolveCUEQuery} from "../src/cue-external-query.ts";
 import assert from "node:assert/strict";
 import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,freezeCurrentSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview} from "../src/import-review-state.ts";
@@ -339,4 +340,34 @@ test("CUE search defaults only use reliable fields and preserve intentional clea
   assert.deepEqual(resolveCUEQuery("cue-1",fields,draft),draft.query);
   assert.deepEqual(resolveCUEQuery("cue-2",fields,draft),defaults);
   assert.equal(cueQueryDefaults([{key:"TITLE",value:"a"},{key:"TITLE",value:""}]).title,"");
+});
+
+const strongFixture=()=>{
+  const samples=Array.from({length:8},(_,i)=>({number:i+1,samples:44100,confirmable:true,spans:[{Source:0,Start:i*44100,End:(i+1)*44100}]}));
+  const tracks=samples.map(({number})=>({number,kind:"AUDIO",fields:[{key:"TITLE",value:number===1?" Cafe\u0301 ":"Track "+number}]}));
+  const targets=tracks.map(({number,fields})=>({id:"target-"+number,position:number,title:fields[0].value.trim().normalize("NFC"),length:number===2?null:1000}));
+  const plan={token:"plan",rate:44100,samples,document:{issues:[],tracks}};
+  const rows=targets.map(t=>({cue_number:t.position,external_track_id:t.id,external_title:t.title,samples:44100,rate:44100,position_state:"position_equal",title_state:"equal",duration_state:t.length==null?"unknown":"equal_at_reported_precision",external_duration_ms:t.length}));
+  const preview={review_key:"review",plan_token:"plan",import:{source:{media:[{position:1,"track-count":8,tracks:targets}]}},comparisons:[{medium_position:1,rows}]};
+  return {plan,preview,targets,rows};
+};
+test("external CUE strong mapping evaluates all eight tracks independently; missing duration is unknown",()=>{
+  const {plan,preview,targets,rows}=strongFixture();
+  assert.equal(Object.keys(externalStrongMappings(plan,preview,1,true)).length,8);
+  assert.equal(externalStrongMappings(plan,preview,1,true)[2],"target-2");
+  targets[2].title="TRACK 3";rows[2].external_title=targets[2].title; // case-fold match is not exact
+  targets[3].length=3000;rows[3].external_duration_ms=3000;rows[3].duration_state="different";
+  plan.document.tracks[4].fields.push({key:"TITLE",value:"Another"});
+  assert.deepEqual(Object.keys(externalStrongMappings(plan,preview,1,true)),["1","2","6","7","8"]);
+});
+test("external CUE strong mapping rejects stale context, occupied release and ambiguous local target only",()=>{
+  const {plan,preview,targets,rows}=strongFixture();
+  assert.deepEqual(externalStrongMappings(plan,preview,1,false),{});
+  assert.deepEqual(externalStrongMappings(plan,{...preview,existing_release_id:1},1,true),{});
+  assert.deepEqual(externalStrongMappings(plan,{...preview,plan_token:"old"},1,true),{});
+  assert.deepEqual(externalStrongMappings(plan,preview,0,true),{});
+  targets[1].position=1;rows[0].position_state="ambiguous";rows[1].position_state="ambiguous";
+  assert.deepEqual(Object.keys(externalStrongMappings(plan,preview,1,true)),["3","4","5","6","7","8"]);
+  plan.document.issues.push({code:"unsafe_file_reference"});
+  assert.deepEqual(externalStrongMappings(plan,preview,1,true),{});
 });
