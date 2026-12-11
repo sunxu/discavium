@@ -297,7 +297,14 @@ func readEffectiveMetadataWithParents(ctx context.Context, tx *sql.Tx, kind stri
 	}
 	out.Fields = append(out.Fields, albumCredits)
 	if kind == "release" {
+		details, err := readReleaseEditionDetails(ctx, tx, id)
+		if err != nil {
+			return out, err
+		}
 		err = appendEffective(&out, ro, false,
+			projectedValue{"region", "region", details.Region},
+			projectedValue{"barcode", "barcode", details.Barcode},
+			projectedValue{"medium", "medium", details.Medium},
 			projectedValue{"genres", "genres", rf.Genres},
 			projectedValue{"composers", "composers", rf.Composers},
 			projectedValue{"comment", "comment", rf.Comment},

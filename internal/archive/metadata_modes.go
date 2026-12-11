@@ -28,7 +28,7 @@ func validMetadataMode(kind, field, mode string) bool {
 		return false
 	}
 	switch kind + ":" + field {
-	case "release:title", "release:edition", "release:release_date", "release:label", "release:catalog_number",
+	case "release:title", "release:edition", "release:release_date", "release:label", "release:catalog_number", "release:region", "release:barcode", "release:medium",
 		"release:declared_total", "release:genres", "release:composers", "release:comment", "release:credits",
 		"disc:number", "disc:raw_number", "disc:declared_total",
 		"track:title", "track:number", "track:raw_number", "track:genres", "track:composers", "track:comment", "track:credits":

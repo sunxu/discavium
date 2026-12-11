@@ -31,7 +31,7 @@ func TestFreshDatabaseBoundary(t *testing.T) {
 	check(t, checkCurrentDatabaseHeader(filepath.Join(dir, "discavium.db")))
 	header, err := os.ReadFile(filepath.Join(dir, "discavium.db"))
 	check(t, err)
-	if len(header) < 100 || binary.BigEndian.Uint32(header[68:72]) != 0x44535637 || len(schemaMigrations()) != 37 {
+	if len(header) < 100 || binary.BigEndian.Uint32(header[68:72]) != 0x44535638 || len(schemaMigrations()) != 38 {
 		t.Fatal("v0.7 空库格式或 Schema 不符")
 	}
 	s, err = Open(ctx, dir)
@@ -64,7 +64,7 @@ func TestFreshDatabaseBoundary(t *testing.T) {
 
 func TestRejectLegacyDatabaseWithoutWrites(t *testing.T) {
 	// 以当前初始化脚本的不同前缀构造无新版格式标识的库；不宣称 028 之后是历史精确 Schema。
-	for _, version := range []int{1, 4, 8, 9, 24, 33, len(schemaMigrations())} {
+	for _, version := range []int{1, 4, 8, 9, 24, 33, 37, len(schemaMigrations())} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			ctx := t.Context()
 			dir := t.TempDir()
@@ -84,6 +84,10 @@ func TestRejectLegacyDatabaseWithoutWrites(t *testing.T) {
 			}
 			_, err = tx.ExecContext(ctx, "INSERT INTO archive(name,created_at) VALUES('旧档案','fixture')")
 			check(t, err)
+			if version == 37 {
+				_, err = tx.ExecContext(ctx, "PRAGMA application_id=0x44535637")
+				check(t, err)
+			}
 			check(t, tx.Commit())
 			check(t, db.Close())
 			before, err := os.ReadFile(path)
@@ -104,7 +108,7 @@ func TestRejectLegacyDatabaseWithoutWrites(t *testing.T) {
 			if !bytes.Equal(before, after) || len(entries) != 1 {
 				t.Fatal("拒绝过程改变旧库或目录")
 			}
-			if version == len(schemaMigrations()) {
+			if version == 37 || version == len(schemaMigrations()) {
 				// 旧完整库及清单具有有效摘要，但没有新格式标识，必须拒绝恢复。
 				sum := sha256.Sum256(before)
 				m := BackupManifest{FormatVersion: 1, SchemaVersion: version, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), DatabaseBytes: int64(len(before)), DatabaseSHA256: hex.EncodeToString(sum[:])}
@@ -131,7 +135,7 @@ func TestRejectLegacyDatabaseWithoutWrites(t *testing.T) {
 			}
 		})
 	}
-	t.Log("V050_LEGACY_REJECT_PASS unmarked_schemas=7 source_unchanged=true no_sidecars=true no_restore=true")
+	t.Log("V050_LEGACY_REJECT_PASS unmarked_schemas=7 schema37_rejected=true source_unchanged=true no_sidecars=true no_restore=true")
 }
 
 func TestFreshDatabaseRejectsOrphanJournal(t *testing.T) {
@@ -177,7 +181,7 @@ func testRejectSameSchemaGeneration(t *testing.T, oldID uint32, marker string) {
 	path := filepath.Join(dir, "discavium.db")
 	data, err := os.ReadFile(path)
 	check(t, err)
-	if len(data) < 100 || len(schemaMigrations()) != 37 {
+	if len(data) < 100 || len(schemaMigrations()) != 38 {
 		t.Fatal("测试库 Schema 或文件头无效")
 	}
 	binary.BigEndian.PutUint32(data[68:72], oldID)
@@ -202,7 +206,7 @@ func testRejectSameSchemaGeneration(t *testing.T, oldID uint32, marker string) {
 		t.Fatal("旧库字节变化")
 	}
 	sum := sha256.Sum256(data)
-	m := BackupManifest{FormatVersion: 1, SchemaVersion: 37, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), DatabaseBytes: int64(len(data)), DatabaseSHA256: hex.EncodeToString(sum[:])}
+	m := BackupManifest{FormatVersion: 1, SchemaVersion: 38, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), DatabaseBytes: int64(len(data)), DatabaseSHA256: hex.EncodeToString(sum[:])}
 	body, err := json.Marshal(m)
 	check(t, err)
 	manifestPath := filepath.Join(dir, "manifest.json")
@@ -225,7 +229,7 @@ func testRejectSameSchemaGeneration(t *testing.T, oldID uint32, marker string) {
 	if len(restored) != 0 || len(entries) != 2 || !bytes.Equal(got, data) || !bytes.Equal(gotManifest, body) {
 		t.Fatal("拒绝恢复产生文件或改变旧备份")
 	}
-	t.Log(marker + " schema=37 old_application_id=true source_unchanged=true backup_unchanged=true no_sidecars=true no_restore=true")
+	t.Log(marker + " schema=38 old_application_id=true source_unchanged=true backup_unchanged=true no_sidecars=true no_restore=true")
 }
 
 func TestV060FreshDatabaseRejectsNonEmptyDirectory(t *testing.T) {

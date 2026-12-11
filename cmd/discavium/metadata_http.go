@@ -9,6 +9,38 @@ import (
 )
 
 func registerMetadataRoutes(mux *http.ServeMux, s *archive.Store) {
+	const editionPath = "/api/releases/{id}/metadata/edition-details"
+	mux.HandleFunc("GET "+editionPath, func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		v, err := s.ReleaseEditionDetails(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, v)
+	})
+	mux.HandleFunc("PUT "+editionPath, func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var v *archive.ReleaseEditionDetails
+		if !decodeManagementJSON(w, r, &v) {
+			return
+		}
+		if v == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		if err := s.SetReleaseEditionDetails(r.Context(), id, *v); err != nil {
+			managementError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	registerReleaseBatchRoutes(mux, s)
 	registerChildList(mux, "/api/releases/{id}/metadata/batches", s.MetadataBatches)
 	mux.HandleFunc("POST /api/releases/{id}/metadata/parent-confirm", func(w http.ResponseWriter, r *http.Request) {

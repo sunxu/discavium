@@ -39,6 +39,12 @@ func adoptedValue(kind, field string, comments []string, selections []MetadataRa
 		keys = "LABEL|ORGANIZATION"
 	case "release:catalog_number":
 		keys = "CATALOGNUMBER"
+	case "release:region":
+		keys = "RELEASECOUNTRY"
+	case "release:barcode":
+		keys = "BARCODE"
+	case "release:medium":
+		keys = "MEDIA"
 	case "release:declared_total":
 		keys = "DISCTOTAL|TOTALDISCS|DISCNUMBER"
 	case "disc:declared_total":
@@ -108,6 +114,27 @@ func applyMetadataValue(ctx context.Context, tx *sql.Tx, kind string, id int64, 
 		return ErrInvalidReleaseData
 	}
 	switch field {
+	case "region", "barcode", "medium":
+		if kind != "release" {
+			return ErrInvalidReleaseData
+		}
+		v, err := readReleaseEditionDetails(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		var target **string
+		switch field {
+		case "region":
+			target = &v.Region
+		case "barcode":
+			target = &v.Barcode
+		case "medium":
+			target = &v.Medium
+		}
+		if err = json.Unmarshal(value, target); err != nil {
+			return ErrInvalidReleaseData
+		}
+		return setReleaseEditionDetailsTx(ctx, tx, id, v)
 	case "declared_total", "genres", "composers", "comment":
 		scope, err := metadataTarget(kind)
 		if err != nil {

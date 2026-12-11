@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 )
 
-// 独立于 SQL 定义数量的 v0.7 格式标识；旧库不通过此保护。
-const currentDatabaseApplicationID = 0x44535637
+// 独立于 SQL 定义数量的 Schema 38 格式标识；旧库不通过此保护。
+const currentDatabaseApplicationID = 0x44535638
 
-var ErrLegacyDatabase = errors.New("不是当前 Discavium v0.7 管理库；请使用独立空管理目录，保留原库及备份")
+var ErrLegacyDatabase = errors.New("不是当前 Discavium Schema 38 管理库；请使用独立空管理目录，保留原库及备份")
 
 // 只读 SQLite 文件头，不启动 SQLite，也不创建 WAL/SHM 或尝试修复旧库。
 func checkCurrentDatabaseHeader(path string) error {
