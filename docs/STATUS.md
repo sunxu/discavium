@@ -1,5 +1,19 @@
 # 项目当前状态
 
+**2026-12-12 — CF00–CF05 正常 CUE 导入连续体验：开发及独立产品审核 CLOSED；P6 待 Owner 裁决，发布 HOLD。**
+
+- [#463](https://github.com/sunxu/discavium/pull/463) 按 Owner 专项授权完成可靠强匹配预选、明确批量审核及安全重验、查询预填与继续识别、当前候选独立确认、零/部分/全映射语义。原候选 `1e3a73335b819d582f0480f799aa0cc9c263ee95` 独立审核 FAIL（A01–A09 8/9、CF05-R01 P2：已审核待提交曲目证据层级及窄屏可读性）；保留原 FAIL，不更改匹配规则、固定请求、API、Schema 或事务。
+- 定向修正候选 `ef5b40f04d80ddd5f14e65d067d272c907cca3af`，base `10d9cfa70b8e9525c56cc125ef82503cc9c2ab20`，tree `97b1c3c1ab4a1bc4b9282dfd0c9bacd47dfe2965`。Owner 转交独立定向复审 v1.1 PASS：R01-1～6 6/6、A01–A09 9/9（含继承），0/6/8 映射及四视口、证据键盘操作、连续确认、独立实际提交 6/6、原件文件实例摘要 12/12 不变；CF05-R01、A08、F07 关闭，未关闭 P0/P1/P2 均为 0。[正式裁决](https://github.com/sunxu/discavium/pull/463#issuecomment-7631871002)，独立证据与运行包另行交付，不入库。
+- [PR L3-Full 48852873903](https://github.com/sunxu/discavium/actions/runs/48852873903) 最终 13/13 SUCCESS，checkout `824e79a6da2b17513f47c6cc7ca8fe70dbddf9f9`；保留首轮 Business reload 超时，未修改源码或测试条件、同候选单 Job 重跑通过。Business 119/119、MusicBrainz 27/27、状态 34/34。实际 merge `bb1d97a01c5b7ba77179975fe3ec1b1260dddf75` 与独立审核及 CI tree 一致；独立 [main L3-Full 48856555716](https://github.com/sunxu/discavium/actions/runs/48856555716) attempt 1 13/13 SUCCESS（Business 119/119、MusicBrainz 27/27、状态 34/34），主线 CF05 混合、R01、八轨连续提交及 Store 四项专项已实际通过。
+- 真实 Owner 收藏、公网 MusicBrainz、原 F05 现场触发路径未执行或未复现，原现场两秒差异根因未知；不把合成样本或专项 PASS 外推为真人现场或完整版本发布 PASS。保留上一轮独立重启/丢响应证据边界。P6、最终冷 L4、候选附件独立核验、Owner 真人及发布裁决仍为独立门槛；不重建系统设置或虚拟曲库、不重新生成十万首物理夹具、不自动发布、部署、切换实例或启动下一版本。
+
+**2026-12-12 — P3-01 发行详情生产建设 CLOSED；P6 待 Owner 启动裁决，发布 HOLD。**
+
+- [#461](https://github.com/sunxu/discavium/pull/461) RD01–RD07 按发行详情 v0.2.1 冻结设计实施；原候选 `29f2575a30e65128922c074a8dc048a27da9018f` 独立审核 FAIL（P0=0、P1=4），保留历史。四项 P1 集中修正：同名档案真实来源辨识、逐项操作可读预览、现场异常摘要保留、同档案同归属 CUE 草稿恢复。修正候选 `a715e1086adf0af8b21a76adbe590845edbe94a0`、base `e404a936d0990811d4be371eb211619f83bad248`、tree `e940415fa4a355a01e62d5f263947a0c16c6ef73`。Owner 转交的独立定向复审 v1.1 PASS（A01–A13 13/13，含授权继承；17/17 独立脚本、8/8 Store、71/71 已记录样本文件实例摘要；P0/P1/新增阻断均为0）。A12 关键纯键盘路径、换档组合及四视口状态对照通过，未穷举全部入口组合；六成员分页补充文件未单列摘要。旧归属历史核查提示为非阻断文案观察。
+- [PR L3-Full 48833058585](https://github.com/sunxu/discavium/actions/runs/48833058585) 13/13 SUCCESS，实际 checkout `4fd41756a327cbffd95d8e3d9b55201f5b742b06`；[正式独立复审及合并裁决记录](https://github.com/sunxu/discavium/pull/461#issuecomment-7629213391)。实际 merge `10d9cfa70b8e9525c56cc125ef82503cc9c2ab20` 与独立审核及 CI tree 一致，独立 [main L3-Full 48838780489](https://github.com/sunxu/discavium/actions/runs/48838780489) attempt 1 13/13 SUCCESS；实际 Business 119、MusicBrainz 23 及 P301_REVIEW_P1_01–04 标记通过。冻结原型 Blob `8b157e71f9c1582a864f27a57b3808b601eae5dd` 不变。Core+Runtime 独立运行包和审核证据独立交付，不入库。
+- Owner 批准 Schema 38、独立空管理目录及 application_id=0x44535638，拒绝 Schema 37 及更早管理库和备份；同代初始化、备份及恢复通过。九类发行资料单事务编辑、来源及历史恢复、普通/CUE 审核、固定音源保护及五入口导航均通过相应技术和独立产品验收。原件只读、主动扫描、无旧库迁移，保持已有虚拟输出合同。
+- P0–P2、P3-02/03、P4-01/02 继承已批准关闭范围与历史证据，P3-01 不再施工。全产品 P6 综合验收仍待 Owner 启动裁决；最终冷 L4、三平台候选附件核验、Owner 真实收藏、公网 MusicBrainz、跨平台本机现场仍 NOT_RUN，不把专项 PASS 外推为版本发布 PASS。系统设置、虚拟曲库不重建，不自动重新生成十万首物理夹具，不发布、部署、切换实例或启动 v0.8.0。
+
 **2026-12-11 — P3-01 发行详情 v0.2.1 设计冻结；生产施工及发布尚未完成。**
 
 - Owner 转交独立产品复审 PASS 并批准冻结 v0.2.1；两项遗留（音源辨识与对应审核、返回与草稿保留）均关闭，不再建设新设计候选。原交付 ZIP SHA-256 `520fc0e7c7eabd5ae0c7e91b4cf8d1d97401054eca97f675ebf40582f7b89bc5`，25 文件、17 截图、清单 24/24；独立报告实际 Chromium 34/34、JS 错误与外部 HTTP(S) 请求均为 0。原型 [release-detail.html](design/release-detail.html) SHA-256 `f3bd255314252fc938a9a5c2d21497251632d4f752be37ab3a4a9c280fe91fcc`，Git Blob `8b157e71f9c1582a864f27a57b3808b601eae5dd`，原始交付字节一致。仅保存稳定原型与必要权威定义，不上传 ZIP、截图、测试或任务书；独立报告由 Owner 转交。
