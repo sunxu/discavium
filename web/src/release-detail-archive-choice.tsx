@@ -18,7 +18,7 @@ function TagEvidence({archiveID,memberID,file}:{archiveID:number;memberID:number
     }).catch(e=>{if(!controller.signal.aborted)setError(String(e));});
     return ()=>controller.abort();
   },[archiveID,memberID,file.version_id]);
-  return <>{error?<p className="rd-muted">碟轨证据读取失败：{error}</p>:tag?<p>标签碟 {tag.disc.number??"未知"} · 轨 {tag.track.number??"未知"} · {tag.fields.TITLE?.values.join(" / ")||"标题未知"}（登记标签，不是已确认对应）</p>:<p className="rd-muted">正在读取碟轨标签…</p>}</>;
+  return <>{error?<p className="rd-muted">碟轨证据读取失败：{error}</p>:tag?<p>标签碟 {tag.disc.number??"未知"} · 轨 {tag.track.number??"未知"} · {tag.fields.TITLE?.values?.join(" / ")||"标题未知"}（登记标签，不是已确认对应）</p>:<p className="rd-muted">正在读取碟轨标签…</p>}</>;
 }
 function LocationEvidence({archiveID,member,file,roots,automatic}:{archiveID:number;member:MemberEvidence;file:FileEntry;roots:Root[];automatic:boolean}){
   const [show,setShow]=useState(automatic);

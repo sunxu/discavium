@@ -105,7 +105,7 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
         return link;
       },crypto.randomUUID(),controller.signal);
       if(controller.signal.aborted)return;
-      if(p.rows.some(v=>!v.sourceDisplay))throw Error("已审核文件位置证据不完整，请返回审核重新选择。");
+      if(p.rows.some(v=>!v.sourceDisplay?.path||!Number.isSafeInteger(v.sourceDisplay.location_id)||v.sourceDisplay.location_id<=0||!Number.isSafeInteger(v.sourceDisplay.storage_id)||v.sourceDisplay.storage_id<=0))throw Error("已审核文件位置证据不完整，请返回审核重新选择。");
       setPlan(p);setStage("preview");focus();
     }catch(e){if(!controller.signal.aborted)setError(String(e));}
     finally{if(reading.current===controller){reading.current=null;running.current=false;if(!controller.signal.aborted)setBusy(false);}}

@@ -101,7 +101,7 @@ export function buildLocalPlan(draft: LocalReviewDraft, candidate: Candidate, li
   const rows: LocalPlanRow[] = candidate.tracks.map(row => {
     const source = copySource(row.source);
     const sourceDisplay=draft.sourceDisplays?.find(v=>sameSource(v,source));
-    const display={source,sourceDisplay,sourceTitle:row.source_title.values.join(" / "),sourceDisc:row.disc,sourceTrack:row.track};
+    const display={source,sourceDisplay,sourceTitle:row.source_title.values?.join(" / ")??"",sourceDisc:row.disc,sourceTrack:row.track};
     const picked = selected.get(source.archive_member_id);
     const existing = [...active.values()].find(v => v.reusable_source && sameSource(v.reusable_source, source));
     if (existing) return {...display, targetTrackID: existing.track_id, target:targetDetails.get(existing.track_id), action: "unchanged", reason: "已有固定关系，保持不变"};
