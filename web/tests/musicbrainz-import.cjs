@@ -8,7 +8,9 @@ function card(page, name) { return page.getByRole("heading", { name, exact: true
 async function openSection(page, title) {
   if(["档案归属与固定音频","碟片与曲目","发行组与署名","发行版元数据、封面与批量编辑"].includes(title)){
     const advanced=page.locator("summary").filter({hasText:/^高级管理与关系修正$/});
-    if(await advanced.count()&&!(await advanced.locator("..").evaluate(el=>el.open)))await advanced.click();
+    const direct=page.locator("summary").filter({hasText:new RegExp("^"+title+"$")});
+    await advanced.or(direct).filter({visible:true}).first().waitFor();
+    if(await advanced.isVisible()&&!(await advanced.locator("..").evaluate(el=>el.open)))await advanced.click();
   }
   const summary = page.locator("summary").filter({ hasText: new RegExp("^" + title + "$") });
   await summary.waitFor();

@@ -115,7 +115,9 @@ async function openSection(page, title) {
   }
   if(["档案归属与固定音频","碟片与曲目","发行组与署名","发行版元数据、封面与批量编辑"].includes(title)){
     const advanced=page.locator("summary").filter({hasText:/^高级管理与关系修正$/});
-    if(await advanced.count()&&!(await advanced.locator("..").evaluate(el=>el.open)))await advanced.click();
+    const direct=page.locator("summary").filter({hasText:new RegExp("^"+title+"$")});
+    await advanced.or(direct).filter({visible:true}).first().waitFor();
+    if(await advanced.isVisible()&&!(await advanced.locator("..").evaluate(el=>el.open)))await advanced.click();
   }
   const summary = page.locator("summary").filter({ hasText: new RegExp("^" + title + "$") });
   await summary.waitFor();
@@ -4306,6 +4308,30 @@ async function run() {
     assert.equal(await button(groupDetail, "打开发行版 #" + standaloneA.id).count(), 0);
     await button(groupDetail, "打开发行版 #" + editionB.id).click();
     await rp.locator('[aria-label="发行详情头部"][data-release-id="'+editionB.id+'"]').waitFor();
+    const headerNav=rp.getByRole("region",{name:"发行详情头部"});
+    const navTracks=rp.getByRole("region",{name:"分碟曲目"});
+    await navTracks.getByLabel("搜索曲目标题或编号").fill("Same Track");
+    await button(navTracks,"搜索曲目").click();await button(navTracks,"查看曲目 #"+trackB.id).waitFor();
+    const artistLink=button(headerNav,"查看艺术家 #"+artistB.id+"：Alias B");
+    await artistLink.click();
+    const linkedArtist=card(rp,"艺术家 #"+artistB.id);
+    await button(linkedArtist,"打开发行版 #"+editionB.id).waitFor();
+    assert.equal(await button(linkedArtist,"打开发行版 #"+editionA.id).count(),0);
+    await button(linkedArtist,"返回发行详情").click();
+    await eventually(async()=>artistLink.evaluate(el=>document.activeElement===el),"艺术家头部入口返回焦点");
+    assert.equal(await navTracks.getByLabel("搜索曲目标题或编号").inputValue(),"Same Track");
+    const versions=button(headerNav,"查看同专辑版本");
+    await versions.click();
+    const linkedGroup=card(rp,"发行组 #"+group.id);
+    await button(linkedGroup,"打开发行版 #"+editionA.id).waitFor();
+    assert.equal(await button(linkedGroup,"打开发行版 #"+standaloneA.id).count(),0);
+    await button(linkedGroup,"打开发行版 #"+editionA.id).click();
+    await rp.locator('[aria-label="发行详情头部"][data-release-id="'+editionA.id+'"]').filter({visible:true}).waitFor();
+    await button(rp,"返回关联发行列表").click();
+    await button(linkedGroup,"打开发行版 #"+editionB.id).click();
+    await eventually(async()=>versions.evaluate(el=>document.activeElement===el),"同专辑版本入口返回焦点");
+    assert.equal(await navTracks.getByLabel("搜索曲目标题或编号").inputValue(),"Same Track");
+    console.log("P301_DETAIL_HEADER_NAV_BROWSER_PASS exact_artist=true exact_group=true other_version=true original_query_retained=true focus=true");
     await button(rp, "返回收藏浏览").click();
     await eventually(async()=>button(groupDetail,"打开发行版 #"+editionB.id).evaluate(el=>document.activeElement===el),"返回发行组恢复实际焦点");
     await button(groupDetail, "返回专辑列表").click();

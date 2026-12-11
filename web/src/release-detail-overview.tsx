@@ -12,6 +12,7 @@ type Props = {
   release: Release; revision: number; summary?: DetailSummary; summaryError: string; editor?: ReactNode;
   edit: () => void; cover: () => void; fields:()=>void; identity: () => void; external:()=>void; sources: () => void; reviewSource:(archiveID:number)=>void; filterUnassociated: () => void;
   openArchive: (id: number, releaseID: number) => void;
+  openArtist:(id:number)=>void;openGroup:(id:number)=>void;
 };
 function Facts({ label, children }: { label: string; children: ReactNode }) {
   return <><dt>{label}</dt><dd>{children}</dd></>;
@@ -20,7 +21,7 @@ function Cover({ id }: { id: number }) {
   const [failed, setFailed] = useState(false);
   return failed ? <span>封面读取失败</span> : <img src={"/api/cover-images/" + id} alt="发行摘要正面封面" onError={() => setFailed(true)}/>;
 }
-export function ReleaseDetailOverview({ release, revision, summary, summaryError, edit, cover, fields, identity, external, sources, reviewSource, filterUnassociated, editor, openArchive }: Props) {
+export function ReleaseDetailOverview({ release, revision, summary, summaryError, edit, cover, fields, identity, external, sources, reviewSource, filterUnassociated, editor, openArchive, openArtist, openGroup }: Props) {
   const path = "/releases/" + release.id;
   const credits = useLoad<ArtistCredit[]>(path + "/credits");
   const image = useLoad<CoverView>(path + "/cover");
@@ -42,7 +43,7 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
           {picture ? <Cover key={picture.id} id={picture.id}/> : <span>{image.error ? "封面读取失败" : image.data?.effective.mode === "cleared" ? "封面已清除" : image.data ? "无生效封面" : "读取封面…"}</span>}
         </button>
         <div className="rd-identity">
-          <h2>{release.title}</h2><p className="rd-credit">已登记署名：{artist}</p>
+          <h2>{release.title}</h2><p className="rd-credit">已登记署名：{metadata.data?.fields.find(v=>v.field==="album_credits")?.mode==="cleared"||!credits.data?.length?artist:credits.data.map((v,i)=><span key={i}><button type="button" className="rd-link" aria-label={"查看艺术家 #"+v.artist_id+"："+v.credited_name} onClick={()=>openArtist(v.artist_id)}>{v.credited_name}</button>{v.join_phrase}</span>)}{release.group_id!==null&&<> · <button type="button" className="rd-link text-sm" onClick={()=>openGroup(release.group_id!)}>查看同专辑版本</button></>}</p>
           <p className="rd-muted">{[release.release_date, release.edition, release.label, release.catalog_number, metadata.data?.fields.some(v=>v.field==="medium"&&v.value!==null&&v.mode!=="cleared")?field("medium"):null].filter(Boolean).join(" · ") || "版本资料尚未登记"}</p>
           <p className="rd-muted">{summary ? summary.disc_count + " 碟 · " + summary.track_count + " 首已登记曲目" : "碟轨数量待读取"}</p>
           <p className="rd-muted">发行版 #{release.id}</p><Status error={credits.error || image.error || summaryError} loading={false}/>
