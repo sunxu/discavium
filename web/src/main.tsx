@@ -17,6 +17,7 @@ import { MetadataPanel } from "./metadata-panel";
 import { CoverPanel } from "./cover-panel";
 import { ReleaseDetailOverview, type DetailSummary } from "./release-detail-overview";
 import { ReleaseDetailTracks } from "./release-detail-tracks";
+import { ReleaseDetailEditor } from "./release-detail-editor";
 import { ReleaseDetailOrdinaryFlow, hasDetailLocalRecovery } from "./release-detail-ordinary-flow";
 import { hasDetailCUERecovery } from "./release-detail-cue-flow";
 import { NamedPicker } from "./named-picker";
@@ -141,7 +142,7 @@ function ReleaseDetail({ id, bindingCandidate, onChange, openArchive }: { id: nu
     {release && <>
       <ReleaseDetailOverview release={release} revision={revision} summary={summary.data} summaryError={summary.error}
         edit={() => setEditing(true)} cover={() => reveal("cover")} fields={() => reveal("fields")} identity={() => reveal("identity")} external={() => reveal("external")} sources={() => setSourceFlow(old=>old??{})} reviewSource={archiveID=>setSourceFlow(old=>old??{archiveID})} filterUnassociated={filterUnassociated} openArchive={openArchive}
-        editor={editing ? <ReleaseEditor key={id} current={release} cancel={() => setEditing(false)} done={() => { setEditing(false); refresh(); }} /> : undefined}/>
+        editor={editing ? <ReleaseDetailEditor key={id} releaseID={id} cancel={()=>setEditing(false)} done={()=>{setEditing(false);refresh();}}/> : undefined}/>
       {sourceFlow&&<ReleaseDetailOrdinaryFlow release={release} initialArchiveID={sourceFlow.archiveID} close={()=>setSourceFlow(null)} changed={refresh}/>}
       <ReleaseDetailTracks releaseID={id} summary={summary.data} revision={revision} unassociated={unassociated} setUnassociated={setUnassociated} onChange={refresh}/>
       <Disclosure title="收藏证据与参考清单" lazy initialOpen={hasFrozen("discavium:collection-reference:" + id)}>
