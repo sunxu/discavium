@@ -1,6 +1,8 @@
 import type { ReviewDisplay } from "./import-review-state";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { CUETrackWorkspace } from "./cue-track-workspace";
+import type { CUEWorkspaceRow } from "./cue-track-workspace";
 import type { CandidateCUESummary } from "./import-review-state";
 import { api } from "./api";
 import type { Disc, FileEntry, Release, Track } from "./api";
@@ -214,7 +216,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
       draft={plan:plan.request,token:plan.token,coverage,mappings:activeMappings,registration};
       if(kind==="musicbrainz"&&currentExternal&&!currentExternal.existing_release_id&&currentExternal.review_key){
         const ext=currentExternal.import;
-        draft.external={release_mbid:ext.source.id,evidence_key:ext.evidence_key,review_key:currentExternal.review_key,medium_position:medium,mappings:(compared?.rows??[]).filter(v=>eligibleExternal(v)&&externalMappings[v.cue_number!]===v.external_track_id).map(v=>({number:v.cue_number!,track_mbid:v.external_track_id!}))};
+        draft.external={release_mbid:ext.source.id,evidence_key:ext.evidence_key,review_key:currentExternal.review_key,medium_position:medium,mappings:externalOperations.flatMap(({sample,row})=>row?[{number:sample.number,track_mbid:row.external_track_id!}]:[])};
       }
     }
     onEdit(draft,{cueID,encoding,mode,kind,query,bindings,release,disc,token:previewRequired?undefined:plan?.token,title,date,discNumber,titles,initial,credits,trackChoices,choiceScope,coverage});
@@ -234,7 +236,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
   const sourceTitle=(number:number)=>plan?.document.tracks.find(v=>v.number===number)?.fields.filter(v=>v.key==="TITLE").map(v=>v.value).join("；")||"标题未提供";
   const mappedTarget=(number:number)=>plan?.target?.tracks.find(v=>v.track.id===mappings[number])?.track;
   const proposedCount=activeMappings.length+activeAdditions.length;
-  const trackCategory=(t:RegistrationTrack)=>{
+  const trackCategory=(t:RegistrationTrack):CUEWorkspaceRow["category"]=>{
     const sample=plan?.samples.find(v=>v.number===t.number);
     if(!sample?.confirmable||t.state==="occupied"||t.state==="ambiguous")return "conflict";
     if(previewRequired&&mappings[t.number])return "pending";
@@ -242,24 +244,42 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
     if(trackChoices[t.number]?.status==="unmatched"||(!t.existing.length&&!t.draft))return "unmatched";
     return "pending";
   };
-  const categoryCount=(category:string)=>plan?.tracks.filter(t=>trackCategory(t)===category).length??0;
-  const filteredTracks=(plan?.tracks??[]).filter(t=>(filter==="all"||filter==="conflict"&&["conflict","unmatched"].includes(trackCategory(t))||trackCategory(t)===filter)&&(!trackQuery.trim()||(String(t.number)+" "+sourceTitle(t.number)).normalize("NFC").toLowerCase().includes(trackQuery.trim().normalize("NFC").toLowerCase())));
-  const allVisibleSelected=filteredTracks.length>0&&filteredTracks.every(t=>batchTracks.includes(t.number));
-  function selectVisibleTracks(checked:boolean){
-    const ids=new Set(filteredTracks.map(t=>t.number));setBatchTracks(old=>checked?[...new Set([...old,...ids])]:old.filter(n=>!ids.has(n)));
+  const localRows:CUEWorkspaceRow[]=(plan?.tracks??[]).map(t=>{
+    const sample=plan?.samples.find(v=>v.number===t.number),target=mappedTarget(t.number),category=trackCategory(t);
+    return {number:t.number,title:sourceTitle(t.number),interval:sample?sampleDuration(sample.samples,plan!.rate)+" · "+sample.spans.length+" 段":"未知",target:target?(target.number??"未知")+" · "+(target.title??"标题未提供"):additions[t.number]?titles[t.number]||"拟新增曲目":"未选择",category,status:category==="conflict"?"明确冲突":previewRequired&&mappings[t.number]?"待重新预览":additions[t.number]?"明确新增":trackStatus(t.number),reason:registrationState(t.state)};
+  });
+  const workspaceProps={filter,query:trackQuery,onFilter:setFilter,onQuery:setTrackQuery,selected:batchTracks,onSelect:setBatchTracks,detail:detailTrack,onDetail:showDetail,disabled:locked};
+  // 外部目标严格限于当前正式版本及碟的唯一可确认位置；不将外部 MBID 转为本地曲目 ID。
+  function externalRow(number:number){
+    const rows=compared?.rows.filter(v=>v.cue_number===number)??[];
+    if(rows.length!==1||!eligibleExternal(rows[0])||!plan?.samples.some(t=>t.number===number&&t.confirmable))return undefined;
+    const row=rows[0];
+    if(compared?.rows.filter(v=>v.external_track_id===row.external_track_id).length!==1)return undefined;
+    return row;
   }
   const externalOperations=plan?.samples.filter(t=>t.number>0).map(sample=>{
-    const row=compared?.rows.find(v=>v.cue_number===sample.number&&eligibleExternal(v)&&externalMappings[sample.number]===v.external_track_id);
-    return {sample,row};
+    const row=externalRow(sample.number);
+    return {sample,row:row&&externalMappings[sample.number]===row.external_track_id?row:undefined};
   })??[];
   const externalCount=externalOperations.filter(v=>!!v.row).length;
+  const externalRows:CUEWorkspaceRow[]=(plan?.samples??[]).filter(t=>t.number>0).map(sample=>{
+    const row=externalRow(sample.number),chosen=!!row&&externalMappings[sample.number]===row.external_track_id;
+    const category=!sample.confirmable?"conflict":!row?"unmatched":chosen?"suggested":"pending";
+    return {number:sample.number,title:sourceTitle(sample.number),interval:sampleDuration(sample.samples,plan!.rate)+" · "+sample.spans.length+" 段",target:row?(row.raw_position??"未知")+" · "+(row.external_title??"标题未提供"):"未匹配",category,status:chosen?"已明确审核":category==="conflict"?"明确冲突":category==="unmatched"?"未匹配":"待逐项审核",reason:sample.reason};
+  });
+  function externalEvidenceText(v:UngroupedCUEMBRow){return [v.position_state==="position_equal"?"位置相同":"位置需核查",v.title_state==="equal"?"标题一致":v.title_state==="different"?"标题不同":"标题未比对",v.duration_state==="different"?"时长不同":v.duration_state==="equal_at_reported_precision"||v.duration_state==="within_source_precision"?"时长相容":"时长未比对"].join("；");}
+  function physicalEvidence(sample:PreviewTrack|undefined,number:number){
+    if(!plan)return null;
+    const raw=plan.document.tracks.find(v=>v.number===number);
+    return <><h4 className="font-medium">物理区间与声明静音</h4><p>{sample?.spans.length??0} 个输出区间；同属当前逻辑曲目。</p><Table headers={["FILE / 实际来源","采样边界（半开区间）","时长"]} rows={(sample?.spans??[]).map(span=>[fileEvidence(span),"["+span.Start+", "+span.End+") · "+plan.rate+" Hz",sampleDuration(span.End-span.Start,plan.rate)])}/><details><summary>原始 TRACK / INDEX 声明</summary><Table headers={["TRACK / INDEX","FILE","CUE 时间 / 帧"]} rows={(raw?.indexes??[]).map(i=>["TRACK "+raw?.raw_number+" / INDEX "+String(i.number).padStart(2,"0"),inspection?.files[i.file]?.reference??"FILE 编号 "+i.file,i.time+" / "+i.frames])}/>{!!raw?.gaps?.length&&<p>{raw.gaps.map(g=>g.kind+" "+g.time+"（"+g.frames+" 帧声明）").join("；")}</p>}</details></>;
+  }
   function coverageControl(){return <><Field label="CUE 归属声明"><select disabled={locked} value={coverage} onChange={e=>{setCoverage(e.target.value);changed();}}><option value="unknown">未确认整版归属</option><option value="partial">部分归属</option><option value="whole">明确声明整版归属</option></select></Field><p className="text-sm text-muted-foreground">整版归属由用户独立声明，不从曲目选择数量推导。</p></>;}
   function approve(){
     if(locked||!plan||previewRequired||!ack||approved)return;
     setError("");
     if(kind==="musicbrainz"){
       if(!currentExternal||currentExternal.existing_release_id||!currentExternal.review_key||!compared){setError("请先审核明确的外部发行与目标碟");return;}
-      const selected=compared.rows.filter(v=>eligibleExternal(v)&&externalMappings[v.cue_number!]===v.external_track_id).map(v=>({number:v.cue_number!,track_mbid:v.external_track_id!}));
+      const selected=externalOperations.flatMap(({sample,row})=>row?[{number:sample.number,track_mbid:row.external_track_id!}]:[]);
       const ext=currentExternal.import;
       onDraft({plan:plan.request,token:plan.token,coverage,mappings:[],external:{release_mbid:ext.source.id,evidence_key:ext.evidence_key,review_key:currentExternal.review_key,medium_position:medium,mappings:selected}},externalEditionLabel(ext.source)+" · 碟 "+medium,{fields:[["发行名称",ext.source.title],["日期",ext.source.date??"未知"],["地区",ext.source.country??"未知"],["目录号",ext.release.catalog_number??"未知"],["目标碟",String(medium)],["编码",plan.decoded_encoding]],tracks:compared.rows.filter(v=>v.cue_number!==undefined).map(v=>({source:"CUE 轨 "+v.cue_number,target:v.external_title??"未知目标",selected:selected.some(x=>x.number===v.cue_number),evidence:(v.samples??"未知")+" 采样 / "+plan.rate+" Hz"}))});
       setApproved(true);return;
@@ -331,8 +351,20 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
           <h3 className="font-medium">{externalEditionLabel(currentExternal.import.source)}</h3>
           <p className="text-sm text-muted-foreground">明确选择一张碟；位置、标题及实际采样时长只提供比较证据，不证明同一录音。不同或未知证据需人工判断。</p>
           <Table headers={["待采用字段","值"]} rows={[["标题",currentExternal.import.release.title],["日期",currentExternal.import.release.release_date??"未知"],["厂牌",currentExternal.import.release.label??"未知"],["目录号",currentExternal.import.release.catalog_number??"未知"]]}/>
-          <p className="text-sm text-muted-foreground">比较中已选择的碟片仅作为待审核建议；可调整，必须明确确认实际对应。</p><Field label="MusicBrainz 目标碟"><select disabled={locked} value={medium||""} onChange={e=>{setMedium(Number(e.target.value));setExternalMappings({});changed();}}><option value="">明确选择碟片</option>{currentExternal.comparisons.map(v=><option key={v.medium_position} value={v.medium_position}>碟 {v.medium_position}</option>)}</select></Field>
-          {compared&&<><Table scrollClassName="max-h-[55vh] overflow-auto" headers={["CUE 曲目","外部目标","实际来源时长","外部时长","证据","固定音源"]} rows={compared.rows.map(v=>[(v.cue_number??"—")+" · "+(v.cue_title??"未知"),(v.raw_position??"—")+" · "+(v.external_title??"未知"),v.samples&&v.rate?sampleDuration(v.samples,v.rate):"未知",v.external_duration_ms==null?"未提供":sampleDuration(v.external_duration_ms,1000),[v.position_state==="position_equal"?"位置相同":"位置需核查",v.title_state==="equal"?"标题一致":v.title_state==="different"?"标题不同":"标题未比对",v.duration_state==="different"?"时长不同":v.duration_state==="equal_at_reported_precision"||v.duration_state==="within_source_precision"?"时长相容":"时长未比对"].join("；"),<input type="checkbox" aria-label={"固定外部 CUE 曲目 "+(v.cue_number??"未知")} disabled={locked||!eligibleExternal(v)} checked={eligibleExternal(v)&&externalMappings[v.cue_number!]===v.external_track_id} onChange={e=>{setExternalMappings(old=>({...old,[v.cue_number!]:e.target.checked?v.external_track_id!:""}));changed();}}/>])}/><p role="status">所选固定曲目 {Object.values(externalMappings).filter(Boolean).length} 首；未选择的曲目不建立音频关系。</p></>}
+          <p className="text-sm text-muted-foreground">比较中已选择的碟片仅作为待审核建议；可调整，必须明确确认实际对应。</p><Field label="MusicBrainz 目标碟"><select disabled={locked} value={medium||""} onChange={e=>{setMedium(Number(e.target.value));setExternalMappings({});setDetailTrack(undefined);setBatchTracks([]);changed();}}><option value="">明确选择碟片</option>{currentExternal.comparisons.map(v=><option key={v.medium_position} value={v.medium_position}>碟 {v.medium_position}</option>)}</select></Field>
+          {compared&&<>
+            <CUETrackWorkspace {...workspaceProps} rows={externalRows} actions={<Button variant="outline" disabled={locked||!batchTracks.some(n=>externalMappings[n])} onClick={()=>{setExternalMappings(old=>Object.fromEntries(Object.entries(old).filter(([n])=>!batchTracks.includes(Number(n)))));changed();}}>清除所选对应</Button>}/>
+            {detailTrack!==undefined&&(()=>{const sample=plan.samples.find(t=>t.number===detailTrack),row=externalRow(detailTrack),raw=plan.document.tracks.find(t=>t.number===detailTrack);if(!sample)return null;
+              return <section className="cue-track-inspector" aria-label="当前 CUE 曲目详情">
+                <div className="flex flex-wrap justify-between items-center gap-2"><h3 ref={inspectorTitle} tabIndex={-1} className="font-medium">曲目 {sample.number} · {sourceTitle(sample.number)}</h3><Button variant="outline" onClick={()=>{restoreFocus.current=true;setDetailTrack(undefined);}}>收起曲目详情</Button></div>
+                <div className="grid gap-3 sm:grid-cols-2"><div><h4 className="font-medium">来源证据</h4><p>原始 TITLE：{sourceTitle(sample.number)}</p><p>原始 PERFORMER：{raw?.fields.filter(f=>f.key==="PERFORMER").map(f=>f.value).join("；")||"未提供"}</p><p>实际来源时长：{sampleDuration(sample.samples,plan.rate)} · {plan.rate} Hz</p></div><div><h4 className="font-medium">目标证据</h4><p>{row?(row.raw_position??"未知")+" · "+(row.external_title??"标题未提供"):"无唯一可确认目标"}</p><p>目标时长：{row?.external_duration_ms==null?"未提供 / 未比对":sampleDuration(row.external_duration_ms,1000)}</p>{row&&<p className="break-all text-xs">Track MBID：{row.external_track_id}</p>}{row&&<p>{externalEvidenceText(row)}</p>}</div></div>
+                <div className="cue-inspector-controls"><label className="flex gap-2"><input type="checkbox" aria-label={"固定外部 CUE 曲目 "+sample.number} disabled={locked||!row} checked={!!row&&externalMappings[sample.number]===row.external_track_id} onChange={e=>{setExternalMappings(old=>({...old,[sample.number]:e.target.checked?row!.external_track_id!:""}));changed();}}/>明确审核并固定此曲目</label></div>
+                {!row&&<p className="product-review-warning">当前服务端证据不允许建立对应；保持未关联，不改用其他碟或猜测曲位。</p>}
+                {physicalEvidence(sample,sample.number)}
+              </section>;
+            })()}
+            {!!plan.hidden?.length&&<details><summary>独立 HTOA / 隐藏区间</summary><Table headers={["FILE / 实际来源","采样边界","时长"]} rows={plan.hidden.map(span=>[fileEvidence(span),"["+span.Start+", "+span.End+") · "+plan.rate+" Hz",sampleDuration(span.End-span.Start,plan.rate)])}/><p>不计入正式曲目，不自动登记。</p></details>}
+          </>}
           {currentExternal.import.warnings.map((v,i)=><p key={i} className="text-sm">{v}</p>)}
           {compared&&<section className="cue-track-inspector" aria-label="CUE 外部最终操作预览">
             <h3 className="font-medium">本次审核结果</h3>
@@ -352,23 +384,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
         <p className="text-sm text-muted-foreground">明确已有目标；建议预选只在单轨证据充分时提供。已有活动音源不覆盖；新增轨位由你选择后登记并固定。</p>
         {previewRequired&&<p role="alert">映射已变化，旧预览和 ACK 已失效。重新预览后仍须明确审核人工选择。</p>}
         <Button variant="outline" disabled={locked||!compatible} onClick={()=>void preview()}>重新预览当前 CUE 对应</Button>
-        <section className="cue-mapping-section" aria-label="曲目对应概况">
-          <header><h3>曲目对应概况</h3><p>全局结构先行判断；每首曲目独立评估。建议不等于正式关系。</p></header>
-          <div className="cue-mapping-metrics">{[["来源曲目",plan.tracks.length],["建议 / 已审核",categoryCount("suggested")],["待逐项审核",categoryCount("pending")],["明确冲突",categoryCount("conflict")],["未匹配",categoryCount("unmatched")]].map(([label,count])=><div key={label}><strong>{count}</strong><span>{label}</span></div>)}</div>
-          <div className="cue-mapping-toolbar"><div role="group" aria-label="曲目筛选">{[["all","全部",plan.tracks.length],["suggested","建议",categoryCount("suggested")],["pending","待审核",categoryCount("pending")],["conflict","冲突 / 未匹配",categoryCount("conflict")+categoryCount("unmatched")]].map(([key,label,count])=><Button key={key} variant={filter===key?"default":"outline"} aria-pressed={filter===key} onClick={()=>setFilter(String(key))}>{label} {count}</Button>)}</div><Input aria-label="搜索曲目" type="search" placeholder="搜索曲号或曲目标题" value={trackQuery} onChange={e=>setTrackQuery(e.target.value)}/></div>
-          <div className="cue-track-list" aria-label="CUE 曲目对应列表">
-            <table><thead><tr><th scope="col"><input type="checkbox" aria-label="选择当前筛选的全部曲目" checked={allVisibleSelected} disabled={locked||!filteredTracks.length} onChange={e=>selectVisibleTracks(e.target.checked)}/> 曲号 / 来源曲目</th><th scope="col">物理区间</th><th scope="col">目标曲目</th><th scope="col">审核状态</th><th scope="col">详情</th></tr></thead>
-              <tbody>{filteredTracks.map(t=>{const sample=plan.samples.find(v=>v.number===t.number),target=mappedTarget(t.number);return <tr key={t.number} data-current={detailTrack===t.number} data-selected={batchTracks.includes(t.number)}>
-                <th scope="row"><label className="flex items-start gap-2"><input type="checkbox" aria-label={"选择批量审核 CUE 曲目 "+t.number} disabled={locked} checked={batchTracks.includes(t.number)} onChange={e=>setBatchTracks(old=>e.target.checked?[...old,t.number]:old.filter(n=>n!==t.number))}/><span>{t.number} · {sourceTitle(t.number)}</span></label></th>
-                <td data-label="物理区间">{sample?sampleDuration(sample.samples,plan.rate)+" · "+sample.spans.length+" 段":"未知"}</td>
-                <td data-label="目标曲目">{target?(target.number??"未知")+" · "+(target.title??"标题未提供"):additions[t.number]?titles[t.number]||"拟新增曲目":"未选择"}</td>
-                <td data-label="审核状态"><strong className="cue-track-state" data-category={trackCategory(t)}>{trackCategory(t)==="conflict"?"明确冲突":previewRequired&&mappings[t.number]?"待重新预览":additions[t.number]?"明确新增":trackStatus(t.number)}</strong><p>{registrationState(t.state)}</p></td>
-                <td><Button variant="outline" aria-label={"查看 CUE 曲目 "+t.number+" 证据"} aria-expanded={detailTrack===t.number} onClick={e=>showDetail(t.number,e.currentTarget)}>查看证据</Button></td>
-              </tr>;})}</tbody>
-            </table>{!filteredTracks.length&&<p className="product-review-empty">没有符合条件的曲目。</p>}
-          </div>
-          <div className="cue-mapping-toolbar"><span>已选 {batchTracks.length} 首（含筛选外选择）</span><Button variant="outline" disabled={locked||previewRequired||!batchTracks.length} onClick={reviewBatch}>审核所选曲目</Button><Button variant="outline" disabled={locked||!batchTracks.length} onClick={()=>setBatchTracks([])}>取消批量选择</Button><Button variant="outline" disabled={locked} onClick={()=>{setTrackChoices(Object.fromEntries(plan.tracks.map(t=>[t.number,{target:0,status:"unmatched" as const}])));setAdditions({});setPreviewRequired(true);changed();}}>清空对应选择</Button>{plan.tracks.some(t=>t.draft)&&<Button variant="outline" disabled={locked} onClick={()=>{setAdditions(Object.fromEntries(plan.tracks.filter(t=>t.draft).map(t=>[t.number,true])));changed();}}>选择全部可新增曲目</Button>}</div>
-        </section>
+        <CUETrackWorkspace {...workspaceProps} rows={localRows} actions={<><Button variant="outline" disabled={locked||previewRequired||!batchTracks.length} onClick={reviewBatch}>审核所选曲目</Button><Button variant="outline" disabled={locked} onClick={()=>{setTrackChoices(Object.fromEntries(plan.tracks.map(t=>[t.number,{target:0,status:"unmatched" as const}])));setAdditions({});setPreviewRequired(true);changed();}}>清空对应选择</Button>{plan.tracks.some(t=>t.draft)&&<Button variant="outline" disabled={locked} onClick={()=>{setAdditions(Object.fromEntries(plan.tracks.filter(t=>t.draft).map(t=>[t.number,true])));changed();}}>选择全部可新增曲目</Button>}</>}/>
         {detailTrack!==undefined&&(()=>{const t=plan.tracks.find(v=>v.number===detailTrack),sample=plan.samples.find(v=>v.number===detailTrack),raw=plan.document.tracks.find(v=>v.number===detailTrack),target=mappedTarget(detailTrack);
           if(!t)return null;
           return <section className="cue-track-inspector" aria-label="当前 CUE 曲目详情">
@@ -376,12 +392,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
             <div className="grid gap-3 sm:grid-cols-2"><div><h4 className="font-medium">来源证据</h4><p>原始 TITLE：{sourceTitle(t.number)}</p><p>原始 PERFORMER：{raw?.fields.filter(f=>f.key==="PERFORMER").map(f=>f.value).join("；")||"未提供"}</p><p>实际来源时长：{sample?sampleDuration(sample.samples,plan.rate):"未提供"}</p><p>采样率：{plan.rate} Hz</p></div><div><h4 className="font-medium">目标证据</h4><p>{target?"目标曲目 #"+target.id+" · "+(target.title??"标题未提供"):"尚未选择已登记目标"}</p><p>目标时长未提供，未比对</p><p>{registrationState(t.state)}</p>{sample?.reason&&<p>{sample.reason}</p>}</div></div>
             {<div className="cue-inspector-controls"><div className="min-w-0 flex-1"><h4 className="font-medium">当前曲目操作</h4>{t.draft?<div className="space-y-1"><label className="flex gap-2"><input type="checkbox" aria-label={"登记并固定 CUE 曲目 "+t.number} checked={!!additions[t.number]} disabled={locked} onChange={e=>{setAdditions(old=>({...old,[t.number]:e.target.checked}));changed();}}/>登记并固定</label><Input aria-label={"CUE 新曲目标题 "+t.number} disabled={locked||!additions[t.number]} value={titles[t.number]??""} onChange={e=>{setTitles(old=>({...old,[t.number]:e.target.value}));setInitial(old=>({...old,[t.number+":title"]:false}));changed();}}/></div>:<select aria-label={"CUE 目标曲目 "+t.number} disabled={locked||!sample?.confirmable||!t.existing.some(v=>!v.active_links)} value={mappings[t.number]||""} onChange={e=>chooseTrack(t.number,Number(e.target.value))}><option value="">不关联</option>{t.existing.map(v=><option key={v.track.id} value={v.track.id} disabled={!!v.active_links||Object.entries(mappings).some(([n,id])=>Number(n)!==t.number&&id===v.track.id)}>{v.track.title??"未知标题"}{v.active_links?"（已占用）":""}</option>)}</select>}</div>{["manual-pending","stale","suggested"].includes(trackChoices[t.number]?.status??"")&&<Button variant="outline" disabled={locked||previewRequired} onClick={()=>reviewTrack(t.number)} aria-label={"审核 CUE 曲目 "+t.number}>完成审核</Button>}</div>}
             {trackChoices[t.number]?.status==="manual-pending"&&<p className="product-review-warning">新目标已保留，重新预览并明确审核后才进入拟提交集合。</p>}
-            <h4 className="font-medium">物理区间与声明静音</h4>
-            <p>{sample?.spans.length??0} 个输出区间；同属当前逻辑曲目。</p>
-            <Table headers={["FILE / 实际来源","采样边界（半开区间）","时长"]} rows={(sample?.spans??[]).map(span=>[fileEvidence(span),"["+span.Start+", "+span.End+") · "+plan.rate+" Hz",sampleDuration(span.End-span.Start,plan.rate)])}/>
-            <h4 className="font-medium">原始 TRACK / INDEX 声明</h4>
-            <Table headers={["TRACK / INDEX","FILE","CUE 时间 / 帧"]} rows={(raw?.indexes??[]).map(i=>["TRACK "+raw?.raw_number+" / INDEX "+String(i.number).padStart(2,"0"),inspection?.files[i.file]?.reference??"FILE 编号 "+i.file,i.time+" / "+i.frames])}/>
-            {!!raw?.gaps?.length&&<p>{raw.gaps.map(g=>g.kind+" "+g.time+"（"+g.frames+" 帧声明）").join("；")}</p>}
+            {physicalEvidence(sample,t.number)}
           </section>;
         })()}
         {!!plan.hidden?.length&&<details><summary>独立 HTOA / 隐藏区间</summary><Table headers={["FILE / 实际来源","采样边界","时长"]} rows={plan.hidden.map(span=>[fileEvidence(span),"["+span.Start+", "+span.End+") · "+plan.rate+" Hz",sampleDuration(span.End-span.Start,plan.rate)])}/><p>不计入正式曲目，不自动登记。</p></details>}

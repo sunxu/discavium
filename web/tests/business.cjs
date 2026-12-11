@@ -4990,6 +4990,7 @@ async function run() {
     await inspector.getByRole("heading",{name:"曲目 1 · First",exact:true}).waitFor();
     assert.equal(await inspector.getByRole("heading",{name:"曲目 1 · First",exact:true}).evaluate(el=>el===document.activeElement),true);
     assert.match(await inspector.innerText(),/原始资源 #\d+/);
+    await inspector.getByText("原始 TRACK / INDEX 声明",{exact:true}).click();
     assert.match(await inspector.innerText(),/TRACK 01 \/ INDEX 01/);
     await button(inspector,"收起曲目详情").click();
     assert.equal(await detailButton.evaluate(el=>el===document.activeElement),true);

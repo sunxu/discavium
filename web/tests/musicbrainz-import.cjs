@@ -805,6 +805,11 @@ async function run() {
     assert.equal(await mapping.getByLabel("MusicBrainz 目标碟").inputValue(),"1");
     await mapping.getByText(/FIX-CD · 1111111111111/).waitFor();
     console.log("V070_CUE_MEDIUM_HANDOFF_PASS validated_suggestion=true explicit_mapping_required=true");
+    const openExternalTrack=async()=>{await mapping.getByRole("button",{name:"查看 CUE 曲目 1 证据",exact:true}).click();};
+    await openExternalTrack();
+    const externalInspector=mapping.getByRole("region",{name:"当前 CUE 曲目详情"});
+    assert.match(await externalInspector.innerText(),/Track MBID/);
+    assert.match(await externalInspector.innerText(),/原始资源 #\d+/);
     const selected=mapping.getByRole("checkbox",{name:"固定外部 CUE 曲目 1",exact:true});
     assert.equal(await selected.isChecked(),false);await selected.check();
     const externalOperations=mapping.getByRole("region",{name:"CUE 外部最终操作预览"});
@@ -821,12 +826,12 @@ async function run() {
     await button(workspace,"核查并恢复原 CUE 对应").click();
     await workspace.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor().catch(async e=>{console.error("CUE restoration failure:",await workspace.innerText());throw e;});
     assert.equal(await mapping.getByLabel("MusicBrainz 目标碟").inputValue(),"1");
-    assert.equal(await selected.isChecked(),true);
+    await openExternalTrack();assert.equal(await selected.isChecked(),true);
     await selected.uncheck();
     await page.reload();await button(page,"导入音乐").click();
     await button(workspace,"核查并恢复原 CUE 对应").click();
     await workspace.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
-    assert.equal(await selected.isChecked(),false);await selected.check();
+    await openExternalTrack();assert.equal(await selected.isChecked(),false);await selected.check();
     console.log("V070_CUE_EXTERNAL_EDIT_LATEST_PASS cleared_mapping=true refresh=true");
     const ack=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
     assert.equal(await ack.isChecked(),false);assert.equal(await candidateCheck.isDisabled(),true);
