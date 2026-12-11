@@ -78,7 +78,7 @@
 - 普通 PR 不构建/发布镜像。镜像由明确受信任 ref 的独立 `ci-image.yml` 手动构建，只有发布 Job 授予 packages:write；独立匿名冷拉取、完整工具 smoke、架构与 digest、源码/工具锁摘要、软件包版本和实际大小核对合格后，才以独立 PR 更新固定 digest。不得使用浮动 tag、在镜像中预置产品源码/依赖缓存/构建产物/业务库/原件/凭据或授予特权。保持前一合格 digest 及宿主回退路径。
 - 容器以非 root 1001:1001 运行，精确信任当前 checkout 路径，验证实际 tree、工具及 HOME/临时目录/工作区可写；GitHub runner 自动挂载的 Docker socket 必须不可写，项目不得添加或使用该 socket、设备或特权。镜像或预检异常直接失败，不能静默改用宿主。日常缓存（CI46）按固定 digest、平台及实际工具版本独立隔离：GOMODCACHE 只由 go.mod/go.sum 决定；GOCACHE 以同 Go 依赖锁/CGO/工具链为恢复前缀、Go 源码摘要为精确代际键，允许旧编译缓存由 Go 自身内容寻址安全复用；npm 下载缓存只由 web/package-lock.json 决定。Business 唯一保存，其他 Common 只读恢复；PCM 不恢复 npm。禁止跨 digest、平台或 Go 依赖锁的编译缓存前缀回退；缓存不是跨 Job 项目产物或验收证据，不命中仍重新编译及执行测试，Go 模块校验失败阻断；L4 三类缓存均不恢复、不保存。
 - 镜像不可拉取、工具不符或策略漏测时 HOLD；通过独立修复 PR 恢复上一合格 digest（首次采用前候选为 `sha256:6e4bb6d75a89d36e5b5933ae1c98cc854760620d9b7358caaa987e3894fac033`，技术验收合格但性能非正式采用）及对应镜像文件/预检/缓存配置，或恢复 CI45 已合格宿主路径（基线 `e82995c0e1f67e1c393ac3321e2f4a2609a594dc` 的 ci.yml 与校验器，保留 Node24）；保持独立 Full、冷 L4、合并后 main 验收，不自动降级、不修改保护。回退不是跳过当前失败。
-- 所有 JavaScript Actions 固定已核验 Node24 runtime 的官方 release 完整 SHA 并注释版本；产品 Node22、Go 1.26.11 与依赖锁仍独立。运行时升级不混入产品升级或隐藏弃用告警。保留 L1/L2、L3 分类、正式 main push 与冷 L4 门槛。
+- 所有 JavaScript Actions 固定已核验 Node24 runtime 的官方 release 完整 SHA 并注释版本；产品 Node22、Go 1.26.12 与依赖锁仍独立。运行时升级不混入产品升级或隐藏弃用告警。保留 L1/L2、L3 分类、正式 main push 与冷 L4 门槛。
 
 ### 2.3 提交消息与 PR 语言规范
 

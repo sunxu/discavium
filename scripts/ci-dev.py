@@ -400,7 +400,7 @@ def fixture():
     # 实际 Go 退出码为 0 的无匹配和 SKIP 也必须被拒绝。
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
-        (root / "go.mod").write_text("module " + MODULE + "internal/cue\\n\\ngo 1.26.11\\n".replace("\\n", "\n"))
+        (root / "go.mod").write_text("module " + MODULE + "internal/cue\\n\\ngo 1.26.12\\n".replace("\\n", "\n"))
         tests = "package cue\nimport \"testing\"\n"
         tests += "".join("func %s(t *testing.T) {}\n" % name for name in REQUIRED["internal/cue"])
         tests += "func TestSkipFixture(t *testing.T) { t.Skip(\"fixture\") }\n"
