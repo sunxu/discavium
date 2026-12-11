@@ -9,7 +9,7 @@ export type ReviewEvidence={file:FileEntry;fields:Record<string,TagField>|null;d
 export type ReviewTab="basic"|"members"|"edition"|"tracks";
 export type ReviewStatus="review"|"ready"|"resource"|"deferred"|"done";
 export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"musicbrainz"|"cue">;
-export type ReviewDisplay={fields:[string,string][];tracks:{source:string;target:string;selected:boolean;evidence?:string}[]};
+export type ReviewDisplay={fields:[string,string][];tracks:{source:string;target:string;selected:boolean;evidence?:string;operation?:string}[]};
 export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:NonNullable<ReviewChoice["local_match"]>;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;newForm?:NewEditionForm;cueForm?:CUEEditForm;display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;rejection?:{reason:string;targetLabel?:string;display?:ReviewDisplay};revision:number};
 export const sourceKey=(f:FileEntry)=>[f.location_id,f.original_file_id,f.version_id].join(":");
 export const memberKey=(files:FileEntry[])=>JSON.stringify(files.map(sourceKey));
@@ -129,7 +129,7 @@ export function batchTargetConflicts(rows:ReviewRow[]):string[]{
   return [...messages];
 }
 export const hasReviewWork=(r:ReviewRow)=>!!(r.choice||r.editLocal||r.editMusicBrainz||r.editCUE||r.editNew||r.newForm||r.cueForm||r.display);
-export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:ReviewedArchive;paths:string[];targetLabel?:string}[]{
+export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:ReviewedArchive;paths:string[];targetLabel?:string;display?:ReviewDisplay}[]{
   const selected=rows.filter(r=>r.selected);
   if(!selected.length)throw Error("请选择已审核候选");
   const conflicts=batchTargetConflicts(rows);
@@ -144,7 +144,7 @@ export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:Reviewed
     }
     if(seen.size>5000)throw Error("单次最多确认 5000 个成员");
     const payload:ReviewedArchive={request_key:crypto.randomUUID(),name:r.name.trim(),sources:r.members.map(({location_id,original_file_id,version_id})=>({location_id,original_file_id,version_id})),...(r.status==="ready"?r.choice:{})};
-    return {rowID:r.id,payload,paths:r.members.map(f=>"#"+f.storage_id+"/"+f.relative_path),targetLabel:r.targetLabel};
+    return {rowID:r.id,payload,paths:r.members.map(f=>"#"+f.storage_id+"/"+f.relative_path),targetLabel:r.targetLabel,...(r.choice?.cue&&r.display?{display:structuredClone(r.display)}:{})};
   });
 }
 

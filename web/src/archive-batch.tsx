@@ -1,3 +1,4 @@
+import type { ReviewDisplay } from "./import-review-state";
 import { reviewStorage } from "./recovery-storage";
 import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
@@ -82,7 +83,7 @@ export async function confirmArchive(payload: ReviewedArchive) {
 export function rejectedArchive(e: unknown) {
   return e instanceof APIError && [400, 403, 409, 413, 415, 422].includes(e.status);
 }
-type Draft = { payload: ReviewedArchive; paths: string[];targetLabel?:string };
+type Draft = { payload: ReviewedArchive; paths: string[];targetLabel?:string;display?:ReviewDisplay };
 type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number; result?:{releaseID?:number;mappedTracks:number;reviewedTracks:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;coverage?:string;links?:{source:string;trackID:number;linkID:number}[]} };
 type Batch = { items: BatchItem[] };
 const batchKey = "discavium:ungrouped-batch";
