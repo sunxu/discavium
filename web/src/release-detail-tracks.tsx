@@ -23,19 +23,20 @@ const params = (query: string, unassociated: boolean) => new URLSearchParams({q:
 
 // 同一查询刷新保留组件及分页；新路径绝不展示旧页。刷新期间禁止旧证据操作。
 function useDetailPage<T>(path:string,revision:number){
-  const [state,setState]=useState<{path:string;revision:number;data?:T;error:string}>({path:"",revision:-1,error:""});
+  const [state,setState]=useState<{path:string;revision:number;retry:number;data?:T;error:string}>({path:"",revision:-1,retry:-1,error:""});
   const [retry,setRetry]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
     api<T>(path,"GET",undefined,controller.signal).then(data=>{
-      if(!controller.signal.aborted)setState({path,revision,data,error:""});
+      if(!controller.signal.aborted)setState({path,revision,retry,data,error:""});
     }).catch(e=>{
-      if(!controller.signal.aborted)setState({path,revision,error:String(e)});
+      if(!controller.signal.aborted)setState({path,revision,retry,error:String(e)});
     });
     return ()=>controller.abort();
   },[path,revision,retry]);
   const same=state.path===path;
-  return {data:same?state.data:undefined,error:same&&state.revision===revision?state.error:"",ready:same&&state.revision===revision,reload:()=>setRetry(v=>v+1)};
+  const ready=same&&state.revision===revision&&state.retry===retry;
+  return {data:same?state.data:undefined,error:ready?state.error:"",ready,reload:()=>setRetry(v=>v+1)};
 }
 type Loaded=(discID:number,trackIDs:number[])=>void;
 function DiscTracks({ disc, query, unassociated, revision, select, loaded }: { disc: DiscPage; query: string; unassociated: boolean; revision: number; select: (v: TrackEvidence) => void; loaded:Loaded }) {

@@ -78,7 +78,7 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
           <Facts label="流派">{field("genres")}</Facts>
           <Facts label="外部身份">{binding.error?"读取失败":binding.data?binding.data.active?"MusicBrainz 已绑定":"未登记外部身份":"待读取"}</Facts>
         </dl>
-        <p className="rd-muted rd-note">日期、版本及目录号见头部与当前登记资料；地区、条码、介质尚无独立管理字段，不以外部候选或原始标签推测。</p>
+        <p className="rd-muted rd-note">未登记字段保持未知，不以外部候选或原始标签推测。地区、条码、介质暂不支持独立管理。</p>
         <div className="flex flex-wrap gap-x-3 gap-y-2"><button type="button" className="rd-link text-sm" onClick={fields}>核查资料来源与修改历史</button><button type="button" className="rd-link text-sm" onClick={external}>MusicBrainz</button></div>
       </Card>
     </div>

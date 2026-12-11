@@ -3302,6 +3302,9 @@ async function run() {
     await button(list,"搜索").click();
     await button(list,empty.title).click();
     const cv=card(cp,"收藏与音频来源");
+    await cv.getByText("尚未登记曲目",{exact:true}).waitFor();
+    assert.equal(await cv.getByRole("progressbar",{name:"登记轨位已关联音源"}).count(),0,"无登记轨位不能显示虚假覆盖进度");
+    await cv.getByText("查看收藏统计证据",{exact:true}).click();
     await cv.getByText("未登记目标曲目（无覆盖分母）",{exact:true}).waitFor();
     const facts=await api("/releases/"+empty.id+"/collection");
     assert.equal(facts.known_tracks,0);assert.equal(facts.verified_complete_rips,null);
@@ -5723,6 +5726,7 @@ async function run() {
       const tracks=rp.getByRole("region",{name:"分碟曲目"});
       const group=tracks.locator("#rd-disc-"+first.id), otherGroup=tracks.locator("#rd-disc-"+second.id);
       await button(group,"查看曲目 #"+rows[1].id).waitFor();
+      await button(otherGroup,"查看曲目 #"+(await api("/discs/"+second.id+"/tracks"))[0].id).waitFor();
       assert.equal(await group.getByRole("listitem").count(),50);
       assert.equal(await group.getByRole("listitem").first().locator(".rd-track-number").innerText(),"1");
       await otherGroup.locator("summary").click();
@@ -5750,7 +5754,12 @@ async function run() {
       assert.equal(await tracks.getByLabel("搜索曲目标题或编号").evaluate(el=>document.activeElement===el),true);
       await button(tracks,"清除曲目搜索").click();
       await button(group,"查看曲目 #"+rows[1].id).waitFor();
-      for(const size of [{width:1440,height:900},evidence.desktop,evidence.narrow,{width:320,height:900}])await shot(rp,"release-detail-large",true,size);
+      for(const size of [{width:1440,height:900},evidence.desktop,evidence.narrow,{width:320,height:900}]){
+        const old=rp.viewportSize();await rp.setViewportSize(size);
+        assert.ok(await rp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"大型发行详情不应横向溢出 "+size.width);
+        await shot(rp,"release-detail-large",true,size);
+        if(old)await rp.setViewportSize(old);
+      }
       console.log("P301_DETAIL_LARGE_CONTINUITY_BROWSER_PASS tracks=121 page_retained=true collapse_retained=true focus_restored=true filtered_edit_feedback=true");
     }
     // 从真实第二页列表进入发行详情：分页、筛选、焦点和非零滚动全部保留。
@@ -5794,7 +5803,7 @@ async function run() {
       }
       await pendingEntry.waitFor();
       await pendingEntry.evaluate(el=>{el.focus();el.scrollIntoView({block:"center"});});
-      const pendingScroll=await rp.evaluate(()=>scrollY);
+      const pendingScroll=await rp.evaluate(()=>scrollY);assert.ok(pendingScroll>0,"待办列表真实非零滚动");
       await pendingEntry.click();
       await rp.locator('[aria-label="发行详情头部"][data-release-id="'+extra.id+'"]').waitFor();
       await button(rp,"返回待核查业务证据").click();
