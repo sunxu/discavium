@@ -5081,11 +5081,11 @@ async function run() {
     // 同名目标必须依靠明确碟片与曲位消歧，不能只显示标题。
     const identityPreview=review.getByRole("region",{name:"CUE 最终操作预览"});
     await identityPreview.getByText("展开逐曲目操作预览",{exact:true}).click();
-    const sourceOperation=identityPreview.getByRole("row").filter({has:identityPreview.getByRole("cell",{name:"CUE 轨 1 · First",exact:true})});
+    const sourceOperation=identityPreview.getByRole("row").filter({has:rp.getByRole("cell",{name:"CUE 轨 1 · First",exact:true})});
     assert.match(await sourceOperation.innerText(),/碟 1.*轨 1 · First/);
     assert.match(await sourceOperation.innerText(),new RegExp("曲目 #"+first.id+"(?:\\s|$)"));
     await identityPreview.getByText("展开逐曲目操作预览",{exact:true}).click();
-    assert.match(await trackList.getByRole("row").filter({has:trackList.getByLabel("选择批量审核 CUE 曲目 1",{exact:true})}).innerText(),/FILE A\.flac.*FILE B\.flac/s);
+    assert.match(await trackList.getByRole("row").filter({has:rp.getByLabel("选择批量审核 CUE 曲目 1",{exact:true})}).innerText(),/FILE A\.flac.*FILE B\.flac/s);
     // 人工改为明确跨曲位对应，必须重新预览且不能直接取得审核资格。
     await firstSelect.selectOption("");
     await firstSelect.selectOption(String(third.id));
@@ -5121,7 +5121,7 @@ async function run() {
     const operationPreview=review.getByRole("region",{name:"CUE 最终操作预览"});
     await operationPreview.getByText("展开逐曲目操作预览",{exact:true}).click();
     assert.equal(await operationPreview.getByRole("cell",{name:"建立对应",exact:true}).count(),2);
-    const selectedOperation=operationPreview.getByRole("row").filter({has:operationPreview.getByRole("cell",{name:"CUE 轨 1 · First",exact:true})});
+    const selectedOperation=operationPreview.getByRole("row").filter({has:rp.getByRole("cell",{name:"CUE 轨 1 · First",exact:true})});
     assert.match(await selectedOperation.innerText(),/碟 1.*轨 3 · First/);
     assert.match(await selectedOperation.innerText(),new RegExp("曲目 #"+third.id+"(?:\\s|$)"));
     assert.equal(await operationPreview.getByLabel("CUE 归属声明").inputValue(),"unknown");
@@ -5188,9 +5188,9 @@ async function run() {
     if(await button(review,"重新预览当前 CUE 对应").count())await button(review,"重新预览当前 CUE 对应").click();
     await openCueTrack(2);const checkSecond=review.getByRole("button",{name:"审核 CUE 曲目 2",exact:true});if(await checkSecond.count()&&await checkSecond.isEnabled())await checkSecond.click();
     const conflictPreview=review.getByRole("region",{name:"CUE 最终操作预览"});await conflictPreview.getByText("展开逐曲目操作预览",{exact:true}).click();
-    const blocked=conflictPreview.getByRole("row").filter({has:conflictPreview.getByRole("cell",{name:"CUE 轨 3 · First",exact:true})});
+    const blocked=conflictPreview.getByRole("row").filter({has:rp.getByRole("cell",{name:"CUE 轨 3 · First",exact:true})});
     assert.match(await blocked.innerText(),/碟 1.*轨 3 · First/);assert.match(await blocked.innerText(),/已有音频关系，不覆盖/);assert.match(await blocked.innerText(),/保持未关联/);
-    const mismatch=conflictPreview.getByRole("row").filter({has:conflictPreview.getByRole("cell",{name:"CUE 轨 1 · Different title",exact:true})});
+    const mismatch=conflictPreview.getByRole("row").filter({has:rp.getByRole("cell",{name:"CUE 轨 1 · Different title",exact:true})});
     assert.match(await mismatch.innerText(),/来源与目标标题不同/);assert.doesNotMatch(await mismatch.innerText(),/已有音频关系/);
     await shot(rp,"cue-repair-occupied-final-preview",true);await ack.check();await button(review,"确认 CUE 发行与曲目对应").click();
     await confirmCurrentSelection(workspace);await confirmation.getByText(/冻结逐曲目操作清单（确认时计划）/).click();assert.match(await confirmation.innerText(),/已有音频关系，不覆盖/);

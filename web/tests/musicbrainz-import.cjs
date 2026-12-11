@@ -1031,7 +1031,7 @@ async function run() {
     const mapping=review.getByRole("region",{name:"CUE 外部发行曲目对应"});
     await mapping.getByLabel("MusicBrainz 目标碟").waitFor();
     if(await mapping.getByLabel("MusicBrainz 目标碟").inputValue()!=="1")await mapping.getByLabel("MusicBrainz 目标碟").selectOption("1");
-    const row=n=>mapping.getByRole("row").filter({has:mapping.getByLabel("选择批量审核 CUE 曲目 "+n,{exact:true})});
+    const row=n=>mapping.getByRole("row").filter({has:page.getByLabel("选择批量审核 CUE 曲目 "+n,{exact:true})});
     const open=async n=>{await mapping.getByRole("button",{name:"查看 CUE 曲目 "+n+" 证据",exact:true}).click();};
     const target=n=>mapping.getByLabel("外部 CUE 目标曲目 "+n,{exact:true});
     const mbid=n=>"13131313-1313-4131-8131-"+String(n).padStart(12,"0");
@@ -1040,7 +1040,7 @@ async function run() {
     const choose=async(n,id)=>{await open(n);await target(n).selectOption(id);await button(mapping,"重新预览外部 CUE 对应").click();await button(mapping.getByRole("region",{name:"当前 CUE 曲目详情"}),"确认此外部曲目对应").click();await row(n).getByText("已明确审核",{exact:true}).waitFor();};
     await choose(1,mbid(2));
     await preview.getByText("展开逐曲目操作预览",{exact:true}).click();
-    const op=preview.getByRole("row").filter({has:preview.getByRole("cell",{name:"CUE 轨 1 · Same title",exact:true})});
+    const op=preview.getByRole("row").filter({has:page.getByRole("cell",{name:"CUE 轨 1 · Same title",exact:true})});
     assert.match(await op.innerText(),/碟 1 \/ 轨 2 · Same title/);assert.match(await op.innerText(),new RegExp(mbid(2)));
     await choose(1,mbid(3));assert.match(await op.innerText(),/碟 1 \/ 轨 3 · Same title/);assert.match(await op.innerText(),new RegExp(mbid(3)));
     await choose(1,mbid(2));await choose(3,mbid(3));await ack.check();
