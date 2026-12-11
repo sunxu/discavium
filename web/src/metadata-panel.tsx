@@ -11,11 +11,11 @@ import { Button, Card, Input } from "./ui";
 
 const title: Record<MetadataKind, string> = { release: "发行版元数据", disc: "碟片元数据", track: "曲目元数据" };
 const paths: Record<MetadataKind, string> = { release: "/releases/", disc: "/discs/", track: "/release-tracks/" };
-const labels: Record<string, string> = { title: "标题", edition: "版本说明", release_date: "发行日期", label: "厂牌", catalog_number: "目录号", declared_total: "声明总数", number: "规范编号", raw_number: "原始编号", genres: "流派", composers: "作曲家", comment: "备注", credit: "署名文字" };
+const labels: Record<string, string> = { title: "标题", edition: "版本说明", release_date: "发行日期", label: "厂牌", catalog_number: "目录号", region: "地区", barcode: "条码", medium: "介质", declared_total: "声明总数", number: "规范编号", raw_number: "原始编号", genres: "流派", composers: "作曲家", comment: "备注", credit: "署名文字" };
 type Choice = { field: string; keys: string[] };
 const textChoices: Choice[] = [{ field: "genres", keys: ["GENRE"] }, { field: "composers", keys: ["COMPOSER"] }, { field: "comment", keys: ["COMMENT"] }];
 const choices: Record<MetadataKind, Choice[]> = {
-  release: [{ field: "title", keys: ["ALBUM"] }, { field: "release_date", keys: ["DATE"] }, { field: "label", keys: ["LABEL", "ORGANIZATION"] }, { field: "catalog_number", keys: ["CATALOGNUMBER"] }, { field: "declared_total", keys: ["DISCTOTAL", "TOTALDISCS", "DISCNUMBER"] }, ...textChoices, { field: "credit", keys: ["ALBUMARTIST"] }],
+  release: [{ field: "title", keys: ["ALBUM"] }, { field: "release_date", keys: ["DATE"] }, { field: "label", keys: ["LABEL", "ORGANIZATION"] }, { field: "catalog_number", keys: ["CATALOGNUMBER"] }, { field: "region", keys: ["RELEASECOUNTRY"] }, { field: "barcode", keys: ["BARCODE"] }, { field: "medium", keys: ["MEDIA"] }, { field: "declared_total", keys: ["DISCTOTAL", "TOTALDISCS", "DISCNUMBER"] }, ...textChoices, { field: "credit", keys: ["ALBUMARTIST"] }],
   disc: [{ field: "number", keys: ["DISCNUMBER"] }, { field: "raw_number", keys: ["DISCNUMBER"] }, { field: "declared_total", keys: ["TRACKTOTAL", "TOTALTRACKS", "TRACKNUMBER"] }],
   track: [{ field: "title", keys: ["TITLE"] }, { field: "number", keys: ["TRACKNUMBER"] }, { field: "raw_number", keys: ["TRACKNUMBER"] }, ...textChoices, { field: "credit", keys: ["ARTIST"] }],
 };
@@ -148,6 +148,32 @@ function CreditRestorePanel({ path, releaseID, done }: { path: string; releaseID
   </div>;
 }
 
+type EditionDetails = {region:string|null;barcode:string|null;medium:string|null};
+function EditionDetailsForm({path,initial,done}:{path:string;initial:EditionDetails;done:()=>void}){
+  const [editing,setEditing]=useState(false);
+  const [region,setRegion]=useState(initial.region??"");
+  const [barcode,setBarcode]=useState(initial.barcode??"");
+  const [medium,setMedium]=useState(initial.medium??"");
+  const mutation=useMutation(done);
+  function reset(){setRegion(initial.region??"");setBarcode(initial.barcode??"");setMedium(initial.medium??"");setEditing(false);}
+  return <section aria-label="发行版本资料" className="space-y-2 border-t border-border pt-3">
+    <h4 className="font-medium">发行版本资料</h4>
+    {!editing?<><dl className="rd-facts"><dt>地区</dt><dd>{initial.region??"未知"}</dd><dt>条码</dt><dd>{initial.barcode??"未知"}</dd><dt>介质</dt><dd>{initial.medium??"未知"}</dd></dl><Button type="button" variant="outline" onClick={()=>setEditing(true)}>编辑版本资料</Button></>:
+    <form className="space-y-3" onSubmit={e=>{e.preventDefault();void mutation.run(()=>api(path,"PUT",{region:optionalText(region),barcode:optionalText(barcode),medium:optionalText(medium)}));}}>
+      <Field label="地区"><Input aria-label="地区" value={region} onChange={e=>setRegion(e.target.value)} disabled={mutation.busy} maxLength={4096}/></Field>
+      <Field label="条码"><Input aria-label="条码" value={barcode} onChange={e=>setBarcode(e.target.value)} disabled={mutation.busy} maxLength={4096}/></Field>
+      <Field label="介质"><Input aria-label="介质" value={medium} onChange={e=>setMedium(e.target.value)} disabled={mutation.busy} maxLength={4096}/></Field>
+      <p className="text-sm text-muted-foreground">空值为未知；条码保留原文字及前导零。仅确认保存才写入发行资料，明确清除状态另在生效值中维护。</p>
+      <Status error={mutation.error} loading={mutation.busy}/>
+      <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={mutation.busy} onClick={reset}>取消版本资料编辑</Button><Button type="submit" disabled={mutation.busy}>保存版本资料</Button></div>
+    </form>}
+  </section>;
+}
+function ReleaseEditionDetailsPanel({path,done}:{path:string;done:()=>void}){
+  const result=useLoad<EditionDetails>(path);
+  return <><Status error={result.error} loading={!result.data}/>{result.error&&<Button type="button" variant="outline" onClick={result.reload}>重新读取版本资料</Button>}{result.data&&<EditionDetailsForm path={path} initial={result.data} done={done}/>}</>;
+}
+
 function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id: number; releaseID: number; done: (refreshCore: boolean) => void }) {
   const path = paths[kind] + id + "/metadata";
   const fields = useLoad<MetadataFields>(path);
@@ -170,6 +196,7 @@ function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id
       <h3 className="font-medium">管理值编辑</h3>
       <Status error={fields.error} loading={!fields.data} />
       {fields.data && <FieldsForm kind={kind} path={path} initial={fields.data} done={() => done(false)} />}
+      {kind==="release"&&<ReleaseEditionDetailsPanel path={path+"/edition-details"} done={()=>done(false)}/>} 
     </section>
     <section ref={effectiveRef} tabIndex={-1} aria-label="生效值与投影" className="rounded-md border border-border p-3 scroll-mt-3"><EffectivePreview path={path} kind={kind} releaseID={releaseID} /></section>
     <section ref={rawRef} tabIndex={-1} aria-label="原始资料采用" className="rounded-md border border-border p-3 scroll-mt-3"><RawSourceForm kind={kind} id={id} releaseID={releaseID} path={path} done={done} /></section>
