@@ -186,13 +186,16 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	two := 2
 	crossTitle, crossNumber := "Explicit alternate track", "2"
 	source.fourth.Value.Media[0].TrackCount = &two
-	source.fourth.Value.Media[0].Tracks = append(source.fourth.Value.Media[0].Tracks, musicbrainz.Track{ID: "aaaaaaaa-aaaa-4aaa-8aaa-000000000002", Position: &two, Number: &crossNumber, Title: &crossTitle})
+	source.fourth.Value.Media[0].Tracks = append(source.fourth.Value.Media[0].Tracks, musicbrainz.Track{ID: "aaaaaaaa-aaaa-4aaa-8aaa-000000000002", Position: &two, Number: &crossNumber, Title: &crossTitle, Recording: &musicbrainz.Recording{ID: "aaaaaaaa-aaaa-4aaa-8aaa-000000000003", Title: crossTitle}})
 	cdFormat, dvdFormat := "CD", "DVD"
 	cdCatalog, dvdCatalog := "FIX-CD", "FIX-CD-DVD"
 	cdBarcode, dvdBarcode := "1111111111111", "2222222222222"
 	source.fourth.Value.Media[0].Format = &cdFormat
 	source.fourth.Value.LabelInfo = []musicbrainz.LabelInfo{{CatalogNumber: &cdCatalog}}
 	source.fourth.Value.Barcode = &cdBarcode
+	if _, err := archive.BuildMusicBrainzImportPreview(source.fourth); err != nil {
+		t.Fatalf("CUE 跨曲位测试发行结构无效: %v", err)
+	}
 	otherTitle := "Alternate Track"
 	source.fifth = source.fourth
 	source.fifth.Value.ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"

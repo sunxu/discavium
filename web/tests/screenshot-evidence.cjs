@@ -67,4 +67,30 @@ async function prototype(browser) {
     }
   } finally {await page.close();}
 }
-module.exports={capture,prototype,desktop,narrow};
+// CUE 专项冻结原型独立取证，使用真实控件，不注入状态或替换原型。
+async function cueWorkspacePrototype(browser) {
+  if(!dir)return;
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  try {
+    await page.route(/^https?:\/\//,route=>route.abort());
+    await page.goto(pathToFileURL(path.resolve(__dirname,"../../docs/design/cue-review-workspace.html")).href);
+    const sizes=[{width:1440,height:900},narrow,{width:320,height:900}];
+    const shot=async(name)=>{for(const size of sizes)await capture(page,"prototype",name,size,true);};
+    await page.locator("#tab-members").click();
+    await shot("cue-workspace-members");
+    await page.locator("#tab-edition").click();
+    await page.locator("#releaseComparisonTable").waitFor({state:"visible"});
+    await shot("cue-workspace-editions");
+    await page.locator("#tab-tracks").click();
+    await page.locator("#inspectorTitle").waitFor({state:"visible"});
+    await shot("cue-workspace-tracks");
+    await page.locator("#operationPreview > summary").click();
+    await shot("cue-workspace-operation-preview");
+    await page.locator("#scenario").selectOption("global");
+    await shot("cue-workspace-global-conflict");
+    await page.locator("#scenario").selectOption("composite");
+    await page.locator('.track-table [data-open-track="t7"]').click();
+    await shot("cue-workspace-composite");
+  } finally {await page.close();}
+}
+module.exports={capture,prototype,cueWorkspacePrototype,desktop,narrow};

@@ -165,6 +165,7 @@ async function run() {
   await start();
   browser = await chromium.launch({ headless: true });
   await evidence.prototype(browser);
+  await evidence.cueWorkspacePrototype(browser);
   const page = await browser.newPage();
   page.setDefaultTimeout(15000);
   const pageErrors = [];

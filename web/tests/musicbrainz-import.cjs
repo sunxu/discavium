@@ -800,7 +800,12 @@ async function run() {
     assert.deepEqual(await get("/archives"),beforeArchives);
     assert.deepEqual(await get("/releases"),beforeReleases);
     console.log("V070_CUE_PRODUCT_COMPARISON_PASS two_editions=true explicit_discs=true unknown_duration=true local_only_switch=true no_write=true");
+    const externalPreviewResponse=page.waitForResponse(r=>r.url().endsWith("/musicbrainz/ungrouped-cue-preview")&&r.request().method()==="POST");
     await button(externalReview,"审核此外部发行及对应").click();
+    const externalPreviewResult=await externalPreviewResponse;
+    assert.equal(externalPreviewResult.status(),200,await externalPreviewResult.text());
+    const externalPreview=await externalPreviewResult.json();
+    assert.equal(externalPreview.import.source.media[0].tracks.length,2);
     const mapping=cueReview.getByRole("region",{name:"CUE 外部发行曲目对应"});
     await mapping.getByLabel("MusicBrainz 目标碟").waitFor();
     assert.equal(await mapping.getByLabel("MusicBrainz 目标碟").inputValue(),"1");
