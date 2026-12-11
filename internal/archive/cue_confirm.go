@@ -58,9 +58,9 @@ func readCUETarget(ctx context.Context, tx *sql.Tx, discID int64) (*CUETarget, e
 }
 
 type CUETrackMapping struct {
-	Number  int   `json:"number"`
-	TrackID int64 `json:"track_id"`
-	ManualCorrespondence bool `json:"manual_correspondence,omitempty"`
+	Number               int   `json:"number"`
+	TrackID              int64 `json:"track_id"`
+	ManualCorrespondence bool  `json:"manual_correspondence,omitempty"`
 }
 
 // 跨曲位只接受明确人工对应；目标仍须属于固定目标碟，且没有活动音源。

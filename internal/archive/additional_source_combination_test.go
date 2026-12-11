@@ -114,7 +114,7 @@ func testAdditionalArchiveSourceCombination(t *testing.T, primary, additional st
 		if len(p.Tracks) != 2 || len(p.Tracks[0].Spans) != 2 {
 			t.Fatal("复合 CUE 证据缺失", p)
 		}
-		return ReviewedCUE{RequestKey: key, Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, tr.ID}}}
+		return ReviewedCUE{RequestKey: key, Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: tr.ID}}}
 	}
 	const firstKey = "v070-first-source-0001"
 	var replay func()

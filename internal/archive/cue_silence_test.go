@@ -36,7 +36,7 @@ func TestCUEDeclaredSilence(t *testing.T) {
 	if !p.Tracks[0].Confirmable || p.Tracks[0].Samples != 1176 || !reflect.DeepEqual(p.Tracks[0].Spans, want) || p.Token == appendPlan.Token {
 		t.Fatal("声明静音规划错误", p)
 	}
-	input := ReviewedCUE{RequestKey: "cue-silence-confirm-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, tr.ID}}}
+	input := ReviewedCUE{RequestKey: "cue-silence-confirm-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: tr.ID}}}
 	receipt, err := s.ConfirmCUE(ctx, input)
 	check(t, err)
 	// 数据库只记录真实物理区间，静音仅保留在固定 CUE 收据。

@@ -60,7 +60,7 @@ func TestCUEMultiplePhysicalFiles(t *testing.T) {
 	for _, n := range []int64{1, 2} {
 		tr, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &n})
 		check(t, err)
-		mappings = append(mappings, CUETrackMapping{int(n), tr.ID})
+		mappings = append(mappings, CUETrackMapping{Number: int(n), TrackID: tr.ID})
 	}
 	req := CUEPreviewRequest{ArchiveID: g.ID, TargetDiscID: d.ID, CUE: bind["album.cue"], Audio: bind["A.flac"], AdditionalAudio: []CUEBinding{bind["B.flac"]}, Mode: cue.AppendGap}
 	p, err := s.PreviewCUE(ctx, req)
@@ -70,7 +70,7 @@ func TestCUEMultiplePhysicalFiles(t *testing.T) {
 	}
 	input := ReviewedCUE{RequestKey: "multi-file-confirm-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: mappings}
 	badInput := input
-	badInput.Mappings = []CUETrackMapping{mappings[0], {2, mappings[1].TrackID + 100000}}
+	badInput.Mappings = []CUETrackMapping{mappings[0], {Number: 2, TrackID: mappings[1].TrackID + 100000}}
 	if _, err = s.ConfirmCUE(ctx, badInput); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("错误复合映射未拒绝", err)
 	}
@@ -200,7 +200,7 @@ func testCompositeSnapshot(t *testing.T, s *Store, req CUEPreviewRequest, root s
 	check(t, err)
 	p, err = s.PreviewCUE(ctx, req)
 	check(t, err)
-	input := ReviewedCUE{RequestKey: "composite-confirm-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, track.ID}}}
+	input := ReviewedCUE{RequestKey: "composite-confirm-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: track.ID}}}
 	if _, err := s.ConfirmCUE(ctx, input); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("第二物理区间冲突未拒绝", err)
 	}

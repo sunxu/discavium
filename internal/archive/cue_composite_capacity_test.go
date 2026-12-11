@@ -141,7 +141,7 @@ func testCUECompositeCapacity(t *testing.T, count int, independent bool) {
 			for _, n := range []int64{1, 2} {
 				tr, err := createReleaseTrack(ctx, tx, ReleaseTrack{DiscID: d.ID, Number: &n})
 				check(t, err)
-				mappings = append(mappings, CUETrackMapping{int(n), tr.ID})
+				mappings = append(mappings, CUETrackMapping{Number: int(n), TrackID: tr.ID})
 				if n == 1 {
 					compositeTracks[tr.ID] = true
 				}

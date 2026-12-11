@@ -29,7 +29,7 @@ func TestProjectionSiteRecovery(t *testing.T) {
 	req.TargetDiscID, req.Mode, req.ShowShortHTOA = d.ID, cue.AppendGap, true
 	p, err := s.PreviewCUE(ctx, req)
 	check(t, err)
-	_, err = s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: "projection-site-recovery-01", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, tr.ID}}})
+	_, err = s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: "projection-site-recovery-01", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: tr.ID}}})
 	check(t, err)
 	ids := []int64{r.ID}
 	initial, rebuilt, err := s.prepareProjectedSnapshot(ctx, ids)
