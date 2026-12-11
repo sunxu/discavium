@@ -201,3 +201,33 @@ test("FILE suggestion accepts another registered location but not duplicate orig
 
 
 test("definite rejection reopens frozen selection as an unapproved draft and retains history",()=>{const r=rows()[0],ev=acceptEvidence(r,r.revision,[evidence(r.members[0])]);const choice={release_id:3,review_key:"fixed",coverage:"partial",mappings:[]};const display={fields:[["发行名称","原目标"]],tracks:[]};const ready=approveChoice(ev,{local_match:choice},"原目标",display);const next=reopenRejectedReview({...ready,selected:true},{local_match:{...choice,coverage:"whole"}},"409 目标已变化","原目标");assert.equal(next.status,"review");assert.equal(next.selected,false);assert.equal(next.choice,undefined);assert.equal(next.evidence,undefined);assert.equal(next.editLocal.coverage,"whole");assert.equal(next.rejection.reason,"409 目标已变化");assert.deepEqual(next.rejection.display,display);assert.equal(confirmable(next),false);const checked=acceptEvidence(next,next.revision,[evidence(r.members[0])]);assert.equal(confirmable(checked),false);assert.equal(approveChoice(checked,{local_match:choice}).rejection,undefined);});
+
+import {reconcileCUEChoices,selectCUETrack,reviewCUETrack,cueApprovedMappings} from "../src/cue-track-review-state.ts";
+test("CUE manual choice requires fresh evidence and explicit row review",()=>{
+  const row={number:1,eligible:[10,11],suggestion:10,fingerprint:id=>"source-a:"+id};
+  let choices=reconcileCUEChoices({},[row]);
+  assert.deepEqual(cueApprovedMappings(choices,[row],true),[{number:1,track_id:10}]);
+  choices=selectCUETrack(choices,1,11);
+  assert.deepEqual(cueApprovedMappings(choices,[row],false),[]);
+  assert.equal(reviewCUETrack(choices,row),choices);
+  choices=reconcileCUEChoices(choices,[row]);
+  assert.equal(choices[1].status,"manual-pending");
+  assert.deepEqual(cueApprovedMappings(choices,[row],true),[]);
+  choices=reviewCUETrack(choices,row);
+  assert.equal(choices[1].status,"manual");
+  assert.deepEqual(cueApprovedMappings(choices,[row],true),[{number:1,track_id:11}]);
+});
+test("CUE evidence changes revoke only affected choices and never restore explicit exclusion",()=>{
+  const row=(number,source)=>({number,eligible:[number+10],suggestion:number+10,fingerprint:id=>source+":"+id});
+  const before=[row(1,"a"),row(2,"b"),row(3,"a+b")];
+  let choices=reconcileCUEChoices({},before);
+  choices=reviewCUETrack(choices,before[1]);
+  choices=selectCUETrack(choices,1,0);
+  const after=[row(1,"a2"),row(2,"b"),row(3,"a2+b")];
+  choices=reconcileCUEChoices(choices,after);
+  assert.equal(choices[1].target,0);
+  assert.equal(choices[2].status,"reviewed");
+  assert.equal(choices[3].status,"stale");
+  assert.deepEqual(cueApprovedMappings(choices,after,true),[{number:2,track_id:12}]);
+  assert.equal(reconcileCUEChoices(choices,[{...after[1],eligible:[]}])[2].target,0);
+});

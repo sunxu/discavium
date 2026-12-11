@@ -4964,6 +4964,16 @@ async function run() {
     await button(review,"预览固定采样与曲目对应").click();
     const firstSelect=review.getByLabel("CUE 目标曲目 1",{exact:true}),secondSelect=review.getByLabel("CUE 目标曲目 2",{exact:true});
     await firstSelect.selectOption(String(first.id));await secondSelect.selectOption(String(second.id));
+    // 人工重选同一合法轨位，必须重新预览且不能直接取得审核资格。
+    await firstSelect.selectOption("");
+    await firstSelect.selectOption(String(first.id));
+    assert.equal(await review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/}).isDisabled(),true);
+    await button(review,"重新预览当前 CUE 对应").click();
+    const manualReview=review.getByRole("button",{name:"审核 CUE 曲目 1",exact:true});
+    await manualReview.waitFor();
+    await review.getByText("人工选择 · 待审核",{exact:true}).waitFor();
+    await manualReview.click();
+    await review.getByText("人工审核完成",{exact:true}).waitFor();
     const detailButton=review.getByRole("button",{name:"查看 CUE 曲目 1 证据",exact:true});
     await detailButton.click();
     const inspector=review.getByRole("region",{name:"当前 CUE 曲目详情"});
@@ -4985,6 +4995,11 @@ async function run() {
     await button(review,"核查并恢复原 CUE 对应").click();
     await review.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
     await secondSelect.selectOption("");
+    assert.equal(await ack.isDisabled(),true);
+    await button(review,"重新预览当前 CUE 对应").click();
+    await ack.waitFor();
+    await review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/}).waitFor();
+    assert.equal(await firstSelect.inputValue(),String(first.id));assert.equal(await secondSelect.inputValue(),"");
     rp.once("dialog",d=>d.dismiss());await button(workspace,"仅登记原始资源").click();
     assert.equal(await firstSelect.inputValue(),String(first.id));assert.equal(await secondSelect.inputValue(),"");
     console.log("V070_RESOURCE_ONLY_CANCEL_PASS latest_draft_preserved=true");
