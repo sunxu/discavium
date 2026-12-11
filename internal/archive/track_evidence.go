@@ -27,8 +27,7 @@ func (s *Store) DiscTrackEvidencePage(ctx context.Context, discID, after int64, 
 	return s.discTrackEvidencePage(ctx, discID, after, limit, "", false, false)
 }
 
-// DetailDiscTrackEvidencePage uses the numbered position and stable ID cursor,
-// while the old consumer retains its ID order.
+// DetailDiscTrackEvidencePage 按登记轨号和稳定 ID 分页；旧接口保持 ID 顺序。
 func (s *Store) DetailDiscTrackEvidencePage(ctx context.Context, discID, after int64, limit int, query string, unassociated bool) ([]DiscTrackEvidence, error) {
 	if !validDetailTrackSearch(query) {
 		return nil, ErrInvalidReleaseData
