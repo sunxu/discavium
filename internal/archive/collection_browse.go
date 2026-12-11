@@ -17,6 +17,12 @@ type CollectionAlbum struct {
 	RelatedArchives    int64  `json:"related_archives"`
 	CoverReleaseID     *int64 `json:"cover_release_id,omitempty"`
 	CoverImageID       *int64 `json:"cover_image_id,omitempty"`
+	CreditText         string `json:"credit_text"`
+	CreditVariants     int64  `json:"credit_variants"`
+	CreditedReleases   int64  `json:"credited_releases"`
+	FirstYear          string `json:"first_year"`
+	LastYear           string `json:"last_year"`
+	DatedReleases      int64  `json:"dated_releases"`
 }
 
 // CollectionAlbums 按类型、ID 稳定分页，显示已登记组（包括空组）及独立未归组发行。
@@ -81,7 +87,62 @@ func (s *Store) CollectionAlbums(ctx context.Context, query, afterKind string, a
 			return nil, err
 		}
 	}
+	if err = readAlbumMusicSummary(ctx, tx, out); err != nil {
+		return nil, err
+	}
 	return out, tx.Commit()
+}
+
+// 汇总当前分页内的所有实际版本。署名签名含明确艺术家身份及顺序，不以同名合并；
+// 多种署名不任选代表。年份为已知版本的范围，未知版本由计数单独表达。
+func readAlbumMusicSummary(ctx context.Context, tx *sql.Tx, page []CollectionAlbum) error {
+	if len(page) == 0 {
+		return nil
+	}
+	args := make([]any, 0, len(page)*3)
+	for i, v := range page {
+		args = append(args, i, v.Kind, v.ID)
+	}
+	values := strings.TrimSuffix(strings.Repeat("(?,?,?),", len(page)), ",")
+	rows, err := tx.QueryContext(ctx, `WITH selected(idx,kind,id) AS (VALUES `+values+`),
+ members AS (
+ SELECT p.idx,r.id,r.release_date FROM selected p JOIN release r ON r.group_id=p.id WHERE p.kind='group'
+ UNION ALL
+ SELECT p.idx,r.id,r.release_date FROM selected p JOIN release r ON r.id=p.id WHERE p.kind='release' AND r.group_id IS NULL
+ ), facts AS (
+ SELECT m.idx,
+ CASE WHEN (SELECT mode FROM metadata_mode_change WHERE release_id=m.id AND field='credits' ORDER BY id DESC LIMIT 1) IS NOT 'cleared'
+ THEN (SELECT group_concat(name,'') FROM (SELECT c.credited_name || c.join_phrase AS name FROM release_artist_credit c WHERE c.release_id=m.id AND c.ended_at IS NULL ORDER BY c.position)) END AS credit,
+ CASE WHEN (SELECT mode FROM metadata_mode_change WHERE release_id=m.id AND field='credits' ORDER BY id DESC LIMIT 1) IS NOT 'cleared'
+ THEN (SELECT group_concat(signature,',') FROM (SELECT json_array(c.artist_id,c.credited_name,c.role,c.join_phrase) AS signature FROM release_artist_credit c WHERE c.release_id=m.id AND c.ended_at IS NULL ORDER BY c.position)) END AS signature,
+ CASE WHEN (SELECT mode FROM metadata_mode_change WHERE release_id=m.id AND field='release_date' ORDER BY id DESC LIMIT 1) IS NOT 'cleared' THEN substr(m.release_date,1,4) END AS year
+ FROM members m)
+ SELECT idx,CASE WHEN count(DISTINCT signature)=1 THEN min(credit) ELSE '' END,
+ count(DISTINCT signature),count(signature),coalesce(min(year),''),coalesce(max(year),''),count(year)
+ FROM facts GROUP BY idx`, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i int
+		var text, first, last string
+		var variants, credited, dated int64
+		if err = rows.Scan(&i, &text, &variants, &credited, &first, &last, &dated); err != nil {
+			return err
+		}
+		if i < 0 || i >= len(page) {
+			return ErrReleaseConflict
+		}
+		v := &page[i]
+		v.CreditText = text
+		v.CreditVariants = variants
+		v.CreditedReleases = credited
+		v.FirstYear = first
+		v.LastYear = last
+		v.DatedReleases = dated
+	}
+	return rows.Err()
 }
 
 // CollectionArtist 汇总明确的发行署名身份，不将同名或历史署名视为同一对象。
@@ -159,10 +220,14 @@ func (s *Store) CollectionArtistSummary(ctx context.Context, id int64) (Collecti
 // CollectionTrack 按独立发行轨位浏览，不把同名曲目、录音或音源合并。
 type CollectionTrack struct {
 	ReleaseTrack
-	ReleaseID    int64   `json:"release_id"`
-	ReleaseTitle string  `json:"release_title"`
-	DiscNumber   *int64  `json:"disc_number"`
-	DiscRaw      *string `json:"disc_raw_number"`
+	ReleaseID         int64   `json:"release_id"`
+	ReleaseTitle      string  `json:"release_title"`
+	DiscNumber        *int64  `json:"disc_number"`
+	DiscRaw           *string `json:"disc_raw_number"`
+	TrackCreditText   string  `json:"track_credit_text"`
+	TrackCreditMode   string  `json:"track_credit_mode"`
+	ReleaseCreditText string  `json:"release_credit_text"`
+	ReleaseCreditMode string  `json:"release_credit_mode"`
 }
 
 func (s *Store) CollectionTracks(ctx context.Context, query string, after int64, limit int) ([]CollectionTrack, error) {
@@ -170,7 +235,11 @@ func (s *Store) CollectionTracks(ctx context.Context, query string, after int64,
 		return nil, ErrInvalidReleaseData
 	}
 	q := releaseComparisonText(strings.TrimSpace(query))
-	rows, err := s.db.QueryContext(ctx, `SELECT t.id,t.disc_id,t.number,t.raw_number,t.title,r.id,r.title,d.number,d.raw_number
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id,t.disc_id,t.number,t.raw_number,t.title,r.id,r.title,d.number,d.raw_number,
+ COALESCE((SELECT group_concat(name,'') FROM (SELECT c.credited_name || c.join_phrase AS name FROM track_artist_credit c WHERE c.track_id=t.id AND c.ended_at IS NULL ORDER BY c.position)),''),
+ COALESCE((SELECT mode FROM metadata_mode_change WHERE track_id=t.id AND field='credits' ORDER BY id DESC LIMIT 1),'default'),
+ COALESCE((SELECT group_concat(name,'') FROM (SELECT c.credited_name || c.join_phrase AS name FROM release_artist_credit c WHERE c.release_id=r.id AND c.ended_at IS NULL ORDER BY c.position)),''),
+ COALESCE((SELECT mode FROM metadata_mode_change WHERE release_id=r.id AND field='credits' ORDER BY id DESC LIMIT 1),'default')
  FROM release_track t JOIN disc d ON d.id=t.disc_id JOIN release r ON r.id=d.release_id
  WHERE t.id>? AND (?='' OR instr(discavium_release_text(t.title),?)>0 OR instr(discavium_release_text(r.title),?)>0
  OR EXISTS(SELECT 1 FROM track_artist_credit c JOIN artist a ON a.id=c.artist_id WHERE c.track_id=t.id AND c.ended_at IS NULL
@@ -185,7 +254,7 @@ func (s *Store) CollectionTracks(ctx context.Context, query string, after int64,
 	out := make([]CollectionTrack, 0, limit)
 	for rows.Next() {
 		var v CollectionTrack
-		if err = rows.Scan(&v.ID, &v.DiscID, &v.Number, &v.RawNumber, &v.Title, &v.ReleaseID, &v.ReleaseTitle, &v.DiscNumber, &v.DiscRaw); err != nil {
+		if err = rows.Scan(&v.ID, &v.DiscID, &v.Number, &v.RawNumber, &v.Title, &v.ReleaseID, &v.ReleaseTitle, &v.DiscNumber, &v.DiscRaw, &v.TrackCreditText, &v.TrackCreditMode, &v.ReleaseCreditText, &v.ReleaseCreditMode); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
