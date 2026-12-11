@@ -67,6 +67,7 @@ type CUETrackMapping struct {
 func cueMappingTargetAllowed(target CUETargetTrack, mapping CUETrackMapping, discID int64) bool {
 	return target.Track.ID == mapping.TrackID && target.Track.DiscID == discID && target.ActiveLinks == 0 && target.Track.Number != nil && (mapping.ManualCorrespondence || *target.Track.Number == int64(mapping.Number))
 }
+
 type ReviewedCUE struct {
 	RequestKey   string                `json:"request_key"`
 	Preview      CUEPreviewRequest     `json:"preview"`
