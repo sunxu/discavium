@@ -219,7 +219,7 @@ def main(role):
     require(tree == os.environ["CI_TESTED_TREE"], "wrong tree")
     require(not command("git", "status", "--porcelain", "--untracked-files=all"), "dirty tree")
     env = json.loads(command("go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED", "GOVERSION", "GOTOOLCHAIN"))
-    require(env == {"GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0", "GOVERSION": "go1.26.11", "GOTOOLCHAIN": "local"}, "unexpected Go environment: " + str(env))
+    require(env == {"GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0", "GOVERSION": "go1.26.12", "GOTOOLCHAIN": "local"}, "unexpected Go environment: " + str(env))
     require("flac 1.3.4" in command("flac", "--version"), "fixed FLAC not ready")
     packages = package_map(command("go", "list", "-mod=readonly", "-json", "./..."))
     chosen = select(packages, role)
