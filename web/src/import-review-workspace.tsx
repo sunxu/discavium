@@ -93,7 +93,7 @@ function ReviewedDetails({row}:{row:ReviewRow}){
     <details><summary>固定审核证据</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(choice,null,2)}</pre></details>
   </div>;
 }
-function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow;disabled:boolean;active:boolean;onUpdate:(fn:(r:ReviewRow)=>ReviewRow)=>void;onAddMember:(source:ArchiveSource)=>void}){
+function EditionEditor({row,disabled,active,onUpdate,onAddMember,summaryHost}:{row:ReviewRow;disabled:boolean;active:boolean;onUpdate:(fn:(r:ReviewRow)=>ReviewRow)=>void;onAddMember:(source:ArchiveSource)=>void;summaryHost?:HTMLDivElement|null}){
   const [mode,setMode]=useState<"existing"|"new"|"musicbrainz">(row.editMusicBrainz?"musicbrainz":row.editNew||row.newForm?"new":"existing");
   const [modeTouched,setModeTouched]=useState(false);
   const [ordinary,setOrdinary]=useState(!!row.editLocal||!!row.editMusicBrainz||!!row.editNew||!!row.newForm);
@@ -149,7 +149,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember}:{row:ReviewRow
       <p className="text-sm text-muted-foreground">存在多个具有明确独立曲位的 FLAC。可按独立音频审核并仅保留 CUE 为档案成员，或按 CUE 声明核查实际采样。两种路径不会混用。</p>
       <div className="flex flex-wrap gap-2"><Button variant={ordinary?"default":"outline"} disabled={disabled||ordinary} onClick={()=>{if(window.confirm("按独立 FLAC 审核，不采用 CUE 采样声明？")){onUpdate(r=>({...approveChoice(r,undefined),editCUE:undefined,cueForm:undefined,editNew:undefined,newForm:undefined,tab:"edition"}));setOrdinary(true);}}}>按独立音频审核</Button><Button variant={!ordinary?"default":"outline"} disabled={disabled||!ordinary} onClick={()=>{if(window.confirm("放弃当前分轨审核并转入 CUE 采样核查？")){onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,cueForm:undefined,editNew:undefined,newForm:undefined,tab:"members"}));setOrdinary(false);}}}>按 CUE 核查采样</Button></div>
       </section>}
-      {hasCUE(row)&&!ordinary?<UngroupedCUEReview {...common} resume={row.editCUE} form={row.cueForm} onEdit={(v,form)=>onUpdate(r=>r.revision===revision?{...r,editCUE:v,cueForm:form}:r)} section={row.tab==="members"?"members":section} separateMembers onAddMember={onAddMember} files={evidence.map(v=>v.file)} onInspection={v=>onUpdate(r=>{
+      {hasCUE(row)&&!ordinary?<UngroupedCUEReview {...common} summaryHost={active?summaryHost:undefined} summaryInHostOnly={!!summaryHost} resume={row.editCUE} form={row.cueForm} onEdit={(v,form)=>onUpdate(r=>r.revision===revision?{...r,editCUE:v,cueForm:form}:r)} section={row.tab==="basic"?"basic":row.tab==="members"?"members":section} separateMembers onAddMember={onAddMember} files={evidence.map(v=>v.file)} onInspection={v=>onUpdate(r=>{
         if(r.revision!==revision||r.status==="done"||v&&!r.members.some(f=>f.location_id===v.source.location_id&&f.original_file_id===v.source.original_file_id&&f.version_id===v.source.version_id))return r;
         const fallback=r.directory==="."?"未命名档案":r.directory.split("/").pop()??"未命名档案";
         const autoName=!r.nameEdited&&!r.reasons.includes("directory_and_tags")&&(r.name===fallback||r.name===r.cueSummary?.title);
@@ -175,6 +175,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
   const [filter,setFilter]=useState<ReviewStatus|"all">("all");
   const [focus,setFocus]=useState<string|undefined>(initialFocus);
   const [collapsed,setCollapsed]=useState(false);
+  const [cueSummaryHost,setCUESummaryHost]=useState<HTMLDivElement|null>(null);
   const list=useRef<HTMLDivElement>(null);
   const [visited,setVisited]=useState<string[]>([]);
   const [error,setError]=useState("");
@@ -263,6 +264,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
         {current.reasons.filter(v=>reasons[v]).length>0&&effectiveReviewStatus(current)==="review"&&<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>}
         {cueSummaryText(current)&&<p className="product-review-muted">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}
       </div>
+      <div ref={setCUESummaryHost} className="cue-summary-host"/>
       <div role="group" aria-label="候选审核内容" className="product-review-tabs">{tabs.map(([k,label])=><Button key={k} aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
         {current.status==="done"?<section aria-label="已登记候选资料" className="space-y-3">
           <p role="status" className="product-review-success">已登记 · 不重复导入。以下为本次审核留存资料，不代表当前发行或音源状态。</p>
@@ -283,7 +285,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       </>}
       </>:<p className="product-review-empty">没有可操作的候选详情。</p>}
       {/* 隐藏保留各候选的证据及草稿，成员修订变化才销毁对应编辑器。 */}
-      {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&!hasCUE(r))}><EditionEditor row={r} active={r.id===id} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,current=>current.revision===r.revision?fn(current):current)} onAddMember={source=>void addMember(r,source)}/></div>)}
+      {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&!hasCUE(r))}><EditionEditor row={r} active={r.id===id} summaryHost={cueSummaryHost} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,current=>current.revision===r.revision?fn(current):current)} onAddMember={source=>void addMember(r,source)}/></div>)}
       {current&&current.status!=="done"&&<footer className="product-review-object-actions">
         <Button variant="outline" disabled={locked||current.status==="deferred"||current.members.length>200||!current.evidence?.length||!current.name.trim()} onClick={()=>{if(!hasReviewWork(current)||window.confirm("仅登记资源将放弃当前发行、曲目对应及未确认编辑草稿。是否继续？"))update(current.id,r=>resetReview(r,"resource"));}}>仅登记原始资源</Button>
         <Button variant="outline" disabled={locked} onClick={()=>update(current.id,r=>toggleDeferred(r))}>{current.status==="deferred"?"恢复审核":"稍后整理"}</Button>
