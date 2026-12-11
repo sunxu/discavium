@@ -140,7 +140,7 @@ function ReleaseDetail({ id, bindingCandidate, onChange, openArchive }: { id: nu
     <Status error={detail.error} loading={!release}/>
     {release && <>
       <ReleaseDetailOverview release={release} revision={revision} summary={summary.data} summaryError={summary.error}
-        edit={() => setEditing(true)} cover={() => reveal("cover")} fields={() => reveal("fields")} identity={() => reveal("identity")} sources={() => setSourceFlow(old=>old??{})} reviewSource={archiveID=>setSourceFlow(old=>old??{archiveID})} filterUnassociated={filterUnassociated} openArchive={openArchive}
+        edit={() => setEditing(true)} cover={() => reveal("cover")} fields={() => reveal("fields")} identity={() => reveal("identity")} external={() => reveal("external")} sources={() => setSourceFlow(old=>old??{})} reviewSource={archiveID=>setSourceFlow(old=>old??{archiveID})} filterUnassociated={filterUnassociated} openArchive={openArchive}
         editor={editing ? <ReleaseEditor key={id} current={release} cancel={() => setEditing(false)} done={() => { setEditing(false); refresh(); }} /> : undefined}/>
       {sourceFlow&&<ReleaseDetailOrdinaryFlow release={release} initialArchiveID={sourceFlow.archiveID} close={()=>setSourceFlow(null)} changed={refresh}/>}
       <ReleaseDetailTracks releaseID={id} summary={summary.data} revision={revision} unassociated={unassociated} setUnassociated={setUnassociated} onChange={refresh}/>
@@ -153,7 +153,7 @@ function ReleaseDetail({ id, bindingCandidate, onChange, openArchive }: { id: nu
         <CoverPanel kind="release" id={id} releaseID={id} onChange={refresh} reveal={signal("cover")}/>
         <MetadataPanel kind="release" id={id} releaseID={id} onChange={refresh} onLocalChange={refresh} reveal={signal("fields")}/>
       </Disclosure>
-      <Disclosure title="MusicBrainz 外部资料与来源历史" reveal={bindingCandidate} initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-track-map:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)} lazy>
+      <Disclosure title="MusicBrainz 外部资料与来源历史" reveal={bindingCandidate??signal("external")} initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-track-map:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)} lazy>
         <MusicBrainzImportHistory releaseID={id} onChange={refresh}/>
         <MusicBrainzBindingPanel releaseID={id} candidate={bindingCandidate} onChange={refresh}/>
       </Disclosure>
@@ -238,6 +238,7 @@ function App() {
   const [releaseID, setReleaseID] = useState<number | null>(null);
   const [collectionVisit,setCollectionVisit]=useState(0);
   const [pendingOrigin,setPendingOrigin]=useState(false);
+  const [pendingVisit,setPendingVisit]=useState(0);
   const [pendingRevision,setPendingRevision]=useState(0);
   const pendingPosition=useRef<ReturnPosition|undefined>(undefined);
   const [archiveOrigin,setArchiveOrigin]=useState(false);
@@ -296,13 +297,13 @@ function App() {
   return <div className="app-shell">
     <header className="app-sidebar">
       <div className="flex items-center gap-2.5"><span aria-hidden="true" className="grid h-[29px] w-[29px] shrink-0 place-items-center rounded-full border-2 border-primary"><span className="h-[9px] w-[9px] rounded-full border border-primary"/></span><h1 className="text-[21px] font-semibold tracking-tight">Discavium</h1></div>
-      <nav aria-label="管理入口" className="app-nav">{tabs.map(t => <button key={t} type="button" className="app-nav-item" onClick={() => { setPendingOrigin(false);setArchiveOrigin(false);pendingPosition.current=undefined;archivePosition.current=undefined;resourcePosition.current=undefined;setPendingArchiveReturn(false);setCandidateFocus(undefined); setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setStorageFromImport(false); setPendingReleaseFilter(undefined); setReturnCategory(undefined); if(t==="音乐收藏"){setReleaseID(null);setCollectionVisit(v=>v+1);} if(t==="原始资源"){setReviewArchive(null);setArchiveID(null);setVerificationOpen(false);} setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</button>)}</nav>
+      <nav aria-label="管理入口" className="app-nav">{tabs.map(t => <button key={t} type="button" className="app-nav-item" onClick={() => { setPendingOrigin(false);setArchiveOrigin(false);pendingPosition.current=undefined;archivePosition.current=undefined;resourcePosition.current=undefined;setPendingArchiveReturn(false);setCandidateFocus(undefined); setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setStorageFromImport(false); setPendingReleaseFilter(undefined); setReturnCategory(undefined); if(t==="待办事项")setPendingVisit(v=>v+1);if(t==="音乐收藏"){setReleaseID(null);setCollectionVisit(v=>v+1);} if(t==="原始资源"){setReviewArchive(null);setArchiveID(null);setVerificationOpen(false);} setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</button>)}</nav>
     </header>
     <main className="app-main">
       {((tab === "音乐收藏" && pendingReleaseFilter) || (tab === "导入音乐" && ungroupedPreview) || (tab === "原始资源" && fileReview)) && <div className="mb-3"><Button variant="outline" onClick={returnToPending}>返回待核查业务证据</Button></div>}
       {(tab === "音乐收藏" || resourceReturn !== undefined) && <div hidden={tab!=="音乐收藏"} className="space-y-4"><ReleasesPage openImport={openStorage} openResources={()=>{setReviewArchive(null);setVerificationOpen(false);setArchiveID(null);setFileReview("");setUngroupedPreview(false);setResourceReturn(undefined);setTab("原始资源");}} key={collectionVisit+":"+(pendingReleaseFilter ?? "all") + ":" + (releaseID ?? "browse")} initialID={releaseID} initialFilter={pendingReleaseFilter} openArchive={openAssociatedArchive} /></div>}
       {tab==="音乐收藏"&&archiveOrigin&&<Button className="mb-3" variant="outline" onClick={returnOriginArchive}>返回原始资源</Button>}
-      {(tab==="待办事项"||pendingOrigin)&&<div hidden={tab!=="待办事项"}><Overview openCandidate={openCandidate} initialPendingCategory={returnCategory} evidenceRevision={pendingRevision} evidenceReady={pendingEvidenceReady} openPendingRelease={openPendingRelease} openStorage={openStorage} openArchive={openPendingArchive} openRelease={openRelease} openUngrouped={openUngrouped} openVerification={openVerification} taskHistory={taskHistory} onTaskHistory={(kind,v)=>setTaskHistory(old=>({...old,[kind]:v}))}/></div>}
+      {(tab==="待办事项"||pendingOrigin)&&<div hidden={tab!=="待办事项"}><Overview key={pendingVisit} openCandidate={openCandidate} initialPendingCategory={returnCategory} evidenceRevision={pendingRevision} evidenceReady={pendingEvidenceReady} openPendingRelease={openPendingRelease} openStorage={openStorage} openArchive={openPendingArchive} openRelease={openRelease} openUngrouped={openUngrouped} openVerification={openVerification} taskHistory={taskHistory} onTaskHistory={(kind,v)=>setTaskHistory(old=>({...old,[kind]:v}))}/></div>}
       {tab==="原始资源"&&<>{pendingArchiveReturn&&<Button className="mb-3" variant="outline" onClick={()=>{setPendingArchiveReturn(false);setArchiveID(null);setReviewArchive(null);setTab("待办事项");}}>返回待办事项</Button>}{resourceReturn!==undefined&&<Button className="mb-3" variant="outline" onClick={returnAssociatedRelease}>返回所属发行版</Button>}</>}
       {(tab==="原始资源"||archiveOrigin)&&<div hidden={tab!=="原始资源"||(archiveOrigin&&resourceReturn!==undefined)}><ArchivePage initialReviewArchive={reviewArchive} verificationOpen={verificationOpen} openFileReview={()=>openVerification()} closeFileReview={()=>{setVerificationOpen(false);setFileReview("");}} openRelease={openRelease} selected={archiveID} setSelected={setArchiveID} openImport={openUngrouped} initialReview={fileReview}/></div>}
       {tab==="原始资源"&&archiveOrigin&&resourceReturn!==undefined&&<ArchivePage initialReviewArchive={null} verificationOpen={false} openFileReview={()=>{setArchiveOrigin(false);openVerification();}} closeFileReview={()=>{}} openRelease={openRelease} selected={visitArchiveID} setSelected={setVisitArchiveID} openImport={()=>{setArchiveOrigin(false);openUngrouped();}} initialReview=""/>}

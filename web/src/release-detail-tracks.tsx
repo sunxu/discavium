@@ -47,15 +47,15 @@ function DiscTracks({ disc, query, unassociated, revision, select, loaded }: { d
   return <div className="min-w-0 space-y-2">
     <Status error={rows.error} loading={!rows.ready}/>
     {rows.error&&<Button type="button" variant="outline" onClick={rows.reload}>重新读取曲目</Button>}
-    {rows.data && <><ul aria-label={discLabel(disc) + " 曲目"} className="rd-tracks">
+    {rows.data && <>{rows.data.length>0&&<div aria-hidden="true" className="rd-track-columns"><span>轨号</span><span>曲目</span><span>采样时长</span><span>音源状态</span></div>}<ul aria-label={discLabel(disc) + " 曲目"} className="rd-tracks">
       {rows.data.map(v => <li key={v.id} className="rd-track-row">
         <span className="rd-track-number">{trackLabel(v)}</span>
-        <button type="button" disabled={!rows.ready} className="rd-track-title" aria-label={"查看曲目 #" + v.id} id={"rd-track-" + v.id} onClick={() => select(v)}>{v.title ?? "未登记标题"}</button>
-        <span className="rd-track-credit">{credits(v)}</span><span className="rd-track-duration">{duration(v)}</span>
+        <div className="rd-track-name"><button type="button" disabled={!rows.ready} className="rd-track-title" aria-label={"查看曲目 #" + v.id} id={"rd-track-" + v.id} onClick={() => select(v)}>{v.title ?? "未登记标题"}</button>
+        <span className="rd-track-credit">{credits(v)}</span></div><span className="rd-track-duration">{duration(v)}</span>
         <span className={"rd-track-state " + (v.source_state !== "registered_covered" ? "rd-track-warning" : "")}>{status[v.source_state] ?? "未知"}</span>
       </li>)}
     </ul>{rows.data.length === 0 && <p className="rd-muted">没有符合条件的曲目。</p>}
-    <div className="rd-pagination"><Button variant="outline" type="button" disabled={!rows.ready||history.length===1} onClick={()=>setHistory(v=>v.slice(0,-1))}>上一页曲目</Button><span>第 {history.length} 页</span><Button variant="outline" type="button" disabled={!rows.ready || !rows.data || rows.data.length<50 || history.length*50>=disc.matched_tracks} onClick={()=>{const last=rows.data?.at(-1);if(last)setHistory(v=>[...v,last.id]);}}>下一页曲目</Button></div></>}
+    {(history.length>1||disc.matched_tracks>50)&&<div className="rd-pagination"><Button variant="outline" type="button" disabled={!rows.ready||history.length===1} onClick={()=>setHistory(v=>v.slice(0,-1))}>上一页曲目</Button><span>第 {history.length} 页</span><Button variant="outline" type="button" disabled={!rows.ready || !rows.data || rows.data.length<50 || history.length*50>=disc.matched_tracks} onClick={()=>{const last=rows.data?.at(-1);if(last)setHistory(v=>[...v,last.id]);}}>下一页曲目</Button></div>}</>}
   </div>;
 }
 function DiscGroup({ disc, query, unassociated, revision, select, loaded }: { disc: DiscPage; query: string; unassociated: boolean; revision: number; select: (v: TrackEvidence)=>void; loaded:Loaded }) {

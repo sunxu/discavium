@@ -38,3 +38,26 @@
  .rd-search-input { flex-basis:100%; } .rd-track-row { grid-template-columns:32px minmax(0,1fr) minmax(0,1fr); gap:6px; align-items:start; }
  .rd-track-title { grid-column:2/-1; } .rd-track-credit { grid-column:2/-1; } .rd-track-duration { grid-column:2; } .rd-track-state { grid-column:3; }
 }
+
+/* 冻结原型中的覆盖主指标及紧凑曲目标题/署名层级。 */
+.rd-holding-line,.rd-coverage-line { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; font-size:14px; }
+.rd-positive { color:#267855; }
+.rd-coverage-line strong { font-size:23px; font-weight:600; font-variant-numeric:tabular-nums; }
+.rd-coverage-meter { width:100%; height:5px; border:0; border-radius:3px; overflow:hidden; background:var(--color-border); color:#398065; accent-color:#398065; }
+.rd-coverage-meter::-webkit-progress-bar { background:var(--color-border); }
+.rd-coverage-meter::-webkit-progress-value { background:#398065; }
+.rd-coverage-meter::-moz-progress-bar { background:#398065; }
+.rd-note { padding:8px; background:var(--color-muted); border-radius:5px; }
+.rd-track-row { grid-template-columns:46px minmax(0,1fr) minmax(64px,.22fr) minmax(110px,.30fr); gap:10px; min-height:55px; }
+.rd-track-name { display:grid; gap:3px; align-content:center; min-width:0; }
+.rd-track-title { text-decoration:underline; font-weight:550; overflow-wrap:anywhere; }
+.rd-track-credit { color:var(--color-muted-foreground); font-size:12px; overflow-wrap:anywhere; }
+.rd-track-state:not(.rd-track-warning) { color:#267855; }
+.rd-track-columns { display:grid; grid-template-columns:46px minmax(0,1fr) minmax(64px,.22fr) minmax(110px,.30fr); gap:10px; padding:7px 0; font-size:12px; color:var(--color-muted-foreground); background:var(--color-muted); }
+@media(max-width:680px){
+ .rd-track-row { grid-template-columns:30px minmax(0,1fr) minmax(86px,.6fr); gap:6px; }
+ .rd-track-name { grid-column:2/-1; }
+ .rd-track-title,.rd-track-credit { grid-column:auto; }
+ .rd-track-duration { grid-column:2; } .rd-track-state { grid-column:3; }
+ .rd-track-columns { display:none; }
+}

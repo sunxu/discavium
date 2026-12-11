@@ -657,7 +657,7 @@ async function run() {
   const source = receipt.sources.find(v => v.track_id === track.id);
   assert.ok(source);
   await button(page, "查看已创建发行版").click();
-  await card(page, "收藏与音频来源").getByText("当前持有档案", { exact: true }).waitFor();
+  await card(page, "收藏与音频来源").getByText("登记轨位已关联音源", { exact: true }).waitFor();
   assert.equal((await api("/releases/" + firstID + "/collection")).held_archives, 0);
   assert.equal((await api("/releases?q=Fixture%20Reviewed"))[0].id, firstID);
   assert.equal((await api("/releases?q=NoSuchRelease")).length, 0);
@@ -883,7 +883,7 @@ async function run() {
   assert.equal((await api("/releases/" + firstID + "/archive-links")).length, 0);
   assert.deepEqual(snapshot(), before);
   await button(localDetail, "查看已有发行版 #" + firstID).click();
-  await card(page, "收藏与音频来源").getByText("当前持有档案", { exact: true }).waitFor();
+  await card(page, "收藏与音频来源").getByText("登记轨位已关联音源", { exact: true }).waitFor();
   console.log("N02_LOCAL_CANDIDATE_BROWSER_PASS offline=true explicit_sources=true unknown=true conflict=true read_only=true existing_release_navigation=true source_unchanged=true");
 
   // C01：复用实际录入凭据、同一双碟 fixture 及现有浏览器，不创建测试专用 API。

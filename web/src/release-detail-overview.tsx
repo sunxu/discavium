@@ -10,7 +10,7 @@ import "./release-detail.css";
 export type DetailSummary = { release_id: number; disc_count: number; track_count: number; unassociated_tracks: number };
 type Props = {
   release: Release; revision: number; summary?: DetailSummary; summaryError: string; editor?: ReactNode;
-  edit: () => void; cover: () => void; fields:()=>void; identity: () => void; sources: () => void; reviewSource:(archiveID:number)=>void; filterUnassociated: () => void;
+  edit: () => void; cover: () => void; fields:()=>void; identity: () => void; external:()=>void; sources: () => void; reviewSource:(archiveID:number)=>void; filterUnassociated: () => void;
   openArchive: (id: number, releaseID: number) => void;
 };
 function Facts({ label, children }: { label: string; children: ReactNode }) {
@@ -20,7 +20,7 @@ function Cover({ id }: { id: number }) {
   const [failed, setFailed] = useState(false);
   return failed ? <span>封面读取失败</span> : <img src={"/api/cover-images/" + id} alt="发行摘要正面封面" onError={() => setFailed(true)}/>;
 }
-export function ReleaseDetailOverview({ release, revision, summary, summaryError, edit, cover, fields, identity, sources, reviewSource, filterUnassociated, editor, openArchive }: Props) {
+export function ReleaseDetailOverview({ release, revision, summary, summaryError, edit, cover, fields, identity, external, sources, reviewSource, filterUnassociated, editor, openArchive }: Props) {
   const path = "/releases/" + release.id;
   const credits = useLoad<ArtistCredit[]>(path + "/credits");
   const image = useLoad<CoverView>(path + "/cover");
@@ -30,6 +30,9 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
   useEffect(() => { if (revision) { credits.reload(); image.reload(); collection.reload(); related.reload(); metadata.reload(); } }, [revision]);
   const facts = collectionFacts(collection.data?.release_id === release.id ? collection.data : undefined, related.data?.find(v => v.id === release.id));
   const picture = image.data?.effective.image;
+  const linked=summary?summary.track_count-summary.unassociated_tracks:undefined;
+  const binding=useLoad<{active:{mbid:string}|null}>(path+"/musicbrainz-binding");
+  useEffect(()=>{if(revision)binding.reload();},[revision]);
   const field = (name: string, fallback?: string | null) => metadataText(metadata.data?.fields.find(v => v.field === name), fallback);
   const artist = metadata.data?.fields.find(v => v.field === "album_credits")?.mode === "cleared" ? "已清除" : credits.data ? credits.data.length ? credits.data.map(v => v.credited_name + v.join_phrase).join("") : "未知" : credits.error ? "读取失败" : "正在读取…";
   return <div className="release-detail-overview">
@@ -44,39 +47,39 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
           <p className="rd-muted">{summary ? summary.disc_count + " 碟 · " + summary.track_count + " 首已登记曲目" : "碟轨数量待读取"}</p>
           <p className="rd-muted">发行版 #{release.id}</p><Status error={credits.error || image.error || summaryError} loading={false}/>
         </div>
-        <div className="rd-actions"><Button type="button" variant="outline" onClick={edit}>编辑发行资料</Button><Button type="button" variant="outline" onClick={identity}>管理发行身份</Button></div>
+        <div className="rd-actions"><Button type="button" onClick={edit}>编辑发行资料</Button><Button type="button" variant="outline" onClick={cover}>封面管理</Button></div>
       </header>
       {editor && <div className="rounded-md border border-border bg-card p-3">{editor}</div>}
     </section>
     <div className="rd-summary-grid">
       <Card title="收藏与音频来源" className="rd-summary-panel">
         <Status error={collection.error || related.error} loading={!collection.data || !related.data}/>
-        <dl className="rd-facts">
-          <Facts label="活动归属档案">{facts.archives ?? "未知"}</Facts>
-          <Facts label="当前持有档案">{facts.held ?? "未知"}</Facts>
-          <Facts label="登记轨位已关联音源">{summary && summary.track_count > 0 ? (summary.track_count - summary.unassociated_tracks) + " / " + summary.track_count : summary ? "尚未登记曲目" : "未知"}</Facts>
-          <Facts label="持有档案的已登记轨覆盖">{facts.coverage}</Facts>
-          <Facts label="独立完整原抓">{facts.complete ?? "未知"}</Facts>
-          <Facts label="活动音频关联">{facts.activeAudio}</Facts>
-          <Facts label="现场可播放性">未核查</Facts>
-        </dl>
-        {summary && summary.unassociated_tracks > 0 && <button type="button" className="rd-attention text-left" onClick={filterUnassociated}>查看 {summary.unassociated_tracks} 首未关联曲目</button>}
-        {facts.archives === 0 && <p className="rd-attention">当前没有活动档案归属。仅登记发行不代表持有、缺失或丢失。</p>}
-        <p className="rd-muted">覆盖、归属、持有和现场健康分别判断。</p>
+        <div className="rd-holding-line"><strong className={facts.held&&facts.held>0?"rd-positive":""}>{facts.held===null?"持有事实待读取":facts.held>0?"有当前持有声明":"未确认当前持有"}</strong><span className="rd-muted">{facts.archives===null?"归属待核查":facts.archives+" 份关联原始资源"}</span></div>
+        <div className="rd-coverage-line"><strong>{linked!==undefined&&summary&&summary.track_count>0?linked+" / "+summary.track_count:summary?"尚未登记曲目":"待读取"}</strong><span className="rd-muted">登记轨位已关联音源</span></div>
+        {linked!==undefined&&summary&&summary.track_count>0&&<progress className="rd-coverage-meter" aria-label="登记轨位已关联音源" value={linked} max={summary.track_count}/>}
+        <div className="flex flex-wrap gap-x-3 gap-y-1 items-center">
+          {summary&&summary.unassociated_tracks>0&&<button type="button" className="rd-link text-sm" onClick={filterUnassociated}>查看 {summary.unassociated_tracks} 首未关联曲目</button>}
+          <button type="button" className="rd-link text-sm" onClick={sources}>{facts.archives===0?"选择已有原始资源":"继续整理"}</button>
+        </div>
+        {facts.archives===0&&<p className="rd-attention">当前没有活动档案归属。仅登记发行不代表持有、缺失或丢失。</p>}
+        <p className="rd-muted">关联不代表完整原抓或实际可播放；现场可播放性未核查。</p>
+        <details className="rd-muted"><summary className="cursor-pointer">查看收藏统计证据</summary><dl className="rd-facts mt-2">
+          <Facts label="当前持有档案">{facts.held??"未知"}</Facts><Facts label="持有档案的已登记轨覆盖">{facts.coverage}</Facts>
+          <Facts label="独立完整原抓">{facts.complete??"未知"}</Facts><Facts label="活动音频关联">{facts.activeAudio}</Facts>
+        </dl></details>
         <ReleaseDetailSources releaseID={release.id} revision={revision} openArchive={openArchive} reviewSource={reviewSource}/>
-        <Button type="button" variant="outline" onClick={sources}>{facts.archives === 0 ? "选择已有原始资源" : "继续整理"}</Button>
       </Card>
       <Card title="当前资料" className="rd-summary-panel">
         <Status error={metadata.error} loading={!metadata.data}/>
+        <button type="button" className="rd-link text-sm self-start" onClick={identity}>管理发行身份</button>
         <dl className="rd-facts">
-          <Facts label="发行日期">{field("release_date", release.release_date)}</Facts>
-          <Facts label="版本说明">{field("edition", release.edition)}</Facts>
           <Facts label="厂牌">{field("label", release.label)}</Facts>
           <Facts label="目录号">{field("catalog_number", release.catalog_number)}</Facts>
           <Facts label="流派">{field("genres")}</Facts>
+          <Facts label="外部身份">{binding.error?"读取失败":binding.data?binding.data.active?"MusicBrainz 已绑定":"未登记外部身份":"待读取"}</Facts>
         </dl>
-        <p className="rd-muted">仅展示当前支持的资料，不从原始标签推测未知字段。</p>
-        <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={fields}>维护元数据与来源</Button><Button type="button" variant="outline" onClick={cover}>管理封面</Button></div>
+        <p className="rd-muted rd-note">日期、版本及目录号见头部与当前登记资料；地区、条码、介质尚无独立管理字段，不以外部候选或原始标签推测。</p>
+        <div className="flex flex-wrap gap-x-3 gap-y-2"><button type="button" className="rd-link text-sm" onClick={fields}>核查资料来源与修改历史</button><button type="button" className="rd-link text-sm" onClick={external}>MusicBrainz</button></div>
       </Card>
     </div>
   </div>;
