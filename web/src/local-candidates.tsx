@@ -149,7 +149,7 @@ export function ExactLocalCandidates({preview, detail, disabled}: {preview: TagP
   return <Card title="固定发行目标的普通分轨审核">
     <p>目标发行 #{detail.releaseID} · 来源档案 #{detail.archiveID} · 已审核来源 {preview.tracks.length} 个</p>
     <Status error={error} loading={!candidate}/>
-    {error&&<Button type="button" variant="outline" disabled={disabled} onClick={()=>setRevision(v=>v+1)}>重新读取目标证据</Button>}
+    <Button type="button" variant="outline" disabled={disabled || (!candidate&&!error)} onClick={()=>setRevision(v=>v+1)}>重新读取目标证据</Button>
     {candidate&&<>
       <h3 className="font-medium break-words">{candidate.release.title} · 发行版 #{candidate.release.id}</h3>
       <p className="text-sm">{candidate.release.edition??"版本未知"} · {candidate.known_tracks} 个登记轨位 · {label(candidate.structure_state)}</p>

@@ -126,3 +126,24 @@ func (s *Store) ReleaseDetailSourceLocations(ctx context.Context, linkID, after 
 	}
 	return out, rows.Err()
 }
+
+// ReleaseDetailArchiveLink 精确读取本版、该档案的当前归属。
+// 两个对象必须实际存在；不存在活动归属时才返回 nil。
+func (s *Store) ReleaseDetailArchiveLink(ctx context.Context, releaseID, archiveID int64) (*ArchiveReleaseLink, error) {
+	if releaseID <= 0 || archiveID <= 0 {
+		return nil, ErrInvalidReleaseData
+	}
+	var id sql.NullInt64
+	var coverage, confirmed sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT ar.id,ar.coverage,ar.confirmed_at
+ FROM release r JOIN archive a ON a.id=?
+ LEFT JOIN archive_release_link ar ON ar.archive_id=a.id AND ar.release_id=r.id AND ar.ended_at IS NULL
+ WHERE r.id=?`, archiveID, releaseID).Scan(&id, &coverage, &confirmed)
+	if err != nil {
+		return nil, err
+	}
+	if !id.Valid {
+		return nil, nil
+	}
+	return &ArchiveReleaseLink{ID: id.Int64, ArchiveID: archiveID, ReleaseID: releaseID, Coverage: coverage.String, ConfirmedAt: confirmed.String}, nil
+}

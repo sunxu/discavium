@@ -110,7 +110,10 @@ export async function repreviewLocalPlan(draft: LocalReviewDraft, request: Param
   return buildLocalPlan(frozen, candidate, link, requestKey);
 }
 
+export function strictLocalReceiptMatches(archiveID: number, p: ReviewedLocalMatch, receipt: LocalMatchReceipt): boolean {
+  return p.expected_archive_link_id !== undefined && receipt.request_key === p.request_key && receipt.archive_id === archiveID && receipt.release_id === p.release_id && receipt.coverage === p.coverage && receipt.evidence.release.id === p.release_id && receipt.evidence.evidence_key === p.evidence_key && validID(receipt.archive_release_link_id) && (p.expected_archive_link_id === 0 || receipt.archive_release_link_id === p.expected_archive_link_id) && !receipt.added_tracks?.length && receipt.mappings.length === p.mappings.length && receipt.mappings.every((v, i) => sameSource(v, p.mappings[i]) && v.track_id === p.mappings[i].track_id && validID(v.track_asset_link_id));
+}
+
 export function localPlanReceiptMatches(plan: LocalPlan, receipt: LocalMatchReceipt): boolean {
-  const p = plan.payload;
-  return receipt.request_key === p.request_key && receipt.archive_id === plan.draft.archiveID && receipt.release_id === p.release_id && receipt.coverage === p.coverage && receipt.evidence.release.id === p.release_id && receipt.evidence.evidence_key === p.evidence_key && validID(receipt.archive_release_link_id) && (plan.existingLinkID === null || receipt.archive_release_link_id === plan.existingLinkID) && !receipt.added_tracks?.length && receipt.mappings.length === p.mappings.length && receipt.mappings.every((v, i) => sameSource(v, p.mappings[i]) && v.track_id === p.mappings[i].track_id && validID(v.track_asset_link_id));
+  return strictLocalReceiptMatches(plan.draft.archiveID, plan.payload, receipt);
 }

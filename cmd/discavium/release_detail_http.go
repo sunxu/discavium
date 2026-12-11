@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/sunxu/discavium/internal/archive"
 )
@@ -28,6 +29,28 @@ func detailTrackFilters(r *http.Request) (string, bool, bool) {
 
 func registerReleaseDetailRoutes(mux *http.ServeMux, s *archive.Store) {
 	registerChildList(mux, "/api/releases/{id}/detail-archives", s.ReleaseDetailSourcePage)
+	mux.HandleFunc("GET /api/releases/{id}/detail-archive-link", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		q := r.URL.Query()
+		if len(q) != 1 || len(q["archive_id"]) != 1 {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		archiveID, err := strconv.ParseInt(q.Get("archive_id"), 10, 64)
+		if err != nil || archiveID <= 0 {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		value, err := s.ReleaseDetailArchiveLink(r.Context(), id, archiveID)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, value)
+	})
 	registerChildList(mux, "/api/archive-release-links/{id}/detail-locations", s.ReleaseDetailSourceLocations)
 	mux.HandleFunc("GET /api/releases/{id}/detail-summary", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)

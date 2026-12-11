@@ -7,7 +7,7 @@ import { memberEvidenceCells, memberEvidenceHeaders } from "./member-evidence";
 import { Field, Paged, Status, Table, tagFieldLabel, optionalNumber, optionalText, useLoad } from "./common";
 import { ArchiveReviewNavigation, Button, Card, Disclosure, Input } from "./ui";
 import { ExactLocalCandidates, LocalCandidates, localMatchStorageKey, readLocalMatch } from "./local-candidates";
-import type { LocalReviewDraft } from "./release-detail-local-plan";
+import { strictLocalReceiptMatches, type LocalReviewDraft } from "./release-detail-local-plan";
 import type { LocalMatchReceipt, ReviewedLocalMatch } from "./local-candidates";
 import { CreditFields, creditPayload } from "./release-operations";
 import { MusicBrainzQuery } from "./musicbrainz-query";
@@ -219,6 +219,7 @@ export function TagReviewWorkflow({ archiveID, openRelease, detail }: { archiveI
       });
       const expected = [...payload.mappings, ...created.map(v => ({ archive_member_id: v.archive_member_id, content_version_id: v.content_version_id, track_id: v.track.id }))];
       if (value.request_key !== payload.request_key || value.archive_id !== archiveID || value.release_id !== payload.release_id || value.evidence.evidence_key !== payload.evidence_key || value.coverage !== payload.coverage || !Number.isSafeInteger(value.archive_release_link_id) || value.archive_release_link_id <= 0 || !matchingAdditions || (additions.length && value.evidence.addition_key !== payload.addition_key) || value.mappings.length !== expected.length || value.mappings.some((v, i) => !sameSource(v, expected[i]) || v.track_id !== expected[i].track_id || !Number.isSafeInteger(v.track_asset_link_id) || v.track_asset_link_id <= 0)) throw new Error("归属或补齐凭据不匹配，保留原请求重试");
+      if (payload.expected_archive_link_id !== undefined && !strictLocalReceiptMatches(archiveID, payload, value)) throw new Error("严格归属凭据不匹配，保留原请求重试");
       setLocalReceipt(value);
       reviewStorage.removeItem(key);
       setLocalPending(null);
