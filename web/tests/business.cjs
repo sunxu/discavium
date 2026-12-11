@@ -3867,11 +3867,23 @@ async function run() {
     await eventually(async()=>{const next=await pendingUnidentified.getByRole("button",{name:/^识别发行资料 #/}).allTextContents();return next.length>0&&next.every(v=>!firstTasks.includes(v));},"待办分页身份");
     await button(pendingUnidentified,"上一页").click();
     await eventually(async()=>JSON.stringify(await pendingUnidentified.getByRole("button",{name:/^识别发行资料 #/}).allTextContents())===JSON.stringify(firstTasks),"返回原任务页");
+    await button(pendingUnidentified,"下一页").click();
+    await eventually(async()=>{const next=await pendingUnidentified.getByRole("button",{name:/^识别发行资料 #/}).allTextContents();return next.length>0&&next.every(v=>!firstTasks.includes(v));},"待办第二页");
+    const nextTasks=await pendingUnidentified.getByRole("button",{name:/^识别发行资料 #/}).allTextContents();
+    await pendingUnidentified.getByRole("button",{name:/^识别发行资料 #/}).first().click();
+    await button(cp,"返回待办事项").click();
+    await eventually(async()=>JSON.stringify(await pendingUnidentified.getByRole("button",{name:/^识别发行资料 #/}).allTextContents())===JSON.stringify(nextTasks),"从档案返回待办第二页");
+    await button(pendingUnidentified,"上一页").click();
+    await eventually(async()=>JSON.stringify(await pendingUnidentified.getByRole("button",{name:/^识别发行资料 #/}).allTextContents())===JSON.stringify(firstTasks),"恢复待办第一页");
     await shot(cp,"pending-resource-tasks",true);
     await shot(cp,"pending-resource-tasks",true,evidence.narrow);
     await button(pendingExtra,"查看原始资源 #"+cueArchive.id).click();
     const extraSummary=card(cp,"当前档案 #"+cueArchive.id);
     await extraSummary.getByText("附加音源待确认 · 保留原固定来源",{exact:true}).waitFor();
+    const memberRegion=extraSummary.getByRole("region",{name:"已登记成员及来源"});
+    await memberRegion.getByText(/\.cue$/).first().waitFor();
+    await memberRegion.getByText(/\.flac$/).first().waitFor();
+    await extraSummary.getByText(/部分归属/).waitFor();
     assert.equal(await card(cp,"档案收藏事实").count(),0);
     assert.equal(await cp.getByRole("region",{name:"档案审核工作区"}).count(),0);
     await shot(cp,"resources-additional-detail",true);await shot(cp,"resources-additional-detail",true,evidence.narrow);
@@ -4011,8 +4023,8 @@ async function run() {
     const artistA = await write("POST", "/artists", { name: "Café" });
     const artistB = await write("POST", "/artists", { name: "Café" });
     const group = await write("POST", "/release-groups", { title: "Same Album" });
-    const editionA = await write("POST", "/releases", { title: "Same Album", group_id: group.id, edition: "CD" });
-    const editionB = await write("POST", "/releases", { title: "Same Album", group_id: group.id, edition: "Digital" });
+    const editionA = await write("POST", "/releases", { title: "Same Album", group_id: group.id, edition: "CD", release_date:"2021" });
+    const editionB = await write("POST", "/releases", { title: "Same Album", group_id: group.id, edition: "Digital", release_date:"2023" });
     const standaloneA = await write("POST", "/releases", { title: "Same Album" });
     const standaloneB = await write("POST", "/releases", { title: "Same Album" });
     for (let n = 0; n < 50; n++) await write("POST", "/releases", { title: "Page Fixture " + n });
@@ -4022,6 +4034,7 @@ async function run() {
     const discB = await write("POST", "/discs", { release_id: editionB.id, number: 1 });
     const trackA = await write("POST", "/release-tracks", { disc_id: discA.id, raw_number: "A1", title: "Same Track" });
     const trackB = await write("POST", "/release-tracks", { disc_id: discB.id, number: 1, title: "Same Track" });
+    await write("PUT", "/release-tracks/" + trackA.id + "/credits", [{artist_id:artistB.id,credited_name:"Guest credit",join_phrase:""}],204);
     await write("PUT", "/releases/" + standaloneA.id + "/credits", [{ artist_id: artistB.id, credited_name: "Alias B", join_phrase: "" }], 204);
 
     await write("PUT", "/archives/" + heldResource.id + "/collection", { source_kind: "rip", collection_state: "held", expected_revision: 0 }, 200);
@@ -4070,6 +4083,7 @@ async function run() {
     const representative = groupRow.getByRole("img", {name:"发行版 #" + editionA.id + " 本地封面"});
     await representative.waitFor();
     await eventually(async () => representative.evaluate(el => el.complete && el.naturalWidth > 0), "真实本地封面读取");
+    await groupRow.getByText(/2 种不同署名.*2021–2023/).waitFor();
     await groupRow.getByText("登记 2 版",{exact:true}).waitFor();
     await groupRow.getByText("关联 1 份原始资源",{exact:true}).waitFor();
     await groupRow.getByText("已声明持有 1 版",{exact:true}).waitFor();
@@ -4116,6 +4130,12 @@ async function run() {
     await button(tracks, "打开曲目 #" + trackA.id).waitFor();
     await button(tracks, "打开曲目 #" + trackB.id).waitFor();
     await tracks.getByText("A1", { exact: true }).waitFor();
+    const trackARow=tracks.getByRole("row").filter({has:button(rp,"打开曲目 #"+trackA.id)});
+    const trackBRow=tracks.getByRole("row").filter({has:button(rp,"打开曲目 #"+trackB.id)});
+    await trackARow.getByRole("cell",{name:"Guest credit",exact:true}).waitFor();
+    await trackARow.getByRole("cell",{name:"Alias A",exact:true}).waitFor();
+    await trackBRow.getByRole("cell",{name:"未知",exact:true}).waitFor();
+    await trackBRow.getByRole("cell",{name:"Alias B",exact:true}).waitFor();
     await shot(rp,"collection-tracks");
     await button(tracks, "打开曲目 #" + trackA.id).click();
     await card(rp, "曲目 #" + trackA.id).waitFor();
@@ -4164,6 +4184,8 @@ async function run() {
     await resourceDetail.getByText(heldResource.name,{exact:true}).waitFor();
     await resourceDetail.getByText("Same Album",{exact:true}).waitFor();
     await button(resourceDetail,"查看发行资料").waitFor();
+    await resourceDetail.getByText(new RegExp("发行版 #"+editionB.id+" · Digital · 部分归属")).waitFor();
+    await resourceDetail.getByRole("region",{name:"已登记成员及来源"}).waitFor();
     assert.equal(await card(rp,"档案收藏事实").count(),0);
     assert.equal(await rp.getByRole("region",{name:"档案审核工作区"}).count(),0);
     await shot(rp,"resources-detail",true);await shot(rp,"resources-detail",true,evidence.narrow);
