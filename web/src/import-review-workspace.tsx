@@ -175,6 +175,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
   const [filter,setFilter]=useState<ReviewStatus|"all">("all");
   const [focus,setFocus]=useState<string|undefined>(initialFocus);
   const [collapsed,setCollapsed]=useState(false);
+  const [candidateTools,setCandidateTools]=useState(false);
   const [cueSummaryHost,setCUESummaryHost]=useState<HTMLDivElement|null>(null);
   const list=useRef<HTMLDivElement>(null);
   const [visited,setVisited]=useState<string[]>([]);
@@ -192,7 +193,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
   const visibleIDs=new Set(visible.map(r=>r.id));
   const outside=selected.filter(r=>!visibleIDs.has(r.id)).length;
   useEffect(()=>{if(id){setVisited(v=>v.includes(id)?v:[...v,id]);setFocus(id);}else setFocus(undefined);},[id]);
-  useEffect(()=>{const box=list.current,row=box?.querySelector<HTMLElement>('tr[data-current="true"]');if(collapsed||!box||!row)return;const a=row.getBoundingClientRect(),b=box.getBoundingClientRect();if(a.top<b.top)box.scrollTop-=b.top-a.top;else if(a.bottom>b.bottom)box.scrollTop+=a.bottom-b.bottom;},[id,collapsed]);
+  useEffect(()=>{const box=list.current,row=box?.querySelector<HTMLElement>('tr[data-current="true"]');if(collapsed||!box||!row)return;const a=row.getBoundingClientRect(),b=box.getBoundingClientRect();if(a.top<b.top)box.scrollTop-=b.top-a.top;else if(a.bottom>b.bottom)box.scrollTop+=a.bottom-b.bottom;if(a.left<b.left)box.scrollLeft-=b.left-a.left;else if(a.right>b.right)box.scrollLeft+=a.right-b.right;},[id,collapsed,current?.tab]);
   function update(rowID:string,fn:(r:ReviewRow)=>ReviewRow){if(busyAdding.current)return;onRows(old=>old.map(r=>r.id===rowID?fn(r):r));}
   function select(row:ReviewRow,value:boolean){if(busyAdding.current)return;onRows(old=>selectRows(old,new Set([row.id]),value));}
   function confirm(){
@@ -231,9 +232,11 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       <header className="product-review-toolbar">
         <h2>收藏候选 <span>{visible.length}/{rows.length} 项 · 已选 {selected.length} 项</span></h2>
         {cueFocused&&stats}
+        {cueFocused&&!collapsed&&<Button variant="outline" aria-expanded={candidateTools||!!query||filter!=="all"} onClick={()=>setCandidateTools(v=>!v)}>候选筛选与批量选择</Button>}
         <Button variant="outline" aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?"展开候选":"收起候选"}</Button>
       </header>
       <div hidden={collapsed}>
+        <div hidden={cueFocused&&!candidateTools&&!query&&filter==="all"}>
         <div className="product-review-controls">
           <Input aria-label="搜索候选" placeholder="搜索专辑、艺术家" value={query} onChange={e=>setQuery(e.target.value)}/>
           <select aria-label="候选状态" value={filter} onChange={e=>setFilter(e.target.value as ReviewStatus|"all")}><option value="all">全部</option>{Object.entries(statusLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
@@ -242,13 +245,14 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
           <Button variant="outline" disabled={locked||!visible.some(confirmable)} onClick={()=>onRows(old=>selectRows(old,visibleIDs,true))}>选择筛选中可确认项</Button>
           <Button variant="outline" disabled={locked||!selected.length} onClick={()=>onRows(old=>selectRows(old,new Set(old.map(r=>r.id)),false))}>清除全部选择</Button>
         </div>
-        <div ref={list} className="product-review-scroll">
-          <table><thead><tr>{["选中","专辑 / 艺术家","来源","状态"].map(v=><th scope="col" key={v}>{v}</th>)}</tr></thead>
-          <tbody>{visible.map(r=><tr key={r.id} data-current={r.id===id}>
-            <td><input type="checkbox" aria-label={"选择 "+r.name+" "+r.id} checked={r.selected} disabled={locked||!confirmable(r)} onChange={e=>select(r,e.target.checked)}/></td>
-            <td><button type="button" className="product-review-link" aria-current={r.id===id?"true":undefined} onClick={()=>setFocus(r.id)}>{r.name}</button><span>{artist(r)||"署名未知"}</span></td>
-            <td>{sourceType(r)}<span>{r.members.length} 个成员</span>{(memberDirectories(r).length>1||rows.some(o=>o.id!==r.id&&o.name===r.name))&&<span className="break-all">{locationSummary(r)}</span>}</td>
-            <td className={confirmable(r)&&r.status==="ready"||r.status==="done"?"product-review-success":effectiveReviewStatus(r)==="review"?"product-review-warning":""}>{reviewStatusText(r)}</td>
+        </div>
+        <div ref={list} className={"product-review-scroll"+(cueFocused?" cue-candidate-strip":"")}>
+          <table role="table"><thead role="rowgroup"><tr role="row">{["选中","专辑 / 艺术家","来源","状态"].map(v=><th role="columnheader" scope="col" key={v}>{v}</th>)}</tr></thead>
+          <tbody role="rowgroup">{visible.map(r=><tr role="row" key={r.id} data-current={r.id===id}>
+            <td role="cell"><input type="checkbox" aria-label={"选择 "+r.name+" "+r.id} checked={r.selected} disabled={locked||!confirmable(r)} onChange={e=>select(r,e.target.checked)}/></td>
+            <td role="cell"><button type="button" className="product-review-link" aria-current={r.id===id?"true":undefined} onClick={()=>setFocus(r.id)}>{r.name}</button><span>{artist(r)||"署名未知"}</span></td>
+            <td role="cell">{sourceType(r)}<span>{r.members.length} 个成员</span>{(memberDirectories(r).length>1||rows.some(o=>o.id!==r.id&&o.name===r.name))&&<span className="break-all">{locationSummary(r)}</span>}</td>
+            <td role="cell" className={confirmable(r)&&r.status==="ready"||r.status==="done"?"product-review-success":effectiveReviewStatus(r)==="review"?"product-review-warning":""}>{reviewStatusText(r)}</td>
           </tr>)}</tbody></table>
           {!visible.length&&<p className="product-review-empty">没有符合条件的候选。</p>}
         </div>

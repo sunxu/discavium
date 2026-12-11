@@ -811,6 +811,12 @@ async function run() {
     assert.equal(await mapping.getByLabel("MusicBrainz 目标碟").inputValue(),"1");
     await mapping.getByText(/FIX-CD · 1111111111111/).waitFor();
     assert.equal(await workspace.evaluate(el=>el.classList.contains("cue-focused-review")),true);
+    const compactCandidates=workspace.getByRole("region",{name:"收藏候选",exact:true});
+    const candidateTools=button(compactCandidates,"候选筛选与批量选择");
+    assert.equal(await candidateTools.getAttribute("aria-expanded"),"false");
+    await candidateTools.click();await compactCandidates.getByLabel("搜索候选").waitFor({state:"visible"});
+    await candidateTools.click();assert.equal(await compactCandidates.getByLabel("搜索候选").isVisible(),false);
+    assert.equal(await compactCandidates.locator('tr[data-current="true"]').getByRole("checkbox").isDisabled(),true);
     const adoptionDetails=mapping.locator("details.cue-external-adoption-fields");
     assert.equal(await adoptionDetails.evaluate(el=>el.open),false);
     await adoptionDetails.locator("summary").click();
