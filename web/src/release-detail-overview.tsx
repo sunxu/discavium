@@ -47,7 +47,7 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
           <p className="rd-muted">{summary ? summary.disc_count + " 碟 · " + summary.track_count + " 首已登记曲目" : "碟轨数量待读取"}</p>
           <p className="rd-muted">发行版 #{release.id}</p><Status error={credits.error || image.error || summaryError} loading={false}/>
         </div>
-        <div className="rd-actions"><Button type="button" onClick={edit}>编辑发行资料</Button><Button type="button" variant="outline" onClick={cover}>封面管理</Button></div>
+        <div className="rd-actions"><Button type="button" disabled={!!editor} onClick={edit}>编辑发行资料</Button><Button type="button" variant="outline" onClick={cover}>封面管理</Button></div>
       </header>
       {editor && <div className="rounded-md border border-border bg-card p-3">{editor}</div>}
     </section>

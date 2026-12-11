@@ -157,7 +157,7 @@ async function run() {
   const localPNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFUlEQVR4nGPksjnBwMDAwMDAxAADABJ6ARJzpwwxAAAAAElFTkSuQmCC", "base64");
   const picture = path.join(root, "cover.png");
   fs.writeFileSync(picture, originalPNG);
-  fixture("01", ["ALBUM=Fixture A", "ALBUMARTIST=Fixture Artist", "ARTIST=Fixture Artist", "TITLE=Track One", "DISCNUMBER=1/2", "TRACKNUMBER=01/1", "DATE=2021-03", "LABEL=Fixture Label", "CATALOGNUMBER=F001", "GENRE=Folk", "GENRE=Rock", "COMPOSER=Composer One", "COMMENT=Original Note", "CUSTOM=001"], 0, picture);
+  fixture("01", ["ALBUM=Fixture A", "ALBUMARTIST=Fixture Artist", "ARTIST=Fixture Artist", "TITLE=Track One", "DISCNUMBER=1/2", "TRACKNUMBER=01/1", "DATE=2021-03", "LABEL=Fixture Label", "CATALOGNUMBER=F001", "GENRE=Folk", "GENRE=Rock", "COMPOSER=Composer One", "COMMENT=Original Note", "CUSTOM=001", "RELEASECOUNTRY=GB", "BARCODE=000789", "MEDIA=Vinyl"], 0, picture);
   fixture("02", ["ALBUM=Fixture B", "ALBUMARTIST=Fixture Artist", "ARTIST=Fixture Artist", "TITLE=Track Two", "DISCNUMBER=2/2", "TRACKNUMBER=A1"], 17);
   const before = snapshot();
   // 用同一独立编码 fixture 验证 Owner 本机验收入口，不读取用户文件。
@@ -749,6 +749,7 @@ async function run() {
     await releaseDetails.getByLabel("条码",{exact:true}).fill("000001");
     await releaseDetails.getByLabel("介质",{exact:true}).fill("CD");
     const editBefore=await api("/releases/"+firstID+"/metadata/detail-edit");
+    const editForm=releaseDetails.getByRole("form",{name:"编辑发行资料"});
     const editRoute = "**/api/releases/" + firstID + "/metadata/detail-edit";
     await page.route(editRoute, async route => { if (route.request().method() === "PUT") await route.fulfill({status:409,body:"测试：保存冲突"}); else await route.continue(); });
     await button(releaseDetails,"保存").click();
@@ -756,6 +757,7 @@ async function run() {
     assert.equal(await releaseDetails.getByLabel("发行版标题").inputValue(),"未保存的临时修改");
     await page.unroute(editRoute);
     await button(releaseDetails,"取消编辑").click();
+    await editForm.waitFor({state:"hidden"});
     await button(releaseDetails,"编辑发行资料").waitFor();
     assert.equal((await api("/releases/"+firstID)).title,originalRelease.title);
     assert.deepEqual(await api("/releases/"+firstID+"/metadata/detail-edit"),editBefore,"冲突、取消不写入任何发行资料");
@@ -763,9 +765,11 @@ async function run() {
     await releaseDetails.getByLabel("条码",{exact:true}).fill("000001");
     await releaseDetails.getByLabel("地区",{exact:true}).fill("Japan");
     await releaseDetails.getByLabel("介质",{exact:true}).fill("CD");
+    await button(releaseDetails,"设为空列表").click();
     await button(releaseDetails,"添加流派").click();
     await releaseDetails.getByLabel("流派 1",{exact:true}).fill("Test detail genre");
     await button(releaseDetails,"保存").click();
+    await editForm.waitFor({state:"hidden"});
     await button(releaseDetails,"编辑发行资料").waitFor();
     const editAfter=await api("/releases/"+firstID+"/metadata/detail-edit");
     assert.deepEqual(editAfter.details,{region:"Japan",barcode:"000001",medium:"CD"});
@@ -776,9 +780,16 @@ async function run() {
     await releaseDetails.getByLabel("条码",{exact:true}).fill("");
     await releaseDetails.getByLabel("地区",{exact:true}).fill("");
     await releaseDetails.getByLabel("介质",{exact:true}).fill("");
-    await button(releaseDetails,"设为未知").click();
+    if(editBefore.genres===null)await button(releaseDetails,"设为未知").click();
+    else{
+      await button(releaseDetails,"设为空列表").click();
+      for(let n=0;n<editBefore.genres.length;n++){
+        await button(releaseDetails,"添加流派").click();
+        await releaseDetails.getByLabel("流派 "+(n+1),{exact:true}).fill(editBefore.genres[n]);
+      }
+    }
     await button(releaseDetails,"保存").click();
-    await button(releaseDetails,"编辑发行资料").waitFor();
+    await editForm.waitFor({state:"hidden"});
     assert.deepEqual(await api("/releases/"+firstID+"/metadata/detail-edit"),editBefore);
     console.log("P301_DETAIL_PRIMARY_EDIT_BROWSER_PASS nine_fields=true cancel_no_write=true conflict_retained=true single_save=true summary=true");
     const summary = page.getByRole("region",{name:"发行详情头部"});
@@ -968,6 +979,18 @@ async function run() {
   assert.equal((await api(editionPath)).barcode,"001234567890");
   assert.equal((await api(releaseMetaPath)).genres[0],"Manual Genre");
   console.log("P301_EDITION_DETAILS_BROWSER_PASS cancel_no_write=true leading_zero=true clear=true history=true restore=true summary=true");
+  for(const [field,comment,value] of [["region","RELEASECOUNTRY=GB","GB"],["barcode","BARCODE=000789","000789"],["medium","MEDIA=Vinyl","Vinyl"]]){
+    await button(releaseMetadata,"查看来源 #"+track.id).click();
+    await releaseMetadata.getByLabel("采用目标字段").selectOption(field);
+    await releaseMetadata.getByRole("checkbox",{name:new RegExp("选择原始标签 .*"+comment+"$")}).check();
+    await releaseMetadata.getByLabel("我确认将所选原始标签用于当前业务字段").check();
+    await button(releaseMetadata,"确认采用原始标签").click();
+    const recorded=await eventually(async()=>(await api(releaseMetaPath+"/sources")).find(v=>v.field===field&&v.source&&v.value===value),"明确采用版本字段 "+field);
+    assert.equal(recorded.source.content_version_id,source.content_version_id);
+    assert.deepEqual(recorded.source.selections.map(v=>v.comment),[comment]);
+    await card(page,"当前资料").getByText(value,{exact:true}).waitFor();
+  }
+  console.log("P301_EDITION_RAW_ADOPTION_BROWSER_PASS three_fields=true exact_source_version=true explicit_selection=true summary=true");
   await button(releaseMetadata, "查看来源 #" + track.id).click();
   await releaseMetadata.getByText("CUSTOM=001", { exact: true }).waitFor();
   await releaseMetadata.getByLabel("采用目标字段").selectOption("genres");
