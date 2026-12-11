@@ -62,7 +62,7 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	req := CUEPreviewRequest{ArchiveID: g.ID, TargetDiscID: d.ID, CUE: bind["album.cue"], Audio: bind["A.flac"], AdditionalAudio: []CUEBinding{bind["B.flac"]}, Mode: cue.AppendGap}
 	p, err := s.PreviewCUE(ctx, req)
 	check(t, err)
-	receipt, err := s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: "collection-composite-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, track.ID}}})
+	receipt, err := s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: "collection-composite-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: track.ID}}})
 	check(t, err)
 	if len(receipt.Mappings) != 1 || len(receipt.Mappings[0].AdditionalLinkIDs) != 1 {
 		t.Fatal(receipt)

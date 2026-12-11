@@ -1,49 +1,139 @@
 import type { FileEntry, TagField, TagNumber } from "./api";
 import type { ReviewedArchive } from "./archive-batch";
+import type { NewEditionForm } from "./ungrouped-new-release";
+import type { CUEEditForm } from "./ungrouped-cue-review";
 
-export type CandidateSuggestion={name:string;storage_id:number;directory:string;members:FileEntry[];reasons:string[]};
+export type CandidateCUESummary={state:string;source:{location_id:number;original_file_id:number;version_id:number};title?:string;artist?:string;declared_tracks?:number;encoding?:string;reference_states?:string[]};
+export type CandidateSuggestion={name:string;artist?:string;storage_id:number;directory:string;members:FileEntry[];reasons:string[];cue?:CandidateCUESummary};
 export type ReviewEvidence={file:FileEntry;fields:Record<string,TagField>|null;disc:TagNumber;track:TagNumber;duplicate_position:boolean;tag_state:string};
 export type ReviewTab="basic"|"members"|"edition"|"tracks";
 export type ReviewStatus="review"|"ready"|"resource"|"deferred"|"done";
 export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"musicbrainz"|"cue">;
-export type ReviewRow={id:string;name:string;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;targetLabel?:string;revision:number};
+export type ReviewDisplay={fields:[string,string][];tracks:{source:string;target:string;selected:boolean;evidence?:string;operation?:string}[]};
+export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:NonNullable<ReviewChoice["local_match"]>;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;newForm?:NewEditionForm;cueForm?:CUEEditForm;display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;rejection?:{reason:string;targetLabel?:string;display?:ReviewDisplay};revision:number};
 export const sourceKey=(f:FileEntry)=>[f.location_id,f.original_file_id,f.version_id].join(":");
 export const memberKey=(files:FileEntry[])=>JSON.stringify(files.map(sourceKey));
-export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&r.members.length<=200&&memberKey(r.evidence.map(v=>v.file))===memberKey(r.members)&&(r.status==="ready"?!!r.choice:r.status==="resource"&&!r.choice);
+export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&r.members.length<=200&&new Set(r.members.map(f=>f.original_file_id)).size===r.members.length&&memberKey(r.evidence.map(v=>v.file))===memberKey(r.members)&&(r.status==="ready"?!!r.choice:r.status==="resource"&&!r.choice);
+// 保留已审核选择，但列表、筛选、统计统一以实际提交资格表示当前状态。
+export const effectiveReviewStatus=(r:ReviewRow):ReviewStatus=>(r.status==="ready"||r.status==="resource")&&!confirmable(r)?"review":r.status;
+export const reviewStatusText=(r:ReviewRow)=>effectiveReviewStatus(r)==="review"&&r.status!=="review"?(new Set(r.members.map(f=>f.original_file_id)).size!==r.members.length?"需解决成员冲突":r.status==="ready"?"需重新核查成员":"需核查成员"):statusLabel[r.status];
 export const statusLabel:Record<ReviewStatus,string>={review:"需审核",ready:"可确认",resource:"仅登记资源",deferred:"稍后整理",done:"已登记"};
-export const defaultTab=(reasons:string[]):ReviewTab=>reasons.some(v=>["cue_review_required","manual_members","duplicate_position"].includes(v))?"members":"edition";
+export const defaultTab=(reasons:string[]):ReviewTab=>reasons.some(v=>["cue_review_required","manual_members","duplicate_position","grouping_requires_review","optional_tags_require_review","core_tags_require_review"].includes(v))?"members":"edition";
 export function createReviewRows(suggestions:CandidateSuggestion[]):ReviewRow[]{
-  return suggestions.map((v,i)=>({id:"candidate-"+(i+1),name:v.name,directory:v.directory,members:v.members.slice(),excluded:[],reasons:v.reasons.slice(),tab:defaultTab(v.reasons),status:"review",selected:false,revision:0}));
+  return suggestions.map((v,i)=>({id:"candidate-"+(i+1),name:v.name,directory:v.directory,members:v.members.slice(),excluded:[],reasons:v.reasons.slice(),candidateArtist:v.artist,cueSummary:v.cue,tab:defaultTab(v.reasons),status:"review",selected:false,revision:0}));
 }
 export function visibleRows(rows:ReviewRow[],query:string,status:ReviewStatus|"all"){
   const needle=query.trim().normalize("NFKC").toLowerCase();
-  return rows.filter(r=>(status==="all"||r.status===status)&&[r.name,r.directory,...(r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[])].join(" ").normalize("NFKC").toLowerCase().includes(needle));
+  return rows.filter(r=>(status==="all"||effectiveReviewStatus(r)===status)&&[r.name,r.directory,...r.members.map(f=>f.relative_path),r.candidateArtist??"",r.cueSummary?.title??"",r.cueSummary?.artist??"",...(r.evidence??[]).flatMap(v=>v.fields?.ALBUMARTIST?.values??[])].join(" ").normalize("NFKC").toLowerCase().includes(needle));
 }
 export const visibleFocus=(rows:ReviewRow[],id:string|undefined)=>rows.find(v=>v.id===id)?.id??rows[0]?.id;
 export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.excluded):ReviewRow{
   if(row.status==="done")throw Error("已登记候选不可修改");
   const all=[...members,...excluded];
-  if(members.length>200||new Set(all.map(v=>v.original_file_id)).size!==all.length)throw Error("候选成员重复或超过 200 项");
-  return {...row,members,excluded,revision:row.revision+1,evidence:undefined,choice:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
+  if(members.length>5000||(members.length>200&&members.length>=row.members.length)||new Set(all.map(v=>v.location_id)).size!==all.length)throw Error("候选成员重复或超限；超限草稿只能继续缩小");
+  const fallback=row.directory==="."?"未命名档案":row.directory.split("/").pop()??"未命名档案";
+  const name=row.nameEdited?row.name:fallback;
+  return {...row,rejection:undefined,name,members,excluded,reasons:["manual_members","members_need_evidence"],revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,display:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
 }
 export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvidence[]):ReviewRow{
   if(row.revision!==revision||row.status==="done")return row;
   if(memberKey(evidence.map(v=>v.file))!==memberKey(row.members))throw Error("审核回执与当前成员不一致");
-  return {...row,evidence};
+  const albums=[...new Set(evidence.flatMap(v=>v.fields?.ALBUM?.values??[]).map(v=>v.trim().normalize("NFC")).filter(Boolean))];
+  const artists=[...new Set(evidence.flatMap(v=>v.fields?.ALBUMARTIST?.values??[]).map(v=>v.trim().normalize("NFC")).filter(Boolean))];
+  const manual=row.reasons.includes("manual_members");
+  const reasons=manual?["manual_members"]:row.reasons.slice();
+  const add=(v:string)=>{if(!reasons.includes(v))reasons.push(v);};
+  if(manual){
+    const audio=evidence.filter(v=>v.file.format==="flac");
+    if(new Set(row.members.map(f=>f.original_file_id)).size!==row.members.length)add("duplicate_identity");
+    if(row.members.some(f=>f.observation_state!=="observed_unverified"))add("observation_requires_review");
+    if(row.members.some(f=>/\.cue$/i.test(f.relative_path)))add("cue_review_required");
+    if(audio.some(v=>v.duplicate_position)){add("duplicate_position");add("grouping_requires_review");}
+    if(audio.some(v=>v.disc.number==null||v.track.number==null))add("position_unknown");
+    if(audio.some(v=>v.tag_state!=="parsed"))add("unresolved_metadata");
+    if(audio.some(v=>v.fields?.ALBUM?.state!=="single"||v.fields?.ALBUMARTIST?.state!=="single")||albums.length>1||artists.length>1)add("core_tags_require_review");
+    if(albums.length>1||artists.length>1)add("grouping_requires_review");
+    for(const key of ["DATE","LABEL","CATALOGNUMBER"]){
+      const values=new Set(audio.flatMap(v=>v.fields?.[key]?.values??[]));
+      if(values.size>1||values.size===1&&audio.some(v=>!v.fields?.[key]?.values.length))add("optional_tags_require_review");
+    }
+    if(row.members.length>200)add("member_budget_requires_review");
+  }
+  const suggested=albums.length===1?albums[0]:row.cueSummary?.title;
+  if(albums.length===1)add("directory_and_tags");
+  return {...row,evidence,name:!row.nameEdited&&albums.length===1?albums[0]:!row.nameEdited&&manual&&suggested?suggested:row.name,candidateArtist:artists.length?artists.join("；"):manual?undefined:row.candidateArtist,reasons};
 }
-export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?:string):ReviewRow{
+export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?:string,display?:ReviewDisplay):ReviewRow{
   if(row.status==="done"||row.status==="deferred")return row;
   const count=choice?[choice.local_match,choice.new_release,choice.musicbrainz,choice.cue].filter(Boolean).length:0;
   if(count>1)throw Error("同一候选只能采用一种发行确认方式");
   const ready=!!row.evidence?.length&&memberKey(row.evidence.map(v=>v.file))===memberKey(row.members)&&count===1;
-  return {...row,choice:ready?choice:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready?row.selected:false};
+  return {...row,rejection:ready?undefined:row.rejection,choice:ready?choice:undefined,editLocal:ready?undefined:row.editLocal,editMusicBrainz:ready?undefined:row.editMusicBrainz,editCUE:ready?undefined:row.editCUE,editNew:ready?undefined:row.editNew,newForm:ready?undefined:row.newForm,cueForm:ready?undefined:row.cueForm,display:ready?display:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready&&confirmable({...row,status:"ready",choice})?row.selected:false};
+}
+// 外部取消审核必须使旧编辑器及异步回调失效，但不丢弃同一固定成员的只读证据。
+export function resetReview(row:ReviewRow,status:"review"|"resource"|"deferred"):ReviewRow{
+  if(row.status==="done")return row;
+  return {...row,rejection:undefined,status,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,display:undefined,targetLabel:undefined,selected:false,revision:row.revision+1,tab:status==="review"?defaultTab(row.reasons):row.tab};
+}
+// 明确进入本地修改模式：保留旧目标及逐项选择作为待复核草稿，不能直接提交。
+export function reopenLocalReview(row:ReviewRow):ReviewRow{
+  if(row.status!=="ready"||!row.choice?.local_match)return row;
+  return {...resetReview(row,"review"),editLocal:row.choice.local_match,tab:"tracks"};
+}
+// 外部修改保留原精确发行、来源及对应；必须重新取得匹配证据，不能直接提交。
+export function reopenMusicBrainzReview(row:ReviewRow):ReviewRow{
+  if(row.status!=="ready"||!row.choice?.musicbrainz)return row;
+  return {...resetReview(row,"review"),editMusicBrainz:row.choice.musicbrainz,tab:"tracks"};
+}
+export function reopenCUEReview(row:ReviewRow):ReviewRow{
+  if(row.status!=="ready"||!row.choice?.cue)return row;
+  return {...resetReview(row,"review"),editCUE:row.choice.cue,tab:"tracks"};
+}
+// 新发行没有外部身份；重读当前原始证据，保留明确录入及固定范围供重新审核。
+export function reopenNewReview(row:ReviewRow):ReviewRow{
+  if(row.status!=="ready"||!row.choice?.new_release)return row;
+  return {...resetReview(row,"review"),evidence:undefined,editNew:row.choice.new_release,tab:"tracks"};
+}
+// 暂缓不是放弃：撤销提交资格，但保留待重新核验的审核草稿。
+export function toggleDeferred(row:ReviewRow):ReviewRow{
+  if(row.status==="done")return row;
+  if(row.status==="deferred")return {...row,status:"review",selected:false,revision:row.revision+1,tab:row.editLocal||row.editMusicBrainz||row.editCUE||row.editNew||row.newForm?"tracks":row.cueForm?"members":row.tab};
+  const pending=row.choice?.local_match?reopenLocalReview(row):row.choice?.musicbrainz?reopenMusicBrainzReview(row):row.choice?.cue?reopenCUEReview(row):row.choice?.new_release?reopenNewReview(row):row;
+  return {...pending,status:"deferred",selected:false,revision:pending.revision+1};
+}
+// 明确拒绝只撤销提交资格；固定请求不能重放为新请求，保留旧审核供重新核验。
+export function reopenRejectedReview(row:ReviewRow,choice:ReviewChoice,reason:string,label?:string):ReviewRow{
+  const frozen={...row,choice,status:"ready" as const};
+  const pending=choice.local_match?reopenLocalReview(frozen):choice.musicbrainz?reopenMusicBrainzReview(frozen):choice.cue?reopenCUEReview(frozen):choice.new_release?reopenNewReview(frozen):resetReview(row,"review");
+  return {...pending,evidence:undefined,selected:false,rejection:{reason,targetLabel:label??row.targetLabel,display:row.display}};
 }
 export function selectRows(rows:ReviewRow[],ids:Set<string>,selected:boolean):ReviewRow[]{
   return rows.map(r=>ids.has(r.id)?{...r,selected:selected&&confirmable(r)}:r);
 }
-export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:ReviewedArchive;paths:string[];targetLabel?:string}[]{
+// 批次内已知的目标竞争必须在写入之前解决；服务端仍独立保护活动音源。
+export function batchTargetConflicts(rows:ReviewRow[]):string[]{
+  const owners=new Map<string,ReviewRow>(), messages=new Set<string>();
+  for(const r of rows.filter(r=>r.selected&&r.status==="ready")){
+    const c=r.choice, keys:string[]=[];
+    for(const m of [...(c?.local_match?.mappings??[]),...(c?.cue?.mappings??[])])keys.push("本地目标曲目 #"+m.track_id);
+    if(c?.cue?.plan.target_disc_id)for(const a of c.cue.registration?.additions??[])if(a.number!=null)keys.push("目标碟 #"+c.cue.plan.target_disc_id+" 新增轨位 "+a.number);
+    const ext=c?.musicbrainz??c?.cue?.external;
+    // 外部路径均创建尚未登记的发行身份，第二次创建即使没有固定音源也会冲突。
+    if(ext)keys.push("外部发行 "+ext.release_mbid);
+    for(const k of new Set(keys)){
+      const first=owners.get(k);
+      if(first&&first.id!==r.id)messages.add(first.name+"（"+first.directory+"）与 "+r.name+"（"+r.directory+"）："+k+" 竞争");
+      else owners.set(k,r);
+    }
+  }
+  return [...messages];
+}
+export const hasReviewWork=(r:ReviewRow)=>!!(r.choice||r.editLocal||r.editMusicBrainz||r.editCUE||r.editNew||r.newForm||r.cueForm||r.display);
+export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:ReviewedArchive;paths:string[];targetLabel?:string;display?:ReviewDisplay}[]{
   const selected=rows.filter(r=>r.selected);
   if(!selected.length)throw Error("请选择已审核候选");
+  const conflicts=batchTargetConflicts(rows);
+  if(conflicts.length)throw Error("批次目标竞争，请取消其中一项选择或调整对应："+conflicts.join("；"));
   const seen=new Set<number>();
   if(selected.length>100)throw Error("单次最多确认 100 项");
   return selected.map(r=>{
@@ -54,7 +144,7 @@ export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:Reviewed
     }
     if(seen.size>5000)throw Error("单次最多确认 5000 个成员");
     const payload:ReviewedArchive={request_key:crypto.randomUUID(),name:r.name.trim(),sources:r.members.map(({location_id,original_file_id,version_id})=>({location_id,original_file_id,version_id})),...(r.status==="ready"?r.choice:{})};
-    return {rowID:r.id,payload,paths:r.members.map(f=>"#"+f.storage_id+"/"+f.relative_path),targetLabel:r.targetLabel};
+    return {rowID:r.id,payload,paths:r.members.map(f=>"#"+f.storage_id+"/"+f.relative_path),targetLabel:r.targetLabel,...(r.choice?.cue&&r.display?{display:structuredClone(r.display)}:{})};
   });
 }
 
@@ -68,24 +158,24 @@ export function mergeRows(rows:ReviewRow[],targetID:string,sourceID:string):Revi
 export function addReviewedMember(rows:ReviewRow[],targetID:string,revision:number,file:FileEntry):ReviewRow[]{
   const target=rows.find(r=>r.id===targetID);
   if(!target||target.revision!==revision||target.status==="done"||target.status==="deferred")throw Error("当前候选已变化，请重新审核");
-  if(target.members.some(v=>v.original_file_id===file.original_file_id))throw Error("当前候选已包含该原始文件");
-  if(rows.some(r=>r.excluded.some(v=>v.original_file_id===file.original_file_id)))throw Error("该成员已明确排除，请先恢复");
-  const owners=rows.filter(r=>r.members.some(v=>v.original_file_id===file.original_file_id));
+  if(target.members.some(v=>v.location_id===file.location_id))throw Error("当前候选已包含该原始文件");
+  if(rows.some(r=>r.excluded.some(v=>v.location_id===file.location_id)))throw Error("该成员已明确排除，请先恢复");
+  const owners=rows.filter(r=>r.members.some(v=>v.location_id===file.location_id));
   if(owners.length>1||owners.some(r=>r.status==="done"||r.status==="deferred"||!r.members.some(v=>sourceKey(v)===sourceKey(file))))throw Error("该文件的候选归属或登记版本需重新核查");
   const next=changeMembers(target,[...target.members,file]);
   return rows.flatMap(r=>{
     if(r.id===targetID)return [next];
     if(!owners.includes(r))return [r];
-    const remaining=r.members.filter(v=>v.original_file_id!==file.original_file_id);
+    const remaining=r.members.filter(v=>v.location_id!==file.location_id);
     return remaining.length||r.excluded.length?[changeMembers(r,remaining)]:[];
   });
 }
 export function splitRow(rows:ReviewRow[],id:string,ids:Set<number>,newID:string,name:string):ReviewRow[]{
   const row=rows.find(r=>r.id===id);
   if(!row||row.status==="done"||!name.trim()||rows.some(r=>r.id===newID))throw Error("不能拆分当前候选");
-  const selected=row.members.filter(f=>ids.has(f.original_file_id));
+  const selected=row.members.filter(f=>ids.has(f.location_id));
   if(!selected.length||selected.length>=row.members.length||selected.length!==ids.size)throw Error("请选择当前候选的一部分成员");
-  const original=changeMembers(row,row.members.filter(f=>!ids.has(f.original_file_id)));
-  const split=changeMembers({...row,id:newID,name:name.trim(),excluded:[],reasons:["manual_members"]},selected,[]);
+  const original=changeMembers(row,row.members.filter(f=>!ids.has(f.location_id)));
+  const split=changeMembers({...row,id:newID,name:name.trim(),nameEdited:true,excluded:[],reasons:["manual_members"]},selected,[]);
   return rows.flatMap(r=>r.id===id?[original,split]:[r]);
 }

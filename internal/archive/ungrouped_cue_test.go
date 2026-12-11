@@ -132,3 +132,71 @@ func TestUngroupedCUEPlanReadOnly(t *testing.T) {
 	}
 	t.Log("V070_UNGROUPED_CUE_PLAN_PASS real_samples=true shared_frame_evidence=true no_member_id=true distinct_token=true stale_rejected=true no_write=true originals_unchanged=true")
 }
+
+func TestUngroupedCUEExactLocationWithSharedOriginal(t *testing.T) {
+	ctx := t.Context()
+	s, req, root, _, audio, raw := cueAuthorizedFixtureText(t, cue.EncodingUTF8, "FILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n")
+	check(t, s.EndMember(ctx, req.ArchiveID, req.CUE.MemberID))
+	check(t, s.EndMember(ctx, req.ArchiveID, req.Audio.MemberID))
+	files, err := s.ListUngrouped(ctx, 0, "", 0, 100)
+	check(t, err)
+	var input UngroupedCUERequest
+	var exact UngroupedSource
+	for _, f := range files {
+		source := UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}
+		switch f.Path {
+		case "A.cue":
+			input.CUE = source
+		case "A.flac":
+			exact = source
+		}
+	}
+	// 测试专用历史登记形态：两个真实硬链接位置共享同一已观察身份及版本。
+	// 扫描器本身不会自动合并相同文件，故显式构造该登记关系，不改变正式扫描策略。
+	check(t, os.Link(filepath.Join(root, "A.flac"), filepath.Join(root, "A-backup.flac")))
+	res, err := s.db.ExecContext(ctx, "INSERT INTO file_location(storage_id,relative_path,path_key) SELECT storage_id,'A-backup.flac','A-backup.flac' FROM file_location WHERE id=?", exact.LocationID)
+	check(t, err)
+	id, err := res.LastInsertId()
+	check(t, err)
+	_, err = s.db.ExecContext(ctx, "INSERT INTO location_binding(location_id,original_file_id,version_id,last_seen_scan,observation_state) SELECT ?,original_file_id,version_id,last_seen_scan,observation_state FROM location_binding WHERE location_id=? AND ended_at IS NULL", id, exact.LocationID)
+	check(t, err)
+	backup := exact
+	backup.LocationID = id
+	p, err := s.InspectUngroupedCUE(ctx, input)
+	check(t, err)
+	if len(p.Files) != 1 || p.Files[0].State != "exact" || len(p.Files[0].Candidates) != 1 || p.Files[0].Candidates[0].Source != exact {
+		t.Fatal("FILE 必须返回确切登记位置", p)
+	}
+	plan, err := s.PreviewUngroupedCUEPlan(ctx, UngroupedCUEPlanRequest{CUE: input.CUE, Audio: exact, Mode: cue.AppendGap})
+	check(t, err)
+	if len(plan.AudioEvidence) != 1 || len(plan.Samples) != 1 {
+		t.Fatal(plan)
+	}
+	before, err := s.Groups(ctx, 0, 100)
+	check(t, err)
+	draft := ReviewedArchive{RequestKey: "cue-shared-location-duplicate", Name: "重复位置", Sources: []UngroupedSource{input.CUE, backup, exact}}
+	if _, err = s.ConfirmUngroupedArchive(ctx, draft); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("重复原始身份未被拒绝", err)
+	}
+	after, err := s.Groups(ctx, 0, 100)
+	check(t, err)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("拒绝重复身份产生写入", after)
+	}
+	draft.RequestKey = "cue-shared-location-exact"
+	draft.Name = "正确位置"
+	draft.Sources = []UngroupedSource{input.CUE, exact}
+	receipt, err := s.ConfirmUngroupedArchive(ctx, draft)
+	check(t, err)
+	if len(receipt.Sources) != 2 || receipt.Sources[1].LocationID != exact.LocationID {
+		t.Fatal(receipt)
+	}
+	for name, want := range map[string][]byte{"A.flac": audio, "A-backup.flac": audio, "A.cue": raw} {
+		got, err := os.ReadFile(filepath.Join(root, name))
+		check(t, err)
+		if !bytes.Equal(got, want) {
+			t.Fatal("原件变化", name)
+		}
+	}
+	t.Log("V070_CUE_EXACT_LOCATION_PASS shared_original=true exact_location=true duplicate_rejected=true originals_unchanged=true")
+}

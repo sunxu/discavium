@@ -58,9 +58,16 @@ func readCUETarget(ctx context.Context, tx *sql.Tx, discID int64) (*CUETarget, e
 }
 
 type CUETrackMapping struct {
-	Number  int   `json:"number"`
-	TrackID int64 `json:"track_id"`
+	Number               int   `json:"number"`
+	TrackID              int64 `json:"track_id"`
+	ManualCorrespondence bool  `json:"manual_correspondence,omitempty"`
 }
+
+// 跨曲位只接受明确人工对应；目标仍须属于固定目标碟，且没有活动音源。
+func cueMappingTargetAllowed(target CUETargetTrack, mapping CUETrackMapping, discID int64) bool {
+	return target.Track.ID == mapping.TrackID && target.Track.DiscID == discID && target.ActiveLinks == 0 && target.Track.Number != nil && (mapping.ManualCorrespondence || *target.Track.Number == int64(mapping.Number))
+}
+
 type ReviewedCUE struct {
 	RequestKey   string                `json:"request_key"`
 	Preview      CUEPreviewRequest     `json:"preview"`
@@ -82,6 +89,7 @@ type CUEConfirmationReceipt struct {
 	Coverage             string                 `json:"coverage"`
 	ConfirmedAt          string                 `json:"confirmed_at"`
 	Registration         *CUERegistrationResult `json:"registration,omitempty"`
+	ReleaseTrackCount    *int                   `json:"release_track_count,omitempty"`
 }
 
 func readCUEReceipt(ctx context.Context, db metadataReader, key, digest string) (CUEConfirmationReceipt, bool, error) {
@@ -210,7 +218,12 @@ func (s *Store) applyReviewedCUETx(ctx context.Context, tx *sql.Tx, input Review
 	if err != nil {
 		return CUEConfirmationReceipt{}, err
 	}
-	receipt := CUEConfirmationReceipt{RequestKey: input.RequestKey, ArchiveReleaseLinkID: link, Preview: p, Coverage: input.Coverage, ConfirmedAt: associationStamp(), Registration: registration}
+	// 以同一确认事务内的全部登记曲位为分母；目标碟仍由实际目标结构提供。
+	var releaseTrackCount int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE d.release_id=?", work.Target.Release.ID).Scan(&releaseTrackCount); err != nil {
+		return CUEConfirmationReceipt{}, err
+	}
+	receipt := CUEConfirmationReceipt{RequestKey: input.RequestKey, ArchiveReleaseLinkID: link, Preview: p, Coverage: input.Coverage, ConfirmedAt: associationStamp(), Registration: registration, ReleaseTrackCount: &releaseTrackCount}
 	for _, mapping := range mappings {
 		var target *CUETargetTrack
 		for i := range work.Target.Tracks {
@@ -219,7 +232,7 @@ func (s *Store) applyReviewedCUETx(ctx context.Context, tx *sql.Tx, input Review
 				break
 			}
 		}
-		if target == nil || target.ActiveLinks != 0 || target.Track.Number == nil || *target.Track.Number != int64(mapping.Number) {
+		if target == nil || !cueMappingTargetAllowed(*target, mapping, work.Target.Disc.ID) {
 			return CUEConfirmationReceipt{}, ErrReleaseConflict
 		}
 		var track *CUETrackPreview

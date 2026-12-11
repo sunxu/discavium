@@ -27,7 +27,7 @@ func TestCUEVirtualSnapshot(t *testing.T) {
 		title := "虚拟音轨"
 		tr, e := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &n, Title: &title})
 		check(t, e)
-		mappings = append(mappings, CUETrackMapping{int(n), tr.ID})
+		mappings = append(mappings, CUETrackMapping{Number: int(n), TrackID: tr.ID})
 	}
 	p, e := s.PreviewCUE(ctx, req)
 	check(t, e)

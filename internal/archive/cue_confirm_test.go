@@ -31,7 +31,7 @@ func TestCUEConfirmRanges(t *testing.T) {
 	if p.Target == nil || len(p.Target.Tracks) != 2 {
 		t.Fatal("目标结构缺失")
 	}
-	input := ReviewedCUE{RequestKey: "cue-confirm-test-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, tracks[0].ID}, {2, tracks[1].ID}}}
+	input := ReviewedCUE{RequestKey: "cue-confirm-test-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: tracks[0].ID}, {Number: 2, TrackID: tracks[1].ID}}}
 	changed := tracks[1]
 	title := "后来修改"
 	changed.Title = &title
@@ -42,7 +42,7 @@ func TestCUEConfirmRanges(t *testing.T) {
 	check(t, s.UpdateReleaseTrack(ctx, tracks[1]))
 	// 第二项错误必须回滚已经写入的第一项及新归属。
 	bad := input
-	bad.Mappings = []CUETrackMapping{{1, tracks[0].ID}, {2, tracks[1].ID + 1000}}
+	bad.Mappings = []CUETrackMapping{{Number: 1, TrackID: tracks[0].ID}, {Number: 2, TrackID: tracks[1].ID + 1000}}
 	if _, e := s.ConfirmCUE(ctx, bad); !errors.Is(e, ErrReleaseConflict) {
 		t.Fatal("错误映射未拒绝", e)
 	}
@@ -145,7 +145,7 @@ func TestCUEConfirmStaleBytes(t *testing.T) {
 	}
 	check(t, os.WriteFile(file, changed, 0600))
 	check(t, os.Chtimes(file, stat.ModTime(), stat.ModTime()))
-	input := ReviewedCUE{RequestKey: "cue-stale-bytes-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, tr.ID}}}
+	input := ReviewedCUE{RequestKey: "cue-stale-bytes-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: tr.ID}}}
 	if _, e := s.ConfirmCUE(ctx, input); e == nil {
 		t.Fatal("陈旧原始 CUE 字节未拒绝")
 	}
@@ -177,7 +177,7 @@ func TestCUEExplicitCoverage(t *testing.T) {
 			for _, n := range []int64{1, 2} {
 				tr, e := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &n})
 				check(t, e)
-				mappings = append(mappings, CUETrackMapping{int(n), tr.ID})
+				mappings = append(mappings, CUETrackMapping{Number: int(n), TrackID: tr.ID})
 			}
 			zero := int64(0)
 			_, err = s.SetArchiveCollection(ctx, req.ArchiveID, CollectionUpdate{SourceKind: "rip", CollectionState: "held", ExpectedRevision: &zero})

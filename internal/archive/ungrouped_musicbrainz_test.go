@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -123,4 +124,68 @@ func TestUngroupedMusicBrainzAtomicImport(t *testing.T) {
 		}
 	}
 	t.Log("V070_ATOMIC_MB_IMPORT_PASS cached_only=true no_write_preview=true stale_rejected=true track_mbid=true scope_checked=true replay_without_cache=true duplicate_blocked=true originals_unchanged=true")
+}
+
+func TestUngroupedMusicBrainzSixtyTracks(t *testing.T) {
+	for _, count := range []int{60, 100} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) { testUngroupedMusicBrainzCapacity(t, count) })
+	}
+}
+
+func testUngroupedMusicBrainzCapacity(t *testing.T, count int) {
+	ctx := t.Context()
+	root := t.TempDir()
+	for i := 0; i < count+1; i++ {
+		data := tagFixture(t, []string{"ALBUM=Large external edition", fmt.Sprintf("TITLE=Track %d", i+1), fmt.Sprintf("DISCNUMBER=%d", i/20+1), fmt.Sprintf("TRACKNUMBER=%d", i%20+1)})
+		check(t, os.WriteFile(filepath.Join(root, fmt.Sprintf("%03d.flac", i)), data, 0600))
+	}
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	_, err = s.Scan(ctx, root, false)
+	check(t, err)
+	files, err := s.ListUngrouped(ctx, 0, "", 0, 200)
+	check(t, err)
+	if len(files) != count+1 {
+		t.Fatal(len(files))
+	}
+	snapshot := musicbrainz.SourceResult[musicbrainz.Release]{FetchedAt: "2026-01-01T00:00:00Z", Value: musicbrainz.Release{ID: "33333333-3333-4333-8333-333333333333", Title: "Large external edition"}}
+	var sources []UngroupedSource
+	var mappings []ReviewedUngroupedMusicBrainzTrack
+	for i, f := range files[:count] {
+		source := UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}
+		sources = append(sources, source)
+		if i%20 == 0 {
+			snapshot.Value.Media = append(snapshot.Value.Media, musicbrainz.Medium{Position: mbTestPtr(i/20 + 1), TrackCount: mbTestPtr(20)})
+		}
+		id := fmt.Sprintf("55555555-5555-4555-8555-%012d", i+1)
+		rec := musicbrainz.Recording{ID: fmt.Sprintf("22222222-2222-4222-8222-%012d", i+1), Title: fmt.Sprintf("Track %d", i+1)}
+		snapshot.Value.Media[i/20].Tracks = append(snapshot.Value.Media[i/20].Tracks, musicbrainz.Track{ID: id, Position: mbTestPtr(i%20 + 1), Number: mbTestPtr(fmt.Sprint(i%20 + 1)), Title: mbTestPtr(rec.Title), Recording: &rec})
+		mappings = append(mappings, ReviewedUngroupedMusicBrainzTrack{UngroupedSource: source, TrackMBID: id})
+	}
+	if count == 100 {
+		f := files[count]
+		extra := UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}
+		over := append(append([]UngroupedSource(nil), sources...), extra)
+		if _, err := s.PreviewUngroupedMusicBrainz(ctx, over, snapshot); !errors.Is(err, ErrInvalidReleaseData) {
+			t.Fatal("101 首未被拒绝", err)
+		}
+	}
+	preview, err := s.PreviewUngroupedMusicBrainz(ctx, sources, snapshot)
+	check(t, err)
+	if len(preview.Sources) != count {
+		t.Fatal(len(preview.Sources))
+	}
+	input := ReviewedArchive{RequestKey: "large-external-edition-60", Name: "Large external archive", Sources: sources, Holding: "held", MusicBrainz: &ReviewedUngroupedMusicBrainz{ReleaseMBID: snapshot.Value.ID, ReviewKey: preview.ReviewKey, EvidenceKey: preview.Import.EvidenceKey, Coverage: "whole", Mappings: mappings}}
+	receipt, err := s.ConfirmUngroupedArchiveWithMusicBrainz(ctx, input, &snapshot)
+	check(t, err)
+	if receipt.MusicBrainz == nil || receipt.LocalMatch == nil || len(receipt.MusicBrainz.Discs) != count/20 || len(receipt.LocalMatch.Mappings) != count {
+		t.Fatal(receipt)
+	}
+	replay, err := s.ConfirmUngroupedArchiveWithMusicBrainz(ctx, input, nil)
+	check(t, err)
+	if !reflect.DeepEqual(receipt, replay) {
+		t.Fatal("无缓存重放不一致")
+	}
+	t.Logf("V070_LARGE_EXTERNAL_EDITION_PASS tracks=%d discs=%d atomic=true replay=true", count, count/20)
 }

@@ -92,7 +92,7 @@ func readUngroupedMusicBrainzPreview(ctx context.Context, tx *sql.Tx, input ungr
 
 func validateUngroupedMusicBrainz(ctx context.Context, tx *sql.Tx, sources []UngroupedSource, choice ReviewedUngroupedMusicBrainz, snapshot *musicbrainz.SourceResult[musicbrainz.Release]) (ungroupedLocalInput, error) {
 	var out ungroupedLocalInput
-	if len(choice.ReleaseMBID) != 36 || len(choice.ReviewKey) != 64 || len(choice.EvidenceKey) != 64 || len(choice.Mappings) > 50 ||
+	if len(choice.ReleaseMBID) != 36 || len(choice.ReviewKey) != 64 || len(choice.EvidenceKey) != 64 || len(choice.Mappings) > maxUngroupedLocalTracks ||
 		(choice.Coverage != "unknown" && choice.Coverage != "partial" && choice.Coverage != "whole") {
 		return out, ErrInvalidReleaseData
 	}

@@ -144,8 +144,12 @@ func (s *Store) ArchiveTagSuggestions(ctx context.Context, archiveID int64, sour
 }
 
 func readArchiveTagSuggestions(ctx context.Context, db metadataReader, archiveID int64, sources []TagSource) (ArchiveTagPreview, error) {
+	return readArchiveTagSuggestionsBounded(ctx, db, archiveID, sources, 50)
+}
+
+func readArchiveTagSuggestionsBounded(ctx context.Context, db metadataReader, archiveID int64, sources []TagSource, limit int) (ArchiveTagPreview, error) {
 	out := ArchiveTagPreview{ArchiveID: archiveID, Fields: make(map[string]TagField), Tracks: []TrackTagSuggestion{}}
-	if archiveID <= 0 || len(sources) < 1 || len(sources) > 50 {
+	if archiveID <= 0 || len(sources) < 1 || len(sources) > limit {
 		return out, ErrInvalidReleaseData
 	}
 	seen := make(map[int64]bool)

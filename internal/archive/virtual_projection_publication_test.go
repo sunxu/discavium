@@ -25,7 +25,7 @@ func TestProjectionPublicationGuard(t *testing.T) {
 	req.TargetDiscID, req.Mode, req.ShowShortHTOA = d.ID, cue.AppendGap, true
 	p, err := s.PreviewCUE(ctx, req)
 	check(t, err)
-	receipt, err := s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: "publication-guard-probe-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, tr.ID}}})
+	receipt, err := s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: "publication-guard-probe-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: tr.ID}}})
 	check(t, err)
 	artist, err := s.CreateArtist(ctx, Artist{Name: "署名"})
 	check(t, err)

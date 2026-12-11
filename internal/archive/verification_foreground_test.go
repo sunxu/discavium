@@ -65,7 +65,7 @@ func TestVerificationForegroundEvidence(t *testing.T) {
 	req.TargetDiscID = d.ID
 	p, err := s.PreviewCUE(ctx, req)
 	check(t, err)
-	_, err = s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: "s3a-foreground-verify-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, tr.ID}}})
+	_, err = s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: "s3a-foreground-verify-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: tr.ID}}})
 	check(t, err)
 	snapshot, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
 	check(t, err)

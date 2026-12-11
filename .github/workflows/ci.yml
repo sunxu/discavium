@@ -444,6 +444,8 @@ jobs:
           test -f ../cmd/discavium/web/dist/index.html
           echo "CI_PHASE phase=common_web elapsed_seconds=$((SECONDS-start)) exit=0"
       - name: 独立 MusicBrainz Chromium 及 Store 验收
+        env:
+          DISCAVIUM_SCREENSHOT_DIR: ${{ github.event_name == 'pull_request' && format('{0}/discavium-musicbrainz-ui-evidence', runner.temp) || '' }}
         run: |
           set -euxo pipefail
           start=$SECONDS
@@ -451,6 +453,14 @@ jobs:
           DISCAVIUM_TEST_MB_BROWSER=1 go test -mod=readonly -count=1 -v -timeout 3m ./cmd/discavium -run '^TestMusicBrainzPositiveBrowser$' | tee "$RUNNER_TEMP/discavium-common-mb.log"
           python3 scripts/ci-web-test.py musicbrainz "$RUNNER_TEMP/discavium-common-mb.log"
           echo "CI_PHASE phase=common_musicbrainz elapsed_seconds=$((SECONDS-start)) exit=0"
+      - name: 保存外部发行比较页面截图（含失败前证据）
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ui-musicbrainz-screenshots-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/discavium-musicbrainz-ui-evidence/
+          if-no-files-found: warn
+          retention-days: 14
   common-pcm:
     needs: scope
     if: needs.scope.outputs.full_native == 'true'

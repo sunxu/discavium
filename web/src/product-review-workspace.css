@@ -1,0 +1,184 @@
+/* 集中审核：候选选择与单一当前对象纵向排列，独立滚动，不堆叠业务工具。 */
+.product-review { display:grid; gap:16px; min-width:0; }
+.product-review > .product-import-stats { margin:0; }
+.product-review-picker,.product-review-detail,.product-review-batch {
+  min-width:0; background:var(--color-card); border:1px solid var(--color-border); border-radius:8px;
+}
+.product-review-picker { padding:14px 18px; }
+.product-review-detail { padding:20px; display:grid; gap:12px; }
+.product-review-toolbar { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; }
+.product-review-toolbar h2 { font-size:18px; font-weight:600; }
+.product-review-toolbar h2 span,.product-review-toolbar > span,.product-review-muted { color:var(--color-muted-foreground); font-size:13px; font-weight:400; }
+.product-review-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+.product-review-controls input { flex:1; min-width:120px; width:auto; }
+.product-review-controls select { border:1px solid var(--color-border); border-radius:6px; padding:8px; }
+.product-review-scroll { overflow:auto; max-height:210px; min-width:0; }
+.product-review-scroll table { border-collapse:collapse; width:100%; text-align:left; font-size:13px; table-layout:fixed; }
+.product-review-scroll th,.product-review-scroll td { padding:5px 8px; border-bottom:1px solid var(--color-border); vertical-align:middle; overflow-wrap:anywhere; }
+.product-review-scroll th { position:sticky; top:0; background:#f4f7fa; color:var(--color-muted-foreground); z-index:1; }
+.product-review-scroll th:first-child { width:52px; }
+.product-review-scroll th:nth-child(3) { width:24%; }
+.product-review-scroll th:last-child { width:18%; }
+.product-review-scroll tr[data-current="true"] { background:#eaf1f6; }
+.product-review-scroll td span { display:block; font-size:12px; color:var(--color-muted-foreground); }
+.product-review-link { text-align:left; color:var(--color-primary); font-weight:600; cursor:pointer; overflow-wrap:anywhere; }
+.product-review-link:hover { text-decoration:underline; }
+.product-review-object h2 { font-size:18px; font-weight:600; margin:8px 0 4px; overflow-wrap:anywhere; }
+.product-review-object p { margin-top:4px; overflow-wrap:anywhere; }
+.product-review-path { background:#f3f6f8; border-radius:6px; padding:12px; font-family:monospace; font-size:12px; }
+.product-review-tabs { display:flex; flex-wrap:wrap; gap:8px; border-bottom:1px solid var(--color-border); padding-bottom:10px; }
+.product-review-tabs button { white-space:nowrap; }
+.product-review-basic { display:grid; gap:12px; }
+.product-review-basic dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; font-size:14px; }
+.product-review-basic dt { color:var(--color-muted-foreground); font-size:13px; }
+.product-review-actions,.product-review-object-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.product-review-object-actions { border-top:1px solid var(--color-border); padding-top:12px; }
+.product-review-batch { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding:14px; }
+.product-review-empty { text-align:center; padding:14px; color:var(--color-muted-foreground); }
+.product-review-warning { color:#92400e!important; }
+.product-review-success { color:#15803d!important; }
+.product-review [hidden] { display:none!important; }
+@media(max-width:760px) {
+  .product-review { gap:12px; }
+  .product-review-picker,.product-review-detail { padding:14px; }
+  .product-review-scroll { max-height:170px; }
+  .product-review-scroll th,.product-review-scroll td { padding:5px 4px; }
+  .product-review-scroll th:first-child { width:42px; }
+  .product-review-scroll th:nth-child(3) { width:25%; }
+  .product-review-scroll th:last-child { width:21%; }
+  .product-review-controls input { flex-basis:100%; }
+  .product-review-tabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; }
+  .product-review-tabs button { font-size:12px; padding:8px 2px; min-width:0; }
+  .product-review-basic dl { grid-template-columns:1fr; }
+}
+
+/* CUE 对应：同一组控件在桌面表格和窄屏卡片间变换，不复制可聚焦元素。 */
+.cue-track-list { min-width:0; max-height:55vh; overflow:auto; border:1px solid var(--color-border); border-radius:8px; }
+.cue-track-list table { width:100%; table-layout:fixed; border-collapse:collapse; text-align:left; font-size:13px; }
+.cue-track-list th,.cue-track-list td { padding:9px; vertical-align:top; overflow-wrap:anywhere; border-bottom:1px solid var(--color-border); }
+.cue-track-list thead th { position:sticky; top:0; z-index:1; background:#f4f7fa; font-weight:600; }
+.cue-track-list th:first-child { width:25%; }
+.cue-track-list th:last-child { width:14%; }
+.cue-track-list select,.cue-track-list input { max-width:100%; min-width:0; }
+.cue-track-list tr[data-current="true"] { background:#eaf1f6; }
+.cue-track-inspector { min-width:0; display:grid; gap:10px; padding:12px; border:1px solid var(--color-border); border-radius:8px; overflow-wrap:anywhere; font-size:13px; }
+.cue-track-inspector h3:focus { outline:2px solid var(--color-primary); outline-offset:3px; }
+@media(max-width:760px) {
+  .cue-track-list { max-height:none; border:0; overflow:visible; }
+  .cue-track-list table,.cue-track-list tbody { display:block; }
+  .cue-track-list thead { display:none; }
+  .cue-track-list tr { display:grid; gap:6px; margin-bottom:8px; border:1px solid var(--color-border); border-radius:8px; padding:10px; }
+  .cue-track-list th,.cue-track-list td { display:block; width:auto!important; padding:0; border:0; }
+  .cue-track-list td[data-label]::before { content:attr(data-label); display:block; color:var(--color-muted-foreground); font-size:12px; }
+  .cue-track-list select { width:100%; }
+}
+
+/* CUE 工作区：固定摘要、曲目概况、筛选列表、单一详情。 */
+.cue-summary-host:empty { display:none; }
+.cue-workspace-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; min-width:0; }
+.cue-review-workspace,.cue-mapping-section { min-width:0; }
+.cue-mapping-section { display:grid; gap:12px; }
+.cue-mapping-section header h3 { font-size:16px; font-weight:600; }
+.cue-mapping-section header p { color:var(--color-muted-foreground); font-size:12px; }
+.cue-mapping-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
+.cue-mapping-metrics > div { border:1px solid var(--color-border); border-radius:6px; padding:10px; min-width:0; }
+.cue-mapping-metrics strong { display:block; font-size:21px; font-weight:600; }
+.cue-mapping-metrics span { display:block; font-size:12px; color:var(--color-muted-foreground); }
+.cue-mapping-toolbar,.cue-mapping-toolbar > [role="group"],.cue-inspector-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; min-width:0; }
+.cue-mapping-toolbar > input { flex:1; width:auto; min-width:140px; }
+.cue-mapping-toolbar button { white-space:normal; }
+.cue-track-state { font-size:12px; }
+.cue-track-state[data-category="conflict"] { color:#991b1b; }
+.cue-track-state[data-category="pending"] { color:#92400e; }
+.cue-track-list tr[data-selected="true"] { box-shadow:inset 3px 0 var(--color-primary); }
+.cue-inspector-controls { padding:12px 0; border-block:1px solid var(--color-border); align-items:flex-end; }
+.cue-inspector-controls > label { flex:1; min-width:0; }
+.cue-inspector-controls select { width:100%; }
+@media(max-width:760px) {
+  .cue-workspace-summary { grid-template-columns:1fr; }
+  .cue-mapping-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .cue-mapping-toolbar > input,.cue-inspector-controls > label { flex-basis:100%; }
+}
+
+/* 曲目审核是 CUE 的主工作区：批次统计并入候选导航，目录证据按需展开。
+   仅作用于已有 CUE 编辑状态的曲目页，保留同一批次选择与审核对象。 */
+.cue-focused-review { gap:12px; }
+.cue-focused-review .product-review-picker { padding:10px 14px; }
+.cue-focused-review .product-review-picker > .product-review-toolbar > .product-import-stats { display:flex; flex-wrap:wrap; gap:8px 14px; margin:0; align-items:center; }
+.cue-focused-review .product-review-picker > .product-review-toolbar > .product-import-stats > * { display:flex; gap:5px; align-items:baseline; flex-wrap:wrap; background:none; border:0; padding:0; min-width:0; }
+.cue-focused-review .product-review-picker > .product-review-toolbar > .product-import-stats strong { font-size:14px; line-height:1.2; }
+.cue-focused-review .product-review-picker .product-review-controls { margin:4px 0; }
+.cue-focused-review .product-review-detail { padding:14px; gap:10px; }
+.cue-focused-review .product-review-object-title { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:baseline; margin-top:4px; }
+.cue-focused-review .product-review-object-title h2,.cue-focused-review .product-review-object-title p { margin:0; }
+.cue-focused-review .product-review-technical-path,.cue-external-adoption-fields { color:var(--color-muted-foreground); font-size:12px; }
+@media(max-width:760px) {
+  .cue-focused-review .product-review-picker > .product-review-toolbar > .product-import-stats { order:3; flex-basis:100%; gap:4px 10px; }
+  .cue-focused-review .product-review-detail,.cue-focused-review .product-review-picker { padding:10px; }
+}
+
+/* 冻结 CUE 原型的候选条：同一候选选择集合，在曲目审核时呈现横向卡片。
+   保留表格语义与真实复选框；工具按需展开，避免候选导航吞掉审核首屏。 */
+.cue-candidate-strip { margin-top:6px; max-height:126px; }
+.cue-candidate-strip table { display:block; position:relative; }
+.cue-candidate-strip thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.cue-candidate-strip tbody { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.cue-candidate-strip tr { display:grid; grid-template-columns:auto minmax(0,1fr) auto; grid-template-rows:auto auto; align-items:center; gap:2px 8px; border:1px solid var(--color-border); border-radius:6px; padding:7px 9px; min-width:0; }
+.cue-candidate-strip tr[data-current="true"] { box-shadow:inset 3px 0 var(--color-primary); }
+.cue-candidate-strip td { display:block; width:auto!important; padding:0; border:0; min-width:0; overflow-wrap:anywhere; }
+.cue-candidate-strip td:first-child { grid-row:1 / 3; }
+.cue-candidate-strip td:nth-child(2) { grid-column:2; }
+.cue-candidate-strip td:nth-child(3) { grid-column:2; grid-row:2; font-size:12px; color:var(--color-muted-foreground); }
+.cue-candidate-strip td:nth-child(3) span { display:inline; margin-left:5px; }
+.cue-candidate-strip td:last-child { grid-column:3; grid-row:1 / 3; font-size:12px; }
+.cue-external-targetbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; }
+.cue-external-targetname { flex:1; min-width:180px; }
+.cue-external-targetbar > label { min-width:120px; }
+.cue-external-targetbar select { width:100%; }
+.cue-focused-review .product-review-object { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; }
+.cue-focused-review .product-review-object > .product-review-toolbar { flex-basis:100%; }
+.cue-focused-review .product-review-object > p { margin:0; }
+.cue-focused-review .product-review-object > p.product-review-warning { flex-basis:100%; }
+@media(max-width:760px) {
+  .cue-candidate-strip { max-height:105px; overflow-x:auto; }
+  .cue-candidate-strip tbody { display:grid; grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:minmax(220px,85%); }
+  .cue-external-targetname { min-width:0; flex-basis:100%; }
+}
+
+/* CUE 任务头部只保留当前对象及来源/目标，导航和次级资料不再重复占行。 */
+.cue-candidate-navigation { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; flex:1; }
+.cue-candidate-navigation .product-import-stats { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin:0; }
+.cue-candidate-navigation .product-import-stats > * { display:flex; gap:4px; align-items:baseline; background:none; border:0; padding:0; min-width:0; }
+.cue-candidate-navigation .product-import-stats strong { font-size:14px; }
+.cue-candidate-navigation .product-review-actions button { min-height:30px; padding:4px 8px; font-size:12px; }
+.cue-candidate-navigation .product-review-actions span { font-size:12px; color:var(--color-muted-foreground); }
+.cue-focused-review .product-review-object-heading { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; flex-basis:100%; }
+.cue-focused-review .product-review-object-heading .product-review-toolbar { gap:8px; justify-content:flex-start; }
+.cue-focused-review .product-review-object-heading .product-review-object-title { margin:0; }
+.cue-summary-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.cue-summary-actions button { min-height:28px; padding:4px 8px; font-size:12px; }
+.cue-focused-review .cue-workspace-summary > div { padding:10px; }
+.cue-focused-review .cue-mapping-metrics > div { padding:6px 10px; }
+.cue-focused-review .cue-mapping-toolbar button { min-height:32px; padding:4px 9px; font-size:12px; }
+@media(max-width:760px) {
+  .cue-candidate-navigation { flex-basis:100%; order:3; }
+  .cue-candidate-navigation .product-import-stats { flex-basis:100%; }
+}
+
+/* 同一可见范围复选框在桌面与卡片模式均可操作，不复制控件。 */
+.cue-visible-selection { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; color:var(--color-muted-foreground); }
+.cue-visible-selection label { display:flex; align-items:center; gap:6px; cursor:pointer; }
+.cue-visible-selection input { flex:none; }
+@media(max-width:760px) {
+  .cue-mapping-metrics { gap:6px; }
+  .cue-mapping-metrics > div { padding:6px 8px; }
+  .cue-mapping-metrics strong { font-size:18px; }
+  .cue-track-list td:last-child button { width:100%; }
+  .cue-track-list td[data-label="审核状态"] strong { display:inline-block; border-radius:12px; padding:2px 7px; background:#edf2f6; }
+  .cue-track-list td[data-label="审核状态"] strong[data-category="suggested"] { background:#e8f5eb; color:#15803d; }
+  .cue-track-list td[data-label="审核状态"] strong[data-category="conflict"] { background:#fef2f2; }
+  .cue-track-list td[data-label="审核状态"] strong[data-category="pending"] { background:#fffbeb; }
+  .cue-candidate-navigation .product-import-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+  .cue-candidate-navigation .product-import-stats > * { display:block; }
+  .cue-candidate-navigation .product-import-stats strong { display:inline; margin-right:3px; }
+}

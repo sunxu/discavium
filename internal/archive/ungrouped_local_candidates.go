@@ -43,7 +43,8 @@ type UngroupedLocalPreview struct {
 }
 
 // 只读普通分轨比较。来源、标签、目标及活动音源在同一读取事务核查。
-// CUE 不可用整轨 FLAC 标签替代实际采样证据；明确转入独立 CUE 审核。
+// 含 CUE 的候选只在独立音频均有明确且互异的标签曲位时允许普通分轨路径；
+// CUE 仅作为档案成员保留，不采用其声明或采样证据。
 func (s *Store) UngroupedLocalCandidates(ctx context.Context, sources []UngroupedSource, conditions ReleaseQuery) (UngroupedLocalPreview, error) {
 	out := UngroupedLocalPreview{Candidates: []UngroupedLocalCandidate{}}
 	conditions.Text, conditions.Title, conditions.Artist, conditions.Label = strings.TrimSpace(conditions.Text), strings.TrimSpace(conditions.Title), strings.TrimSpace(conditions.Artist), strings.TrimSpace(conditions.Label)
@@ -107,6 +108,9 @@ func (s *Store) UngroupedLocalCandidates(ctx context.Context, sources []Ungroupe
 	return out, tx.Commit()
 }
 
+// 导入场景支持完整多碟专辑；沿用目标结构上限及现有证据字节预算。
+const maxUngroupedLocalTracks = 100
+
 type ungroupedLocalInput struct {
 	fields    map[string]TagField
 	positions []localPositionSource
@@ -124,11 +128,20 @@ func readUngroupedLocalInput(ctx context.Context, tx *sql.Tx, sources []Ungroupe
 	fields := make(map[string]TagField)
 	var positions []localPositionSource
 	var compared []UngroupedSource
+	hasCUE := false
+	independent := true
 	for i, row := range rows {
 		if strings.EqualFold(path.Ext(row.File.Path), ".cue") {
-			return input, ErrInvalidReleaseData
+			hasCUE = true
+			input.ignored++
+			continue
 		}
 		if row.TagState != "parsed" {
+			// 未解析的音频可能是 CUE 声明来源，不能按普通附属资料忽略。
+			switch row.File.Format {
+			case "flac", "wav", "wave", "aiff", "aif", "ape", "wv", "alac", "m4a", "mp3", "ogg", "opus", "aac", "wma", "dsf", "dff", "tak", "tta", "mka":
+				independent = false
+			}
 			input.ignored++
 			continue
 		}
@@ -141,10 +154,13 @@ func readUngroupedLocalInput(ctx context.Context, tx *sql.Tx, sources []Ungroupe
 				fields[key] = f
 			}
 		}
+		if row.Disc.Number == nil || row.Track.Number == nil || row.Duplicate || row.File.ObservationState != "observed_unverified" {
+			independent = false
+		}
 		positions = append(positions, localPositionSource{Disc: row.Disc.Number, Track: row.Track.Number, Duplicate: row.Duplicate, Title: row.Fields["TITLE"], Observation: row.File.ObservationState})
 		compared = append(compared, sources[i])
 	}
-	if len(positions) == 0 || len(positions) > 50 {
+	if len(positions) == 0 || len(positions) > maxUngroupedLocalTracks || (hasCUE && (!independent || len(positions) < 2)) {
 		return input, ErrInvalidReleaseData
 	}
 	for _, key := range albumTagKeys {
@@ -192,13 +208,17 @@ func readUngroupedLocalCandidate(ctx context.Context, tx *sql.Tx, input ungroupe
 		}
 	}
 	if core.StructureState != "over_limit" {
-		// 摘要绑定完整选择、实际标签、明确发行身份、完整轨位及活动音源。
+		// 摘要绑定来源、标签、发行身份、署名及完整登记轨位结构。
+		// 活动源是逐目标的即时约束，不属于发行结构；确认事务另行拒绝已占用目标。
+		// 另一份无冲突档案的成功提交不应使当前审核摘要失效。
+		stable := c
+		stable.ActiveTrackIDs = []int64{}
 		// 不允许用此摘要提交已登记档案的匹配接口。
 		raw, err := json.Marshal(struct {
 			Source    string                  `json:"source"`
 			Candidate UngroupedLocalCandidate `json:"candidate"`
 			Credits   []ArtistCredit          `json:"credits"`
-		}{input.digest, c, credits})
+		}{input.digest, stable, credits})
 		if err != nil {
 			return out, core, err
 		}

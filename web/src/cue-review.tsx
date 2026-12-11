@@ -12,14 +12,14 @@ import { NamedPicker } from "./named-picker";
 export type Binding = { member_id: number; location_id: number; version_id: number };
 type Selected = { binding: Binding; path: string; storageID: number };
 type OriginalField = { key: string; value: string; raw: string; line: number };
-export type Inspection = { request: { archive_id: number; cue: Binding; encoding?: string }; decoded_encoding: string; cue_path: string; cue_sha256: string; document: { fields: OriginalField[]; tracks: { number: number; raw_number: string; kind: string; fields: OriginalField[] }[]; issues: { code: string; raw: string; line: number }[] }; files: { reference: string; state: string; candidates: { binding: Binding; path: string; format: string; parse_state: string; match: string; state: string }[] }[] };
+export type Inspection = { request: { archive_id: number; cue: Binding; encoding?: string }; decoded_encoding: string; cue_path: string; cue_sha256: string; document: { fields: OriginalField[]; tracks: { number: number; raw_number: string; kind: string; fields: OriginalField[]; file?:number; indexes?:{number:number;file:number;time:string;frames:number;line:number}[]; gaps?:{kind:string;time:string;frames:number;line:number}[] }[]; issues: { code: string; raw: string; line: number }[] }; files: { reference: string; state: string; candidates: { binding: Binding; path: string; format: string; parse_state: string; match: string; state: string }[] }[] };
 type SourceCandidate = Inspection["files"][number]["candidates"][number];
 export type Request = { archive_id: number; target_disc_id: number; cue: Binding; audio: Binding; additional_audio?: Binding[]; mode: number; encoding: string; show_short_htoa: boolean };
 export type Span = { Source: number; Start: number; End: number };
 export type PreviewTrack = { number: number; spans: Span[]; samples: number; confirmable: boolean; reason?: string };
 export type Target = { release: Release; disc: Disc; tracks: { track: Track; active_links: number }[] };
 export type Preview = { request: Request; target?: Target; decoded_encoding: string; cue_path: string; audio_path: string; cue_sha256: string; frame_evidence_sha256: string; additional_evidence?: { path: string; frame_evidence_sha256: string }[]; rate: number; bits: number; tracks: PreviewTrack[]; hidden: Span[] | null; token: string };
-export type Mapping = { number: number; track_id: number };
+export type Mapping = { number: number; track_id: number; manual_correspondence?:boolean };
 export type RegistrationTrack = { number: number; state: string; existing: Target["tracks"]; draft?: Track };
 export type CUEInitialSelection = { track_number: number; field: string; lines: number[]; values?: string[] };
 export type CUEInitialField = CUEInitialSelection & { value: string };
@@ -32,7 +32,7 @@ const performerLabel = (v: CUEPerformerCandidate) => v.track_number ? "曲目 " 
 type RegistrationProposal = { preview: Preview; document: Inspection["document"]; draft_release?: Release; draft_disc?: Disc; tracks: RegistrationTrack[]; initial_fields: CUEInitialField[]; initial_credits: CUEPerformerCandidate[] };
 export type RegistrationInput = { new_release?: Release; new_disc?: Disc; additions: Track[]; adopted_fields?: CUEInitialSelection[]; adopted_credits?: CUEPerformerSelection[] };
 export type Reviewed = { request_key: string; preview: Request; token: string; coverage: string; mappings: Mapping[]; registration?: RegistrationInput };
-export type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; registration?: { created_release: boolean; target: Target; added_track_ids: number[]; document: Inspection["document"]; initial_adoptions?: (CUEInitialField & {target_id: number})[]; initial_credits?: (CUEPerformerSelection & {target_id: number})[] }; mappings: (Mapping & { track_asset_link_id: number; additional_track_asset_link_ids?: number[] })[]; coverage: string; confirmed_at: string };
+export type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; registration?: { created_release: boolean; target: Target; added_track_ids: number[]; document: Inspection["document"]; initial_adoptions?: (CUEInitialField & {target_id: number})[]; initial_credits?: (CUEPerformerSelection & {target_id: number})[] }; mappings: (Mapping & { track_asset_link_id: number; additional_track_asset_link_ids?: number[] })[]; coverage: string; confirmed_at: string; release_track_count?: number };
 export const cueEncodings = ["UTF-8", "UTF-16LE", "UTF-16BE", "UTF-32LE", "UTF-32BE", "GB18030", "GBK", "Big5", "Shift_JIS", "EUC-JP", "EUC-KR", "Windows-1251", "Windows-1252"];
 const key = (id: number) => "discavium:cue-confirm:" + id;
 export function readCUEPending(id: number): Reviewed | null {
@@ -86,7 +86,7 @@ export function receiptMatches(value: Receipt, payload: Reviewed) {
       return v.track_number !== q.track_number || v.value !== q.value || v.target_id !== id || v.lines.length !== q.lines.length || v.lines.some((line,j) => line !== q.lines[j]);
     })) return false;
   }
-  return (value.mappings??[]).length === expected.length && (value.mappings??[]).every((v,i) => v.number === expected[i].number && v.track_id === expected[i].track_id && validID(v.track_asset_link_id) && (v.additional_track_asset_link_ids ?? []).every(validID));
+  return (value.mappings??[]).length === expected.length && (value.mappings??[]).every((v,i) => v.number === expected[i].number && v.track_id === expected[i].track_id && !!v.manual_correspondence === !!expected[i].manual_correspondence && validID(v.track_asset_link_id) && (v.additional_track_asset_link_ids ?? []).every(validID));
 }
 // 仅控制原始资料展示，重复 REM 与行号仍完整保留，不影响草案或确认。
 const isREM = (field: OriginalField) => field.key === "REM" || field.key.startsWith("REM ");

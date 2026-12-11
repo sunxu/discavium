@@ -1,0 +1,69 @@
+/* 导入产品工作区的专用视觉合同；沿用 DESIGN 的语义颜色，不影响其他页面。 */
+.product-import-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0 0 20px;
+  padding: 13px 0;
+  list-style: none;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 14px;
+  color: var(--color-muted-foreground);
+}
+.product-import-stages [aria-current="step"] {
+  color: var(--color-primary);
+  font-weight: 700;
+}
+.product-import-panel {
+  min-width: 0;
+  padding: 20px;
+  margin-bottom: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-card);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.product-import-panel > h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.product-import-stats {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 12px;
+  margin: 15px 0;
+}
+.product-import-stats-four {
+  grid-template-columns: repeat(4,minmax(0,1fr));
+}
+.product-import-stat {
+  min-width: 0;
+  padding: 15px 18px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-card);
+  overflow-wrap: anywhere;
+}
+.product-import-stat strong {
+  display: block;
+  font-size: 25px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-foreground);
+}
+.product-import-stat span {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--color-muted-foreground);
+}
+@media(max-width:760px) {
+  .product-import-stages { gap: 8px 16px; }
+  .product-import-panel { padding: 14px; }
+  .product-import-stats { gap: 6px; }
+  .product-import-stats-four { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .product-import-stat { padding: 10px; }
+  .product-import-stat strong { font-size: 20px; }
+}

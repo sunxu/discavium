@@ -34,7 +34,7 @@ func TestVirtualHTOAProjection(t *testing.T) {
 			req.TargetDiscID, req.Mode, req.ShowShortHTOA = d.ID, spec.mode, spec.short
 			p, err := s.PreviewCUE(ctx, req)
 			check(t, err)
-			input := ReviewedCUE{RequestKey: "htoa-projection-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, tr.ID}}}
+			input := ReviewedCUE{RequestKey: "htoa-projection-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: tr.ID}}}
 			receipt, err := s.ConfirmCUE(ctx, input)
 			check(t, err)
 			before, err := s.VirtualTrackAttributes(ctx, tr.ID)

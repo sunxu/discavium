@@ -94,7 +94,19 @@ func TestUngroupedCUEMusicBrainzAtomicImport(t *testing.T) {
 	if _, err := s.ConfirmUngroupedArchiveWithCUEMusicBrainz(ctx, input, use); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("不符合既有 CUE 规范轨位合同的映射未拒绝", err)
 	}
-	choice.Mappings[0].TrackMBID = secondID
+	choice.Mappings[0].ManualCorrespondence = true
+	for _, invalid := range []string{firstID, recording.ID} {
+		choice.Mappings[0].TrackMBID = invalid
+		if _, err := s.ConfirmUngroupedArchiveWithCUEMusicBrainz(ctx, input, use); !errors.Is(err, ErrReleaseConflict) {
+			t.Fatal("人工标记不能绕过外部目标身份", invalid, err)
+		}
+	}
+	choice.Mappings[0].TrackMBID = thirdID
+	choice.Mappings = append(choice.Mappings, ReviewedCUEMusicBrainzTrack{Number: 2, TrackMBID: thirdID, ManualCorrespondence: true})
+	if _, err := s.ConfirmUngroupedArchiveWithCUEMusicBrainz(ctx, input, use); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("人工重复目标未拒绝", err)
+	}
+	choice.Mappings = choice.Mappings[:1]
 	snapshot.FetchedAt = "2026-01-02T00:00:00Z"
 	if _, err := s.ConfirmUngroupedArchiveWithCUEMusicBrainz(ctx, input, use); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("陈旧外部详情未拒绝", err)
@@ -103,7 +115,7 @@ func TestUngroupedCUEMusicBrainzAtomicImport(t *testing.T) {
 	assertEmpty()
 	receipt, err := s.ConfirmUngroupedArchiveWithCUEMusicBrainz(ctx, input, use)
 	check(t, err)
-	if receipt.MusicBrainz == nil || receipt.CUE == nil || receipt.CUEReviewToken != plan.Token || receipt.CUE.Preview.Target == nil || receipt.CUE.Preview.Target.Release.ID != receipt.MusicBrainz.Release.ID || receipt.CUE.Preview.Target.Disc.ID != receipt.MusicBrainz.Discs[1].Disc.ID || len(receipt.CUE.Mappings) != 1 || receipt.CUE.Mappings[0].TrackID != receipt.MusicBrainz.Discs[1].Tracks[0].ID || receipt.Archive.CollectionState != "held" {
+	if receipt.MusicBrainz == nil || receipt.CUE == nil || receipt.CUEReviewToken != plan.Token || receipt.CUE.Preview.Target == nil || receipt.CUE.Preview.Target.Release.ID != receipt.MusicBrainz.Release.ID || receipt.CUE.Preview.Target.Disc.ID != receipt.MusicBrainz.Discs[1].Disc.ID || len(receipt.CUE.Mappings) != 1 || receipt.CUE.Mappings[0].TrackID != receipt.MusicBrainz.Discs[1].Tracks[1].ID || !receipt.CUE.Mappings[0].ManualCorrespondence || receipt.Archive.CollectionState != "held" {
 		t.Fatal(receipt)
 	}
 	stored, err := s.MusicBrainzImportReceipt(ctx, receipt.MusicBrainz.Release.ID)

@@ -26,7 +26,7 @@ func TestCUECompositeRelationModel(t *testing.T) {
 	check(t, err)
 	p, err := s.PreviewCUE(ctx, req)
 	check(t, err)
-	input := ReviewedCUE{RequestKey: "cue-group-model-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{1, track.ID}}}
+	input := ReviewedCUE{RequestKey: "cue-group-model-0001", Preview: req, Token: p.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: track.ID}}}
 	receipt, err := s.ConfirmCUE(ctx, input)
 	check(t, err)
 	first := receipt.Mappings[0].LinkID

@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember} from "../src/import-review-state.ts";
+import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -74,4 +74,245 @@ test("explicit FILE member transfer invalidates affected rows only",()=>{
   assert.throws(()=>addReviewedMember(original,original[0].id,0,{...file(2),version_id:99}));
   assert.throws(()=>addReviewedMember([original[0],{...original[1],status:"done"}],original[0].id,0,file(2)));
   assert.throws(()=>addReviewedMember([original[0],{...original[1],members:[],excluded:[file(2)]}],original[0].id,0,file(2)));
+});
+
+test("duplicate original locations can be corrected without losing the other location",()=>{
+  const a=file(1),b={...file(2),original_file_id:1},r={...rows()[0],members:[a,b]};
+  const ready={...r,evidence:[evidence(a),evidence(b)],status:"resource",selected:true};
+  assert.equal(confirmable(ready),false);
+  assert.throws(()=>freezeSelection([ready]));
+  const excluded=changeMembers(r,[a],[b]);
+  assert.deepEqual(excluded.members,[a]);assert.deepEqual(excluded.excluded,[b]);
+  const restored=changeMembers(excluded,[a,b],[]);
+  assert.deepEqual(restored.members,[a,b]);
+  const split=splitRow([restored],r.id,new Set([2]),"copy","Copy");
+  assert.deepEqual(split[0].members,[a]);assert.deepEqual(split[1].members,[b]);
+  assert.throws(()=>changeMembers(r,[a,a],[]));
+});
+test("member change re-evaluates automatic names but preserves manual names",()=>{
+  const r={...rows()[0],name:"Old album",reasons:["directory_and_tags"]};
+  const f=file(8);
+  const next=changeMembers(r,[f]);
+  assert.equal(next.name,"dir");
+  const ev={...evidence(f),fields:{ALBUM:{state:"single",values:["New album"]},ALBUMARTIST:{state:"single",values:["Artist"]}}};
+  assert.equal(acceptEvidence(next,next.revision,[ev]).name,"New album");
+  const manual=changeMembers({...r,name:"User name",nameEdited:true},[f]);
+  assert.equal(acceptEvidence(manual,manual.revision,[ev]).name,"User name");
+});
+
+test("known title does not require known artist and corrected conflicts disappear",()=>{
+  const a=file(1),b={...file(2),original_file_id:1};
+  const r={...rows()[0],name:"未命名档案",members:[a,b],reasons:["duplicate_identity","duplicate_position","grouping_requires_review"]};
+  const first={...evidence(a),duplicate_position:true};
+  const second={...evidence(b),duplicate_position:true};
+  const blocked=approveChoice({...r,evidence:[first,second]},{local_match:{release_id:1,review_key:"test",coverage:"unknown",mappings:[]}});
+  assert.equal(reviewStatusText(blocked),"需解决成员冲突");
+  assert.equal(confirmable(blocked),false);
+  const corrected=changeMembers(blocked,[a],[b]);
+  const ev={...evidence(a),fields:{ALBUM:{state:"single",values:["Known title"]}}};
+  const next=acceptEvidence(corrected,corrected.revision,[ev]);
+  assert.equal(next.name,"Known title");
+  assert.equal(next.reasons.includes("duplicate_position"),false);
+  assert.equal(next.reasons.includes("duplicate_identity"),false);
+  assert.equal(next.reasons.includes("grouping_requires_review"),false);
+  assert.ok(next.reasons.includes("manual_members"));
+  assert.ok(next.reasons.includes("core_tags_require_review"));
+  const ready=approveChoice(next,{local_match:{release_id:1,review_key:"test",coverage:"unknown",mappings:[]}});
+  assert.equal(confirmable(ready),true);
+  assert.equal(reviewStatusText(ready),"可确认");
+});
+
+test("member correction recomputes CUE evidence from the current locations",()=>{
+  const r=rows()[0];
+  const cue={...file(8),format:"cue",relative_path:"disc/Album.CUE"};
+  const nonCue={...file(9),format:"other",relative_path:"disc/AlbumXcue"};
+  const next=changeMembers(r,[r.members[0],cue,nonCue]);
+  const reviewed=acceptEvidence(next,next.revision,next.members.map(evidence));
+  assert.ok(reviewed.reasons.includes("cue_review_required"));
+  const removed=changeMembers(reviewed,[r.members[0],nonCue],[cue]);
+  const again=acceptEvidence(removed,removed.revision,removed.members.map(evidence));
+  assert.equal(again.reasons.includes("cue_review_required"),false);
+});
+
+test("review filters and counts share the effective submission eligibility",()=>{
+  const a=file(1),b={...file(2),original_file_id:1};
+  const initial={...rows()[0],members:[a,b],evidence:[evidence(a),evidence(b)]};
+  const blocked=approveChoice(initial,{local_match:{release_id:1,review_key:"test",coverage:"unknown",mappings:[]}});
+  const resource={...initial,id:"resource-blocked",status:"resource"};
+  const good={...rows()[1],evidence:[evidence(file(2))],status:"resource"};
+  const deferred={...rows()[2],status:"deferred"};
+  const all=[blocked,resource,good,deferred];
+  assert.equal(blocked.status,"ready");
+  assert.equal(effectiveReviewStatus(blocked),"review");
+  assert.equal(reviewStatusText(blocked),"需解决成员冲突");
+  assert.equal(reviewStatusText(resource),"需解决成员冲突");
+  assert.deepEqual(visibleRows(all,"","review"),[blocked,resource]);
+  assert.deepEqual(visibleRows(all,"","ready"),[]);
+  assert.deepEqual(visibleRows(all,"","resource"),[good]);
+  assert.equal(all.filter(r=>effectiveReviewStatus(r)==="review"||r.status==="deferred").length,3);
+  assert.equal(all.filter(confirmable).length,1);
+  assert.equal(selectRows(all,new Set(all.map(r=>r.id)),true).filter(r=>r.selected).length,1);
+});
+
+test("external modification retains only a non-submittable exact review draft",()=>{
+  const r=rows()[0],ev=acceptEvidence(r,r.revision,[evidence(r.members[0])]);
+  const choice={release_mbid:"release",review_key:"review",evidence_key:"evidence",coverage:"partial",mappings:[]};
+  const ready=approveChoice(ev,{musicbrainz:choice},"version");
+  const reopened=reopenMusicBrainzReview(ready);
+  assert.equal(reopened.choice,undefined);
+  assert.equal(reopened.editMusicBrainz,choice);
+  assert.equal(reopened.tab,"tracks");
+  assert.equal(confirmable(reopened),false);
+  assert.equal(reopened.selected,false);
+  assert.equal(changeMembers(reopened,reopened.members).editMusicBrainz,undefined);
+  assert.equal(approveChoice(reopened,{musicbrainz:choice}).editMusicBrainz,undefined);
+});
+
+test("CUE modification retains the exact plan but revokes confirmation",()=>{
+  const r=rows()[0],ev=acceptEvidence(r,r.revision,[evidence(r.members[0])]);
+  const cue={plan:{cue:file(1),audio:file(2),encoding:"GB18030",mode:0,target_disc_id:2,show_short_htoa:false},token:"fixed",coverage:"partial",mappings:[{number:1,track_id:3}]};
+  const ready=approveChoice(ev,{cue});
+  const next=reopenCUEReview(ready);
+  assert.equal(next.choice,undefined);assert.equal(next.editCUE,cue);
+  assert.equal(next.tab,"tracks");assert.equal(confirmable(next),false);
+  assert.equal(changeMembers(next,next.members).editCUE,undefined);
+  assert.equal(approveChoice(next,{cue}).editCUE,undefined);
+});
+
+test("new edition modification preserves the draft and requires fresh member evidence",()=>{
+  const r=rows()[0],ev=acceptEvidence(r,r.revision,[evidence(r.members[0])]);
+  const choice={release:{title:"Manual title"},credits:[],discs:[],fixed_sources:[],coverage:"partial"};
+  const ready=approveChoice(ev,{new_release:choice});
+  const next=reopenNewReview(ready);
+  assert.equal(next.choice,undefined);assert.equal(next.editNew,choice);
+  assert.equal(next.evidence,undefined);assert.equal(confirmable(next),false);
+  assert.equal(approveChoice(next,{new_release:choice}).choice,undefined);
+  const fresh=acceptEvidence(next,next.revision,[evidence(next.members[0])]);
+  assert.equal(approveChoice(fresh,{new_release:choice}).editNew,undefined);
+  assert.equal(changeMembers(next,next.members).editNew,undefined);
+});
+
+
+test("defer preserves review draft without submission eligibility",()=>{const r=rows()[0],ev=acceptEvidence(r,r.revision,[evidence(r.members[0])]);const choice={release_id:3,review_key:"fixed",coverage:"partial",mappings:[]};const ready=approveChoice(ev,{local_match:choice});const paused=toggleDeferred({...ready,selected:true});assert.equal(paused.status,"deferred");assert.equal(paused.editLocal,choice);assert.equal(confirmable(paused),false);assert.equal(paused.selected,false);const resumed=toggleDeferred(paused);assert.equal(resumed.status,"review");assert.equal(resumed.editLocal,choice);assert.equal(resumed.tab,"tracks");assert.equal(confirmable(resumed),false);});
+
+
+test("batch target conflicts span local and CUE, without changing either draft",()=>{const [a,b]=rows().slice(0,2).map(r=>({...r,evidence:r.members.map(evidence),status:"ready",selected:true}));a.choice={local_match:{release_id:1,review_key:"a",coverage:"unknown",mappings:[{...file(1),track_id:8}]}};b.choice={cue:{plan:{target_disc_id:2},mappings:[{number:1,track_id:8}]}};assert.equal(batchTargetConflicts([a,b]).length,1);assert.throws(()=>freezeSelection([a,b]),/批次目标竞争/);assert.equal(freezeSelection([a,{...b,selected:false}]).length,1);assert.equal(hasReviewWork(a),true);assert.equal(hasReviewWork({...b,choice:undefined,editCUE:b.choice.cue}),true);assert.equal(batchTargetConflicts([a,{...b,choice:{local_match:{...a.choice.local_match,mappings:[]}}}]).length,0);});
+test("FILE suggestion accepts another registered location but not duplicate original at freeze",()=>{const a=rows()[0],f={...file(2),original_file_id:1};const next=addReviewedMember([a],a.id,a.revision,f)[0];assert.equal(next.members.length,2);assert.equal(confirmable({...next,evidence:next.members.map(evidence),status:"resource"}),false);const corrected=changeMembers(next,[f],[a.members[0]]);assert.equal(confirmable({...corrected,evidence:corrected.members.map(evidence),status:"resource"}),true);});
+
+
+test("definite rejection reopens frozen selection as an unapproved draft and retains history",()=>{const r=rows()[0],ev=acceptEvidence(r,r.revision,[evidence(r.members[0])]);const choice={release_id:3,review_key:"fixed",coverage:"partial",mappings:[]};const display={fields:[["发行名称","原目标"]],tracks:[]};const ready=approveChoice(ev,{local_match:choice},"原目标",display);const next=reopenRejectedReview({...ready,selected:true},{local_match:{...choice,coverage:"whole"}},"409 目标已变化","原目标");assert.equal(next.status,"review");assert.equal(next.selected,false);assert.equal(next.choice,undefined);assert.equal(next.evidence,undefined);assert.equal(next.editLocal.coverage,"whole");assert.equal(next.rejection.reason,"409 目标已变化");assert.deepEqual(next.rejection.display,display);assert.equal(confirmable(next),false);const checked=acceptEvidence(next,next.revision,[evidence(r.members[0])]);assert.equal(confirmable(checked),false);assert.equal(approveChoice(checked,{local_match:choice}).rejection,undefined);});
+
+import {reconcileCUEChoices,selectCUETrack,reviewCUETrack,cueApprovedMappings} from "../src/cue-track-review-state.ts";
+test("CUE manual choice requires fresh evidence and explicit row review",()=>{
+  const row={number:1,eligible:[10,11],suggestion:10,fingerprint:id=>"source-a:"+id};
+  let choices=reconcileCUEChoices({},[row]);
+  assert.deepEqual(cueApprovedMappings(choices,[row],true),[{number:1,track_id:10}]);
+  choices=selectCUETrack(choices,1,11);
+  assert.deepEqual(cueApprovedMappings(choices,[row],false),[]);
+  assert.equal(reviewCUETrack(choices,row),choices);
+  choices=reconcileCUEChoices(choices,[row]);
+  assert.equal(choices[1].status,"manual-pending");
+  assert.deepEqual(cueApprovedMappings(choices,[row],true),[]);
+  choices=reviewCUETrack(choices,row);
+  assert.equal(choices[1].status,"manual");
+  assert.deepEqual(cueApprovedMappings(choices,[row],true),[{number:1,track_id:11}]);
+});
+test("CUE evidence changes revoke only affected choices and never restore explicit exclusion",()=>{
+  const row=(number,source)=>({number,eligible:[number+10],suggestion:number+10,fingerprint:id=>source+":"+id});
+  const before=[row(1,"a"),row(2,"b"),row(3,"a+b")];
+  let choices=reconcileCUEChoices({},before);
+  choices=reviewCUETrack(choices,before[1]);
+  choices=selectCUETrack(choices,1,0);
+  const after=[row(1,"a2"),row(2,"b"),row(3,"a2+b")];
+  choices=reconcileCUEChoices(choices,after);
+  assert.equal(choices[1].target,0);
+  assert.equal(choices[2].status,"reviewed");
+  assert.equal(choices[3].status,"stale");
+  assert.deepEqual(cueApprovedMappings(choices,after,true),[{number:2,track_id:12}]);
+  const revoked=reconcileCUEChoices(choices,[{...after[1],eligible:[]}]);
+  assert.equal(revoked[2].target,12);assert.equal(revoked[2].status,"stale");
+  assert.deepEqual(cueApprovedMappings(revoked,[{...after[1],eligible:[]}],true),[]);
+});
+
+test("CUE revoked strong suggestion is not restored by an unchanged fingerprint",()=>{
+  const row={number:1,eligible:[10],suggestion:10,fingerprint:id=>"same:"+id};
+  const prior=reconcileCUEChoices({},[row]);
+  const next=reconcileCUEChoices(prior,[{...row,suggestion:undefined}]);
+  assert.equal(next[1].status,"stale");
+  assert.deepEqual(cueApprovedMappings(next,[row],true),[]);
+});
+
+import {restoreCUEChoices} from "../src/cue-track-review-state.ts";
+test("CUE reopening explicit partial coverage never restores an omitted suggestion",()=>{
+  const row=(number)=>({number,eligible:[number+10],suggestion:number+10,fingerprint:id=>"current:"+id});
+  const rows=[row(1),row(2)];
+  const choices=restoreCUEChoices([{number:1,track_id:11}],rows);
+  assert.equal(choices[2].status,"unmatched");
+  assert.deepEqual(cueApprovedMappings(choices,rows,true),[{number:1,track_id:11}]);
+});
+
+import {unresolvedCUESelections} from "../src/cue-track-review-state.ts";
+test("CUE selected but unreviewed targets block final acknowledgement rather than disappear",()=>{
+  const row={number:1,eligible:[10],fingerprint:id=>"evidence:"+id};
+  let choices=reconcileCUEChoices(selectCUETrack({},1,10),[row]);
+  assert.deepEqual(unresolvedCUESelections(choices,cueApprovedMappings(choices,[row],true)),[1]);
+  choices=reviewCUETrack(choices,row);
+  assert.deepEqual(unresolvedCUESelections(choices,cueApprovedMappings(choices,[row],true)),[]);
+  choices=selectCUETrack(choices,1,0);
+  assert.deepEqual(unresolvedCUESelections(choices,[]),[]);
+});
+
+
+test("CUE removed source position remains blocked until explicit cancellation",()=>{
+  const row={number:1,eligible:[10],suggestion:10,fingerprint:id=>"before:"+id};
+  const prior=reconcileCUEChoices({},[row]);
+  const missing=reconcileCUEChoices(prior,[]);
+  assert.equal(missing[1].target,10);assert.equal(missing[1].status,"stale");
+  assert.deepEqual(unresolvedCUESelections(missing,cueApprovedMappings(missing,[],true)),[1]);
+  assert.deepEqual(unresolvedCUESelections(selectCUETrack(missing,1,0),[]),[]);
+  const restored=restoreCUEChoices([{number:1,track_id:10}],[]);
+  assert.equal(restored[1].status,"stale");assert.deepEqual(unresolvedCUESelections(restored,[]),[1]);
+  const back=reconcileCUEChoices(missing,[row]);assert.equal(back[1].status,"stale");assert.deepEqual(cueApprovedMappings(back,[row],true),[]);
+});
+
+import {sourceDependencies,sourceFingerprint,externalFingerprint,localTargetLabel,externalTargetLabel,revokeExternalFileReviews,localCandidateReason} from "../src/cue-review-operation.ts";
+const repairSource=(id)=>({location_id:id,original_file_id:id,version_id:id});
+const repairPlan=()=>({request:{cue:repairSource(3),audio:repairSource(1),additional_audio:[repairSource(2)],mode:0},cue_sha256:"cue",decoded_encoding:"GB18030",rate:44100,bits:16,audio_evidence:[{frame_evidence_sha256:"a"},{frame_evidence_sha256:"b"}],samples:[{number:1,spans:[{Source:0,Start:0,End:588}],samples:588,confirmable:true},{number:2,spans:[{Source:0,Start:588,End:1176},{Source:1,Start:0,End:588}],samples:1176,confirmable:true},{number:3,spans:[{Source:1,Start:588,End:1176}],samples:588,confirmable:true}],document:{tracks:[{number:1,file:0},{number:2,file:0,indexes:[{file:1}]},{number:3,file:1}]}});
+const repairRows=[1,2,3].map(n=>({cue_number:n,external_track_id:"track-"+n,raw_position:String(n),external_title:"同名曲目",position_state:"position_equal",title_state:"equal",duration_state:"unknown"}));
+const repairExternal=()=>({import:{source:{id:"release-a",title:"同名发行",media:[{position:1,format:"CD","track-count":3,tracks:repairRows.map(r=>({id:r.external_track_id,title:r.external_title,number:r.raw_position}))}]},release:{title:"同名发行"},evidence_key:"global"},review_key:"review",plan_token:"token"});
+test("P1-01 same-title local and external tracks have distinct final identities",()=>{
+  const release={id:9,title:"同名发行"},disc={id:7,number:1};
+  const one=localTargetLabel(release,disc,{id:21,number:2,title:"同名曲目"});
+  const two=localTargetLabel(release,disc,{id:22,number:3,title:"同名曲目"});
+  assert.notEqual(one,two);assert.match(one,/发行 #9.*碟 1.*轨 2.*曲目 #21/);assert.match(two,/轨 3.*曲目 #22/);
+  const external=repairExternal();assert.notEqual(externalTargetLabel(external,1,repairRows[1]),externalTargetLabel(external,1,repairRows[2]));
+  assert.match(externalTargetLabel(external,1,repairRows[1]),/Release MBID release-a.*碟 1.*轨 2.*Track MBID track-2/);
+});
+test("P1-02 occupied, mismatched, and unknown title reasons remain distinguishable",()=>{
+  const track={id:21,number:2,title:"目标"};
+  assert.match(localCandidateReason({existing:[{track,active_links:1}]},["来源"]),/已有音频关系.*曲目 #21.*1 条活动关系/);
+  assert.match(localCandidateReason({existing:[{track,active_links:0}]},["来源"]),/标题不同/);
+  assert.match(localCandidateReason({existing:[{track,active_links:0}]},[]),/未提供唯一值/);
+  assert.equal(localCandidateReason({existing:[{track,active_links:0}]},["目标"]),undefined);
+});
+test("P1-03 FILE A change revokes only dependent tracks, even on same plan token",()=>{
+  const plan=repairPlan(),external=repairExternal();
+  const review=Object.fromEntries(repairRows.map(r=>[r.cue_number,externalFingerprint(plan,external,1,r.cue_number,r)]));
+  assert.deepEqual([1,2,3].map(n=>sourceDependencies(plan,n)),[[0],[0,1],[1]]);
+  assert.deepEqual(revokeExternalFileReviews(review,plan,0),{1:"stale",2:"stale",3:review[3]});
+  const changed=structuredClone(plan);changed.request.audio=repairSource(4);changed.audio_evidence[0].frame_evidence_sha256="new-a";
+  const next=structuredClone(external);next.review_key="new-global";next.import.evidence_key="new-evidence";next.plan_token="new-token";
+  for(const n of [1,2])assert.notEqual(externalFingerprint(changed,next,1,n,repairRows[n-1]),review[n]);
+  assert.equal(externalFingerprint(changed,next,1,3,repairRows[2]),review[3]);
+  assert.notEqual(externalFingerprint(changed,next,2,3,repairRows[2]),review[3]);
+  next.import.source.media[0].tracks[2].title="changed target";
+  assert.notEqual(externalFingerprint(changed,next,1,3,repairRows[2]),review[3]);
+  assert.deepEqual(revokeExternalFileReviews(review,plan),{1:"stale",2:"stale",3:"stale"});
+  assert.notEqual(sourceFingerprint(plan,2),sourceFingerprint(changed,2));
+});
+test("P1-01/P1-02 freezing preserves readable operation snapshot outside server payload",()=>{
+  const r=rows()[0];r.evidence=r.members.map(evidence);r.status="ready";r.selected=true;r.choice={cue:{plan:{target_disc_id:7},mappings:[{number:1,track_id:21}],token:"current",coverage:"unknown"}};
+  r.display={fields:[],tracks:[{source:"CUE 轨 1",target:"碟 1 / 轨 2 · 同名",selected:true,operation:"建立对应",evidence:"FILE A"},{source:"CUE 轨 2",target:"碟 1 / 轨 3 · 同名",selected:false,operation:"保持未关联",evidence:"已有音频关系，不覆盖"}]};
+  const [frozen]=freezeSelection([r]);assert.deepEqual(frozen.display,r.display);assert.equal(frozen.payload.display,undefined);
+  assert.deepEqual(frozen.payload.cue.mappings,[{number:1,track_id:21}]);r.display.tracks[1].evidence="changed";assert.match(frozen.display.tracks[1].evidence,/已有音频关系/);
 });

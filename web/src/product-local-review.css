@@ -1,0 +1,57 @@
+/* 本地版本审核：候选选择、并列证据、曲目差异依次出现，避免全页表单堆叠。 */
+.product-local-review {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+.product-local-review h3 { font-size: 15px; font-weight: 600; }
+.product-local-intro p,.product-local-note,.product-local-toolbar > span {
+  font-size: 13px;
+  color: var(--color-muted-foreground);
+}
+.product-local-note { display: block; margin-top: 3px; }
+.product-local-query,.product-local-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.product-local-query { align-items: end; }
+.product-local-toolbar { justify-content: space-between; }
+.product-local-results,.product-local-comparison { display: grid; gap: 8px; min-width: 0; }
+.product-local-comparison { border-top: 1px solid var(--color-border); padding-top: 12px; }
+.product-local-scroll {
+  max-width: 100%;
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+.product-local-short { max-height: 210px; }
+.product-local-fields { max-height: 330px; }
+.product-local-tracks { max-height: 280px; }
+.product-local-scroll table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.product-local-scroll th,.product-local-scroll td { padding: 8px; border-bottom: 1px solid var(--color-border); vertical-align: top; overflow-wrap: anywhere; }
+.product-local-scroll thead th { position: sticky; top: 0; z-index: 1; background: #f4f7fa; color: var(--color-foreground); }
+.product-local-scroll tbody th { background: #f4f7fa; font-weight: 500; }
+.product-local-compare { min-width: 630px; table-layout: fixed; }
+.product-local-compare th:first-child { width: 18%; min-width: 95px; }
+.product-local-column-name { display: block; font-weight: 600; }
+.product-local-empty { padding: 14px; background: var(--color-muted); border-radius: 6px; color: var(--color-muted-foreground); }
+@media(max-width:760px) {
+  .product-local-short { max-height: 170px; }
+  .product-local-results table { min-width: 460px; }
+  .product-local-toolbar { align-items: start; }
+}
+
+/* 导入时优先展示版本对照；独立资料维护页面保持既有行为。 */
+.product-external-review { border:0; padding:0; min-width:0; }
+.product-external-review > p { margin-bottom:8px; }
+.product-external-details { border-top:1px solid var(--color-border); padding:8px 0; }
+.product-external-details summary { cursor:pointer; color:var(--color-muted-foreground); font-size:13px; }
+.product-external-track-comparison { min-width:0; }
+.product-external-track-comparison [aria-label="逐轨证据比较"] { min-width:0; }
+.product-external-track-comparison [aria-label="逐轨证据比较"] > div { max-height:280px; overflow:auto; }
+.product-external-track-comparison table { min-width:630px; }

@@ -217,10 +217,10 @@ func TestCUERegistrationPartialComposite(t *testing.T) {
 	if p.Tracks[0].State != "missing" || p.Tracks[1].State != "existing" || p.Preview.Tracks[0].Samples != 2352 {
 		t.Fatal("复合补齐草案不符", p)
 	}
-	input := ReviewedCUE{RequestKey: "cue-registration-partial-0001", Preview: req, Token: p.Preview.Token, Coverage: "partial", Mappings: []CUETrackMapping{{2, existing.ID}}, Registration: &CUERegistrationInput{Additions: []ReleaseTrack{*p.Tracks[0].Draft}}}
+	input := ReviewedCUE{RequestKey: "cue-registration-partial-0001", Preview: req, Token: p.Preview.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 2, TrackID: existing.ID}}, Registration: &CUERegistrationInput{Additions: []ReleaseTrack{*p.Tracks[0].Draft}}}
 	epoch := readProjectionTestEpoch(t, s.db, r.ID)
 	bad := input
-	bad.Mappings = []CUETrackMapping{{2, existing.ID + 100000}}
+	bad.Mappings = []CUETrackMapping{{Number: 2, TrackID: existing.ID + 100000}}
 	if _, err = s.ConfirmCUE(ctx, bad); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("新建曲目后错误映射未回滚", err)
 	}

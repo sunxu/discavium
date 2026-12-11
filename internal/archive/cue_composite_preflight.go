@@ -20,7 +20,7 @@ func (s *Store) preflightCUEConfirmationTx(ctx context.Context, p CUEPreview, ma
 	for _, mapping := range mappings {
 		allowed := false
 		for _, target := range p.Target.Tracks {
-			if target.Track.ID == mapping.TrackID && target.ActiveLinks == 0 && target.Track.Number != nil && *target.Track.Number == int64(mapping.Number) {
+			if cueMappingTargetAllowed(target, mapping, p.Target.Disc.ID) {
 				allowed = true
 				break
 			}

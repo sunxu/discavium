@@ -21,7 +21,7 @@ type ReviewedUngroupedMatch struct {
 
 func validateUngroupedMatch(ctx context.Context, tx *sql.Tx, sources []UngroupedSource, choice ReviewedUngroupedMatch) (ungroupedLocalInput, error) {
 	var out ungroupedLocalInput
-	if choice.ReleaseID <= 0 || len(choice.ReviewKey) != 64 || len(choice.Mappings) > 50 ||
+	if choice.ReleaseID <= 0 || len(choice.ReviewKey) != 64 || len(choice.Mappings) > maxUngroupedLocalTracks ||
 		(choice.Coverage != "unknown" && choice.Coverage != "partial" && choice.Coverage != "whole") {
 		return out, ErrInvalidReleaseData
 	}
@@ -92,7 +92,7 @@ func confirmUngroupedMatchTx(ctx context.Context, tx *sql.Tx, created ArchiveCre
 		}
 		payload.Mappings = append(payload.Mappings, ReviewedLocalTrack{TagSource: member, TrackID: mapping.TrackID})
 	}
-	preview, err := readArchiveTagSuggestions(ctx, tx, created.Archive.ID, payload.Sources)
+	preview, err := readArchiveTagSuggestionsBounded(ctx, tx, created.Archive.ID, payload.Sources, maxUngroupedLocalTracks)
 	if err != nil {
 		return out, err
 	}
@@ -109,5 +109,5 @@ func confirmUngroupedMatchTx(ctx context.Context, tx *sql.Tx, created ArchiveCre
 		return out, err
 	}
 	payload.EvidenceKey = candidate.EvidenceKey
-	return confirmLocalMatchTx(ctx, tx, created.Archive.ID, payload)
+	return confirmLocalMatchTxBounded(ctx, tx, created.Archive.ID, payload, maxUngroupedLocalTracks)
 }
