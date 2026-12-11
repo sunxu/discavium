@@ -4973,6 +4973,25 @@ async function run() {
     await trackList.getByLabel("选择当前筛选的全部曲目").check();
     await trackList.getByLabel("搜索曲目").fill("");assert.equal(await trackList.getByLabel("选择批量审核 CUE 曲目 1").isChecked(),true);assert.equal(await trackList.getByLabel("选择批量审核 CUE 曲目 2").isChecked(),true);
     await button(trackList,"取消批量选择").click();
+    // 窄屏与桌面共用一个选择入口；筛选外选择不得被批量清除。
+    const cueOriginalViewport=rp.viewportSize();
+    try {
+      for(const width of [390,320]){
+        await rp.setViewportSize({width,height:900});
+        const visibleSelection=trackList.getByLabel("选择当前筛选的全部曲目",{exact:true});
+        assert.equal(await visibleSelection.count(),1);
+        assert.equal(await visibleSelection.isVisible(),true);
+        await trackList.getByLabel("选择批量审核 CUE 曲目 1").check();
+        await trackList.getByLabel("搜索曲目").fill("Second");
+        await visibleSelection.check();assert.equal(await visibleSelection.isChecked(),true);
+        await visibleSelection.uncheck();
+        await trackList.getByLabel("搜索曲目").fill("");
+        assert.equal(await trackList.getByLabel("选择批量审核 CUE 曲目 1").isChecked(),true);
+        assert.equal(await trackList.getByLabel("选择批量审核 CUE 曲目 2").isChecked(),false);
+        await button(trackList,"取消批量选择").click();
+      }
+    } finally {if(cueOriginalViewport)await rp.setViewportSize(cueOriginalViewport);}
+    console.log("CUE_NARROW_FILTER_SELECTION_PASS widths=390,320 single_control=true scoped_uncheck=true");
     // 人工改为明确跨曲位对应，必须重新预览且不能直接取得审核资格。
     await firstSelect.selectOption("");
     await firstSelect.selectOption(String(third.id));
