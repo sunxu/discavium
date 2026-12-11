@@ -782,8 +782,9 @@ async function run() {
     assert.equal(await alternateDisc.inputValue(),"2");
     assert.equal(await alternateCell(),"Fixture Track 未知时长");
     // 同标题但未知/不同的时长不得在默认差异视图中被隐藏。
-    await trackCompare.getByText("未知时长",{exact:true}).waitFor();
-    await trackCompare.getByRole("rowheader",{name:"1",exact:true}).waitFor();
+    const firstTrackRow=trackCompare.getByRole("rowheader",{name:"1",exact:true}).locator("..");
+    await firstTrackRow.getByRole("cell").nth(2).getByText("未知时长",{exact:true}).waitFor();
+    assert.equal(await alternateCell(),"Fixture Track 未知时长");
     await compare.getByLabel("仅显示差异").uncheck();
     await compare.getByRole("rowheader",{name:"标题",exact:true}).waitFor();
     // 场景断言与截图绑定：不能把收藏页的普通外部比较误作 CUE 导入证据。
@@ -830,6 +831,8 @@ async function run() {
     assert.match(await externalOperations.innerText(),/原始资源 #\d+/);
     await evidence.capture(page,"implementation","cue-external-manual-correspondence",evidence.desktop,true);
     await evidence.capture(page,"implementation","cue-external-manual-correspondence",evidence.narrow,true);
+    await evidence.capture(page,"implementation","cue-external-manual-correspondence",{width:1440,height:900},true);
+    await evidence.capture(page,"implementation","cue-external-manual-correspondence",{width:320,height:900},true);
     assert.equal(await externalOperations.getByLabel("CUE 归属声明").inputValue(),"unknown");
     await mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/}).check();
     await button(mapping,"确认 CUE 外部发行与曲目对应").click();

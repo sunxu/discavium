@@ -281,14 +281,15 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
   }
   const externalOperations=plan?.samples.filter(t=>t.number>0).map(sample=>{
     const row=externalRow(sample.number);
-    return {sample,row:row&&!externalRefreshRequired&&externalMappings[sample.number]===row.external_track_id&&externalReviewed[sample.number]===row.external_track_id?row:undefined};
+    return {sample,row:row&&!externalRefreshRequired&&externalMappings[sample.number]===row.external_track_id&&externalReviewed[sample.number]===row.external_track_id&&Object.values(externalMappings).filter(id=>id===row.external_track_id).length===1?row:undefined};
   })??[];
   const externalCount=externalOperations.filter(v=>!!v.row).length;
   const unresolvedExternal=Object.entries(externalMappings).filter(([n,id])=>!!id&&!externalOperations.some(v=>v.sample.number===Number(n)&&v.row?.external_track_id===id)).map(([n])=>Number(n));
+  const missingExternal=unresolvedExternal.filter(n=>!plan?.samples.some(t=>t.number===n&&t.number>0));
   const externalRows:CUEWorkspaceRow[]=(plan?.samples??[]).filter(t=>t.number>0).map(sample=>{
     const row=externalRow(sample.number),chosen=!!row&&externalMappings[sample.number]===row.external_track_id,reviewed=chosen&&!externalRefreshRequired&&externalReviewed[sample.number]===row?.external_track_id;
-    const category=!sample.confirmable?"conflict":!row?"unmatched":reviewed?"suggested":"pending";
-    return {number:sample.number,title:sourceTitle(sample.number),interval:sampleDuration(sample.samples,plan!.rate)+" · "+sample.spans.length+" 段",target:row?(row.raw_position??"未知")+" · "+(row.external_title??"标题未提供"):"未匹配",category,status:reviewed?"已明确审核":chosen?externalRefreshRequired?"待重新预览":"人工选择 · 待审核":category==="conflict"?"明确冲突":category==="unmatched"?"未匹配":"待逐项审核",reason:sample.reason};
+    const category=!sample.confirmable||!!externalMappings[sample.number]&&!row?"conflict":!row?"unmatched":reviewed?"suggested":"pending";
+    return {number:sample.number,title:sourceTitle(sample.number),interval:sampleDuration(sample.samples,plan!.rate)+" · "+sample.spans.length+" 段",target:row?(row.raw_position??"未知")+" · "+(row.external_title??"标题未提供"):"未匹配",category,status:reviewed?"已明确审核":chosen?externalRefreshRequired?"待重新预览":"人工选择 · 待审核":externalMappings[sample.number]?"证据已失效 · 待处理":category==="conflict"?"明确冲突":category==="unmatched"?"未匹配":"待逐项审核",reason:sample.reason};
   });
   function chooseExternalTrack(number:number,id:string){
     if(locked||(externalMappings[number]??"")===id||id&&(!externalTargetRow(compared?.rows??[],plan?.samples??[],number,id)||Object.entries(externalMappings).some(([n,v])=>Number(n)!==number&&v===id)))return;
@@ -419,11 +420,12 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
           {currentExternal.import.warnings.map((v,i)=><p key={i} className="text-sm">{v}</p>)}
           {compared&&<section className="cue-track-inspector" aria-label="CUE 外部最终操作预览">
             <h3 className="font-medium">本次审核结果</h3>
-            <p>拟建立对应 {externalCount} 首 · 保持未关联 {externalOperations.length-externalCount-unresolvedExternal.length} 首 · 已选待审核 {unresolvedExternal.length} 首</p>
+            <p>拟建立对应 {externalCount} 首 · 保持未关联 {Math.max(0,externalOperations.length-externalCount-(unresolvedExternal.length-missingExternal.length))} 首 · 已选待审核 {unresolvedExternal.length} 首</p>
             {coverageControl()}
-            <details><summary>展开逐曲目操作预览</summary><Table headers={["来源及 FILE 身份","目标","本次操作","审核说明"]} rows={externalOperations.map(({sample,row})=>[<div>{sample.number} · {sourceTitle(sample.number)}{sample.spans.map((span,i)=><p key={i}>{fileEvidence(span)}</p>)}</div>,row?.external_title??"未选择",row?"建立对应":unresolvedExternal.includes(sample.number)?"待审核，不能提交":"保持未关联",row?(externalManual(sample.number,row)?"人工跨曲位已审核，待最终确认":"已明确选择，待最终确认"):unresolvedExternal.includes(sample.number)?"已选目标尚未取得审核资格":"未选或位置证据不可确认"])}/></details>
+            <details><summary>展开逐曲目操作预览</summary><Table headers={["来源及 FILE 身份","目标","本次操作","审核说明"]} rows={externalOperations.map(({sample,row})=>[<div>{sample.number} · {sourceTitle(sample.number)}{sample.spans.map((span,i)=><p key={i}>{fileEvidence(span)}</p>)}</div>,row?.external_title??(externalMappings[sample.number]?externalRow(sample.number)?.external_title??"原目标已失效":"未选择"),row?"建立对应":unresolvedExternal.includes(sample.number)?"待审核，不能提交":"保持未关联",row?(externalManual(sample.number,row)?"人工跨曲位已审核，待最终确认":"已明确选择，待最终确认"):unresolvedExternal.includes(sample.number)?"已选目标尚未取得审核资格":"未选或位置证据不可确认"])}/></details>
           </section>}
           <details><summary>完整外部来源证据</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(currentExternal.import.source,null,2)}</pre></details>
+          {!!missingExternal.length&&<section aria-label="已消失的外部来源曲位" className="product-review-warning"><p>原来源曲位已消失，不能沿用原对应。请明确取消后继续审核。</p>{missingExternal.map(n=><div key={n}><span>原 CUE 曲目 {n} · 目标 Track MBID：{externalMappings[n]}</span><Button variant="outline" disabled={locked} onClick={()=>chooseExternalTrack(n,"")}>取消已失效的外部曲目 {n} 对应</Button></div>)}</section>}
           {!!unresolvedExternal.length&&<p role="alert">已选但尚未审核：{unresolvedExternal.join("、")}。须完成审核或取消对应。</p>}
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={locked||!compared||externalRefreshRequired||!!unresolvedExternal.length} checked={ack} onChange={e=>{setAck(e.target.checked);if(!e.target.checked){setApproved(false);onDraft(undefined);}}}/>我已审核当前 CUE 来源、外部发行、目标碟及明确选择。</label>
           <Button disabled={locked||!ack||!compared||externalRefreshRequired||!!unresolvedExternal.length||approved} onClick={approve}>确认 CUE 外部发行与曲目对应</Button>{approved&&<p role="status">外部发行及对应已审核，尚未提交。</p>}

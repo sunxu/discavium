@@ -5008,6 +5008,7 @@ async function run() {
     await shot(rp,"cue-track-operation-preview",true);
     await shot(rp,"cue-track-operation-preview",true,evidence.narrow);
     await shot(rp,"cue-track-operation-preview-320",true,{width:320,height:900});
+    await shot(rp,"cue-track-operation-preview-1440",true,{width:1440,height:900});
     const ack=review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/});
     await ack.check();await button(review,"确认 CUE 发行与曲目对应").click();
     rp.once("dialog",d=>d.accept());await button(workspace,"修改 CUE 曲目对应").click();
