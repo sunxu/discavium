@@ -380,8 +380,21 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	}
 	t.Log("V070_ATOMIC_MB_BROWSER_STORE_PASS explicit_third=true held=true archive_link=true original_unchanged=true")
 	fourthReceipt, err := s.MusicBrainzImportReceipt(ctx, releases[3].ID)
-	if err != nil || fourthReceipt.Preview.Source.ID != source.fourth.Value.ID || len(fourthReceipt.Discs) != 1 || len(fourthReceipt.Discs[0].Tracks) != 1 {
+	if err != nil || fourthReceipt.Preview.Source.ID != source.fourth.Value.ID || len(fourthReceipt.Discs) != 1 || len(fourthReceipt.Discs[0].Tracks) != 2 {
 		t.Fatal(fourthReceipt, err)
+	}
+	for _, track := range fourthReceipt.Discs[0].Tracks {
+		if track.Number == nil || (*track.Number != 1 && *track.Number != 2) {
+			t.Fatal("外部目标曲位不一致", track)
+		}
+		links, err := s.TrackAssetLinks(ctx, track.ID, 0, 10)
+		want := 0
+		if *track.Number == 2 {
+			want = 1
+		}
+		if err != nil || len(links) != want {
+			t.Fatal("人工跨曲位持久音源不一致", track, links, err)
+		}
 	}
 	fourthLinks, err := s.ArchiveReleaseLinks(ctx, releases[3].ID, 0, 10)
 	if err != nil || len(fourthLinks) != 1 || fourthLinks[0].Coverage != "whole" {
