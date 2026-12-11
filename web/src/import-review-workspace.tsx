@@ -264,7 +264,19 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
         {current.reasons.filter(v=>reasons[v]).length>0&&effectiveReviewStatus(current)==="review"&&<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>}
         {cueSummaryText(current)&&<p className="product-review-muted">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}
       </div>
-      <div ref={setCUESummaryHost} className="cue-summary-host"/>
+      <div ref={setCUESummaryHost} className="cue-summary-host">
+        {current.choice?.cue&&["ready","done"].includes(current.status)&&<section className="cue-workspace-summary" aria-label="CUE 来源与目标摘要">
+          <div className="min-w-0 space-y-1 rounded-md border border-border p-3"><h3 className="font-medium">已审核 CUE 来源</h3>
+            <p className="break-all text-sm">{current.members.find(f=>f.location_id===current.choice!.cue!.plan.cue.location_id)?.relative_path??"CUE 路径未提供"}</p>
+            <p className="text-xs break-all">原始资源 #{current.choice.cue.plan.cue.original_file_id} · 位置 #{current.choice.cue.plan.cue.location_id} · 版本 #{current.choice.cue.plan.cue.version_id}</p>
+            {[current.choice.cue.plan.audio,...(current.choice.cue.plan.additional_audio??[])].map((v,i)=><p key={v.location_id} className="text-xs break-all">FILE 来源 {i+1} · {current.members.find(f=>f.location_id===v.location_id)?.relative_path??"路径未提供"} · 原始资源 #{v.original_file_id} · 位置 #{v.location_id} · 版本 #{v.version_id}</p>)}
+          </div>
+          <div className="min-w-0 space-y-1 rounded-md border border-border p-3"><h3 className="font-medium">已审核正式目标</h3><p className="break-all text-sm">{current.targetLabel??"已明确审核目标"}</p>
+            {current.choice.cue.plan.target_disc_id?<p className="text-xs">碟片 #{current.choice.cue.plan.target_disc_id}</p>:current.choice.cue.external?<p className="text-xs break-all">Release MBID：{current.choice.cue.external.release_mbid} · 碟 {current.choice.cue.external.medium_position}</p>:<p className="text-xs">明确登记新发行</p>}
+            <p className="text-sm">{current.status==="done"?"本次登记已完成；以下是历史审核资料。":"已审核，尚未正式提交。"}</p><details><summary className="text-xs">固定审核标识</summary><p className="break-all text-xs">{current.choice.cue.token}</p></details>
+          </div>
+        </section>}
+      </div>
       <div role="group" aria-label="候选审核内容" className="product-review-tabs">{tabs.map(([k,label])=><Button key={k} aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
         {current.status==="done"?<section aria-label="已登记候选资料" className="space-y-3">
           <p role="status" className="product-review-success">已登记 · 不重复导入。以下为本次审核留存资料，不代表当前发行或音源状态。</p>
