@@ -5,8 +5,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local PLAYWRIGHT_BROWSERS_PATH=/opt/discavium-browsers NODE_PATH=/opt/discavium-browser/node_modules
 ENV PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 RUN apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl git python3 xz-utils tar unzip zip zstd flac=1.4.3+ds-2.1ubuntu2 && rm -rf /var/lib/apt/lists/*
-RUN set -eux; cd /tmp; curl -fSL --retry 3 -o go.tar.gz https://go.dev/dl/go1.26.11.linux-amd64.tar.gz; \
-    echo '9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec  go.tar.gz' | sha256sum -c -; \
+RUN set -eux; cd /tmp; curl -fSL --retry 3 -o go.tar.gz https://go.dev/dl/go1.26.12.linux-amd64.tar.gz; \
+    echo '625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f  go.tar.gz' | sha256sum -c -; \
     tar -C /usr/local -xzf go.tar.gz; rm go.tar.gz; \
     curl -fSL --retry 3 -o node.tar.xz https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.xz; \
     echo 'cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8  node.tar.xz' | sha256sum -c -; \

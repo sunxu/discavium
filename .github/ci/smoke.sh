@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euxo pipefail
-test "$(go env GOOS GOARCH CGO_ENABLED GOVERSION GOTOOLCHAIN | paste -sd/ -)" = linux/amd64/0/go1.26.11/local
+test "$(go env GOOS GOARCH CGO_ENABLED GOVERSION GOTOOLCHAIN | paste -sd/ -)" = linux/amd64/0/go1.26.12/local
 test "$(node --version)" = v22.23.5
 test "$(flac --version)" = 'flac 1.4.3'
 git --version
