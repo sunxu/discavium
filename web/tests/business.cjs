@@ -4901,7 +4901,12 @@ async function run() {
     await button(review,"读取 CUE 与 FILE 来源").click();
     await review.getByLabel("绑定 FILE A.flac",{exact:true}).waitFor();
     await review.getByLabel("绑定 FILE B.flac",{exact:true}).waitFor();
+    const cueIdentity=review.getByRole("region",{name:"CUE 来源与目标摘要"});
+    await cueIdentity.getByText(/2 个 FILE · 2 个 AUDIO 声明/).waitFor();
+    assert.match(await cueIdentity.innerText(),/FILE A\.flac →.*原始资源 #\d+.*位置 #\d+.*版本 #\d+/);
+    assert.match(await cueIdentity.innerText(),/FILE B\.flac →.*原始资源 #\d+.*位置 #\d+.*版本 #\d+/);
     await button(review,"继续发行识别").click();
+    assert.equal(await cueIdentity.isVisible(),true);
     await button(review,"查询本地 CUE 发行").click();
     await review.getByRole("checkbox",{name:"比较 CUE 发行版 #"+release.id}).check();
     await review.getByRole("checkbox",{name:"比较 CUE 发行版 #"+alt.id}).check();
@@ -4912,6 +4917,14 @@ async function run() {
     await comparison.getByText("Alternate first",{exact:true}).waitFor();
     const creditRow=comparison.getByRole("row").filter({hasText:"艺术家署名"});
     assert.match(await creditRow.innerText(),/Original CUE Artist/);assert.match(await creditRow.innerText(),/Alternate CUE Artist/);
+    const fieldToggle=comparison.getByRole("checkbox",{name:"仅显示差异及未知"});
+    await fieldToggle.uncheck();
+    for(const field of ["地区","介质","条码","总时长","MusicBrainz Release MBID","Disc ID"]){
+      const row=comparison.getByRole("row").filter({has:comparison.getByRole("rowheader",{name:field,exact:true})});
+      assert.match(await row.innerText(),/未提供 \/ 未比对/);
+    }
+    assert.match(await comparison.getByRole("row").filter({hasText:"曲目数（本地声明 / 发行登记）"}).innerText(),/2\s+4\s+1/);
+    await fieldToggle.check();
     assert.equal(await review.getByText(/需重新读取 FILE 并生成固定采样计划/).count(),0);
     console.log("V070_CUE_CREDIT_AND_STATUS_PASS local_performer=true target_credit=true no_false_reread=true");
     await comparison.getByText("CUE-B",{exact:true}).first().waitFor();
@@ -4923,6 +4936,7 @@ async function run() {
     await button(review,"使用 CUE 发行版 #"+release.id).click();
     const targetStatus=review.locator('[aria-label="正式 CUE 目标"]');
     const originalTarget=await targetStatus.getByRole("status").first().innerText();
+    assert.match(await cueIdentity.innerText(),new RegExp("发行 #"+release.id+" · 碟片 #"+disc.id));
     await button(comparison,"返回查询与选择版本").click();
     await review.getByRole("checkbox",{name:"比较 CUE 发行版 #"+release.id}).uncheck();
     await targetStatus.getByText(/当前比较范围与正式目标不同/).waitFor();

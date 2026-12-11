@@ -81,7 +81,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
     }catch(e){setError(String(e));}finally{running.current=false;setBusy(false);}
   }
   async function preview(){
-    if(locked||running.current||!cue||!inspection||!compatible||(kind==="existing"&&!disc))return;
+    if(locked||running.current||!cue||!inspection||!compatible||(kind==="existing"&&(!release||!disc||disc.release_id!==release.id)))return;
     running.current=true;setBusy(true);invalidate();
     const audio=selected.map(v=>v!.source);
     const request:UngroupedCUEPlanRequest={cue:source(cue),audio:audio[0],additional_audio:audio.slice(1),target_disc_id:kind==="existing"?disc!.id:0,mode,encoding,show_short_htoa:false};
@@ -89,6 +89,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
       const v=await api<Plan>("/archives/ungrouped-cue-plan","POST",request);
       const q=v.request;
       if(!equal(q.cue,request.cue)||!equal(q.audio,request.audio)||(q.additional_audio??[]).length!==audio.length-1||(q.additional_audio??[]).some((a,i)=>!equal(a,audio[i+1]))||(q.target_disc_id??0)!==request.target_disc_id||q.mode!==mode||(q.encoding??"")!==encoding||q.show_short_htoa!==false||v.cue_sha256!==inspection.cue_sha256||!(/^[0-9a-f]{64}$/.test(v.token))||(v.target?.disc.id??0)!==request.target_disc_id)throw Error("固定 CUE 计划与所选来源或目标不一致");
+      if(kind==="existing"&&(!v.target||v.target.release.id!==release!.id||v.target.disc.release_id!==release!.id||v.target.tracks.some(t=>t.track.disc_id!==disc!.id)||v.tracks.some(t=>t.existing.some(e=>e.track.disc_id!==disc!.id||!v.target!.tracks.some(x=>x.track.id===e.track.id)))))throw Error("CUE 目标发行、碟片或曲目所属关系不一致");
       setPlan(v);
       setTitle(v.draft_release?.title??"");setDate(v.draft_release?.release_date??"");setDiscNumber(v.draft_disc?.number==null?"":String(v.draft_disc.number));
       setTitles(Object.fromEntries(v.tracks.filter(t=>t.draft).map(t=>[t.number,t.draft?.title??""])));
@@ -110,6 +111,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
       const v=await api<Plan>("/archives/ungrouped-cue-plan","POST",request);
       const q=v.request, qAudio=[q.audio,...(q.additional_audio??[])];
       if(v.token!==resume.token||v.cue_sha256!==inspected.cue_sha256||!equal(q.cue,request.cue)||qAudio.length!==audio.length||qAudio.some((a,i)=>!equal(a,audio[i]))||(q.target_disc_id??0)!==request.target_disc_id||q.mode!==request.mode||(q.encoding??"")!==request.encoding||q.show_short_htoa!==request.show_short_htoa||(v.target?.disc.id??0)!==request.target_disc_id)throw Error("原采样或目标证据已变化");
+      if(v.target&&(v.target.disc.release_id!==v.target.release.id||v.target.tracks.some(t=>t.track.disc_id!==v.target!.disc.id)||v.tracks.some(t=>t.existing.some(e=>e.track.disc_id!==v.target!.disc.id||!v.target!.tracks.some(x=>x.track.id===e.track.id)))))throw Error("原目标发行、碟片或曲目所属关系不一致");
       if(resume.mappings.some(m=>!v.samples.some(s=>s.number===m.number&&s.confirmable)||!v.tracks.some(t=>t.number===m.number&&t.existing.some(e=>e.track.id===m.track_id&&!e.active_links))))throw Error("原本地目标已变化或被占用");
       const reg=resume.registration;
       if(reg?.additions.some(t=>!v.tracks.some(x=>x.number===t.number&&!!x.draft)))throw Error("原新增曲位已变化");
@@ -187,6 +189,23 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
     setApproved(true);
   }
   return <section aria-label="未登记 CUE 集中审核" className="space-y-3 border-t border-border pt-3">
+    <section aria-label="CUE 来源与目标摘要" className="grid gap-3 sm:grid-cols-2">
+      <div className="min-w-0 space-y-1 rounded-md border border-border p-3">
+        <h3 className="font-medium">CUE 来源</h3>
+        <p className="break-all text-sm">{cue?.relative_path??"尚未明确选择 CUE"}</p>
+        {cue&&<p className="text-xs text-muted-foreground break-all">原始资源 #{cue.original_file_id} · 位置 #{cue.location_id} · 版本 #{cue.version_id}</p>}
+        <p className="text-sm">{inspection?inspection.files.length+" 个 FILE · "+inspection.document.tracks.filter(t=>t.kind.toUpperCase()==="AUDIO").length+" 个 AUDIO 声明 · "+inspection.decoded_encoding:"FILE 和曲目数量待读取"}</p>
+        <p className="text-sm">{inspection?(inspection.document.issues.length?"CUE 声明存在问题，需核查":"CUE 文本已读取"):"CUE 文本尚未读取"}</p>
+        {inspection?.files.map((f,i)=>{const chosen=selected[i];return <div key={i} className="text-xs break-all"><strong>FILE {f.reference} → </strong>{chosen?<>{chosen.path} · 原始资源 #{chosen.source.original_file_id} · 位置 #{chosen.source.location_id} · 版本 #{chosen.source.version_id}</>:"未绑定"}</div>;})}
+        {inspection&&<p className="text-sm">{compatible?"FILE 已明确绑定":"FILE 来源尚需核查"}</p>}
+      </div>
+      <div className="min-w-0 space-y-1 rounded-md border border-border p-3">
+        <h3 className="font-medium">正式目标与预览</h3>
+        {kind==="existing"&&release&&disc&&disc.release_id===release.id?<><p className="break-all text-sm">{release.title} · {release.edition??"版本未提供"} · 碟 {disc.number??disc.raw_number??"编号未知"}</p><p className="text-xs text-muted-foreground">发行 #{release.id} · 碟片 #{disc.id}</p></>:kind==="musicbrainz"&&currentExternal&&!currentExternal.existing_release_id&&compared?<><p className="break-all text-sm">{currentExternal.import.source.title} · 碟 {medium}（待确认外部发行）</p><p className="text-xs break-all text-muted-foreground">Release MBID：{currentExternal.import.source.id}</p></>:kind==="new"&&plan?<p className="break-all text-sm">待登记：{title||"标题未提供"} · 碟 {discNumber||"编号待确认"}</p>:<p className="text-sm">尚未明确选择正式目标发行及碟片。</p>}
+        <p className="text-sm">{plan?"已取得当前固定采样计划（尚未提交）":"尚未生成当前固定采样计划"}</p>
+        {plan&&<details><summary className="text-xs">当前预览标识</summary><p className="break-all text-xs">{plan.token}</p></details>}
+      </div>
+    </section>
     {form&&!resume&&!plan&&!inspection&&<p role="status">已保存最新 CUE 来源及目标输入；需重新读取 FILE 并生成固定采样计划，不恢复旧计划。</p>}
     <div hidden={section!==(separateMembers?"members":"edition")} className="space-y-3">
       <h3 className="font-medium">CUE 来源与 FILE 绑定</h3>

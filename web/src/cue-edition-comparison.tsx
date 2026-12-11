@@ -42,19 +42,32 @@ export function CUEEditionComparison({document,query,onQuery,release,disc,onTarg
       setVersions(next);setDiscs(old=>Object.fromEntries(next.flatMap(v=>v.discs.some(d=>d.disc.id===old[v.release.id])?[[v.release.id,old[v.release.id]]]:[])));setCompared(true);
     }catch(e){setError(String(e));}finally{setBusy(false);}
   }
-  const local=(key:string)=>{const v=[...new Set(document.fields.filter(f=>f.key===key).map(f=>f.value))];return v.length?v.join("；"):"未知";};
+  const local=(...keys:string[])=>{const v=[...new Set(document.fields.filter(f=>keys.includes(f.key)).map(f=>f.value.trim()).filter(Boolean))];return v.length?v.join("；"):"未知";};
   const candidateName=(v:Version)=>[v.release.edition,v.release.release_date,v.release.catalog_number].filter(Boolean).join(" · ")||v.release.title;
   const chosen=(v:Version)=>v.discs.find(d=>d.disc.id===discs[v.release.id]);
+  const rawTracks=document.tracks.filter(t=>t.kind.toUpperCase()==="AUDIO");
+  const unavailable="未提供 / 未比对";
+  const count=(v:Version)=>v.discs.reduce((sum,d)=>sum+d.tracks.length,0);
+  // 登记结构并不是外部发行的完整结构；不从单份 CUE 推断整版碟数、介质或总时长。
   const fields=[
     {key:"title",label:"发行名称",local:local("TITLE"),values:versions.map(v=>v.release.title)},
     {key:"artist",label:"艺术家署名",local:local("PERFORMER"),values:versions.map(v=>v.credits.map(c=>c.credited_name+c.join_phrase).join("").trim()||"未知")},
-    {key:"date",label:"日期",local:local("DATE"),values:versions.map(v=>known(v.release.release_date))},
+    {key:"date",label:"日期",local:local("DATE","REM DATE"),values:versions.map(v=>known(v.release.release_date))},
     {key:"edition",label:"版本",local:"未知",values:versions.map(v=>known(v.release.edition))},
-    {key:"label",label:"厂牌",local:"未知",values:versions.map(v=>known(v.release.label))},
+    {key:"region",label:"地区",local:unavailable,values:versions.map(()=>unavailable)},
+    {key:"label",label:"厂牌",local:unavailable,values:versions.map(v=>known(v.release.label))},
+    {key:"medium",label:"介质",local:unavailable,values:versions.map(()=>unavailable)},
     {key:"catalog",label:"目录号",local:local("CATALOG"),values:versions.map(v=>known(v.release.catalog_number))},
-    {key:"discs",label:"登记碟片结构",local:"单份 CUE 不证明整版碟数",values:versions.map(v=>v.discs.map(d=>"碟 "+(d.disc.number??d.disc.raw_number??"未知")+" · "+d.tracks.length+" 个曲位").join("；")||"无登记碟")},
-  ].filter(f=>!differences||f.local==="未知"||f.values.some(v=>v!==f.local));
-  const rawTracks=document.tracks.filter(t=>t.kind.toUpperCase()==="AUDIO");
+    {key:"barcode",label:"条码",local:unavailable,values:versions.map(()=>unavailable)},
+    {key:"discs",label:"碟数（登记）",local:unavailable,values:versions.map(v=>String(v.discs.length))},
+    {key:"tracks",label:"曲目数（本地声明 / 发行登记）",local:String(rawTracks.length),values:versions.map(v=>String(count(v)))},
+    {key:"structure",label:"登记碟片结构",local:"单份 CUE 不证明整版碟数",values:versions.map(v=>v.discs.map(d=>"碟 "+(d.disc.number??d.disc.raw_number??"未知")+" · "+d.tracks.length+" 个曲位").join("；")||"无登记碟")},
+    {key:"order",label:"曲目顺序（比较碟）",local:rawTracks.map(t=>t.raw_number).join(" / ")||unavailable,values:versions.map(v=>{const d=chosen(v);return d?d.tracks.slice().sort((a,b)=>(a.number??Infinity)-(b.number??Infinity)||a.id-b.id).map(t=>t.raw_number??t.number??"未知").join(" / ")||"无登记曲目":"请选择比较碟";})},
+    {key:"duration",label:"总时长",local:unavailable,values:versions.map(()=>unavailable)},
+    {key:"mbid",label:"MusicBrainz Release MBID",local:unavailable,values:versions.map(()=>unavailable)},
+    {key:"disc-id",label:"Disc ID",local:unavailable,values:versions.map(()=>unavailable)},
+  ].map(f=>({...f,local:f.local==="未知"?unavailable:f.local,values:f.values.map(v=>v==="未知"?unavailable:v)}))
+    .filter(f=>!differences||f.values.some(v=>v!==f.local));
   const positions=[...new Set([...rawTracks.map(t=>t.number),...versions.flatMap(v=>chosen(v)?.tracks.flatMap(t=>t.number==null?[]:[t.number])??[])])].sort((a,b)=>a-b);
   const trackRows=positions.map(n=>{
     const original=rawTracks.filter(t=>t.number===n);
@@ -64,7 +77,7 @@ export function CUEEditionComparison({document,query,onQuery,release,disc,onTarg
     return {key:String(n),label:String(n),local:title,values,diff:title==="未知"||values.some(v=>v!==title)};
   }).filter(v=>!differences||v.diff);
   return <section aria-label="CUE 本地发行版本比较" className="product-local-review">
-    {!compared?<><div className="product-local-intro"><h3>本地发行建议</h3><p>只读查询登记版本；选择 1–3 个版本进行并列比较。采样证据将在明确目标碟后独立核验。</p></div>
+    {!compared?<><div className="product-local-intro"><h3>本地发行建议</h3><p>只读查询登记版本；选择 1–3 个版本进行并列比较。采样证据将在明确目标碟后独立核验。登记资料未提供的字段不推测填写。</p></div>
       <form className="product-local-query" onSubmit={e=>{e.preventDefault();reset();setSearched(query.trim());}}>
         <Field label="CUE 本地发行标题"><Input disabled={locked} value={query} onChange={e=>{onQuery(e.target.value);setSearched(undefined);reset();}}/></Field>
         <Button type="submit" disabled={locked}>查询本地 CUE 发行</Button>
@@ -74,6 +87,7 @@ export function CUEEditionComparison({document,query,onQuery,release,disc,onTarg
     </>:<section aria-label="候选 CUE 版本并列比较" className="product-local-comparison">
       <div className="product-local-toolbar"><h3>发行版本比较</h3><Button variant="outline" disabled={locked} onClick={()=>setCompared(false)}>返回查询与选择版本</Button><label><input type="checkbox" checked={differences} onChange={e=>setDifferences(e.target.checked)}/> 仅显示差异及未知</label></div>
       <LocalEditionGrid columns={versions.map(v=>({key:v.release.id,header:<><span className="product-local-column-name">{candidateName(v)}</span><span className="product-local-note">{v.release.title}</span><Field label={"比较碟片 #"+v.release.id}><select disabled={locked} value={discs[v.release.id]??""} onChange={e=>{setDiscs(old=>({...old,[v.release.id]:Number(e.target.value)}));}}><option value="">明确选择</option>{v.discs.map(d=><option key={d.disc.id} value={d.disc.id}>碟 {d.disc.number??d.disc.raw_number??"未知"}</option>)}</select></Field><Button aria-label={"使用 CUE 发行版 #"+v.release.id} disabled={locked||!chosen(v)} aria-pressed={release?.id===v.release.id&&disc?.id===chosen(v)?.disc.id} onClick={()=>{const next=chosen(v);if(next&&(release?.id!==v.release.id||disc?.id!==next.disc.id))onTarget(v.release,next.disc);}}>使用此版本及碟片</Button></>}))} rows={fields}/>
+      <p className="product-local-note">曲目数为本地 CUE 的 AUDIO 声明及各发行的实际登记数量；未提供或未比对不等于冲突。完整字段中保留当前接口未提供的地区、介质、条码、总时长及外部标识。</p>
       <h3>曲序与曲名比较</h3><p className="product-local-note">按明确选择的各版碟片对照；未知时长不补造。此处不确认音频关系。</p>
       <LocalEditionGrid kind="tracks" columns={versions.map(v=>({key:v.release.id,header:candidateName(v)}))} rows={trackRows}/>
       {versions.some(v=>chosen(v)?.tracks.some(t=>t.number==null))&&<p role="status">存在未知登记轨号，请在明确目标后的曲目审核中核查。</p>}
