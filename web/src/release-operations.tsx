@@ -111,7 +111,7 @@ function DiscEditor({ releaseID, disc, done }: { releaseID: number; disc?: Disc;
     <Submit busy={mutation.busy} error={mutation.error}>{disc ? "保存碟片" : "创建碟片"}</Submit>
   </form>;
 }
-function TrackEditor({ discID, track, done }: { discID: number; track?: Track; done: () => void }) {
+export function TrackEditor({ discID, track, done }: { discID: number; track?: Track; done: () => void }) {
   const [number, setNumber] = useState(track?.number?.toString() ?? "");
   const [raw, setRaw] = useState(track?.raw_number ?? "");
   const [title, setTitle] = useState(track?.title ?? "");
@@ -306,18 +306,18 @@ function DiscDetail({ discID, releaseID, done }: { discID: number; releaseID: nu
     {track !== null && !creating && <TrackDetail key={track} trackID={track} discID={discID} releaseID={releaseID} done={refresh} />}
   </div>;
 }
-export function ReleaseOperations({ release, onChange, openArchive }: { release: Release; onChange: () => void; openArchive: (id: number, releaseID: number) => void }) {
+export function ReleaseOperations({ release, onChange, openArchive, revealArchive, revealIdentity }: { release: Release; onChange: () => void; openArchive: (id: number, releaseID: number) => void; revealArchive?: string; revealIdentity?: string }) {
   const [disc, setDisc] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [revision, setRevision] = useState(0);
   const [linkRev, setLinkRev] = useState(0);
   const refresh = () => setRevision(v => v + 1);
   return <div className="space-y-4">
-    <Disclosure title="档案归属与固定音频" initialOpen>
+    <Disclosure title="档案归属与固定音频" reveal={revealArchive} lazy>
       <ArchiveLinks releaseID={release.id} done={() => { setLinkRev(v => v + 1); onChange(); }} openArchive={openArchive} />
-      <ReviewedSources releaseID={release.id} revision={linkRev} done={refresh} />
+      <ReviewedSources releaseID={release.id} revision={linkRev} done={() => { refresh(); onChange(); }} />
     </Disclosure>
-    <Disclosure title="碟片与曲目">
+    <Disclosure title="碟片与曲目" lazy>
     <Card title="碟片">
       <Paged<Disc> key={revision} path={"/releases/" + release.id + "/discs"} id={v => v.id} headers={["ID", "编号", "原始编号", "操作"]} cells={v => [v.id, v.number ?? "未知", v.raw_number ?? "—", <Button variant="outline" onClick={() => { setDisc(v.id); setCreating(false); }}>碟片详情</Button>]} />
       <Button className="mt-3" variant="outline" onClick={() => { setCreating(v => !v); setDisc(null); }}>{creating ? "取消" : "新建碟片"}</Button>
@@ -325,7 +325,7 @@ export function ReleaseOperations({ release, onChange, openArchive }: { release:
     </Card>
     {disc !== null && !creating && <DiscDetail key={disc + ":" + linkRev} discID={disc} releaseID={release.id} done={refresh} />}
     </Disclosure>
-    <Disclosure title="发行组与署名">
+    <Disclosure title="发行组与署名" reveal={revealIdentity} lazy>
       <GroupEditor release={release} done={onChange} />
       <Credits path={"/releases/" + release.id + "/credits"} title="发行版署名" onChange={onChange} />
     </Disclosure>

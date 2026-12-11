@@ -1,0 +1,40 @@
+/* 发行详情复用公共色彩、字体及卡片。 */
+.release-detail-overview { display:grid; gap:14px; min-width:0; }
+.rd-header { display:flex; align-items:flex-start; gap:20px; min-width:0; padding:2px 0 5px; }
+.rd-cover { width:126px; height:126px; flex:none; border:1px solid var(--color-border); border-radius:6px; overflow:hidden; background:var(--color-muted); display:grid; place-items:center; color:var(--color-muted-foreground); font-size:12px; text-align:center; }
+.rd-cover img { width:100%; height:100%; object-fit:contain; }
+.rd-identity { flex:1; min-width:0; display:grid; gap:6px; }
+.rd-identity h2 { font-size:27px; line-height:1.25; font-weight:650; overflow-wrap:anywhere; }
+.rd-credit { font-size:16px; overflow-wrap:anywhere; }
+.rd-actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; }
+.rd-summary-grid { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:14px; }
+.rd-summary-panel { min-width:0; display:flex; flex-direction:column; align-items:stretch; gap:10px; }
+.rd-summary-panel h2 { margin-bottom:0; font-size:17px; }
+.rd-facts { display:grid; grid-template-columns:minmax(85px,1fr) minmax(0,1.6fr); gap:6px 12px; font-size:14px; }
+.rd-facts dt,.rd-muted { color:var(--color-muted-foreground); }
+.rd-facts dd,.rd-muted,.rd-link { overflow-wrap:anywhere; }
+.rd-muted { font-size:12px; }
+.rd-attention { color:#92400e; border-left:3px solid #b17724; padding:8px 10px; background:#fdf9ef; font-size:13px; overflow-wrap:anywhere; }
+.rd-link { text-align:left; text-decoration:underline; color:var(--color-primary); }
+.rd-held-sources { min-width:0; border-top:1px solid var(--color-border); padding-top:10px; }
+.rd-held-sources h3 { font-size:14px; font-weight:600; }
+.rd-held-sources table { table-layout:fixed; }
+.rd-held-sources th,.rd-held-sources td { overflow-wrap:anywhere; }
+.rd-tracks-panel,.rd-inspector { min-width:0; border:1px solid var(--color-border); background:var(--color-card); border-radius:9px; padding:16px; display:grid; gap:12px; }
+.rd-search,.rd-pagination { display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:13px; }
+.rd-search-input { flex:1 1 180px; min-width:0; }
+.rd-disc { border-top:1px solid var(--color-border); padding-top:10px; min-width:0; }
+.rd-disc summary { cursor:pointer; font-weight:600; padding:6px 0; }
+.rd-track-row { display:grid; grid-template-columns:40px minmax(0,2fr) minmax(0,1.4fr) minmax(64px,.65fr) minmax(90px,1fr); gap:8px; align-items:center; padding:9px 0; border-bottom:1px solid var(--color-border); font-size:13px; }
+.rd-track-row>* { min-width:0; overflow-wrap:anywhere; }
+.rd-track-title { color:var(--color-primary); text-align:left; font-weight:600; }
+.rd-track-title:hover { text-decoration:underline; }
+.rd-track-warning { color:#92400e; }
+.rd-cover:focus-visible,.rd-link:focus-visible,.rd-track-title:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+@media(max-width:900px) { .rd-header { flex-wrap:wrap; } .rd-actions { justify-content:flex-start; } }
+@media(max-width:680px) {
+ .rd-header { gap:12px; } .rd-cover { width:76px; height:76px; } .rd-identity h2 { font-size:21px; } .rd-credit { font-size:14px; } .rd-actions { width:100%; }
+ .rd-summary-grid { grid-template-columns:minmax(0,1fr); gap:10px; } .rd-summary-panel,.rd-tracks-panel,.rd-inspector { padding:12px; }
+ .rd-search-input { flex-basis:100%; } .rd-track-row { grid-template-columns:32px minmax(0,1fr) minmax(0,1fr); gap:6px; align-items:start; }
+ .rd-track-title { grid-column:2/-1; } .rd-track-credit { grid-column:2/-1; } .rd-track-duration { grid-column:2; } .rd-track-state { grid-column:3; }
+}
