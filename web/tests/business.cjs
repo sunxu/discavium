@@ -3884,6 +3884,21 @@ async function run() {
     await memberRegion.getByText(/\.cue$/).first().waitFor();
     await memberRegion.getByText(/\.flac$/).first().waitFor();
     await extraSummary.getByText(/部分归属/).waitFor();
+    await memberRegion.getByText("已观察，未校验",{exact:true}).first().waitFor();
+    assert.equal(await memberRegion.getByText("observed_unverified",{exact:true}).count(),0);
+    const resourceViewport=cp.viewportSize();
+    for(const width of [390,320]){
+      await cp.setViewportSize({width,height:844});
+      const memberTable=memberRegion.getByRole("region",{name:"成员证据（可横向滚动）"});
+      const geom=await memberTable.evaluate(el=>({client:el.clientWidth,scroll:el.scrollWidth,doc:document.documentElement.scrollWidth,viewport:innerWidth}));
+      assert.ok(geom.scroll>=919&&geom.scroll>geom.client&&geom.doc<=geom.viewport+1,JSON.stringify(geom));
+      await memberTable.evaluate(el=>{el.scrollLeft=el.scrollWidth;});
+      assert.ok(await memberTable.evaluate(el=>el.scrollLeft>0));
+      await memberTable.evaluate(el=>{el.scrollLeft=0;});
+      await shot(cp,"resources-members-readable",true,{width,height:844});
+    }
+    await cp.setViewportSize(resourceViewport);
+    console.log("V070_RESOURCE_MEMBER_READABILITY_PASS narrow=true localized_observation=true local_scroll=true");
     assert.equal(await card(cp,"档案收藏事实").count(),0);
     assert.equal(await cp.getByRole("region",{name:"档案审核工作区"}).count(),0);
     await shot(cp,"resources-additional-detail",true);await shot(cp,"resources-additional-detail",true,evidence.narrow);
@@ -4035,6 +4050,10 @@ async function run() {
     const trackA = await write("POST", "/release-tracks", { disc_id: discA.id, raw_number: "A1", title: "Same Track" });
     const trackB = await write("POST", "/release-tracks", { disc_id: discB.id, number: 1, title: "Same Track" });
     await write("PUT", "/release-tracks/" + trackA.id + "/credits", [{artist_id:artistB.id,credited_name:"Guest credit",join_phrase:""}],204);
+    const longTrackTitle="Same Track NarrowUnique "+ "长曲名LongTitle".repeat(8);
+    const longTrackCredit="LongCreditWithoutSpaces".repeat(8);
+    const longTrack=await write("POST","/release-tracks",{disc_id:discA.id,number:2,title:longTrackTitle});
+    await write("PUT","/release-tracks/"+longTrack.id+"/credits",[{artist_id:artistB.id,credited_name:longTrackCredit,join_phrase:""}],204);
     await write("PUT", "/releases/" + standaloneA.id + "/credits", [{ artist_id: artistB.id, credited_name: "Alias B", join_phrase: "" }], 204);
 
     await write("PUT", "/archives/" + heldResource.id + "/collection", { source_kind: "rip", collection_state: "held", expected_revision: 0 }, 200);
@@ -4136,7 +4155,54 @@ async function run() {
     await trackARow.getByRole("cell",{name:"Alias A",exact:true}).waitFor();
     await trackBRow.getByRole("cell",{name:"未知",exact:true}).waitFor();
     await trackBRow.getByRole("cell",{name:"Alias B",exact:true}).waitFor();
-    await shot(rp,"collection-tracks");
+    const trackTable=tracks.getByRole("region",{name:"曲目列表（可横向滚动）"});
+    const longTrackRow=tracks.getByRole("row").filter({has:button(rp,"打开曲目 #"+longTrack.id)});
+    await longTrackRow.getByRole("cell",{name:longTrackCredit,exact:true}).waitFor();
+    const trackGeometry=[];
+    for(const width of [1280,390,320]){
+      const size={width,height:width===1280?900:844};
+      await rp.setViewportSize(size);
+      const geometry=await trackTable.evaluate(el=>({client:el.clientWidth,scroll:el.scrollWidth,document:document.documentElement.scrollWidth,viewport:innerWidth}));
+      const normal=await trackARow.boundingBox(),unknown=await trackBRow.boundingBox(),long=await longTrackRow.boundingBox();
+      const title=await button(trackARow,"打开曲目 #"+trackA.id).boundingBox();
+      assert.ok(geometry.document<=geometry.viewport+1,JSON.stringify(geometry));
+      assert.ok(geometry.scroll>=959,JSON.stringify(geometry));
+      if(width<500)assert.ok(geometry.scroll>geometry.client+200,JSON.stringify(geometry));
+      assert.ok(title&&title.width>=150,JSON.stringify(title));
+      assert.ok(normal&&unknown&&normal.height<=100&&unknown.height<=100,JSON.stringify({normal,unknown}));
+      assert.ok(long&&long.height<=450,JSON.stringify(long));
+      assert.equal(await trackTable.getAttribute("tabindex"),"0");
+      if(width<500){
+        await trackTable.focus();
+        await rp.keyboard.press("ArrowRight");
+        await eventually(async()=>await trackTable.evaluate(el=>el.scrollLeft>0),"键盘横向滚动曲目表");
+        await trackTable.evaluate(el=>{el.scrollLeft=el.scrollWidth;});
+        assert.ok(await trackTable.evaluate(el=>el.scrollLeft>0));
+        await trackTable.evaluate(el=>{el.scrollLeft=0;});
+      }
+      trackGeometry.push({width,normal:normal.height,long:long.height,title:title.width,...geometry});
+      await shot(rp,width===1280?"collection-tracks":"collection-tracks-readable",width!==1280,size);
+      await button(tracks,"打开曲目 #"+trackA.id).click();
+      await card(rp,"曲目 #"+trackA.id).waitFor();
+      await button(rp,"返回曲目列表").click();
+      assert.equal(await tracks.getByLabel("搜索曲目或发行资料").inputValue(),"Same Track");
+      await tracks.getByLabel("搜索曲目或发行资料").fill("NarrowUnique");
+      await button(tracks,"搜索").click();
+      await eventually(async()=>await trackTable.getByRole("row").count()===2&&await button(tracks,"打开曲目 #"+longTrack.id).count()===1,"单首长曲目搜索");
+      await longTrackRow.getByRole("cell",{name:longTrackCredit,exact:true}).waitFor();
+      assert.ok((await button(tracks,"打开曲目 #"+longTrack.id).boundingBox()).width>=150);
+      await shot(rp,"collection-track-long-search",true,size);
+      await button(tracks,"打开曲目 #"+longTrack.id).click();
+      await card(rp,"曲目 #"+longTrack.id).waitFor();
+      await button(rp,"返回曲目列表").click();
+      assert.equal(await tracks.getByLabel("搜索曲目或发行资料").inputValue(),"NarrowUnique");
+      await longTrackRow.getByRole("cell",{name:longTrackCredit,exact:true}).waitFor();
+      await tracks.getByLabel("搜索曲目或发行资料").fill("Same Track");
+      await button(tracks,"搜索").click();
+      await button(tracks,"打开曲目 #"+trackA.id).waitFor();
+    }
+    await rp.setViewportSize({width:1280,height:900});
+    console.log("V070_TRACK_LIST_READABILITY_PASS "+JSON.stringify(trackGeometry));
     await button(tracks, "打开曲目 #" + trackA.id).click();
     await card(rp, "曲目 #" + trackA.id).waitFor();
     await button(rp, "返回曲目列表").click();
