@@ -153,7 +153,7 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
     <p className="text-sm">目标发行 #{releaseID}。普通分轨与 CUE 审核仅返回明确草稿；最终确认前不写入。保留原固定音源。</p>
     <Status error={error} loading={busy}/>
     {!pending&&!receipt&&!recoveryBlock&&stage==="choose"&&<Card title="选择已有原始资源">
-      <Paged<Source> path="/archives/browse" id={v=>v.id} objectRow={v=><div className="space-y-2">
+      <Paged<Source> path="/archives/browse" id={v=>v.id} objectRow={v=><div className="space-y-2" data-choice-archive-id={v.id}>
         <p className="font-medium [overflow-wrap:anywhere]">{v.name} · #{v.id}</p>
         <p className="text-sm">{sourceLabel(v.source_kind)} · {holdingLabel(v.collection_state)} · {v.member_count} 个活动成员</p>
         <p className="text-sm">{v.release_count===0?"尚未归属":v.release_count===1?"发行 #"+v.release_id+" · "+(v.release_title??"未知")+" · "+(v.release_edition??"版本未知"):"关联 "+v.release_count+" 个发行"}</p>
@@ -177,7 +177,7 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
       <p>新增关联 {plan.payload.mappings.length} 首 · 保持原目标关系 {plan.unchangedTrackIDs.length} 首 · 本次未选择来源 {plan.rows.filter(v=>v.action==="unassociated").length} 个 · 操作后仍未关联 {plan.remainingUnassociated} 首。</p>
       <div className="rd-plan-head" aria-hidden="true"><span>已审核来源</span><span>目标曲目</span><span>操作</span></div>
       <ul aria-label="逐项操作" className="divide-y divide-border">{plan.rows.map(v=><li className="rd-plan-row" key={v.source.archive_member_id}>
-        <div><span className="rd-plan-label">已审核来源</span><strong>{v.sourceDisplay?.path.replaceAll("\\\\","/").split("/").at(-1)||v.sourceTitle||"文件名未知"}</strong><p className="rd-muted">{roots.data?.find(r=>r.id===v.sourceDisplay?.storage_id)?.root_path??("存储 #"+v.sourceDisplay?.storage_id)} / {v.sourceDisplay?.path}</p><p className="rd-muted">{v.sourceTitle||"标签标题未知"} · 标签碟 {v.sourceDisc??"未知"} / 轨 {v.sourceTrack??"未知"}</p></div>
+        <div><span className="rd-plan-label">已审核来源</span><strong>{v.sourceDisplay?.path.replaceAll("\\","/").split("/").at(-1)||v.sourceTitle||"文件名未知"}</strong><p className="rd-muted">{roots.data?.find(r=>r.id===v.sourceDisplay?.storage_id)?.root_path??("存储 #"+v.sourceDisplay?.storage_id)} / {v.sourceDisplay?.path}</p><p className="rd-muted">{v.sourceTitle||"标签标题未知"} · 标签碟 {v.sourceDisc??"未知"} / 轨 {v.sourceTrack??"未知"}</p></div>
         <div><span className="rd-plan-label">目标曲目</span>{v.target?<><strong>CD{v.target.disc.number??v.target.disc.raw_number??"未知"}-{String(v.target.track.number??v.target.track.raw_number??"未知").padStart(2,"0")} {v.target.track.title??"未登记标题"}</strong></>:<span>本次不关联</span>}</div>
         <div><span className="rd-plan-label">操作</span><strong>{v.action==="new"?"新增关联":v.action==="unchanged"?"保持原关系":"未关联"}</strong><p className="rd-muted">{v.reason}</p></div>
         <details className="rd-plan-evidence rd-muted"><summary>技术标识</summary>成员 #{v.source.archive_member_id} · 文件 #{v.sourceDisplay?.original_file_id} · 位置 #{v.sourceDisplay?.location_id} · 版本 #{v.source.content_version_id}{v.target&&<> · 碟 #{v.target.disc.id} · 曲目 #{v.target.track.id}</>}</details>
