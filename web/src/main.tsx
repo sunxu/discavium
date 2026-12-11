@@ -175,7 +175,7 @@ function restorePosition(position:ReturnPosition){
 function ReleasesPage({ initialID, initialFilter, openArchive, openImport, openResources }: { initialID: number | null; initialFilter?: PendingReleaseFilter; openArchive: (id: number, releaseID: number) => void; openImport:()=>void; openResources:()=>void }) {
   const [dimension, setDimension] = useState<CollectionDimension>(()=>initialID !== null || initialFilter || hasFrozen("discavium:musicbrainz-import") || hasFrozen("discavium:release-batch-confirm") ? "release" : "album");
   const [returnDimension, setReturnDimension] = useState<CollectionDimension>();
-  const returnPosition=useRef<ReturnPosition>();
+  const returnPosition=useRef<ReturnPosition|undefined>(undefined);
   // Keep the actual list mounted while displaying its release. Search, filters,
   // selected artist/group, cursor and scroll are not reconstructed from a guessed ID.
   const [selected, setSelected] = useState<number | null>(initialID);
@@ -239,7 +239,7 @@ function App() {
   const [archiveID, setArchiveID] = useState<number | null>(null);
   const [reviewArchive,setReviewArchive]=useState<number|null>(null);
   const [resourceReturn, setResourceReturn] = useState<number>();
-  const resourcePosition=useRef<ReturnPosition>();
+  const resourcePosition=useRef<ReturnPosition|undefined>(undefined);
   const [pendingArchiveReturn,setPendingArchiveReturn]=useState(false);
   const [taskHistory,setTaskHistory]=useState<ResourceTaskHistory>({unidentified:[0],additional_source:[0]});
   const [storageFromImport, setStorageFromImport] = useState(false);

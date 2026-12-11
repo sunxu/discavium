@@ -1023,6 +1023,17 @@ async function run() {
   await verifyPreviewBytes(await directoryResponse, "directory", directorySource);
   await eventually(async () => releaseCover.getByRole("img", { name: "待确认封面预览" }).evaluate(img => img.complete && img.naturalWidth === 3), "目录候选原图显示");
   assert.equal((await api(releaseCoverPath)).current.id, embeddedCover.id, "预览不改变生效封面");
+  await button(releaseCover,"返回封面选择并保留来源").click();
+  assert.equal(await releaseCover.getByLabel("封面文件位置 ID").inputValue(),String(coverFile.location_id));
+  await button(releaseCover,"预览登记目录图片").click();
+  await releaseCover.getByRole("img",{name:"待确认封面预览"}).waitFor();
+  await button(releaseCover,"取消封面预览").click();
+  assert.equal(await releaseCover.getByRole("img",{name:"待确认封面预览"}).count(),0);
+  assert.equal((await api(releaseCoverPath)).current.id,embeddedCover.id);
+  await button(releaseCover,"选择封面文件 #"+coverFile.location_id).click();
+  await button(releaseCover,"预览登记目录图片").click();
+  await eventually(async()=>releaseCover.getByRole("img",{name:"待确认封面预览"}).evaluate(img=>img.complete&&img.naturalWidth===3),"取消后重新预览实际封面");
+  console.log("P301_COVER_DRAFT_BROWSER_PASS return_retains_source=true cancel_no_write=true explicit_repreview=true");
   const adoptedDirectory = page.waitForResponse(response => new URL(response.url()).pathname === "/api" + releaseCoverPath + "/adopt" && response.request().method() === "POST");
   page.once("dialog", dialog => dialog.accept());
   await button(releaseCover, "采用登记目录图片").click();
@@ -4174,6 +4185,7 @@ async function run() {
     await button(groupDetail, "打开发行版 #" + editionB.id).click();
     await rp.locator('[aria-label="发行详情头部"][data-release-id="'+editionB.id+'"]').waitFor();
     await button(rp, "返回收藏浏览").click();
+    await eventually(async()=>button(groupDetail,"打开发行版 #"+editionB.id).evaluate(el=>document.activeElement===el),"返回发行组恢复实际焦点");
     await button(groupDetail, "返回专辑列表").click();
     assert.equal(await albums.getByLabel("搜索专辑").inputValue(), "Same Album");
     await write("PUT", "/releases/" + editionA.id + "/cover", {mode:"cleared"}, 200);
@@ -4288,8 +4300,13 @@ async function run() {
     assert.equal(await releaseList.getByLabel("搜索发行版").inputValue(),"Same Album");
     await releaseList.getByRole("listitem").filter({hasText:"Digital"}).getByRole("button",{name:"Same Album",exact:true}).click();
     console.log("V070_COLLECTION_CONTEXT_BROWSER_PASS detail_separate=true return_query=true default_album=true batch_context=true");
+    const detailTracks=rp.getByRole("region",{name:"分碟曲目"});
+    await detailTracks.getByLabel("搜索曲目标题或编号").fill("Same Track");
+    await button(detailTracks,"搜索曲目").click();
+    await button(detailTracks,"查看曲目 #"+trackB.id).waitFor();
     await openSection(rp,"档案归属与固定音频");
-    await button(card(rp,"档案归属（人工确认）"),"打开原始资源 #" + heldResource.id).click();
+    const sourceEntry=button(card(rp,"档案归属（人工确认）"),"打开原始资源 #" + heldResource.id);
+    await sourceEntry.click();
     await card(rp,"当前档案 #" + heldResource.id).waitFor();
     assert.equal(await card(rp,"原始档案").count(),0);
     const resourceDetail=card(rp,"当前档案 #"+heldResource.id);
@@ -4307,6 +4324,10 @@ async function run() {
     assert.equal(await card(rp,"档案收藏事实").count(),0);
     await button(rp,"返回所属发行版").click();
     await rp.locator('[aria-label="发行详情头部"][data-release-id="'+editionB.id+'"]').waitFor();
+    assert.equal(await detailTracks.getByLabel("搜索曲目标题或编号").inputValue(),"Same Track");
+    await button(detailTracks,"查看曲目 #"+trackB.id).waitFor();
+    await eventually(async()=>sourceEntry.evaluate(el=>document.activeElement===el),"返回所属发行恢复来源焦点");
+    console.log("P301_DETAIL_RELATED_RETURN_BROWSER_PASS same_release=true track_query_retained=true source_focus=true group_focus=true");
     await button(rp,"原始资源").click();
     await card(rp,"原始档案").waitFor();
     assert.equal(await card(rp,"登记文件").count(),0);
@@ -5608,6 +5629,54 @@ async function run() {
       await button(flow,"返回发行详情").click();
       console.log("P301_DETAIL_CUE_FLOW_BROWSER_PASS exact_target=true manual_correspondence=true preview_no_write=true back_retained=true cancel_no_write=true lost_ack=true reload_replay=true originals_unchanged=true");
     }
+    // 大型登记结构：真实 121 首、多碟、非 ID 排序及分页编辑连续性。
+    {
+      const target=await write("POST","/releases",{title:"P301 Large detail"});
+      const second=await write("POST","/discs",{release_id:target.id,number:2});
+      const first=await write("POST","/discs",{release_id:target.id,number:1});
+      const rows=[];
+      for(let n=120;n>=1;n--)rows[n]=await write("POST","/release-tracks",{disc_id:first.id,number:n,title:"Large track "+String(n).padStart(3,"0")});
+      await write("POST","/release-tracks",{disc_id:second.id,number:1,title:"Other disc"});
+      await button(rp,"音乐收藏").click();await tab("发行版").click();
+      const list=card(rp,"发行版");
+      await list.getByLabel("搜索发行版").fill(target.title);await button(list,"搜索").click();
+      await button(list,target.title).click();
+      const header=rp.getByRole("region",{name:"发行详情头部"});
+      await header.getByText("2 碟 · 121 首已登记曲目",{exact:true}).waitFor();
+      const tracks=rp.getByRole("region",{name:"分碟曲目"});
+      const group=tracks.locator("#rd-disc-"+first.id), otherGroup=tracks.locator("#rd-disc-"+second.id);
+      await button(group,"查看曲目 #"+rows[1].id).waitFor();
+      assert.equal(await group.getByRole("listitem").count(),50);
+      assert.equal(await group.getByRole("listitem").first().locator(".rd-track-number").innerText(),"1");
+      await otherGroup.locator("summary").click();
+      await button(group,"下一页曲目").click();
+      const row=button(group,"查看曲目 #"+rows[60].id);
+      await row.waitFor();
+      await row.click();
+      const inspector=rp.getByRole("region",{name:"曲目详情检查器"});
+      await button(inspector,"编辑曲目").click();
+      await inspector.getByLabel("曲目标题（可未知）").fill("Renamed page two");
+      await button(inspector,"保存曲目").click();
+      await tracks.getByText("曲目已保存，保留当前分页与筛选。",{exact:true}).waitFor();
+      assert.equal(await otherGroup.evaluate(el=>el.open),false);
+      assert.equal(await group.getByText("第 2 页",{exact:true}).count(),1);
+      assert.equal(await row.innerText(),"Renamed page two");
+      await eventually(async()=>row.evaluate(el=>document.activeElement===el),"保存后原轨位焦点");
+      await tracks.getByLabel("搜索曲目标题或编号").fill("Renamed page two");
+      await button(tracks,"搜索曲目").click();
+      await row.waitFor();
+      await row.click();await button(inspector,"编辑曲目").click();
+      await inspector.getByLabel("曲目标题（可未知）").fill("No longer matches");
+      await button(inspector,"保存曲目").click();
+      await tracks.getByText(/当前页或筛选已不包含该曲目/).waitFor();
+      assert.equal(await tracks.getByLabel("搜索曲目标题或编号").inputValue(),"Renamed page two");
+      assert.equal(await tracks.getByLabel("搜索曲目标题或编号").evaluate(el=>document.activeElement===el),true);
+      await button(tracks,"清除曲目搜索").click();
+      await button(group,"查看曲目 #"+rows[1].id).waitFor();
+      for(const size of [{width:1440,height:900},evidence.desktop,evidence.narrow,{width:320,height:900}])await shot(rp,"release-detail-large",true,size);
+      console.log("P301_DETAIL_LARGE_CONTINUITY_BROWSER_PASS tracks=121 page_retained=true collapse_retained=true focus_restored=true filtered_edit_feedback=true");
+    }
+
 
 
 

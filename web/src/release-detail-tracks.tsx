@@ -24,6 +24,7 @@ const params = (query: string, unassociated: boolean) => new URLSearchParams({q:
 // 同一查询刷新保留组件及分页；新路径绝不展示旧页。刷新期间禁止旧证据操作。
 function useDetailPage<T>(path:string,revision:number){
   const [state,setState]=useState<{path:string;revision:number;data?:T;error:string}>({path:"",revision:-1,error:""});
+  const [retry,setRetry]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
     api<T>(path,"GET",undefined,controller.signal).then(data=>{
@@ -32,9 +33,9 @@ function useDetailPage<T>(path:string,revision:number){
       if(!controller.signal.aborted)setState({path,revision,error:String(e)});
     });
     return ()=>controller.abort();
-  },[path,revision]);
+  },[path,revision,retry]);
   const same=state.path===path;
-  return {data:same?state.data:undefined,error:same&&state.revision===revision?state.error:"",ready:same&&state.revision===revision};
+  return {data:same?state.data:undefined,error:same&&state.revision===revision?state.error:"",ready:same&&state.revision===revision,reload:()=>setRetry(v=>v+1)};
 }
 type Loaded=(discID:number,trackIDs:number[])=>void;
 function DiscTracks({ disc, query, unassociated, revision, select, loaded }: { disc: DiscPage; query: string; unassociated: boolean; revision: number; select: (v: TrackEvidence) => void; loaded:Loaded }) {
@@ -45,6 +46,7 @@ function DiscTracks({ disc, query, unassociated, revision, select, loaded }: { d
   useEffect(()=>{if(rows.ready&&rows.data?.length===0&&history.length>1)setHistory(v=>v.slice(0,-1));},[rows.ready,rows.data,history.length]);
   return <div className="min-w-0 space-y-2">
     <Status error={rows.error} loading={!rows.ready}/>
+    {rows.error&&<Button type="button" variant="outline" onClick={rows.reload}>重新读取曲目</Button>}
     {rows.data && <><ul aria-label={discLabel(disc) + " 曲目"} className="rd-tracks">
       {rows.data.map(v => <li key={v.id} className="rd-track-row">
         <span className="rd-track-number">{trackLabel(v)}</span>
@@ -70,6 +72,7 @@ function DiscPageList({releaseID, query, unassociated, revision, select, loaded,
   useEffect(()=>{if(result.ready&&result.data?.length===0&&history.length>1)setHistory(v=>v.slice(0,-1));},[result.ready,result.data,history.length]);
   return <div className="min-w-0 space-y-3">
     <Status error={result.error} loading={!result.ready}/>
+    {result.error&&<Button type="button" variant="outline" onClick={result.reload}>重新读取碟片</Button>}
     {result.data && <>
       <label className="flex flex-wrap gap-2 text-sm items-center"><span>定位本页碟片</span><select className="max-w-full" value="" disabled={!result.ready} onChange={e=>{const id=e.target.value;if(id)document.getElementById("rd-disc-"+id)?.scrollIntoView({block:"start"});}}><option value="">选择碟片</option>{result.data.map(d=><option key={d.id} value={d.id}>{discLabel(d)} · #{d.id}</option>)}</select></label>
       {result.data.map(d=><DiscGroup key={d.id} disc={d} query={query} unassociated={unassociated} revision={revision} select={select} loaded={loaded}/>)}
