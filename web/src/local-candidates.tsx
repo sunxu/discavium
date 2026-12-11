@@ -74,7 +74,7 @@ function CandidateConfirmation({ candidate, disabled, submit, detail }: { candid
       </div>
       <Field label="声明归属范围"><select className="rounded-md border border-border p-2" value={coverage} disabled={disabled || !!detail?.coverage} onChange={e => setCoverage(e.target.value)}><option value="">请选择</option><option value="unknown">未确认</option><option value="partial">部分归属</option><option value="whole">整版全部归属（人工声明）</option></select></Field>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" disabled={disabled || !!mapped.length || !!adding.length || (!uniqueMatches.length && !proposals.length)} onClick={chooseClear}>{detail ? "选择明确且空闲的轨位" : "批量选择明确匹配及缺失曲目"}</Button>
+        <Button type="button" variant="outline" disabled={disabled || !!mapped.length || !!adding.length || (detail ? !localQuickSuggestions(candidate).length : !uniqueMatches.length && !proposals.length)} onClick={chooseClear}>{detail ? "选择明确且空闲的轨位" : "批量选择明确匹配及缺失曲目"}</Button>
         <Button type="button" variant="outline" disabled={disabled || (!mapped.length && !adding.length)} onClick={() => { setSelected({}); setAdding([]); }}>清空本次映射选择</Button>
       </div>
       <p className="text-sm text-muted-foreground">{detail ? "仅明确选择位置及标题相同的唯一空闲轨位；其他对应由人工审核。本次不新增登记曲目或替换固定来源。" : "仅明确选择后预填位置及标题均相同的唯一候选，并选择已有唯一碟内、标题明确、轨位缺失且不超声明总数的新增建议。未匹配、未知或冲突不自动补齐；新建曲目不修改发行日期、署名或原曲目。"}</p>

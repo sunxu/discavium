@@ -325,7 +325,7 @@ export function TagReviewWorkflow({ archiveID, openRelease, detail }: { archiveI
     } finally { inFlight.current = false; setBusy(false); }
   }
   return <div className="space-y-4">
-    <ArchiveReviewNavigation prefix={reviewPrefix}/>
+    {!detail&&<ArchiveReviewNavigation prefix={reviewPrefix}/>}
     <section id={reviewPrefix+"-basic"} tabIndex={-1} aria-label="普通分轨基本资料" className="scroll-mt-3 rounded-md border border-border p-3">
       <h3 className="font-medium">普通分轨审核摘要</h3>
       <p className="text-sm">档案 #{archiveID} · 已选来源 {selected.length} 个 · {pending || localPending ? "请求结果待核查" : receipt || localReceipt ? "本次已取得确认凭据" : preview ? "原始标签已读取" : "待读取原始标签"}。来源范围不代表整版完整。</p>

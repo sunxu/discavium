@@ -44,7 +44,7 @@ function FixedLocations({linkID}:{linkID:number}) {
     </>}
   </div>;
 }
-function SourceRow({value,releaseID,openArchive}:{value:Source;releaseID:number;openArchive:(id:number,releaseID:number)=>void}) {
+function SourceRow({value,releaseID,openArchive,reviewSource}:{value:Source;releaseID:number;openArchive:(id:number,releaseID:number)=>void;reviewSource:(archiveID:number)=>void}) {
   const [open,setOpen]=useState(false);
   return <li className="space-y-2 py-3 min-w-0 border-t border-border" data-archive-id={value.archive_id}>
     <div className="flex items-start flex-wrap justify-between gap-2"><span className="font-medium text-sm min-w-0 [overflow-wrap:anywhere]">{value.archive_name} <span className="rd-muted">#{value.archive_id}</span></span><button type="button" className="rd-link text-sm" onClick={()=>openArchive(value.archive_id,releaseID)}>查看原始资源</button></div>
@@ -52,17 +52,18 @@ function SourceRow({value,releaseID,openArchive}:{value:Source;releaseID:number;
     <p className="rd-muted">本档案已关联 {value.associated_tracks} 首 · 有完整逻辑来源登记 {value.covered_tracks} 首</p>
     {value.additional_source&&<p className="rd-attention">附加音源待确认；保留已有固定来源。</p>}
     {value.needs_observation&&<p className="rd-attention">存在待核查的固定关系或登记位置；不等于离线、文件丢失或不再持有。</p>}
+    <Button type="button" variant="outline" onClick={()=>reviewSource(value.archive_id)}>继续整理档案 #{value.archive_id}</Button>
     {value.associated_tracks>0&&<details onToggle={e=>setOpen(e.currentTarget.open)}><summary className="rd-link cursor-pointer text-sm">查看固定来源位置及异常</summary>{open&&<FixedLocations linkID={value.archive_release_link_id}/>}</details>}
   </li>;
 }
-export function ReleaseDetailSources({releaseID,revision,openArchive}:{releaseID:number;revision:number;openArchive:(id:number,releaseID:number)=>void}) {
+export function ReleaseDetailSources({releaseID,revision,openArchive,reviewSource}:{releaseID:number;revision:number;openArchive:(id:number,releaseID:number)=>void;reviewSource:(archiveID:number)=>void}) {
   const [history,setHistory]=useState([0]);
   const result=useLoad<Source[]>("/releases/"+releaseID+"/detail-archives?limit=10&after="+history.at(-1));
   useEffect(()=>{if(revision)result.reload();},[revision]);
   return <section aria-label="本版关联原始资源" className="space-y-2 min-w-0">
     <h3 className="font-medium text-sm">关联原始资源（含非当前持有）</h3>
     <Status error={result.error} loading={!result.data}/>
-    {result.data&&<><ul aria-label="关联档案">{result.data.map(v=><SourceRow key={v.archive_release_link_id} value={v} releaseID={releaseID} openArchive={openArchive}/>)}</ul>
+    {result.data&&<><ul aria-label="关联档案">{result.data.map(v=><SourceRow key={v.archive_release_link_id} value={v} releaseID={releaseID} openArchive={openArchive} reviewSource={reviewSource}/>)}</ul>
       {!result.data.length&&<p className="rd-muted">本页没有活动归属档案。</p>}
       {(history.length>1||result.data.length===10)&&<div className="rd-pagination"><Button type="button" variant="outline" disabled={history.length===1} onClick={()=>setHistory(v=>v.slice(0,-1))}>上一页档案</Button><Button type="button" variant="outline" disabled={result.data.length<10} onClick={()=>{const last=result.data?.at(-1);if(last)setHistory(v=>[...v,last.archive_id]);}}>下一页档案</Button></div>}
     </>}

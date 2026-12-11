@@ -10,7 +10,7 @@ import "./release-detail.css";
 export type DetailSummary = { release_id: number; disc_count: number; track_count: number; unassociated_tracks: number };
 type Props = {
   release: Release; revision: number; summary?: DetailSummary; summaryError: string; editor?: ReactNode;
-  edit: () => void; cover: () => void; identity: () => void; sources: () => void; filterUnassociated: () => void;
+  edit: () => void; cover: () => void; identity: () => void; sources: () => void; reviewSource:(archiveID:number)=>void; filterUnassociated: () => void;
   openArchive: (id: number, releaseID: number) => void;
 };
 function Facts({ label, children }: { label: string; children: ReactNode }) {
@@ -20,7 +20,7 @@ function Cover({ id }: { id: number }) {
   const [failed, setFailed] = useState(false);
   return failed ? <span>封面读取失败</span> : <img src={"/api/cover-images/" + id} alt="发行摘要正面封面" onError={() => setFailed(true)}/>;
 }
-export function ReleaseDetailOverview({ release, revision, summary, summaryError, edit, cover, identity, sources, filterUnassociated, editor, openArchive }: Props) {
+export function ReleaseDetailOverview({ release, revision, summary, summaryError, edit, cover, identity, sources, reviewSource, filterUnassociated, editor, openArchive }: Props) {
   const path = "/releases/" + release.id;
   const credits = useLoad<ArtistCredit[]>(path + "/credits");
   const image = useLoad<CoverView>(path + "/cover");
@@ -63,8 +63,8 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
         {summary && summary.unassociated_tracks > 0 && <button type="button" className="rd-attention text-left" onClick={filterUnassociated}>查看 {summary.unassociated_tracks} 首未关联曲目</button>}
         {facts.archives === 0 && <p className="rd-attention">当前没有活动档案归属。仅登记发行不代表持有、缺失或丢失。</p>}
         <p className="rd-muted">覆盖、归属、持有和现场健康分别判断。</p>
-        <ReleaseDetailSources releaseID={release.id} revision={revision} openArchive={openArchive}/>
-        <Button type="button" variant="outline" onClick={sources}>{facts.archives === 0 ? "选择已有原始资源" : "核查档案归属与音频来源"}</Button>
+        <ReleaseDetailSources releaseID={release.id} revision={revision} openArchive={openArchive} reviewSource={reviewSource}/>
+        <Button type="button" variant="outline" onClick={sources}>{facts.archives === 0 ? "选择已有原始资源" : "继续整理"}</Button>
       </Card>
       <Card title="当前资料" className="rd-summary-panel">
         <Status error={metadata.error} loading={!metadata.data}/>

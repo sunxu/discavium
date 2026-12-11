@@ -17,6 +17,7 @@ import { MetadataPanel } from "./metadata-panel";
 import { CoverPanel } from "./cover-panel";
 import { ReleaseDetailOverview, type DetailSummary } from "./release-detail-overview";
 import { ReleaseDetailTracks } from "./release-detail-tracks";
+import { ReleaseDetailOrdinaryFlow, hasDetailLocalRecovery } from "./release-detail-ordinary-flow";
 import { NamedPicker } from "./named-picker";
 import { BatchPanel } from "./batch-panel";
 import { ReleaseBatchPanel } from "./release-batch-panel";
@@ -126,6 +127,7 @@ function ReleaseDetail({ id, bindingCandidate, onChange, openArchive }: { id: nu
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState(false);
   const [unassociated, setUnassociated] = useState(false);
+  const [sourceFlow,setSourceFlow] = useState<{archiveID?:number} | null>(()=>hasDetailLocalRecovery(id)?{}:null);
   const [entry, setEntry] = useState({ name: "", revision: 0 });
   useEffect(() => { if (detail.data?.id === id) setLastRelease(detail.data); }, [detail.data, id]);
   const release = detail.data?.id === id ? detail.data : lastRelease?.id === id ? lastRelease : undefined;
@@ -137,8 +139,9 @@ function ReleaseDetail({ id, bindingCandidate, onChange, openArchive }: { id: nu
     <Status error={detail.error} loading={!release}/>
     {release && <>
       <ReleaseDetailOverview release={release} revision={revision} summary={summary.data} summaryError={summary.error}
-        edit={() => setEditing(true)} cover={() => reveal("metadata")} identity={() => reveal("identity")} sources={() => reveal("archive")} filterUnassociated={filterUnassociated} openArchive={openArchive}
+        edit={() => setEditing(true)} cover={() => reveal("metadata")} identity={() => reveal("identity")} sources={() => setSourceFlow(old=>old??{})} reviewSource={archiveID=>setSourceFlow(old=>old??{archiveID})} filterUnassociated={filterUnassociated} openArchive={openArchive}
         editor={editing ? <ReleaseEditor key={id} current={release} cancel={() => setEditing(false)} done={() => { setEditing(false); refresh(); }} /> : undefined}/>
+      {sourceFlow&&<ReleaseDetailOrdinaryFlow releaseID={id} title={release.title} initialArchiveID={sourceFlow.archiveID} close={()=>setSourceFlow(null)} changed={refresh}/>}
       <ReleaseDetailTracks releaseID={id} summary={summary.data} revision={revision} unassociated={unassociated} setUnassociated={setUnassociated} onChange={refresh}/>
       <Disclosure title="收藏证据与参考清单" lazy initialOpen={hasFrozen("discavium:collection-reference:" + id)}>
         <ReleaseCollectionPanel releaseID={id}/>
