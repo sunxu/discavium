@@ -1,5 +1,7 @@
 import { reviewStorage } from "./recovery-storage";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { readReleaseDetailLocalPreview } from "./release-detail-local-preview";
+import { localQuickSuggestions, type LocalReviewDraft } from "./release-detail-local-plan";
 import { api } from "./api";
 import type { Disc, Release, TagField, TagPreview, TagSource, Track } from "./api";
 import { Button, Card, Input } from "./ui";
@@ -21,17 +23,19 @@ export function readLocalMatch(archiveID: number): ReviewedLocalMatch | null {
   try { const raw = reviewStorage.getItem(localMatchStorageKey(archiveID)); return raw ? JSON.parse(raw) as ReviewedLocalMatch : null; } catch { return null; }
 }
 
-function CandidateConfirmation({ candidate, disabled, submit }: { candidate: Candidate; disabled: boolean; submit: (payload: ReviewedLocalMatch) => void }) {
-  const [coverage, setCoverage] = useState("");
+type DetailReview = { releaseID: number; archiveID: number; coverage?: string; onReturn: (draft: LocalReviewDraft) => void };
+function CandidateConfirmation({ candidate, disabled, submit, detail }: { candidate: Candidate; disabled: boolean; submit: (payload: ReviewedLocalMatch) => void; detail?: DetailReview }) {
+  const [coverage, setCoverage] = useState(detail?.coverage ?? "");
   const [selected, setSelected] = useState<Record<number, number>>({});
   const [adding, setAdding] = useState<number[]>([]);
   const [error, setError] = useState("");
   const targets = (candidate.target_discs ?? []).flatMap(({ disc, tracks }) => tracks.map(track => ({ track, disc })));
   const current = candidate.tracks.length > 0 && candidate.tracks.every(v => v.observation_state === "observed_unverified");
-  const proposals = candidate.additions ?? [];
+  const proposals = detail ? [] : candidate.additions ?? [];
   const active = new Map((candidate.active_tracks ?? []).map(v => [v.track_id, v]));
   function available(trackID: number, source: TagSource) {
     const fixed = active.get(trackID);
+    if (detail) return !fixed && ![...active.values()].some(v => v.reusable_source && (v.reusable_source.archive_member_id === source.archive_member_id || v.reusable_source.content_version_id === source.content_version_id));
     return !fixed || (fixed.reusable_source?.archive_member_id === source.archive_member_id && fixed.reusable_source?.content_version_id === source.content_version_id);
   }
   const clearMatches = candidate.tracks.filter(v => v.state === "position_equal" && v.title_state === "equal" && v.track_id !== null && v.observation_state === "observed_unverified" && available(v.track_id, v.source));
@@ -39,7 +43,7 @@ function CandidateConfirmation({ candidate, disabled, submit }: { candidate: Can
   const mapped = candidate.tracks.filter(v => selected[v.source.archive_member_id]);
   function chooseClear() {
     if (disabled || mapped.length || adding.length) return;
-    setSelected(Object.fromEntries(uniqueMatches.map(v => [v.source.archive_member_id, v.track_id!])));
+    setSelected(Object.fromEntries(detail ? localQuickSuggestions(candidate).map(v => [v.archive_member_id, v.track_id]) : uniqueMatches.map(v => [v.source.archive_member_id, v.track_id!])));
     setAdding(proposals.map(v => v.archive_member_id));
     setError("");
   }
@@ -51,6 +55,11 @@ function CandidateConfirmation({ candidate, disabled, submit }: { candidate: Can
     const additions = proposals.filter(v => adding.includes(v.archive_member_id)).map(({ archive_member_id, content_version_id }) => ({ archive_member_id, content_version_id }));
     if (additions.some(v => selected[v.archive_member_id])) { setError("同一来源不能同时新增和关联已有曲目"); return; }
     if (additions.length && !candidate.addition_key) { setError("补齐证据缺失，请重新比较"); return; }
+    if (detail) {
+      if (detail.releaseID !== candidate.release.id || (coverage !== "unknown" && coverage !== "partial" && coverage !== "whole")) { setError("目标或归属声明无效，请重新审核"); return; }
+      detail.onReturn({archiveID: detail.archiveID, releaseID: detail.releaseID, evidenceKey: candidate.evidence_key, coverage, sources: candidate.tracks.map(v => v.source), mappings});
+      return;
+    }
     if (!window.confirm("确认档案归属到发行版 #" + candidate.release.id + "，声明范围 " + coverageLabel(coverage) + "；新增缺失曲目 " + additions.length + " 首，固定所选 " + (mappings.length + additions.length) + " 条音频关系？保留已有资料及原件，未选曲目不写入。")) return;
     submit({ request_key: crypto.randomUUID(), release_id: candidate.release.id, evidence_key: candidate.evidence_key, coverage, sources: candidate.tracks.map(v => v.source), mappings, ...(additions.length ? { additions, addition_key: candidate.addition_key } : {}) });
   }
@@ -63,19 +72,19 @@ function CandidateConfirmation({ candidate, disabled, submit }: { candidate: Can
         <p>{mapped.length + adding.length > 0 && (mapped.length + adding.length < candidate.tracks.length || new Set(mapped.map(v => selected[v.source.archive_member_id])).size < candidate.known_tracks) ? "建议核查「部分」：本次选择未覆盖全部已审核来源或已登记目标；不代表其他来源缺失。" : "建议核查「未知」：所选来源与已登记曲目相符也不能证明完整发行。"}</p>
         <p className="text-muted-foreground">已登记数量不是完整发行参考；「整版」须有独立的人工归属证据，不由匹配、计数或补齐自动推定。</p>
       </div>
-      <Field label="声明归属范围"><select className="rounded-md border border-border p-2" value={coverage} disabled={disabled} onChange={e => setCoverage(e.target.value)}><option value="">请选择</option><option value="unknown">未确认</option><option value="partial">部分归属</option><option value="whole">整版全部归属（人工声明）</option></select></Field>
+      <Field label="声明归属范围"><select className="rounded-md border border-border p-2" value={coverage} disabled={disabled || !!detail?.coverage} onChange={e => setCoverage(e.target.value)}><option value="">请选择</option><option value="unknown">未确认</option><option value="partial">部分归属</option><option value="whole">整版全部归属（人工声明）</option></select></Field>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" disabled={disabled || !!mapped.length || !!adding.length || (!uniqueMatches.length && !proposals.length)} onClick={chooseClear}>批量选择明确匹配及缺失曲目</Button>
+        <Button type="button" variant="outline" disabled={disabled || !!mapped.length || !!adding.length || (!uniqueMatches.length && !proposals.length)} onClick={chooseClear}>{detail ? "选择明确且空闲的轨位" : "批量选择明确匹配及缺失曲目"}</Button>
         <Button type="button" variant="outline" disabled={disabled || (!mapped.length && !adding.length)} onClick={() => { setSelected({}); setAdding([]); }}>清空本次映射选择</Button>
       </div>
-      <p className="text-sm text-muted-foreground">仅明确选择后预填位置及标题均相同的唯一候选，并选择已有唯一碟内、标题明确、轨位缺失且不超声明总数的新增建议。未匹配、未知或冲突不自动补齐；新建曲目不修改发行日期、署名或原曲目。</p>
+      <p className="text-sm text-muted-foreground">{detail ? "仅明确选择位置及标题相同的唯一空闲轨位；其他对应由人工审核。本次不新增登记曲目或替换固定来源。" : "仅明确选择后预填位置及标题均相同的唯一候选，并选择已有唯一碟内、标题明确、轨位缺失且不超声明总数的新增建议。未匹配、未知或冲突不自动补齐；新建曲目不修改发行日期、署名或原曲目。"}</p>
       <Table headers={["固定来源", "原始标题", "明确选择目标曲目", "缺失轨位补齐"]} rows={candidate.tracks.map(v => {
         const proposal = proposals.find(p => p.archive_member_id === v.source.archive_member_id);
         return [v.source.archive_member_id + "/" + v.source.content_version_id, JSON.stringify(v.source_title.values), <select className="max-w-full rounded-md border border-border p-2" aria-label={"关联目标曲目，成员 #" + v.source.archive_member_id} disabled={disabled || adding.includes(v.source.archive_member_id)} value={selected[v.source.archive_member_id] || ""} onChange={e => setSelected(old => ({ ...old, [v.source.archive_member_id]: Number(e.target.value) }))}><option value="">不关联</option>{targets.map(({ track, disc }) => <option key={track.id} value={track.id} disabled={!available(track.id, v.source) || Object.entries(selected).some(([member, id]) => Number(member) !== v.source.archive_member_id && id === track.id)}>#{track.id} · 碟{disc.number ?? "未知"} / 轨{track.number ?? track.raw_number ?? "未知"} · {track.title ?? "未知"}{track.id === v.track_id ? "（位置候选）" : ""}{!available(track.id, v.source) ? "（已有活动音源）" : active.has(track.id) ? "（原关系）" : ""}</option>)}</select>, proposal ? <label className="flex items-start gap-2"><input type="checkbox" aria-label={"补齐缺失曲目，成员 #" + proposal.archive_member_id} disabled={disabled || !!selected[proposal.archive_member_id]} checked={adding.includes(proposal.archive_member_id)} onChange={e => setAdding(old => e.target.checked ? [...old, proposal.archive_member_id] : old.filter(id => id !== proposal.archive_member_id))} /><span>新增碟 #{proposal.track.disc_id} / 轨 {proposal.track.number}（原始编号 {proposal.track.raw_number}）：{proposal.track.title}</span></label> : "—"];
       })} />
       <p role="status">补齐及关联影响：保留并关联 {mapped.length} 首，新增并关联 {adding.length} 首，未选来源 {candidate.tracks.length - mapped.length - adding.length} 首；不覆盖已有字段，不自动认定整版完整。</p>
       <Status error={error} loading={false} />
-      <Button disabled={disabled || !coverage} onClick={confirm}>{adding.length ? "确认补齐及所选固定音频" : "确认归属及所选固定音频"}</Button>
+      <Button disabled={disabled || !coverage} onClick={confirm}>{detail ? "返回发行详情并重新预览" : adding.length ? "确认补齐及所选固定音频" : "确认归属及所选固定音频"}</Button>
     </>}
   </div>;
 }
@@ -122,6 +131,31 @@ export function LocalCandidates({ preview, openRelease, disabled, submit }: { pr
         <Button variant="outline" disabled={disabled} onClick={() => openRelease(v.release.id)}>查看已有发行版 #{v.release.id}</Button>
         <CandidateConfirmation key={v.evidence_key} candidate={v} disabled={disabled} submit={submit} />
       </details>)}
+    </>}
+  </Card>;
+}
+
+/** 复用普通分轨候选审核组件，以固定发行身份返回草稿，不直接写入。 */
+export function ExactLocalCandidates({preview, detail, disabled}: {preview: TagPreview; detail: DetailReview; disabled: boolean}) {
+  const [candidate,setCandidate]=useState<Candidate>();
+  const [error,setError]=useState("");
+  const [revision,setRevision]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setCandidate(undefined);setError("");
+    readReleaseDetailLocalPreview((path,method,body,signal)=>api<Result>(path,method,body,signal),detail.archiveID,detail.releaseID,preview.tracks.map(v=>v.source),controller.signal).then(v=>{if(!controller.signal.aborted)setCandidate(v);}).catch(e=>{if(!controller.signal.aborted)setError(String(e));});
+    return ()=>controller.abort();
+  },[preview,detail.archiveID,detail.releaseID,revision]);
+  return <Card title="固定发行目标的普通分轨审核">
+    <p>目标发行 #{detail.releaseID} · 来源档案 #{detail.archiveID} · 已审核来源 {preview.tracks.length} 个</p>
+    <Status error={error} loading={!candidate}/>
+    {error&&<Button type="button" variant="outline" disabled={disabled} onClick={()=>setRevision(v=>v+1)}>重新读取目标证据</Button>}
+    {candidate&&<>
+      <h3 className="font-medium break-words">{candidate.release.title} · 发行版 #{candidate.release.id}</h3>
+      <p className="text-sm">{candidate.release.edition??"版本未知"} · {candidate.known_tracks} 个登记轨位 · {label(candidate.structure_state)}</p>
+      <Table headers={["字段","原始标签","目标值","比较"]} rows={candidate.fields.map(f=>[f.field,JSON.stringify(f.source.values),JSON.stringify(f.target),label(f.state)])}/>
+      <Table headers={["成员 / 版本","碟 / 轨","原始标题","目标标题","证据"]} rows={candidate.tracks.map(v=>[v.source.archive_member_id+" / "+v.source.content_version_id,(v.disc??"未知")+" / "+(v.track??"未知"),JSON.stringify(v.source_title.values),v.target_title??"未知",label(v.state)+" / "+label(v.title_state)])}/>
+      <CandidateConfirmation key={candidate.evidence_key} candidate={candidate} disabled={disabled} detail={detail} submit={()=>{throw new Error("发行详情审核不可直接提交");}}/>
     </>}
   </Card>;
 }
