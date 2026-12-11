@@ -122,8 +122,11 @@ func openVerifiedBackup(ctx context.Context, dir string) (BackupManifest, *sql.D
 	}
 	_, dateErr := time.Parse(time.RFC3339Nano, m.CreatedAt)
 	sum, sumErr := hex.DecodeString(m.DatabaseSHA256)
-	if m.FormatVersion != 1 || !compatibleBackupVersion(m.SchemaVersion) || m.DatabaseBytes <= 0 || dateErr != nil || sumErr != nil || len(sum) != 32 {
-		return m, nil, errors.New("备份格式、版本或清单字段不兼容")
+	if m.FormatVersion != 1 || m.DatabaseBytes <= 0 || dateErr != nil || sumErr != nil || len(sum) != 32 {
+		return m, nil, errors.New("备份格式或清单字段不兼容")
+	}
+	if !compatibleBackupVersion(m.SchemaVersion) {
+		return m, nil, ErrLegacyDatabase
 	}
 	path = filepath.Join(dir, "discavium.db")
 	for _, suffix := range []string{"-wal", "-shm", "-journal"} {

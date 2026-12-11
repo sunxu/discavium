@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -76,6 +77,10 @@ func TestRejectLegacyDatabaseWithoutWrites(t *testing.T) {
 			_, err = tx.ExecContext(ctx, "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)")
 			check(t, err)
 			for i, script := range schemaMigrations()[:version] {
+				// Schema 37 反例还原原初始化定义，不能用已扩展的字段白名单冒充旧库。
+				if version == 37 && (i == 9 || i == 12) {
+					script = strings.ReplaceAll(script, ",'region','barcode','medium'", "")
+				}
 				_, err = tx.ExecContext(ctx, script)
 				check(t, err)
 				sum := sha256.Sum256([]byte(script))
@@ -129,13 +134,19 @@ func TestRejectLegacyDatabaseWithoutWrites(t *testing.T) {
 				}
 				after, err = os.ReadFile(path)
 				check(t, err)
-				if !bytes.Equal(before, after) {
-					t.Fatal("旧备份内容变化")
+				manifestAfter, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+				check(t, err)
+				entries, err := os.ReadDir(dir)
+				check(t, err)
+				if !bytes.Equal(before, after) || !bytes.Equal(body, manifestAfter) || len(entries) != 2 {
+					t.Fatal("旧备份内容或目录变化")
 				}
 			}
 		})
 	}
-	t.Log("V050_LEGACY_REJECT_PASS unmarked_schemas=7 schema37_rejected=true source_unchanged=true no_sidecars=true no_restore=true")
+	if !t.Failed() {
+		t.Log("V050_LEGACY_REJECT_PASS unmarked_schemas=7 schema37_rejected=true source_unchanged=true no_sidecars=true no_restore=true")
+	}
 }
 
 func TestFreshDatabaseRejectsOrphanJournal(t *testing.T) {
