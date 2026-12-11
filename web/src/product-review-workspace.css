@@ -182,3 +182,17 @@
   .cue-candidate-navigation .product-import-stats > * { display:block; }
   .cue-candidate-navigation .product-import-stats strong { display:inline; margin-right:3px; }
 }
+
+/* 已审核待提交 CUE：复用同一桌面表格/窄屏卡片布局，证据只在明确展开时显示。 */
+.cue-reviewed-list th:first-child { width:34%; }
+.cue-reviewed-list th:last-child { width:30%; }
+.cue-reviewed-list td { word-break:normal; overflow-wrap:anywhere; }
+.cue-reviewed-list .cue-reviewed-operation { display:block; font-weight:600; }
+.cue-reviewed-list .cue-reviewed-evidence { margin-top:6px; font-size:12px; overflow-wrap:anywhere; }
+.cue-reviewed-list .cue-reviewed-evidence summary { cursor:pointer; color:var(--color-primary); }
+.cue-reviewed-list .cue-reviewed-evidence summary:focus-visible { outline:2px solid var(--color-primary); outline-offset:2px; }
+.cue-reviewed-list .cue-reviewed-evidence p { margin-top:6px; }
+@media(max-width:760px) {
+  .cue-reviewed-list tr { gap:8px; }
+  .cue-reviewed-list td { min-width:0; }
+}

@@ -72,6 +72,21 @@ function MemberTable({row,disabled,onChange,onSplit,others,onMerge}:{row:ReviewR
     {!!row.excluded.length&&<details><summary>已排除成员（{row.excluded.length}）</summary><Table headers={["成员","操作"]} rows={row.excluded.map(f=>[f.relative_path,<Button variant="outline" disabled={disabled||row.members.length>=200} onClick={()=>onChange([...row.members,f],row.excluded.filter(v=>v.location_id!==f.location_id))}>恢复</Button>])}/></details>}
   </div>;
 }
+// 待提交 CUE 的简明摘要与原审核证据分开显示；不解析、替换或重建固定选择。
+function ReviewedCUETracks({tracks,complete}:{tracks:ReviewDisplay["tracks"];complete:boolean}){
+  const selected=tracks.filter(t=>t.selected).length;
+  return <section aria-label="已审核 CUE 曲目清单" className="space-y-2 min-w-0">
+    {complete?<p>拟建立对应 {selected} 首 · 保持未关联 {tracks.length-selected} 首</p>:<p>固定选择 {selected} 首；未保存完整逐曲目快照，不推定未关联数量。</p>}
+    <div className="cue-track-list cue-reviewed-list"><table><thead><tr><th scope="col">来源曲目</th><th scope="col">目标曲目</th><th scope="col">本次操作</th></tr></thead><tbody>{tracks.map((t,i)=><tr key={i} data-selected={t.selected}>
+      <td data-label="来源曲目"><span className="cue-reviewed-source">{t.source}</span></td>
+      <td data-label="目标曲目"><span className="cue-reviewed-target">{t.targetSummary??(t.selected?"固定目标（详见证据）":"未选择（详见证据）")}</span></td>
+      <td data-label="本次操作"><strong className="cue-reviewed-operation">{t.operation??(t.selected?"已明确选择":"未选择")}</strong>
+        {t.reasonSummary&&<p className="text-xs text-muted-foreground">{t.reasonSummary}</p>}
+        <details className="cue-reviewed-evidence"><summary aria-label={"查看证据："+t.source}>查看证据</summary><p>目标身份：{t.target}</p><p>审核及采样证据：{t.evidence??"未保存"}</p></details>
+      </td>
+    </tr>)}</tbody></table>{!tracks.length&&<p className="p-3 text-muted-foreground">未保存逐曲目快照，详见固定审核证据。</p>}</div>
+  </section>;
+}
 // 复核直接读取固定选择和当时已审核的展示证据，不重新查询或改变提交资格。
 function ReviewedDetails({row}:{row:ReviewRow}){
   const choice=row.choice,done=row.status==="done",receipt=row.completion;
@@ -88,7 +103,7 @@ function ReviewedDetails({row}:{row:ReviewRow}){
       {display?<Table headers={["审核字段","确认资料"]} rows={display.fields}/>:<p>历史草稿未保存可读字段快照；下方仍保留原确认选择，不推定发行资料。</p>}</>}
     {row.tab==="tracks"&&<><h3 className="font-medium">已审核曲目对应 · {name}</h3>
       {!display&&<p>历史草稿仅保留固定选择标识，未保存当时的可读目标资料。</p>}
-      <Table scrollClassName="max-h-[340px] overflow-auto" headers={["原始来源","目标曲目","审核选择","证据"]} rows={(display?.tracks??fallback).map(v=>[v.source,v.target,(v.operation??(v.selected?"已明确选择":"未选择")),v.evidence??"—"])}/>
+      {choice.cue&&!done?<ReviewedCUETracks tracks={display?.tracks??fallback} complete={!!display}/>:<Table scrollClassName="max-h-[340px] overflow-auto" headers={["原始来源","目标曲目","审核选择","证据"]} rows={(display?.tracks??fallback).map(v=>[v.source,v.target,(v.operation??(v.selected?"已明确选择":"未选择")),v.evidence??"—"])}/>}
       {done&&receipt&&<><p>实际固定曲目：{receipt.mappedTracks} 首；音源关联 {receipt.links.length} 条；以下为本次提交的已核验回执，不代表后来状态。</p>{receipt.reviewedTracks!==undefined&&<p>本次审核来源 {receipt.reviewedTracks} 首</p>}{receipt.targetTracks!==undefined&&<p>本次关联 {receipt.mappedTracks} / {receipt.targetTracks} 个登记曲位；本次未关联 {Math.max(0,receipt.targetTracks-receipt.mappedTracks)} 个登记曲位</p>}{receipt.targetDiscTracks!==undefined&&<p>目标碟 {receipt.targetDiscNumber??"未知"}：本次关联 {receipt.mappedTracks} / {receipt.targetDiscTracks} 个登记曲位；本次未关联 {Math.max(0,receipt.targetDiscTracks-receipt.mappedTracks)} 个登记曲位</p>}<Table headers={["原始来源","实际登记目标","固定音源凭据"]} rows={receipt.links.map(v=>[v.source,"曲目 #"+v.trackID,"关联 #"+v.linkID])}/></>}</>}
     <details><summary>固定审核证据</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(choice,null,2)}</pre></details>
   </div>;

@@ -403,13 +403,16 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
     const target=rel&&targetDisc&&targets.length?targets.map(v=>localTargetLabel(rel,targetDisc,v,!!added)).join("；"):"未选择";
     const candidateReason=localCandidateReason(t,plan?.document.tracks.filter(v=>v.number===t.number).flatMap(v=>v.fields.filter(f=>f.key==="TITLE").map(f=>f.value))??[]);
     const reason=selected?(added?"明确新增":trackStatus(t.number)):t.existing.some(v=>v.active_links>0)?candidateReason!:!sample?.confirmable?(sample?.reason??registrationState(t.state)):trackChoices[t.number]?.status==="stale"?"证据已变化，须重新审核":unresolvedSelections.includes(t.number)?"已选目标尚未取得审核资格":trackChoices[t.number]?.status==="unmatched"?"主动保持未关联":candidateReason??registrationState(t.state)+" · 待审核或未选择";
-    return {source:"CUE 轨 "+t.number+" · "+sourceTitle(t.number),target,selected,operation:selected?"建立对应":unresolvedSelections.includes(t.number)?"待审核，不能提交":"保持未关联",evidence:reason+"；"+physicalDetail(sample)};
+    const targetSummary=rel&&targetDisc&&targets.length?(selected?"":"候选 · ")+targets.map(v=>"碟 "+(targetDisc.number??targetDisc.raw_number??"未知")+" / 轨 "+(v.number??v.raw_number??"未知")+" · "+(v.title??"标题未提供")).join("；"):"未选择";
+    return {source:"CUE 轨 "+t.number+" · "+sourceTitle(t.number),target,targetSummary,reasonSummary:reason,selected,operation:selected?"建立对应":unresolvedSelections.includes(t.number)?"待审核，不能提交":"保持未关联",evidence:reason+"；"+physicalDetail(sample)};
   }
   const localOperationFacts=(plan?.tracks??[]).filter(t=>t.number>0).map(localOperation);
   const externalOperationFacts:CUEOperation[]=externalOperations.map(({sample,row})=>{
     const candidate=row??externalRow(sample.number),target=candidate&&currentExternal?externalTargetLabel(currentExternal,medium,candidate):externalMappings[sample.number]?"原目标已失效 · Track MBID "+externalMappings[sample.number]:"未选择";
     const reason=row?(externalManual(sample.number,row)?"人工跨曲位已审核，待最终确认":"已明确选择，待最终确认"):unresolvedExternal.includes(sample.number)?"已选目标尚未取得审核资格":sample.reason??(externalMappings[sample.number]===""?"主动保持未关联":candidate?"待逐项审核":"未匹配或位置证据不可确认");
-    return {source:"CUE 轨 "+sample.number+" · "+sourceTitle(sample.number),target,selected:!!row,operation:row?"建立对应":unresolvedExternal.includes(sample.number)?"待审核，不能提交":"保持未关联",evidence:reason+"；"+physicalDetail(sample)};
+    const targetSummary=candidate?(row?"":"候选 · ")+"碟 "+medium+" / 轨 "+(candidate.raw_position??"未知")+" · "+(candidate.external_title??"标题未提供"):externalMappings[sample.number]?"原目标已失效":"未选择";
+    const reasonSummary=reason+(candidate&&!externalManual(sample.number,candidate)?"；"+externalEvidenceText(candidate):"");
+    return {source:"CUE 轨 "+sample.number+" · "+sourceTitle(sample.number),target,targetSummary,reasonSummary,selected:!!row,operation:row?"建立对应":unresolvedExternal.includes(sample.number)?"待审核，不能提交":"保持未关联",evidence:reason+"；"+physicalDetail(sample)};
   });
   function operationTable(facts:CUEOperation[]){return <Table headers={["来源曲目","目标","本次操作","审核说明及 FILE 身份"]} rows={facts.map(v=>[v.source,v.target,v.operation,v.evidence])}/>;}
   function coverageControl(){return <><Field label="CUE 归属声明"><select disabled={locked} value={coverage} onChange={e=>{setCoverage(e.target.value);changed();}}><option value="unknown">未确认整版归属</option><option value="partial">部分归属</option><option value="whole">明确声明整版归属</option></select></Field><p className="text-sm text-muted-foreground">整版归属由用户独立声明，不从曲目选择数量推导。</p></>;}
