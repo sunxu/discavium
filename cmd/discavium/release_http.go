@@ -324,6 +324,7 @@ func registerReleaseRoutes(mux *http.ServeMux, s *archive.Store) {
 	registerChildList(mux, "/api/releases/{id}/discs", s.Discs)
 	registerChildList(mux, "/api/discs/{id}/tracks", s.ReleaseTracks)
 	registerChildList(mux, "/api/discs/{id}/track-evidence", s.DiscTrackEvidencePage)
+	registerReleaseDetailRoutes(mux, s)
 	registerChildList(mux, "/api/releases/{id}/group-changes", s.ReleaseGroupChanges)
 	registerCreditRoutes(mux, "/api/releases/{id}/credits", s.ReleaseCredits, s.SetReleaseCredits)
 	registerCreditRoutes(mux, "/api/release-tracks/{id}/credits", s.TrackCredits, s.SetTrackCredits)

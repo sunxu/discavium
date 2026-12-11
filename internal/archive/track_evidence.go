@@ -24,6 +24,19 @@ type DiscTrackEvidence struct {
 }
 
 func (s *Store) DiscTrackEvidencePage(ctx context.Context, discID, after int64, limit int) ([]DiscTrackEvidence, error) {
+	return s.discTrackEvidencePage(ctx, discID, after, limit, "", false, false)
+}
+
+// DetailDiscTrackEvidencePage uses the numbered position and stable ID cursor,
+// while the old consumer retains its ID order.
+func (s *Store) DetailDiscTrackEvidencePage(ctx context.Context, discID, after int64, limit int, query string, unassociated bool) ([]DiscTrackEvidence, error) {
+	if !validDetailTrackSearch(query) {
+		return nil, ErrInvalidReleaseData
+	}
+	return s.discTrackEvidencePage(ctx, discID, after, limit, query, unassociated, true)
+}
+
+func (s *Store) discTrackEvidencePage(ctx context.Context, discID, after int64, limit int, search string, unassociated, ordered bool) ([]DiscTrackEvidence, error) {
 	if discID <= 0 || !validReleasePage(after, limit) {
 		return nil, ErrInvalidReleaseData
 	}
@@ -36,7 +49,25 @@ func (s *Store) DiscTrackEvidencePage(ctx context.Context, discID, after int64, 
 	if err = tx.QueryRowContext(ctx, "SELECT release_id FROM disc WHERE id=?", discID).Scan(&releaseID); err != nil {
 		return nil, err
 	}
-	const page = `SELECT id,disc_id,number,raw_number,title FROM release_track WHERE disc_id=? AND id>? ORDER BY id LIMIT ?`
+	page := `SELECT id,disc_id,number,raw_number,title FROM release_track WHERE disc_id=? AND id>? ORDER BY id LIMIT ?`
+	pageArgs := []any{discID, after, limit}
+	order := "p.id"
+	if ordered {
+		condition, args := detailTrackCondition(search, unassociated)
+		page = "SELECT t.id,t.disc_id,t.number,t.raw_number,t.title FROM release_track t WHERE t.disc_id=?" + condition
+		pageArgs = append([]any{discID}, args...)
+		if after != 0 {
+			var number sql.NullInt64
+			if err = tx.QueryRowContext(ctx, "SELECT number FROM release_track WHERE disc_id=? AND id=?", discID, after).Scan(&number); err != nil {
+				return nil, err
+			}
+			page += " AND (t.number IS NULL,coalesce(t.number,0),t.id)>(?,?,?)"
+			pageArgs = append(pageArgs, !number.Valid, number.Int64, after)
+		}
+		page += " ORDER BY t.number IS NULL,t.number,t.id LIMIT ?"
+		pageArgs = append(pageArgs, limit)
+		order = "p.number IS NULL,p.number,p.id"
+	}
 	query := `WITH page AS (` + page + `), valid_links AS (` + registeredValidLinks() + `
  AND l.track_id IN (SELECT id FROM page)
  ), covered_links AS (` + collectionCoveredLinks + `), logical_duration AS (
@@ -59,8 +90,8 @@ func (s *Store) DiscTrackEvidencePage(ctx context.Context, discID, after int64, 
  CASE WHEN EXISTS(SELECT 1 FROM covered_links c WHERE c.track_id=p.id) THEN 'registered_covered'
  WHEN EXISTS(SELECT 1 FROM track_asset_link l JOIN archive_release_link ar ON ar.id=l.archive_release_link_id
  WHERE l.track_id=p.id AND ar.release_id=? AND ar.ended_at IS NULL AND l.ended_at IS NULL) THEN 'needs_review'
- ELSE 'unassociated' END,coalesce(d.candidates,0),d.samples,d.rate FROM page p LEFT JOIN duration d ON d.track_id=p.id ORDER BY p.id`
-	rows, err := tx.QueryContext(ctx, query, discID, after, limit, releaseID, releaseID)
+ ELSE 'unassociated' END,coalesce(d.candidates,0),d.samples,d.rate FROM page p LEFT JOIN duration d ON d.track_id=p.id ORDER BY ` + order
+	rows, err := tx.QueryContext(ctx, query, append(append([]any(nil), pageArgs...), releaseID, releaseID)...)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +125,7 @@ func (s *Store) DiscTrackEvidencePage(ctx context.Context, discID, after int64, 
 	// 本页一次批量读取有序署名，不逐曲目读取整库或元数据历史。
 	rows, err = tx.QueryContext(ctx, `WITH page AS (`+page+`)
  SELECT c.track_id,c.artist_id,c.credited_name,c.role,c.join_phrase FROM page p
- JOIN track_artist_credit c ON c.track_id=p.id AND c.ended_at IS NULL ORDER BY c.track_id,c.position`, discID, after, limit)
+ JOIN track_artist_credit c ON c.track_id=p.id AND c.ended_at IS NULL ORDER BY c.track_id,c.position`, pageArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +157,7 @@ func (s *Store) DiscTrackEvidencePage(ctx context.Context, discID, after int64, 
  JOIN json_each(m.value,'$.tracks') t ON json_extract(t.value,'$.id')=i.external_id
  WHERE i.namespace='musicbrainz' AND i.object_type='track' AND i.ended_at IS NULL
  AND c.operation IN ('import','map') AND c.release_id=?
- AND json_extract(c.receipt_json,'$.preview.source.id')=c.external_release_id`, discID, after, limit, releaseID)
+ AND json_extract(c.receipt_json,'$.preview.source.id')=c.external_release_id`, append(append([]any(nil), pageArgs...), releaseID)...)
 	if err != nil {
 		return nil, err
 	}
