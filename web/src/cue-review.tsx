@@ -19,7 +19,7 @@ export type Span = { Source: number; Start: number; End: number };
 export type PreviewTrack = { number: number; spans: Span[]; samples: number; confirmable: boolean; reason?: string };
 export type Target = { release: Release; disc: Disc; tracks: { track: Track; active_links: number }[] };
 export type Preview = { request: Request; target?: Target; decoded_encoding: string; cue_path: string; audio_path: string; cue_sha256: string; frame_evidence_sha256: string; additional_evidence?: { path: string; frame_evidence_sha256: string }[]; rate: number; bits: number; tracks: PreviewTrack[]; hidden: Span[] | null; token: string };
-export type Mapping = { number: number; track_id: number };
+export type Mapping = { number: number; track_id: number; manual_correspondence?:boolean };
 export type RegistrationTrack = { number: number; state: string; existing: Target["tracks"]; draft?: Track };
 export type CUEInitialSelection = { track_number: number; field: string; lines: number[]; values?: string[] };
 export type CUEInitialField = CUEInitialSelection & { value: string };
@@ -86,7 +86,7 @@ export function receiptMatches(value: Receipt, payload: Reviewed) {
       return v.track_number !== q.track_number || v.value !== q.value || v.target_id !== id || v.lines.length !== q.lines.length || v.lines.some((line,j) => line !== q.lines[j]);
     })) return false;
   }
-  return (value.mappings??[]).length === expected.length && (value.mappings??[]).every((v,i) => v.number === expected[i].number && v.track_id === expected[i].track_id && validID(v.track_asset_link_id) && (v.additional_track_asset_link_ids ?? []).every(validID));
+  return (value.mappings??[]).length === expected.length && (value.mappings??[]).every((v,i) => v.number === expected[i].number && v.track_id === expected[i].track_id && !!v.manual_correspondence === !!expected[i].manual_correspondence && validID(v.track_asset_link_id) && (v.additional_track_asset_link_ids ?? []).every(validID));
 }
 // 仅控制原始资料展示，重复 REM 与行号仍完整保留，不影响草案或确认。
 const isREM = (field: OriginalField) => field.key === "REM" || field.key.startsWith("REM ");

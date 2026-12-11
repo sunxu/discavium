@@ -13,7 +13,7 @@ export function reconcileCUEChoices(prior:CUETrackChoices,rows:CUETrackEvidence[
       continue;
     }
     if(!old.target){result[row.number]={target:0,status:"unmatched"};continue;}
-    if(!row.eligible.includes(old.target)){result[row.number]={target:0,status:"unmatched"};continue;}
+    if(!row.eligible.includes(old.target)){result[row.number]={target:old.target,status:"stale"};continue;}
     const evidence=row.fingerprint(old.target);
     result[row.number]={target:old.target,evidence,status:old.status==="manual-pending"?"manual-pending":old.evidence===evidence&&(old.status!=="suggested"||row.suggestion===old.target)?old.status:"stale"};
   }

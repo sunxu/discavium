@@ -229,7 +229,9 @@ test("CUE evidence changes revoke only affected choices and never restore explic
   assert.equal(choices[2].status,"reviewed");
   assert.equal(choices[3].status,"stale");
   assert.deepEqual(cueApprovedMappings(choices,after,true),[{number:2,track_id:12}]);
-  assert.equal(reconcileCUEChoices(choices,[{...after[1],eligible:[]}])[2].target,0);
+  const revoked=reconcileCUEChoices(choices,[{...after[1],eligible:[]}]);
+  assert.equal(revoked[2].target,12);assert.equal(revoked[2].status,"stale");
+  assert.deepEqual(cueApprovedMappings(revoked,[{...after[1],eligible:[]}],true),[]);
 });
 
 test("CUE revoked strong suggestion is not restored by an unchanged fingerprint",()=>{

@@ -60,6 +60,12 @@ func readCUETarget(ctx context.Context, tx *sql.Tx, discID int64) (*CUETarget, e
 type CUETrackMapping struct {
 	Number  int   `json:"number"`
 	TrackID int64 `json:"track_id"`
+	ManualCorrespondence bool `json:"manual_correspondence,omitempty"`
+}
+
+// 跨曲位只接受明确人工对应；目标仍须属于固定目标碟，且没有活动音源。
+func cueMappingTargetAllowed(target CUETargetTrack, mapping CUETrackMapping, discID int64) bool {
+	return target.Track.ID == mapping.TrackID && target.Track.DiscID == discID && target.ActiveLinks == 0 && target.Track.Number != nil && (mapping.ManualCorrespondence || *target.Track.Number == int64(mapping.Number))
 }
 type ReviewedCUE struct {
 	RequestKey   string                `json:"request_key"`
@@ -225,7 +231,7 @@ func (s *Store) applyReviewedCUETx(ctx context.Context, tx *sql.Tx, input Review
 				break
 			}
 		}
-		if target == nil || target.ActiveLinks != 0 || target.Track.Number == nil || *target.Track.Number != int64(mapping.Number) {
+		if target == nil || !cueMappingTargetAllowed(*target, mapping, work.Target.Disc.ID) {
 			return CUEConfirmationReceipt{}, ErrReleaseConflict
 		}
 		var track *CUETrackPreview

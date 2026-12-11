@@ -116,11 +116,11 @@ func TestUngroupedCUEAdoptExistingEdition(t *testing.T) {
 	check(t, err)
 	// 同一目标碟保留一个本地 CUE 未覆盖曲位，另有独立第二碟。
 	three := int64(3)
-	_, err = s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: &three})
+	third, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: &three})
 	check(t, err)
 	other, err := s.CreateDisc(ctx, Disc{ReleaseID: release.ID, Number: &two})
 	check(t, err)
-	_, err = s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: other.ID, Number: &one})
+	otherTrack, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: other.ID, Number: &one})
 	check(t, err)
 	registered.TargetDiscID = disc.ID
 	p, err := s.PreviewCUE(ctx, registered)
@@ -165,10 +165,21 @@ func TestUngroupedCUEAdoptExistingEdition(t *testing.T) {
 	if len(groups) != 1 {
 		t.Fatal("失败残留档案", groups)
 	}
-	input.CUE.Mappings = []CUETrackMapping{{Number: 2, TrackID: second.ID}}
+	// 未经明确人工确认的跨曲位、已占用及跨碟目标仍拒绝；失败事务不残留档案。
+	for _, mapping := range []CUETrackMapping{
+		{Number: 2, TrackID: third.ID},
+		{Number: 2, TrackID: first.ID, ManualCorrespondence: true},
+		{Number: 2, TrackID: otherTrack.ID, ManualCorrespondence: true},
+	} {
+		input.CUE.Mappings = []CUETrackMapping{mapping}
+		if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrReleaseConflict) {
+			t.Fatal("非法人工对应未拒绝", mapping, err)
+		}
+	}
+	input.CUE.Mappings = []CUETrackMapping{{Number: 1, TrackID: second.ID, ManualCorrespondence: true}}
 	receipt, err := s.ConfirmUngroupedArchive(ctx, input)
 	check(t, err)
-	if receipt.CUE == nil || len(receipt.CUE.Mappings) != 1 || receipt.CUE.Mappings[0].TrackID != second.ID || receipt.CUE.Preview.Target.Release.ID != release.ID || len(receipt.CUE.Preview.Target.Tracks) != 3 || receipt.CUE.ReleaseTrackCount == nil || *receipt.CUE.ReleaseTrackCount != 4 {
+	if receipt.CUE == nil || len(receipt.CUE.Mappings) != 1 || receipt.CUE.Mappings[0].TrackID != second.ID || receipt.CUE.Mappings[0].Number != 1 || !receipt.CUE.Mappings[0].ManualCorrespondence || receipt.CUE.Preview.Target.Release.ID != release.ID || len(receipt.CUE.Preview.Target.Tracks) != 3 || receipt.CUE.ReleaseTrackCount == nil || *receipt.CUE.ReleaseTrackCount != 4 {
 		t.Fatal(receipt)
 	}
 	req = observe()
