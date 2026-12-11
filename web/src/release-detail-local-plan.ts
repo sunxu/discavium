@@ -111,6 +111,8 @@ export async function repreviewLocalPlan(draft: LocalReviewDraft, request: Param
 }
 
 export function strictLocalReceiptMatches(archiveID: number, p: ReviewedLocalMatch, receipt: LocalMatchReceipt): boolean {
+  const evidenceSources = receipt.evidence?.tracks;
+  if (!Array.isArray(evidenceSources) || evidenceSources.length !== p.sources.length || new Set(evidenceSources.map(v=>v.source.archive_member_id)).size !== p.sources.length || !p.sources.every(source=>evidenceSources.some(v=>sameSource(source,v.source)))) return false;
   return p.expected_archive_link_id !== undefined && receipt.request_key === p.request_key && receipt.archive_id === archiveID && receipt.release_id === p.release_id && receipt.coverage === p.coverage && receipt.evidence.release.id === p.release_id && receipt.evidence.evidence_key === p.evidence_key && validID(receipt.archive_release_link_id) && (p.expected_archive_link_id === 0 || receipt.archive_release_link_id === p.expected_archive_link_id) && !receipt.added_tracks?.length && receipt.mappings.length === p.mappings.length && receipt.mappings.every((v, i) => sameSource(v, p.mappings[i]) && v.track_id === p.mappings[i].track_id && validID(v.track_asset_link_id));
 }
 

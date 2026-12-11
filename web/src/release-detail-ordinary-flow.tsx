@@ -108,7 +108,8 @@ export function ReleaseDetailOrdinaryFlow({releaseID,title,initialArchiveID,clos
     const serialized=JSON.stringify(frozen.payload);
     let sent=false,received=false;
     try{
-      assertOtherRequestsClear(frozen.archiveID);
+      // 恢复只能重放同一份冻结请求，不因后续其他审核请求而无法核查已有结果。
+      if(!retrying)assertOtherRequestsClear(frozen.archiveID);
       const raw=reviewStorage.getItem(key);
       if(retrying){
         if(raw===null||JSON.stringify(JSON.parse(raw))!==serialized)throw Error("原冻结请求不存在或已变化，禁止另建请求。");
