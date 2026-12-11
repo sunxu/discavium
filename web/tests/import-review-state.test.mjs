@@ -239,3 +239,12 @@ test("CUE revoked strong suggestion is not restored by an unchanged fingerprint"
   assert.equal(next[1].status,"stale");
   assert.deepEqual(cueApprovedMappings(next,[row],true),[]);
 });
+
+import {restoreCUEChoices} from "../src/cue-track-review-state.ts";
+test("CUE reopening explicit partial coverage never restores an omitted suggestion",()=>{
+  const row=(number)=>({number,eligible:[number+10],suggestion:number+10,fingerprint:id=>"current:"+id});
+  const rows=[row(1),row(2)];
+  const choices=restoreCUEChoices([{number:1,track_id:11}],rows);
+  assert.equal(choices[2].status,"unmatched");
+  assert.deepEqual(cueApprovedMappings(choices,rows,true),[{number:1,track_id:11}]);
+});

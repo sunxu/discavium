@@ -12,7 +12,7 @@ import { Button, Input } from "./ui";
 import { NamedPicker } from "./named-picker";
 import { MusicBrainzQuery, externalEditionLabel } from "./musicbrainz-query";
 import type { UngroupedCUEMBPreview, UngroupedCUEMBRow } from "./musicbrainz-query";
-import { reconcileCUEChoices, selectCUETrack, reviewCUETrack, cueApprovedMappings } from "./cue-track-review-state";
+import { reconcileCUEChoices, selectCUETrack, reviewCUETrack, cueApprovedMappings, restoreCUEChoices } from "./cue-track-review-state";
 import type { CUETrackChoices, CUETrackEvidence } from "./cue-track-review-state";
 
 type Candidate={source:ArchiveSource;path:string;match:string;state:string};
@@ -22,7 +22,7 @@ const source=(v:FileEntry):ArchiveSource=>({location_id:v.location_id,original_f
 const equal=(a:ArchiveSource,b:ArchiveSource)=>a.location_id===b.location_id&&a.original_file_id===b.original_file_id&&a.version_id===b.version_id;
 const fieldKey=(v:CUEInitialField)=>v.track_number+":"+v.field;
 // 只保存可编辑输入及待核查计划身份，不保存可直接提交的采样证据。
-export type CUEEditForm={cueID:string;encoding:string;mode:number;kind:"existing"|"new"|"musicbrainz";query:string;bindings:Record<number,string>;release?:Release;disc?:Disc;token?:string;title:string;date:string;discNumber:string;titles:Record<number,string>;initial:Record<string,boolean>;credits:Record<number,string>;trackChoices?:CUETrackChoices;choiceScope?:string};
+export type CUEEditForm={cueID:string;encoding:string;mode:number;kind:"existing"|"new"|"musicbrainz";query:string;bindings:Record<number,string>;release?:Release;disc?:Disc;token?:string;title:string;date:string;discNumber:string;titles:Record<number,string>;initial:Record<string,boolean>;credits:Record<number,string>;trackChoices?:CUETrackChoices;choiceScope?:string;coverage?:string};
 
 export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,separateMembers=false,onAddMember,onShowTracks,onShowEdition,onDraft,onInspection}:{files:FileEntry[];disabled:boolean;resume?:ReviewedUngroupedCUE;form?:CUEEditForm;onEdit:(v:ReviewedUngroupedCUE|undefined,form:CUEEditForm)=>void;section:"members"|"edition"|"tracks";separateMembers?:boolean;onAddMember?:(source:ArchiveSource)=>void;onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string,display?:ReviewDisplay)=>void;onInspection?:(v:CandidateCUESummary|undefined)=>void}){
   const cues=files.filter(v=>/\.cue$/i.test(v.relative_path));
@@ -67,7 +67,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
   },[detailTrack,section]);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const [coverage,setCoverage]=useState("unknown");
+  const [coverage,setCoverage]=useState(form?.coverage??resume?.coverage??"unknown");
   const [resumeNotice,setResumeNotice]=useState("");
   const running=useRef(false);
   const locked=disabled||busy;
@@ -131,8 +131,12 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
       if(!equal(q.cue,request.cue)||!equal(q.audio,request.audio)||(q.additional_audio??[]).length!==audio.length-1||(q.additional_audio??[]).some((a,i)=>!equal(a,audio[i+1]))||(q.target_disc_id??0)!==request.target_disc_id||q.mode!==mode||(q.encoding??"")!==encoding||q.show_short_htoa!==false||v.cue_sha256!==inspection.cue_sha256||!(/^[0-9a-f]{64}$/.test(v.token))||(v.target?.disc.id??0)!==request.target_disc_id)throw Error("固定 CUE 计划与所选来源或目标不一致");
       if(kind==="existing"&&(!v.target||v.target.release.id!==release!.id||v.target.disc.release_id!==release!.id||v.target.tracks.some(t=>t.track.disc_id!==disc!.id)||v.tracks.some(t=>t.existing.some(e=>e.track.disc_id!==disc!.id||!v.target!.tracks.some(x=>x.track.id===e.track.id)))))throw Error("CUE 目标发行、碟片或曲目所属关系不一致");
       setPlan(v);
-      setTitle(v.draft_release?.title??"");setDate(v.draft_release?.release_date??"");setDiscNumber(v.draft_disc?.number==null?"":String(v.draft_disc.number));
-      setTitles(Object.fromEntries(v.tracks.filter(t=>t.draft).map(t=>[t.number,t.draft?.title??""])));
+      const samePlan=kind==="existing"&&plan?.token===v.token;
+      if(!samePlan){
+        setAdditions({});setInitial({});setCredits({});
+        setTitle(v.draft_release?.title??"");setDate(v.draft_release?.release_date??"");setDiscNumber(v.draft_disc?.number==null?"":String(v.draft_disc.number));
+        setTitles(Object.fromEntries(v.tracks.filter(t=>t.draft).map(t=>[t.number,t.draft?.title??""])));
+      }
       const unique=inspection.files.every(f=>f.state==="exact"&&candidates(f).length===1);
       const suggested=strongMappings({target:v.target,rate:v.rate,tracks:v.samples},v.document,unique);
       const scope=scopeOf(v);
@@ -169,7 +173,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
       setKind(form?.token===resume.token?form.kind:resume.external?"musicbrainz":reg?.new_release?"new":"existing");
       setInspection(inspected);setBindings(Object.fromEntries(audio.map((a,i)=>[i,String(a.location_id)])));
       setRelease(v.target?.release);setDisc(v.target?.disc);setPlan(v);
-      const restored=Object.fromEntries(resume.mappings.map(m=>[m.number,{target:m.track_id,status:"reviewed" as const,evidence:trackEvidence(v).find(r=>r.number===m.number)?.fingerprint(m.track_id)}]));
+      const restored=restoreCUEChoices(resume.mappings,trackEvidence(v));
       // 恢复旧计划仍须重验；未审核的人工选择只从编辑草稿恢复，不进入正式提交。
       const suggested=strongMappings({target:v.target,rate:v.rate,tracks:v.samples},v.document,inspected.files.every(f=>f.state==="exact"&&candidates(f).length===1));
       setTrackChoices(reconcileCUEChoices(form?.token===resume.token&&form.choiceScope===scopeOf(v)&&form.trackChoices?form.trackChoices:restored,trackEvidence(v,suggested)));
@@ -211,7 +215,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
         draft.external={release_mbid:ext.source.id,evidence_key:ext.evidence_key,review_key:currentExternal.review_key,medium_position:medium,mappings:(compared?.rows??[]).filter(v=>eligibleExternal(v)&&externalMappings[v.cue_number!]===v.external_track_id).map(v=>({number:v.cue_number!,track_mbid:v.external_track_id!}))};
       }
     }
-    onEdit(draft,{cueID,encoding,mode,kind,query,bindings,release,disc,token:previewRequired?undefined:plan?.token,title,date,discNumber,titles,initial,credits,trackChoices,choiceScope});
+    onEdit(draft,{cueID,encoding,mode,kind,query,bindings,release,disc,token:previewRequired?undefined:plan?.token,title,date,discNumber,titles,initial,credits,trackChoices,choiceScope,coverage});
     // 仅依赖用户输入与证据身份，不因父级持久化重渲染重复保存。
   },[dirty,busy,approved,disabled,cueID,encoding,mode,kind,query,bindings,release,disc,plan,trackChoices,choiceScope,previewRequired,additions,titles,title,date,discNumber,initial,credits,external,medium,externalMappings,coverage]);
   function fileEvidence(span:Span){
@@ -228,6 +232,12 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
   const sourceTitle=(number:number)=>plan?.document.tracks.find(v=>v.number===number)?.fields.filter(v=>v.key==="TITLE").map(v=>v.value).join("；")||"标题未提供";
   const mappedTarget=(number:number)=>plan?.target?.tracks.find(v=>v.track.id===mappings[number])?.track;
   const proposedCount=activeMappings.length+activeAdditions.length;
+  const externalOperations=plan?.samples.filter(t=>t.number>0).map(sample=>{
+    const row=compared?.rows.find(v=>v.cue_number===sample.number&&eligibleExternal(v)&&externalMappings[sample.number]===v.external_track_id);
+    return {sample,row};
+  })??[];
+  const externalCount=externalOperations.filter(v=>!!v.row).length;
+  function coverageControl(){return <><Field label="CUE 归属声明"><select disabled={locked} value={coverage} onChange={e=>{setCoverage(e.target.value);changed();}}><option value="unknown">未确认整版归属</option><option value="partial">部分归属</option><option value="whole">明确声明整版归属</option></select></Field><p className="text-sm text-muted-foreground">整版归属由用户独立声明，不从曲目选择数量推导。</p></>;}
   function approve(){
     if(locked||!plan||previewRequired||!ack||approved)return;
     setError("");
@@ -293,13 +303,13 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
       {inspection&&<><div className="flex flex-wrap gap-2"><Button disabled={locked||kind==="existing"} variant={kind==="existing"?"default":"outline"} onClick={()=>{setKind("existing");invalidate();}}>采用已有 CUE 发行</Button><Button disabled={locked||kind==="new"} variant={kind==="new"?"default":"outline"} onClick={()=>{setKind("new");setRelease(undefined);setDisc(undefined);invalidate();}}>审核 CUE 新发行资料</Button><Button disabled={locked||kind==="musicbrainz"} variant={kind==="musicbrainz"?"default":"outline"} onClick={()=>{setKind("musicbrainz");setRelease(undefined);setDisc(undefined);invalidate();}}>MusicBrainz CUE 发行识别</Button></div>
         {kind==="existing"&&<CUEEditionComparison key={inspection.cue_sha256+":"+inspection.decoded_encoding} document={inspection.document} query={query} onQuery={setQuery} release={release} disc={disc} onTarget={(r,d)=>{setRelease(r);setDisc(d);invalidate();}} disabled={locked}/>}
         <Button disabled={locked||!compatible||(kind==="existing"&&!disc)} onClick={()=>void preview()}>{kind==="musicbrainz"?"预览 CUE 固定采样":"预览固定采样与曲目对应"}</Button>
-        {kind==="musicbrainz"&&plan&&<><MusicBrainzQuery key={plan.token} selectedReleaseID={null} openRelease={()=>{}} selectBinding={()=>{}} ungroupedContext={{cuePlan:{plan:plan.request,token:plan.token},local:{title:original("TITLE")},localArtist:original("PERFORMER"),localTracks:plan.samples.filter(t=>t.number>0).map(t=>({key:String(t.number),disc:null,track:t.number,position:String(t.number),title:plan.document.tracks.find(v=>v.number===t.number)?.fields.find(v=>v.key==="TITLE")?.value,duration:sampleDuration(t.samples,plan.rate)})),disabled:locked,onInvalidate:invalidateExternal,onReview:(v:UngroupedCUEMBPreview,suggestedMedium?:number)=>{setExternal(v);setMedium(suggestedMedium??0);setExternalMappings({});changed();if(!v.existing_release_id)onShowTracks();}}}/>{currentExternal?.existing_release_id&&<p role="status">已有本地发行 #{currentExternal.existing_release_id} 绑定此外部身份，请转入“采用已有 CUE 发行”，不会重复创建。</p>}</>}
+        {kind==="musicbrainz"&&plan&&<><MusicBrainzQuery key={plan.token} selectedReleaseID={null} openRelease={()=>{}} selectBinding={()=>{}} ungroupedContext={{cuePlan:{plan:plan.request,token:plan.token},local:{title:original("TITLE"),release_date:original("REM DATE")||original("DATE")||null,catalog_number:original("CATALOG")||null},localArtist:original("PERFORMER"),localTracks:plan.samples.filter(t=>t.number>0).map(t=>({key:String(t.number),disc:null,track:t.number,position:String(t.number),title:plan.document.tracks.find(v=>v.number===t.number)?.fields.find(v=>v.key==="TITLE")?.value,duration:sampleDuration(t.samples,plan.rate)})),disabled:locked,onInvalidate:invalidateExternal,onReview:(v:UngroupedCUEMBPreview,suggestedMedium?:number)=>{setExternal(v);setMedium(suggestedMedium??0);setExternalMappings({});changed();if(!v.existing_release_id)onShowTracks();}}}/>{currentExternal?.existing_release_id&&<p role="status">已有本地发行 #{currentExternal.existing_release_id} 绑定此外部身份，请转入“采用已有 CUE 发行”，不会重复创建。</p>}</>}
       </>}
     </div>
     {section==="tracks"&&<><Button variant="outline" disabled={locked} onClick={onShowEdition}>返回 CUE 发行识别</Button>
       {resume&&!plan&&<Button variant="outline" disabled={locked} onClick={()=>void restore()}>核查并恢复原 CUE 对应</Button>}
       {resumeNotice&&<p role="status">{resumeNotice}</p>}
-      {!plan?<p>先完成 CUE 来源、目标及固定采样预览。</p>:kind==="musicbrainz"?<>
+      {!plan?<><p>先完成 CUE 来源、目标及固定采样预览。</p>{!inspection&&<Button variant="outline" disabled={locked} onClick={()=>void inspect()}>重新读取 CUE 来源</Button>}{inspection&&compatible&&kind==="existing"&&release&&disc&&<Button disabled={locked} onClick={()=>void preview()}>重新预览当前 CUE 对应</Button>}</>:kind==="musicbrainz"?<>
         {!currentExternal||currentExternal.existing_release_id?<p>先审核明确的外部发行版本。</p>:<section aria-label="CUE 外部发行曲目对应" className="space-y-2">
           <h3 className="font-medium">{externalEditionLabel(currentExternal.import.source)}</h3>
           <p className="text-sm text-muted-foreground">明确选择一张碟；位置、标题及实际采样时长只提供比较证据，不证明同一录音。不同或未知证据需人工判断。</p>
@@ -307,6 +317,12 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
           <p className="text-sm text-muted-foreground">比较中已选择的碟片仅作为待审核建议；可调整，必须明确确认实际对应。</p><Field label="MusicBrainz 目标碟"><select disabled={locked} value={medium||""} onChange={e=>{setMedium(Number(e.target.value));setExternalMappings({});changed();}}><option value="">明确选择碟片</option>{currentExternal.comparisons.map(v=><option key={v.medium_position} value={v.medium_position}>碟 {v.medium_position}</option>)}</select></Field>
           {compared&&<><Table scrollClassName="max-h-[55vh] overflow-auto" headers={["CUE 曲目","外部目标","实际来源时长","外部时长","证据","固定音源"]} rows={compared.rows.map(v=>[(v.cue_number??"—")+" · "+(v.cue_title??"未知"),(v.raw_position??"—")+" · "+(v.external_title??"未知"),v.samples&&v.rate?sampleDuration(v.samples,v.rate):"未知",v.external_duration_ms==null?"未提供":sampleDuration(v.external_duration_ms,1000),[v.position_state==="position_equal"?"位置相同":"位置需核查",v.title_state==="equal"?"标题一致":v.title_state==="different"?"标题不同":"标题未比对",v.duration_state==="different"?"时长不同":v.duration_state==="equal_at_reported_precision"||v.duration_state==="within_source_precision"?"时长相容":"时长未比对"].join("；"),<input type="checkbox" aria-label={"固定外部 CUE 曲目 "+(v.cue_number??"未知")} disabled={locked||!eligibleExternal(v)} checked={eligibleExternal(v)&&externalMappings[v.cue_number!]===v.external_track_id} onChange={e=>{setExternalMappings(old=>({...old,[v.cue_number!]:e.target.checked?v.external_track_id!:""}));changed();}}/>])}/><p role="status">所选固定曲目 {Object.values(externalMappings).filter(Boolean).length} 首；未选择的曲目不建立音频关系。</p></>}
           {currentExternal.import.warnings.map((v,i)=><p key={i} className="text-sm">{v}</p>)}
+          {compared&&<section className="cue-track-inspector" aria-label="CUE 外部最终操作预览">
+            <h3 className="font-medium">本次审核结果</h3>
+            <p>拟建立对应 {externalCount} 首 · 保持未关联 {externalOperations.length-externalCount} 首</p>
+            {coverageControl()}
+            <details><summary>展开逐曲目操作预览</summary><Table headers={["来源及 FILE 身份","目标","本次操作","审核说明"]} rows={externalOperations.map(({sample,row})=>[<div>{sample.number} · {sourceTitle(sample.number)}{sample.spans.map((span,i)=><p key={i}>{fileEvidence(span)}</p>)}</div>,row?.external_title??"未选择",row?"建立对应":"保持未关联",row?"已明确选择，待最终确认":"未选或位置证据不可确认"])}/></details>
+          </section>}
           <details><summary>完整外部来源证据</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(currentExternal.import.source,null,2)}</pre></details>
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={locked||!compared} checked={ack} onChange={e=>{setAck(e.target.checked);if(!e.target.checked){setApproved(false);onDraft(undefined);}}}/>我已审核当前 CUE 来源、外部发行、目标碟及明确选择。</label>
           <Button disabled={locked||!ack||!compared||approved} onClick={approve}>确认 CUE 外部发行与曲目对应</Button>{approved&&<p role="status">外部发行及对应已审核，尚未提交。</p>}
@@ -354,8 +370,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
         <section className="cue-track-inspector" aria-label="CUE 最终操作预览">
           <h3 className="font-medium">本次审核结果</h3>
           <p>拟建立对应 {proposedCount} 首 · 保持未关联 {plan.tracks.length-proposedCount} 首 · 需人工处理 {pendingCount} 首</p>
-          <Field label="CUE 归属声明"><select disabled={locked} value={coverage} onChange={e=>{setCoverage(e.target.value);changed();}}><option value="unknown">未确认整版归属</option><option value="partial">部分归属</option><option value="whole">明确声明整版归属</option></select></Field>
-          <p className="text-sm text-muted-foreground">整版归属由用户独立声明，不从曲目选择数量推导。</p>
+          {coverageControl()}
           <details><summary>展开逐曲目操作预览</summary><Table headers={["来源及 FILE 身份","目标","本次操作","审核说明"]} rows={plan.tracks.map(t=>{const sample=plan.samples.find(v=>v.number===t.number),mapped=mappedTarget(t.number),added=activeAdditions.find(v=>v.number===t.number);return [<div>{t.number} · {sourceTitle(t.number)}{(sample?.spans??[]).map((span,i)=><p key={i}>{fileEvidence(span)}</p>)}</div>,mapped?mapped.title??"目标标题未提供":added?added.title??"新曲目标题未提供":"未选择",activeMappings.some(m=>m.number===t.number)||added?"建立对应":"保持未关联",added?"明确新增":trackStatus(t.number)];})}/></details>
         </section>
         <p role="status">已有对应 {activeMappings.length} 首，新增并固定 {activeAdditions.length} 首。{!activeMappings.length&&!activeAdditions.length&&kind==="existing"?"仅确认发行归属，不固定音源。":""}</p>

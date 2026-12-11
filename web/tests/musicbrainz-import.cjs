@@ -807,6 +807,11 @@ async function run() {
     console.log("V070_CUE_MEDIUM_HANDOFF_PASS validated_suggestion=true explicit_mapping_required=true");
     const selected=mapping.getByRole("checkbox",{name:"固定外部 CUE 曲目 1",exact:true});
     assert.equal(await selected.isChecked(),false);await selected.check();
+    const externalOperations=mapping.getByRole("region",{name:"CUE 外部最终操作预览"});
+    await externalOperations.getByText("展开逐曲目操作预览",{exact:true}).click();
+    assert.equal(await externalOperations.getByRole("cell",{name:"建立对应",exact:true}).count(),1);
+    assert.match(await externalOperations.innerText(),/原始资源 #\d+/);
+    assert.equal(await externalOperations.getByLabel("CUE 归属声明").inputValue(),"unknown");
     await mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/}).check();
     await button(mapping,"确认 CUE 外部发行与曲目对应").click();
     page.once("dialog",d=>d.accept());await button(workspace,"修改 CUE 曲目对应").click();

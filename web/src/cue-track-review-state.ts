@@ -37,3 +37,11 @@ export function cueApprovedMappings(choices:CUETrackChoices,rows:CUETrackEvidenc
   const selected=rows.filter(r=>cueChoiceEligible(choices[r.number],r)).map(r=>({number:r.number,track_id:choices[r.number].target}));
   return selected.filter(m=>selected.filter(v=>v.track_id===m.track_id).length===1&&selected.filter(v=>v.number===m.number).length===1);
 }
+
+// 已审核草稿只恢复明确记录的集合，不能把未提交的强匹配建议重新选回。
+export function restoreCUEChoices(mappings:{number:number;track_id:number}[],rows:CUETrackEvidence[]):CUETrackChoices{
+  return reconcileCUEChoices(Object.fromEntries(rows.map(row=>{
+    const target=mappings.find(m=>m.number===row.number)?.track_id??0;
+    return [row.number,target?{target,status:"reviewed" as const,evidence:row.fingerprint(target)}:{target:0,status:"unmatched" as const}];
+  })),rows);
+}
