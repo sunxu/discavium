@@ -90,9 +90,13 @@ async function cueWorkspacePrototype(browser) {
     await page.locator("#operationPreview > summary").click();
     await shot("cue-workspace-operation-preview");
     await page.locator("#cancelConfirm").click();
+    await page.locator("#toggleScenario").click();
     await page.locator("#scenario").selectOption("global");
+    await page.locator("#toggleScenario").click();
     await shot("cue-workspace-global-conflict");
+    await page.locator("#toggleScenario").click();
     await page.locator("#scenario").selectOption("composite");
+    await page.locator("#toggleScenario").click();
     await page.locator('.track-table [data-open-track="t7"]').click();
     await shot("cue-workspace-composite");
   } finally {await page.close();}

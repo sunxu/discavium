@@ -820,6 +820,9 @@ async function run() {
     assert.equal(await selected.isChecked(),false);await selected.check();
     const externalTarget=mapping.getByLabel("外部 CUE 目标曲目 1",{exact:true});
     const manualTarget="aaaaaaaa-aaaa-4aaa-8aaa-000000000002";
+    await externalTarget.waitFor({state:"visible"});
+    const options=await externalTarget.locator("option").evaluateAll(items=>items.map(v=>({value:v.value,disabled:v.disabled,text:v.textContent})));
+    assert.ok(options.some(v=>v.value===manualTarget&&!v.disabled),"正式目标碟的人工对应选项缺失："+JSON.stringify(options));
     await externalTarget.selectOption(manualTarget);
     await externalInspector.getByText(/人工跨曲位：/).waitFor();
     const externalAck=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
