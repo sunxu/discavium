@@ -57,6 +57,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
   const [approved,setApproved]=useState(false);
   const [filter,setFilter]=useState("all");
   const [detailTrack,setDetailTrack]=useState<number>();
+  const [batchTracks,setBatchTracks]=useState<number[]>([]);
   const inspectorTitle=useRef<HTMLHeadingElement>(null);
   const detailTrigger=useRef<HTMLButtonElement|null>(null);
   const restoreFocus=useRef(false);
@@ -77,7 +78,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
   const [dirty,setDirty]=useState(false);
   function changed(){setDirty(true);setAck(false);setApproved(false);onDraft(undefined);}
   function invalidateExternal(){changed();setExternal(undefined);setMedium(0);setExternalMappings({});}
-  function invalidate(resetTarget=true){setCoverage("unknown");setResumeNotice("");invalidateExternal();setPlan(undefined);setPreviewRequired(false);if(resetTarget){setTrackChoices({});setChoiceScope("");}setAdditions({});setTitles({});setInitial({});setCredits({});setFilter("all");setDetailTrack(undefined);setError("");}
+  function invalidate(resetTarget=true){setCoverage("unknown");setResumeNotice("");invalidateExternal();setPlan(undefined);setPreviewRequired(false);if(resetTarget){setTrackChoices({});setChoiceScope("");}setAdditions({});setTitles({});setInitial({});setCredits({});setFilter("all");setDetailTrack(undefined);setBatchTracks([]);setError("");}
   function scopeOf(v:Plan){return v.target?v.target.release.id+":"+v.target.disc.id:"";}
   function trackEvidence(v:Plan,suggestions:Record<number,number>={}):CUETrackEvidence[]{
     const sources=[v.request.audio,...(v.request.additional_audio??[])];
@@ -92,6 +93,11 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
   function chooseTrack(number:number,target:number){
     if(locked||(mappings[number]??0)===target)return;
     setTrackChoices(old=>selectCUETrack(old,number,target));setPreviewRequired(true);changed();
+  }
+  function reviewBatch(){
+    if(locked||previewRequired||!plan||!batchTracks.length)return;
+    const rows=trackEvidence(plan).filter(r=>batchTracks.includes(r.number));
+    setTrackChoices(old=>rows.reduce((next,row)=>reviewCUETrack(next,row),old));changed();
   }
   function reviewTrack(number:number){
     if(locked||previewRequired||!plan)return;
@@ -165,7 +171,8 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
       setRelease(v.target?.release);setDisc(v.target?.disc);setPlan(v);
       const restored=Object.fromEntries(resume.mappings.map(m=>[m.number,{target:m.track_id,status:"reviewed" as const,evidence:trackEvidence(v).find(r=>r.number===m.number)?.fingerprint(m.track_id)}]));
       // 恢复旧计划仍须重验；未审核的人工选择只从编辑草稿恢复，不进入正式提交。
-      setTrackChoices(reconcileCUEChoices(form?.token===resume.token&&form.choiceScope===scopeOf(v)&&form.trackChoices?form.trackChoices:restored,trackEvidence(v)));
+      const suggested=strongMappings({target:v.target,rate:v.rate,tracks:v.samples},v.document,inspected.files.every(f=>f.state==="exact"&&candidates(f).length===1));
+      setTrackChoices(reconcileCUEChoices(form?.token===resume.token&&form.choiceScope===scopeOf(v)&&form.trackChoices?form.trackChoices:restored,trackEvidence(v,suggested)));
       setChoiceScope(scopeOf(v));setPreviewRequired(false);
       setAdditions(Object.fromEntries((reg?.additions??[]).map(t=>[t.number!,true])));
       setTitles(Object.fromEntries(v.tracks.filter(t=>t.draft).map(t=>[t.number,reg?.additions.some(a=>a.number===t.number)?reg.additions.find(a=>a.number===t.number)?.title??"":t.draft?.title??""])));
@@ -312,7 +319,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
         <p className="text-sm text-muted-foreground">明确已有目标；建议预选只在单轨证据充分时提供。已有活动音源不覆盖；新增轨位由你选择后登记并固定。</p>
         {previewRequired&&<p role="alert">映射已变化，旧预览和 ACK 已失效。重新预览后仍须明确审核人工选择。</p>}
         <Button variant="outline" disabled={locked||!compatible} onClick={()=>void preview()}>重新预览当前 CUE 对应</Button>
-        <div className="flex flex-wrap items-center gap-2"><Field label="CUE 对应筛选"><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">全部</option><option value="pending">需人工审核</option></select></Field><Button variant="outline" disabled={locked} onClick={()=>{setTrackChoices(Object.fromEntries(plan.tracks.map(t=>[t.number,{target:0,status:"unmatched" as const}])));setAdditions({});setPreviewRequired(true);changed();}}>清空对应选择</Button>{plan.tracks.some(t=>t.draft)&&<Button variant="outline" disabled={locked} onClick={()=>{setAdditions(Object.fromEntries(plan.tracks.filter(t=>t.draft).map(t=>[t.number,true])));changed();}}>选择全部可新增曲目</Button>}</div>
+        <div className="flex flex-wrap items-center gap-2"><Field label="CUE 对应筛选"><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">全部</option><option value="pending">需人工审核</option></select></Field><span className="text-sm">已选 {batchTracks.length} 首（含筛选外选择）</span><Button variant="outline" disabled={locked||previewRequired||!batchTracks.length} onClick={reviewBatch}>审核所选曲目</Button><Button variant="outline" disabled={locked||!batchTracks.length} onClick={()=>setBatchTracks([])}>取消批量选择</Button><Button variant="outline" disabled={locked} onClick={()=>{setTrackChoices(Object.fromEntries(plan.tracks.map(t=>[t.number,{target:0,status:"unmatched" as const}])));setAdditions({});setPreviewRequired(true);changed();}}>清空对应选择</Button>{plan.tracks.some(t=>t.draft)&&<Button variant="outline" disabled={locked} onClick={()=>{setAdditions(Object.fromEntries(plan.tracks.filter(t=>t.draft).map(t=>[t.number,true])));changed();}}>选择全部可新增曲目</Button>}</div>
         <div className="cue-track-list" aria-label="CUE 曲目对应列表">
           <table><thead><tr><th scope="col">来源曲目</th><th scope="col">实际来源时长</th><th scope="col">目标及状态</th><th scope="col">明确选择</th><th scope="col">证据</th></tr></thead>
           <tbody>{plan.tracks.filter(t=>filter==="all"||!activeMappings.some(m=>m.number===t.number)&&!additions[t.number]).map(t=>{
@@ -320,7 +327,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
           const raw=plan.document.tracks.find(v=>v.number===t.number);
           const rawTitle=raw?.fields.filter(v=>v.key==="TITLE").map(v=>v.value).join("；")||"未知";
           return <tr key={t.number} data-current={detailTrack===t.number}>
-              <th scope="row">{t.number} · {rawTitle}</th>
+              <th scope="row"><label className="flex items-start gap-2"><input type="checkbox" aria-label={"选择批量审核 CUE 曲目 "+t.number} disabled={locked} checked={batchTracks.includes(t.number)} onChange={e=>setBatchTracks(old=>e.target.checked?[...old,t.number]:old.filter(n=>n!==t.number))}/><span>{t.number} · {rawTitle}</span></label></th>
               <td data-label="实际来源时长">{s?sampleDuration(s.samples,plan.rate):"未知"}</td>
               <td data-label="目标及状态"><div><strong>{trackStatus(t.number)}</strong><p>{registrationState(t.state)}</p>{t.existing.map(v=><p key={v.track.id}>{v.track.title??"未知标题"}{v.active_links?" · 已有活动音源":""}</p>)}</div></td>
               <td data-label="明确选择">{t.draft?<div className="space-y-1"><label className="flex gap-2"><input type="checkbox" aria-label={"登记并固定 CUE 曲目 "+t.number} checked={!!additions[t.number]} disabled={locked} onChange={e=>{setAdditions(old=>({...old,[t.number]:e.target.checked}));changed();}}/>登记并固定</label><Input aria-label={"CUE 新曲目标题 "+t.number} disabled={locked||!additions[t.number]} value={titles[t.number]??""} onChange={e=>{setTitles(old=>({...old,[t.number]:e.target.value}));setInitial(old=>({...old,[t.number+":title"]:false}));changed();}}/></div>:<select aria-label={"CUE 目标曲目 "+t.number} disabled={locked||!s?.confirmable||!t.existing.some(v=>!v.active_links)} value={mappings[t.number]||""} onChange={e=>chooseTrack(t.number,Number(e.target.value))}><option value="">不关联</option>{t.existing.map(v=><option key={v.track.id} value={v.track.id} disabled={!!v.active_links||Object.entries(mappings).some(([n,id])=>Number(n)!==t.number&&id===v.track.id)}>{v.track.title??"未知标题"}{v.active_links?"（已占用）":""}</option>)}</select>}</td>
