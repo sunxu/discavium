@@ -725,6 +725,7 @@ async function run() {
     assert.deepEqual((await (await returnQuery).json()).map(v=>v.id),[firstID]);
     assert.equal(await button(pending,"含无活动音频关联曲目的发行版").getAttribute("aria-pressed"),"true");
     await button(pending,"核查发行版 #"+firstID).waitFor();
+    await eventually(async()=>button(pending,"核查发行版 #"+firstID).evaluate(el=>document.activeElement===el),"待办返回恢复发行入口焦点");
     await button(pending,"无活动档案归属的发行版").click();
     await button(pending,"核查发行版 #"+firstID).waitFor();
     assert.equal(await pending.locator("tbody tr").count(),1);
@@ -4135,6 +4136,13 @@ async function run() {
     const artistDetail = card(rp, "艺术家 #" + artistA.id);
     await button(artistDetail, "打开发行版 #" + editionA.id).waitFor();
     assert.equal(await button(artistDetail, "打开发行版 #" + editionB.id).count(), 0);
+    await artistDetail.getByLabel("艺术家收藏筛选").selectOption("not_held");
+    await button(artistDetail,"打开发行版 #"+editionA.id).waitFor();
+    await button(artistDetail,"打开发行版 #"+editionA.id).click();
+    await rp.locator('[aria-label="发行详情头部"][data-release-id="'+editionA.id+'"]').waitFor();
+    await button(rp,"返回收藏浏览").click();
+    assert.equal(await artistDetail.getByLabel("艺术家收藏筛选").inputValue(),"not_held");
+    await eventually(async()=>button(artistDetail,"打开发行版 #"+editionA.id).evaluate(el=>document.activeElement===el),"艺术家发行入口焦点恢复");
     await button(artistDetail, "返回艺术家列表").click();
     assert.equal(await artists.getByLabel("搜索艺术家").inputValue(), "ＣＡＦＥ\u0301");
     await artists.getByLabel("艺术家排序").selectOption("count");
@@ -4335,6 +4343,10 @@ async function run() {
     await button(card(rp,"原始档案"),heldResource.name).waitFor();
     const resourceRow=card(rp,"原始档案").getByRole("listitem").filter({hasText:heldResource.name});
     await resourceRow.getByText("Same Album",{exact:true}).waitFor();
+    await button(resourceRow,"查看发行资料").click();
+    await rp.locator('[aria-label="发行详情头部"][data-release-id="'+editionB.id+'"]').waitFor();
+    await button(rp,"返回原始资源").click();
+    await eventually(async()=>button(resourceRow,"查看发行资料").evaluate(el=>document.activeElement===el),"原始资源列表返回焦点");
     await button(resourceRow,"查看发行资料").click();
     await rp.locator('[aria-label="发行详情头部"][data-release-id="'+editionB.id+'"]').waitFor();
     await button(rp,"原始资源").click();await button(card(rp,"原始档案"),heldResource.name).waitFor();
@@ -5676,6 +5688,55 @@ async function run() {
       for(const size of [{width:1440,height:900},evidence.desktop,evidence.narrow,{width:320,height:900}])await shot(rp,"release-detail-large",true,size);
       console.log("P301_DETAIL_LARGE_CONTINUITY_BROWSER_PASS tracks=121 page_retained=true collapse_retained=true focus_restored=true filtered_edit_feedback=true");
     }
+    // 从真实第二页列表进入发行详情：分页、筛选、焦点和非零滚动全部保留。
+    {
+      await button(rp,"音乐收藏").click();await tab("发行版").click();
+      const list=card(rp,"发行版");
+      await list.getByLabel("搜索发行版").fill("Page Fixture");await button(list,"搜索").click();
+      await button(list,"Page Fixture 49").waitFor();
+      const extra=await write("POST","/releases",{title:"Page Fixture final"});
+      await button(list,"刷新").click();
+      await eventually(async()=>button(list,"下一页").isEnabled(),"有第二页发行");
+      await button(list,"下一页").click();
+      const entry=button(list,extra.title);await entry.waitFor();
+      await entry.evaluate(el=>{el.focus();el.scrollIntoView({block:"center"});});
+      const scroll=await rp.evaluate(()=>scrollY);
+      await entry.click();
+      await rp.locator('[aria-label="发行详情头部"][data-release-id="'+extra.id+'"]').waitFor();
+      await button(rp,"返回发行版列表").click();
+      assert.equal(await list.getByLabel("搜索发行版").inputValue(),"Page Fixture");
+      assert.equal(await button(list,"上一页").isEnabled(),true);
+      await eventually(async()=>entry.evaluate(el=>document.activeElement===el),"第二页发行焦点");
+      assert.ok(Math.abs(await rp.evaluate(()=>scrollY)-scroll)<=2,"恢复列表滚动");
+      // 待办列表同样保留实际第二页，并重新核查业务事实。
+      await button(rp,"待办事项").click();
+      const pending=card(rp,"待核查业务证据");
+      await button(pending,"无活动档案归属的发行版").click();
+      await eventually(async()=>button(pending,"下一页").isEnabled(),"待办第二页");
+      await button(pending,"下一页").click();
+      const pendingEntry=button(pending,"核查发行版 #"+extra.id);
+      // ID 有界分页，最后新增发行可能位于第三页。
+      for(let n=0;n<5&&await pendingEntry.count()===0;n++){
+        await eventually(async()=>pending.locator("tbody tr").count()>0,"待办当前页");
+        if(await pendingEntry.count())break;
+        if(!(await button(pending,"下一页").isEnabled()))break;
+        const request=rp.waitForResponse(r=>r.url().includes("/api/releases/query?holding=unassociated")&&new URL(r.url()).searchParams.get("after")!=="0");
+        await button(pending,"下一页").click();await request;
+        await eventually(async()=>pending.locator("tbody tr").count()>0,"待办后续页");
+      }
+      await pendingEntry.waitFor();
+      await pendingEntry.evaluate(el=>{el.focus();el.scrollIntoView({block:"center"});});
+      const pendingScroll=await rp.evaluate(()=>scrollY);
+      await pendingEntry.click();
+      await rp.locator('[aria-label="发行详情头部"][data-release-id="'+extra.id+'"]').waitFor();
+      await button(rp,"返回待核查业务证据").click();
+      await eventually(async()=>pendingEntry.evaluate(el=>document.activeElement===el),"待办实际页焦点恢复");
+      assert.equal(await button(pending,"上一页").isEnabled(),true);
+      assert.equal(await button(pending,"无活动档案归属的发行版").getAttribute("aria-pressed"),"true");
+      assert.ok(Math.abs(await rp.evaluate(()=>scrollY)-pendingScroll)<=2,"恢复待办滚动");
+      console.log("P301_DETAIL_ENTRY_CONTEXT_BROWSER_PASS artist=true album=true release_page=true pending_page=true resource=true focus=true scroll=true");
+    }
+
 
 
 
