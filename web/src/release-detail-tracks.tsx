@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { Disc, Track, ArtistCredit, AssetLink } from "./api";
+import { api } from "./api";
 import { Button } from "./ui";
 import { Paged, Status, useLoad } from "./common";
 import { TrackEditor } from "./release-operations";
@@ -20,42 +21,60 @@ const discLabel = (d: Disc) => "碟 " + (d.number ?? d.raw_number ?? "未知");
 const trackLabel = (v: Track) => v.number ?? v.raw_number ?? "未知";
 const params = (query: string, unassociated: boolean) => new URLSearchParams({q:query,unassociated:String(unassociated)}).toString();
 
-function DiscTracks({ disc, query, unassociated, revision, select }: { disc: DiscPage; query: string; unassociated: boolean; revision: number; select: (v: TrackEvidence) => void }) {
+// 同一查询刷新保留组件及分页；新路径绝不展示旧页。刷新期间禁止旧证据操作。
+function useDetailPage<T>(path:string,revision:number){
+  const [state,setState]=useState<{path:string;revision:number;data?:T;error:string}>({path:"",revision:-1,error:""});
+  useEffect(()=>{
+    const controller=new AbortController();
+    api<T>(path,"GET",undefined,controller.signal).then(data=>{
+      if(!controller.signal.aborted)setState({path,revision,data,error:""});
+    }).catch(e=>{
+      if(!controller.signal.aborted)setState({path,revision,error:String(e)});
+    });
+    return ()=>controller.abort();
+  },[path,revision]);
+  const same=state.path===path;
+  return {data:same?state.data:undefined,error:same&&state.revision===revision?state.error:"",ready:same&&state.revision===revision};
+}
+type Loaded=(discID:number,trackIDs:number[])=>void;
+function DiscTracks({ disc, query, unassociated, revision, select, loaded }: { disc: DiscPage; query: string; unassociated: boolean; revision: number; select: (v: TrackEvidence) => void; loaded:Loaded }) {
   const [history, setHistory] = useState([0]);
   const after = history.at(-1)!;
-  const rows = useLoad<TrackEvidence[]>("/discs/" + disc.id + "/detail-tracks?" + params(query, unassociated) + "&limit=50&after=" + after);
-  useEffect(() => { if (revision) rows.reload(); }, [revision]);
+  const rows = useDetailPage<TrackEvidence[]>("/discs/" + disc.id + "/detail-tracks?" + params(query, unassociated) + "&limit=50&after=" + after,revision);
+  useEffect(()=>{if(rows.ready&&rows.data)loaded(disc.id,rows.data.map(v=>v.id));},[rows.ready,rows.data,disc.id]);
+  useEffect(()=>{if(rows.ready&&rows.data?.length===0&&history.length>1)setHistory(v=>v.slice(0,-1));},[rows.ready,rows.data,history.length]);
   return <div className="min-w-0 space-y-2">
-    <Status error={rows.error} loading={!rows.data}/>
+    <Status error={rows.error} loading={!rows.ready}/>
     {rows.data && <><ul aria-label={discLabel(disc) + " 曲目"} className="rd-tracks">
       {rows.data.map(v => <li key={v.id} className="rd-track-row">
         <span className="rd-track-number">{trackLabel(v)}</span>
-        <button type="button" className="rd-track-title" aria-label={"查看曲目 #" + v.id} id={"rd-track-" + v.id} onClick={() => select(v)}>{v.title ?? "未登记标题"}</button>
+        <button type="button" disabled={!rows.ready} className="rd-track-title" aria-label={"查看曲目 #" + v.id} id={"rd-track-" + v.id} onClick={() => select(v)}>{v.title ?? "未登记标题"}</button>
         <span className="rd-track-credit">{credits(v)}</span><span className="rd-track-duration">{duration(v)}</span>
         <span className={"rd-track-state " + (v.source_state !== "registered_covered" ? "rd-track-warning" : "")}>{status[v.source_state] ?? "未知"}</span>
       </li>)}
     </ul>{rows.data.length === 0 && <p className="rd-muted">没有符合条件的曲目。</p>}
-    <div className="rd-pagination"><Button variant="outline" type="button" disabled={history.length===1} onClick={()=>setHistory(v=>v.slice(0,-1))}>上一页曲目</Button><span>第 {history.length} 页</span><Button variant="outline" type="button" disabled={!rows.data || rows.data.length<50 || history.length*50>=disc.matched_tracks} onClick={()=>{const last=rows.data?.at(-1);if(last)setHistory(v=>[...v,last.id]);}}>下一页曲目</Button></div></>}
+    <div className="rd-pagination"><Button variant="outline" type="button" disabled={!rows.ready||history.length===1} onClick={()=>setHistory(v=>v.slice(0,-1))}>上一页曲目</Button><span>第 {history.length} 页</span><Button variant="outline" type="button" disabled={!rows.ready || !rows.data || rows.data.length<50 || history.length*50>=disc.matched_tracks} onClick={()=>{const last=rows.data?.at(-1);if(last)setHistory(v=>[...v,last.id]);}}>下一页曲目</Button></div></>}
   </div>;
 }
-function DiscGroup({ disc, query, unassociated, revision, select }: { disc: DiscPage; query: string; unassociated: boolean; revision: number; select: (v: TrackEvidence)=>void }) {
+function DiscGroup({ disc, query, unassociated, revision, select, loaded }: { disc: DiscPage; query: string; unassociated: boolean; revision: number; select: (v: TrackEvidence)=>void; loaded:Loaded }) {
   const [open,setOpen]=useState(true);
   return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)} id={"rd-disc-"+disc.id} className="rd-disc">
     <summary>{discLabel(disc)} <span className="rd-muted">{disc.matched_tracks} / {disc.track_count} 首 · 碟 #{disc.id}</span></summary>
-    <DiscTracks disc={disc} query={query} unassociated={unassociated} revision={revision} select={select}/>
+    <DiscTracks disc={disc} query={query} unassociated={unassociated} revision={revision} select={select} loaded={loaded}/>
   </details>;
 }
-function DiscPageList({releaseID, query, unassociated, revision, select}:{releaseID:number;query:string;unassociated:boolean;revision:number;select:(v:TrackEvidence)=>void}) {
+function DiscPageList({releaseID, query, unassociated, revision, select, loaded, discsLoaded}:{releaseID:number;query:string;unassociated:boolean;revision:number;select:(v:TrackEvidence)=>void;loaded:Loaded;discsLoaded:(ids:number[])=>void}) {
   const [history,setHistory]=useState([0]);
-  const result=useLoad<DiscPage[]>("/releases/"+releaseID+"/detail-discs?"+params(query,unassociated)+"&limit=4&after="+history.at(-1));
-  useEffect(()=>{if(revision)result.reload();},[revision]);
+  const result=useDetailPage<DiscPage[]>("/releases/"+releaseID+"/detail-discs?"+params(query,unassociated)+"&limit=4&after="+history.at(-1),revision);
+  useEffect(()=>{if(result.ready&&result.data)discsLoaded(result.data.map(v=>v.id));},[result.ready,result.data]);
+  useEffect(()=>{if(result.ready&&result.data?.length===0&&history.length>1)setHistory(v=>v.slice(0,-1));},[result.ready,result.data,history.length]);
   return <div className="min-w-0 space-y-3">
-    <Status error={result.error} loading={!result.data}/>
+    <Status error={result.error} loading={!result.ready}/>
     {result.data && <>
-      <label className="flex flex-wrap gap-2 text-sm items-center"><span>定位本页碟片</span><select className="max-w-full" value="" onChange={e=>{const id=e.target.value;if(id)document.getElementById("rd-disc-"+id)?.scrollIntoView({block:"start"});}}><option value="">选择碟片</option>{result.data.map(d=><option key={d.id} value={d.id}>{discLabel(d)} · #{d.id}</option>)}</select></label>
-      {result.data.map(d=><DiscGroup key={d.id} disc={d} query={query} unassociated={unassociated} revision={revision} select={select}/>)}
+      <label className="flex flex-wrap gap-2 text-sm items-center"><span>定位本页碟片</span><select className="max-w-full" value="" disabled={!result.ready} onChange={e=>{const id=e.target.value;if(id)document.getElementById("rd-disc-"+id)?.scrollIntoView({block:"start"});}}><option value="">选择碟片</option>{result.data.map(d=><option key={d.id} value={d.id}>{discLabel(d)} · #{d.id}</option>)}</select></label>
+      {result.data.map(d=><DiscGroup key={d.id} disc={d} query={query} unassociated={unassociated} revision={revision} select={select} loaded={loaded}/>)}
       {!result.data.length && <p role="status" className="rd-muted">没有符合条件的碟片或曲目。</p>}
-      <div className="rd-pagination"><Button type="button" variant="outline" disabled={history.length===1} onClick={()=>setHistory(v=>v.slice(0,-1))}>上一页碟片</Button><span>第 {history.length} 页</span><Button type="button" variant="outline" disabled={result.data.length<4} onClick={()=>{const last=result.data?.at(-1);if(last)setHistory(v=>[...v,last.id]);}}>下一页碟片</Button></div>
+      <div className="rd-pagination"><Button type="button" variant="outline" disabled={!result.ready||history.length===1} onClick={()=>setHistory(v=>v.slice(0,-1))}>上一页碟片</Button><span>第 {history.length} 页</span><Button type="button" variant="outline" disabled={!result.ready||result.data.length<4} onClick={()=>{const last=result.data?.at(-1);if(last)setHistory(v=>[...v,last.id]);}}>下一页碟片</Button></div>
     </>}
   </div>;
 }
@@ -80,18 +99,32 @@ export function ReleaseDetailTracks({releaseID,summary,revision,unassociated,set
   const [query,setQuery]=useState("");
   const [selected,setSelected]=useState<TrackEvidence>();
   const [feedback,setFeedback]=useState("");
-  const [pageRevision,setPageRevision]=useState(0);
+  const restore=useRef<{id:number;discID:number}|null>(null);
   const search=useRef<HTMLInputElement>(null);
-  function close(){const id=selected?.id;setSelected(undefined);if(id)document.getElementById("rd-track-"+id)?.focus();}
-  function submit(e:FormEvent){e.preventDefault();setSelected(undefined);setQuery(input.trim());setFeedback("");}
-  function saved(){setSelected(undefined);setFeedback("曲目已保存，列表已刷新；改名后可能不再符合当前筛选。");setPageRevision(v=>v+1);onChange();search.current?.focus();}
-  useEffect(()=>{setSelected(undefined);},[unassociated,query]);
+  function close(){const id=selected?.id;setSelected(undefined);const row=id?document.getElementById("rd-track-"+id):null;if(row&&row.getClientRects().length)row.focus();else search.current?.focus();}
+  function submit(e:FormEvent){e.preventDefault();restore.current=null;setSelected(undefined);setQuery(input.trim());setFeedback("");}
+  function saved(){
+    if(selected)restore.current={id:selected.id,discID:selected.disc_id};
+    setSelected(undefined);setFeedback("曲目已保存，正在刷新当前列表。");onChange();search.current?.focus();
+  }
+  function noLongerVisible(){
+    restore.current=null;setFeedback("曲目已保存；当前页或筛选已不包含该曲目。已将焦点返回搜索，可重新定位。");search.current?.focus();
+  }
+  function loaded(discID:number,ids:number[]){
+    const target=restore.current;if(!target||target.discID!==discID)return;
+    if(!ids.includes(target.id)){noLongerVisible();return;}
+    restore.current=null;setFeedback("曲目已保存，保留当前分页与筛选。");
+    const row=document.getElementById("rd-track-"+target.id);
+    if(row&&row.getClientRects().length)row.focus();else search.current?.focus();
+  }
+  function discsLoaded(ids:number[]){if(restore.current&&!ids.includes(restore.current.discID))noLongerVisible();}
+  useEffect(()=>{restore.current=null;setSelected(undefined);},[unassociated,query]);
   return <section id="release-detail-tracks" aria-label="分碟曲目" className="rd-tracks-panel">
     <h2 className="text-lg font-semibold">分碟曲目{summary?" · "+summary.track_count+" 首":""}</h2>
     <form className="rd-search" onSubmit={submit}><label className="rd-search-input"><span className="sr-only">搜索曲目标题或编号</span><input ref={search} className="w-full rounded-md border border-border bg-card px-3 py-2 text-sm" placeholder="搜索曲目标题或编号" value={input} onChange={e=>setInput(e.target.value)}/></label><Button type="submit">搜索曲目</Button><Button variant="outline" type="button" onClick={()=>{setInput("");setQuery("");setSelected(undefined);setFeedback("");}}>清除曲目搜索</Button></form>
     <div className="flex flex-wrap gap-2"><Button variant={!unassociated?"default":"outline"} type="button" aria-pressed={!unassociated} onClick={()=>setUnassociated(false)}>全部曲目</Button><Button variant={unassociated?"default":"outline"} type="button" aria-pressed={unassociated} onClick={()=>setUnassociated(true)}>未关联{summary?" "+summary.unassociated_tracks+" 首":""}</Button></div>
     {feedback&&<p role="status" className="text-sm">{feedback}</p>}
-    <DiscPageList key={query+":"+unassociated+":"+pageRevision} releaseID={releaseID} query={query} unassociated={unassociated} revision={revision} select={v=>{setFeedback("");setSelected(v);}}/>
+    <DiscPageList key={query+":"+unassociated} releaseID={releaseID} query={query} unassociated={unassociated} revision={revision} loaded={loaded} discsLoaded={discsLoaded} select={v=>{restore.current=null;setFeedback("");setSelected(v);}}/>
     {selected && <Inspector key={selected.id} value={selected} close={close} saved={saved}/>}
   </section>;
 }
