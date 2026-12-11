@@ -638,7 +638,7 @@ async function run() {
     const zeroAction=button(mapping,"确认外部发行（不关联音源）");
     await zeroAction.waitFor({state:"visible"});assert.equal(await zeroAction.isEnabled(),true);
     await zeroAction.click();
-    await mapping.getByText("外部资料及所选对应已审核，尚未提交。",{exact:true}).waitFor();
+    await workspace.getByRole("region",{name:"已审核发行与曲目",exact:true}).getByText(/明确选择 0 首曲目/).waitFor();
     assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
     page.once("dialog",d=>d.accept());await button(workspace,"修改外部曲目对应").click();
     await button(mapping,"核查并恢复原外部对应").click();
