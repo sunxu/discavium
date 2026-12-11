@@ -4,7 +4,7 @@ import type { UngroupedCUEMBPreview, UngroupedCUEMBRow } from "./musicbrainz-que
 import type { PreviewTrack, Inspection } from "./cue-review";
 import type { UngroupedCUEPlanRequest } from "./archive-batch";
 
-export type CUEOperation={source:string;target:string;selected:boolean;operation:string;evidence:string};
+export type CUEOperation={source:string;target:string;selected:boolean;operation:string;evidence:string;targetSummary?:string;reasonSummary?:string};
 type SourcePlan={request:UngroupedCUEPlanRequest;cue_sha256:string;decoded_encoding:string;rate:number;bits:number;samples:PreviewTrack[];document:Inspection["document"];audio_evidence:{frame_evidence_sha256:string}[]};
 export function sourceDependencies(plan:SourcePlan,number:number):number[]{
   const sample=plan.samples.find(x=>x.number===number),raw=plan.document.tracks.filter(x=>x.number===number);

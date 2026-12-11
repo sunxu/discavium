@@ -1,6 +1,8 @@
 import {test} from "node:test";
+import {externalStrongMappings,externalStrongSelection} from "../src/cue-external-suggestions.ts";
+import {cueQueryDefaults,resolveCUEQuery} from "../src/cue-external-query.ts";
 import assert from "node:assert/strict";
-import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview} from "../src/import-review-state.ts";
+import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,freezeCurrentSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -315,4 +317,65 @@ test("P1-01/P1-02 freezing preserves readable operation snapshot outside server 
   r.display={fields:[],tracks:[{source:"CUE 轨 1",target:"碟 1 / 轨 2 · 同名",selected:true,operation:"建立对应",evidence:"FILE A"},{source:"CUE 轨 2",target:"碟 1 / 轨 3 · 同名",selected:false,operation:"保持未关联",evidence:"已有音频关系，不覆盖"}]};
   const [frozen]=freezeSelection([r]);assert.deepEqual(frozen.display,r.display);assert.equal(frozen.payload.display,undefined);
   assert.deepEqual(frozen.payload.cue.mappings,[{number:1,track_id:21}]);r.display.tracks[1].evidence="changed";assert.match(frozen.display.tracks[1].evidence,/已有音频关系/);
+});
+
+test("current CUE confirmation freezes only current candidate without altering batch selection",()=>{
+  const original=rows().map(r=>({...r,evidence:[evidence(r.members[0])],status:"resource",selected:true}));
+  const current={...original[1],status:"ready",selected:false,choice:{cue:{plan:{},token:"token",mappings:[]}}};
+  const batch=[original[0],current,original[2]];
+  const result=freezeCurrentSelection(batch,current.id);
+  assert.equal(result.length,1);assert.equal(result[0].rowID,current.id);
+  assert.equal(result[0].payload.cue.token,"token");
+  assert.deepEqual(batch.map(r=>r.selected),[true,false,true]);
+  assert.throws(()=>freezeCurrentSelection(batch,original[0].id));
+  assert.throws(()=>freezeCurrentSelection(batch,"missing"));
+  assert.throws(()=>freezeCurrentSelection([ {...current,evidence:undefined}],current.id));
+});
+
+test("CUE search defaults only use reliable fields and preserve intentional clearing",()=>{
+  const fields=[{key:"TITLE",value:"  Café "},{key:"PERFORMER",value:"A"},{key:"PERFORMER",value:"B"},{key:"CATALOG",value:"0123"},{key:"REM BARCODE",value:"456"}];
+  const defaults=cueQueryDefaults(fields);
+  assert.deepEqual(defaults,{title:"Café",artist:"",catalog:"0123",barcode:"456",offset:0});
+  const draft={scope:"cue-1",query:{...defaults,title:"",artist:"edited"}};
+  assert.deepEqual(resolveCUEQuery("cue-1",fields,draft),draft.query);
+  assert.deepEqual(resolveCUEQuery("cue-2",fields,draft),defaults);
+  assert.equal(cueQueryDefaults([{key:"TITLE",value:"a"},{key:"TITLE",value:""}]).title,"");
+});
+
+const strongFixture=()=>{
+  const samples=Array.from({length:8},(_,i)=>({number:i+1,samples:44100,confirmable:true,spans:[{Source:0,Start:i*44100,End:(i+1)*44100}]}));
+  const tracks=samples.map(({number})=>({number,kind:"AUDIO",fields:[{key:"TITLE",value:number===1?" Cafe\u0301 ":"Track "+number}]}));
+  const targets=tracks.map(({number,fields})=>({id:"target-"+number,position:number,title:fields[0].value.trim().normalize("NFC"),length:number===2?null:1000}));
+  const plan={token:"plan",rate:44100,samples,document:{issues:[],tracks}};
+  const rows=targets.map(t=>({cue_number:t.position,external_track_id:t.id,external_title:t.title,samples:44100,rate:44100,position_state:"position_equal",title_state:"equal",duration_state:t.length==null?"unknown":"equal_at_reported_precision",external_duration_ms:t.length}));
+  const preview={review_key:"review",plan_token:"plan",import:{source:{media:[{position:1,"track-count":8,tracks:targets}]}},comparisons:[{medium_position:1,rows}]};
+  return {plan,preview,targets,rows};
+};
+test("external CUE strong mapping evaluates all eight tracks independently; missing duration is unknown",()=>{
+  const {plan,preview,targets,rows}=strongFixture();
+  assert.equal(Object.keys(externalStrongMappings(plan,preview,1,true)).length,8);
+  assert.equal(externalStrongMappings(plan,preview,1,true)[2],"target-2");
+  targets[2].title="TRACK 3";rows[2].external_title=targets[2].title; // case-fold match is not exact
+  targets[3].length=3000;rows[3].external_duration_ms=3000;rows[3].duration_state="different";
+  plan.document.tracks[4].fields.push({key:"TITLE",value:"Another"});
+  assert.deepEqual(Object.keys(externalStrongMappings(plan,preview,1,true)),["1","2","6","7","8"]);
+});
+test("external CUE strong mapping rejects stale context, occupied release and ambiguous local target only",()=>{
+  const {plan,preview,targets,rows}=strongFixture();
+  assert.deepEqual(externalStrongMappings(plan,preview,1,false),{});
+  assert.deepEqual(externalStrongMappings(plan,{...preview,existing_release_id:1},1,true),{});
+  assert.deepEqual(externalStrongMappings(plan,{...preview,plan_token:"old"},1,true),{});
+  assert.deepEqual(externalStrongMappings(plan,preview,0,true),{});
+  targets[1].position=1;rows[0].position_state="ambiguous";rows[1].position_state="ambiguous";
+  assert.deepEqual(Object.keys(externalStrongMappings(plan,preview,1,true)),["3","4","5","6","7","8"]);
+  plan.document.issues.push({code:"unsafe_file_reference"});
+  assert.deepEqual(externalStrongMappings(plan,preview,1,true),{});
+});
+
+test("mixed strong batch preserves cleared mapping and excludes occupied or manual target",()=>{
+  const suggestions={1:"a",2:"b",3:"c",4:"d",5:"e"};
+  const mappings={1:"a",2:"",3:"d",6:"e"};
+  assert.deepEqual(externalStrongSelection(suggestions,mappings,[1,2,3,4,5,7,1]),{available:[1,2],selected:[1],excluded:[2,3,4,5,7]});
+  assert.deepEqual(mappings,{1:"a",2:"",3:"d",6:"e"});
+  assert.deepEqual(externalStrongSelection(suggestions,{...mappings,2:"b"},[1,2]),{available:[1,2],selected:[1,2],excluded:[]});
 });

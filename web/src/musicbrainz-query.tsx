@@ -237,9 +237,14 @@ function LocalVersionComparison(props: Omit<Parameters<typeof VersionComparison>
   return <><Status error={local.error} loading={!local.data}/><VersionComparison {...props} local={local.data?.id===props.releaseID ? local.data : undefined}/></>;
 }
 
-export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding, cueContext, tagContext, ungroupedContext }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void; tagContext?: { preview: TagPreview; disabled: boolean }; ungroupedContext?:UngroupedMBContext; cueContext?: { title: string; artist: string; preview?: CUEComparisonPreview; revision: number; selectImported: (release: LocalRelease, disc?: LocalDisc) => void; disabled: boolean } }) {
+export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding, cueContext, tagContext, ungroupedContext, controlledQuery }: { openRelease: (id: number) => void; selectedReleaseID: number | null; selectBinding: (mbid: string) => void; controlledQuery?:{value:Query;onChange:(query:Query)=>void;defaults:Query}; tagContext?: { preview: TagPreview; disabled: boolean }; ungroupedContext?:UngroupedMBContext; cueContext?: { title: string; artist: string; preview?: CUEComparisonPreview; revision: number; selectImported: (release: LocalRelease, disc?: LocalDisc) => void; disabled: boolean } }) {
   const status = useLoad<SourceStatus>("/musicbrainz/status");
-  const [query, setQuery] = useState<Query>({ title: "", artist: "", catalog: "", barcode: "", offset: 0 });
+  const [localQuery, setLocalQuery] = useState<Query>({ title: "", artist: "", catalog: "", barcode: "", offset: 0 });
+  const query=controlledQuery?.value??localQuery;
+  function setQuery(next:Query|((old:Query)=>Query)){
+    if(controlledQuery)controlledQuery.onChange(typeof next==="function"?next(query):next);
+    else setLocalQuery(next);
+  }
   const [lastQuery, setLastQuery] = useState<Query>();
   const [search, setSearch] = useState<SourceResult<SearchResult>>();
   const [detail, setDetail] = useState<SourceResult<Release>>();
@@ -344,11 +349,12 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
   const tagTitle = tagContext ? tagSingle(tagContext.preview,"ALBUM") ?? "" : ungroupedContext?.local.title??"";
   const tagArtist = tagContext ? tagSingle(tagContext.preview,"ALBUMARTIST") ?? "" : ungroupedContext?.localArtist??"";
   const tagCatalog = tagContext ? tagSingle(tagContext.preview,"CATALOGNUMBER") ?? "" : ungroupedContext?.local.catalog_number??"";
-  const canPrefillTags = !!(tagContext||ungroupedContext) && [tagTitle,tagArtist,tagCatalog].every(v=>v.length<=256) && !!(tagTitle.trim() || tagArtist.trim() || tagCatalog.trim());
+  const tagDefaults=controlledQuery?.defaults??{title:tagTitle,artist:tagArtist,catalog:tagCatalog,barcode:"",offset:0};
+  const canPrefillTags = !!(tagContext||ungroupedContext) && [tagDefaults.title,tagDefaults.artist,tagDefaults.catalog,tagDefaults.barcode].every(v=>v.length<=256) && !!(tagDefaults.title.trim() || tagDefaults.artist.trim() || tagDefaults.catalog.trim() || tagDefaults.barcode.trim());
   function prefillTags() {
     if (!canPrefillTags || busy || pending || tagContext?.disabled || ungroupedContext?.disabled) return;
     invalidateComparison();
-    setQuery({title:tagTitle,artist:tagArtist,catalog:tagCatalog,barcode:"",offset:0});
+    setQuery(tagDefaults);
     setSearch(undefined);setDetail(undefined);setLastQuery(undefined);setPreview(undefined);setVersions([]);setCueMedia({});
   }
   // 导入产品按任务呈现：查询及挑选候选与并列审核是两个互斥工作区。
