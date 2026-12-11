@@ -248,3 +248,14 @@ test("CUE reopening explicit partial coverage never restores an omitted suggesti
   assert.equal(choices[2].status,"unmatched");
   assert.deepEqual(cueApprovedMappings(choices,rows,true),[{number:1,track_id:11}]);
 });
+
+import {unresolvedCUESelections} from "../src/cue-track-review-state.ts";
+test("CUE selected but unreviewed targets block final acknowledgement rather than disappear",()=>{
+  const row={number:1,eligible:[10],fingerprint:id=>"evidence:"+id};
+  let choices=reconcileCUEChoices(selectCUETrack({},1,10),[row]);
+  assert.deepEqual(unresolvedCUESelections(choices,cueApprovedMappings(choices,[row],true)),[1]);
+  choices=reviewCUETrack(choices,row);
+  assert.deepEqual(unresolvedCUESelections(choices,cueApprovedMappings(choices,[row],true)),[]);
+  choices=selectCUETrack(choices,1,0);
+  assert.deepEqual(unresolvedCUESelections(choices,[]),[]);
+});

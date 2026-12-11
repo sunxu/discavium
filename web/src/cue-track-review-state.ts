@@ -45,3 +45,8 @@ export function restoreCUEChoices(mappings:{number:number;track_id:number}[],row
     return [row.number,target?{target,status:"reviewed" as const,evidence:row.fingerprint(target)}:{target:0,status:"unmatched" as const}];
   })),rows);
 }
+
+// 明确选中的目标不能在最终确认时静默降为未关联。
+export function unresolvedCUESelections(choices:CUETrackChoices,approved:{number:number;track_id:number}[]):number[]{
+  return Object.entries(choices).filter(([number,choice])=>choice.target>0&&!approved.some(v=>v.number===Number(number)&&v.track_id===choice.target)).map(([number])=>Number(number));
+}

@@ -15,7 +15,7 @@ import { Button, Input } from "./ui";
 import { NamedPicker } from "./named-picker";
 import { MusicBrainzQuery, externalEditionLabel } from "./musicbrainz-query";
 import type { UngroupedCUEMBPreview, UngroupedCUEMBRow } from "./musicbrainz-query";
-import { reconcileCUEChoices, selectCUETrack, reviewCUETrack, cueApprovedMappings, restoreCUEChoices } from "./cue-track-review-state";
+import { reconcileCUEChoices, selectCUETrack, reviewCUETrack, cueApprovedMappings, restoreCUEChoices, unresolvedCUESelections } from "./cue-track-review-state";
 import type { CUETrackChoices, CUETrackEvidence } from "./cue-track-review-state";
 
 type Candidate={source:ArchiveSource;path:string;match:string;state:string};
@@ -197,6 +197,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
     finally{running.current=false;setBusy(false);}
   }
   const activeMappings=plan?cueApprovedMappings(trackChoices,trackEvidence(plan),!previewRequired):[];
+  const unresolvedSelections=kind==="existing"?unresolvedCUESelections(trackChoices,activeMappings):[];
   const trackStatus=(number:number)=>{const v=trackChoices[number];return v?.status==="manual-pending"?"人工选择 · 待审核":v?.status==="stale"?"证据已变化 · 待审核":v?.status==="suggested"?"自动建议":v?.status==="manual"?"人工审核完成":v?.status==="reviewed"?"已审核":v?.status==="unmatched"?"保持未关联":"待审核";};
   const pendingCount=plan?.tracks.filter(t=>t.number>0&&(!activeMappings.some(m=>m.number===t.number)&&!additions[t.number])&&trackChoices[t.number]?.status!=="unmatched").length??0;
   const activeAdditions=plan?.tracks.filter(t=>additions[t.number]&&t.draft).map(t=>({...t.draft!,title:(initial[t.number+":title"]?titles[t.number]:titles[t.number]?.trim())||null}))??[];
@@ -275,7 +276,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
   }
   function coverageControl(){return <><Field label="CUE 归属声明"><select disabled={locked} value={coverage} onChange={e=>{setCoverage(e.target.value);changed();}}><option value="unknown">未确认整版归属</option><option value="partial">部分归属</option><option value="whole">明确声明整版归属</option></select></Field><p className="text-sm text-muted-foreground">整版归属由用户独立声明，不从曲目选择数量推导。</p></>;}
   function approve(){
-    if(locked||!plan||previewRequired||!ack||approved)return;
+    if(locked||!plan||previewRequired||unresolvedSelections.length||!ack||approved)return;
     setError("");
     if(kind==="musicbrainz"){
       if(!currentExternal||currentExternal.existing_release_id||!currentExternal.review_key||!compared){setError("请先审核明确的外部发行与目标碟");return;}
@@ -384,7 +385,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
         <p className="text-sm text-muted-foreground">明确已有目标；建议预选只在单轨证据充分时提供。已有活动音源不覆盖；新增轨位由你选择后登记并固定。</p>
         {previewRequired&&<p role="alert">映射已变化，旧预览和 ACK 已失效。重新预览后仍须明确审核人工选择。</p>}
         <Button variant="outline" disabled={locked||!compatible} onClick={()=>void preview()}>重新预览当前 CUE 对应</Button>
-        <CUETrackWorkspace {...workspaceProps} rows={localRows} actions={<><Button variant="outline" disabled={locked||previewRequired||!batchTracks.length} onClick={reviewBatch}>审核所选曲目</Button><Button variant="outline" disabled={locked} onClick={()=>{setTrackChoices(Object.fromEntries(plan.tracks.map(t=>[t.number,{target:0,status:"unmatched" as const}])));setAdditions({});setPreviewRequired(true);changed();}}>清空对应选择</Button>{plan.tracks.some(t=>t.draft)&&<Button variant="outline" disabled={locked} onClick={()=>{setAdditions(Object.fromEntries(plan.tracks.filter(t=>t.draft).map(t=>[t.number,true])));changed();}}>选择全部可新增曲目</Button>}</>}/>
+        <CUETrackWorkspace {...workspaceProps} rows={localRows} actions={<><Button variant="outline" disabled={locked||previewRequired||!batchTracks.length} onClick={reviewBatch}>审核所选曲目</Button><Button variant="outline" disabled={locked||!batchTracks.some(n=>mappings[n]||additions[n])} onClick={()=>{setTrackChoices(old=>batchTracks.reduce((next,n)=>selectCUETrack(next,n,0),old));setAdditions(old=>Object.fromEntries(Object.entries(old).filter(([n])=>!batchTracks.includes(Number(n)))));setPreviewRequired(kind==="existing");changed();}}>清除所选对应</Button><Button variant="outline" disabled={locked} onClick={()=>{setTrackChoices(Object.fromEntries(plan.tracks.map(t=>[t.number,{target:0,status:"unmatched" as const}])));setAdditions({});setPreviewRequired(true);changed();}}>清空对应选择</Button>{plan.tracks.some(t=>t.draft)&&<Button variant="outline" disabled={locked} onClick={()=>{setAdditions(Object.fromEntries(plan.tracks.filter(t=>t.draft).map(t=>[t.number,true])));changed();}}>选择全部可新增曲目</Button>}</>}/>
         {detailTrack!==undefined&&(()=>{const t=plan.tracks.find(v=>v.number===detailTrack),sample=plan.samples.find(v=>v.number===detailTrack),raw=plan.document.tracks.find(v=>v.number===detailTrack),target=mappedTarget(detailTrack);
           if(!t)return null;
           return <section className="cue-track-inspector" aria-label="当前 CUE 曲目详情">
@@ -404,9 +405,10 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
           {coverageControl()}
           <details><summary>展开逐曲目操作预览</summary><Table headers={["来源及 FILE 身份","目标","本次操作","审核说明"]} rows={plan.tracks.map(t=>{const sample=plan.samples.find(v=>v.number===t.number),mapped=mappedTarget(t.number),added=activeAdditions.find(v=>v.number===t.number);return [<div>{t.number} · {sourceTitle(t.number)}{(sample?.spans??[]).map((span,i)=><p key={i}>{fileEvidence(span)}</p>)}</div>,mapped?mapped.title??"目标标题未提供":added?added.title??"新曲目标题未提供":"未选择",activeMappings.some(m=>m.number===t.number)||added?"建立对应":"保持未关联",added?"明确新增":trackStatus(t.number)];})}/></details>
         </section>
+        {!!unresolvedSelections.length&&<p role="alert" className="product-review-warning">已选择但尚未审核的曲目：{unresolvedSelections.join("、")}。请完成审核或明确取消对应，不能直接确认。</p>}
         <p role="status">已有对应 {activeMappings.length} 首，新增并固定 {activeAdditions.length} 首。{!activeMappings.length&&!activeAdditions.length&&kind==="existing"?"仅确认发行归属，不固定音源。":""}</p>
-        <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={locked||previewRequired} checked={ack} onChange={e=>{setAck(e.target.checked);if(!e.target.checked){setApproved(false);onDraft(undefined);}}}/>我已审核当前 CUE 来源、目标、采样和明确选择，确认按所列资料提交。</label>
-        <Button disabled={locked||previewRequired||!ack||approved||(kind==="new"&&!activeAdditions.length)} onClick={approve}>确认 CUE 发行与曲目对应</Button>{approved&&<p role="status">CUE 发行及对应已审核，尚未提交。</p>}
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={locked||previewRequired||!!unresolvedSelections.length} checked={ack} onChange={e=>{setAck(e.target.checked);if(!e.target.checked){setApproved(false);onDraft(undefined);}}}/>我已审核当前 CUE 来源、目标、采样和明确选择，确认按所列资料提交。</label>
+        <Button disabled={locked||previewRequired||!!unresolvedSelections.length||!ack||approved||(kind==="new"&&!activeAdditions.length)} onClick={approve}>确认 CUE 发行与曲目对应</Button>{approved&&<p role="status">CUE 发行及对应已审核，尚未提交。</p>}
       </>}
     </>}
     <Status error={error} loading={busy}/>

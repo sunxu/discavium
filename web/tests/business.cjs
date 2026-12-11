@@ -4981,6 +4981,8 @@ async function run() {
     const manualReview=review.getByRole("button",{name:"审核 CUE 曲目 1",exact:true});
     await manualReview.waitFor();
     await review.getByText("人工选择 · 待审核",{exact:true}).first().waitFor();
+    assert.equal(await review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/}).isDisabled(),true);
+    assert.equal(await button(review,"确认 CUE 发行与曲目对应").isDisabled(),true);
     await manualReview.click();
     await review.getByText("人工审核完成",{exact:true}).first().waitFor();
     await openCueTrack(2);const secondManual=review.getByRole("button",{name:"审核 CUE 曲目 2",exact:true});if(await secondManual.count())await secondManual.click();
