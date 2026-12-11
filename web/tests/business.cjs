@@ -5788,24 +5788,23 @@ async function run() {
       const pending=card(rp,"待核查业务证据");
       await button(pending,"无活动档案归属的发行版").click();
       await eventually(async()=>button(pending,"下一页").isEnabled(),"待办第二页");
-      const nextPending=rp.waitForResponse(r=>r.url().includes("/api/releases/query?holding=unassociated")&&new URL(r.url()).searchParams.get("after")!=="0");
-      await button(pending,"下一页").click();await nextPending;
-      await eventually(async()=>pending.locator("tbody tr").count()>0,"待办第二页实际加载");
-      const pendingEntry=button(pending,"核查发行版 #"+extra.id);
-      // ID 有界分页，最后新增发行可能位于第三页。
-      for(let n=0;n<5&&await pendingEntry.count()===0;n++){
-        await eventually(async()=>pending.locator("tbody tr").count()>0,"待办当前页");
-        if(await pendingEntry.count())break;
-        if(!(await button(pending,"下一页").isEnabled()))break;
-        const request=rp.waitForResponse(r=>r.url().includes("/api/releases/query?holding=unassociated")&&new URL(r.url()).searchParams.get("after")!=="0");
-        await button(pending,"下一页").click();await request;
-        await eventually(async()=>pending.locator("tbody tr").count()>0,"待办后续页");
-      }
+      const firstPage=await api("/releases/query?holding=unassociated&limit=50&after=0");
+      assert.equal(firstPage.length,50,"待办真实第一页容量");
+      const after=firstPage.at(-1).id;
+      const expectedPage=await api("/releases/query?holding=unassociated&limit=50&after="+after);
+      assert.ok(expectedPage.length>0,"真实待办第二页存在");
+      const response=rp.waitForResponse(r=>r.url().includes("/api/releases/query?")&&new URL(r.url()).searchParams.get("holding")==="unassociated"&&new URL(r.url()).searchParams.get("after")===String(after));
+      await button(pending,"下一页").click();
+      assert.deepEqual(await (await response).json(),expectedPage,"页面使用真实第二页游标");
+      const pendingTarget=expectedPage.at(-1);
+      const pendingEntry=button(pending,"核查发行版 #"+pendingTarget.id);
       await pendingEntry.waitFor();
+      assert.equal(await pending.locator("tbody tr").count(),expectedPage.length,"真实第二页列表项数量");
+      assert.equal(await button(pending,"核查发行版 #"+firstPage[0].id).count(),0,"不可显示上一页残留行");
       await pendingEntry.evaluate(el=>{el.focus();el.scrollIntoView({block:"center"});});
       const pendingScroll=await rp.evaluate(()=>scrollY);assert.ok(pendingScroll>0,"待办列表真实非零滚动");
       await pendingEntry.click();
-      await rp.locator('[aria-label="发行详情头部"][data-release-id="'+extra.id+'"]').waitFor();
+      await rp.locator('[aria-label="发行详情头部"][data-release-id="'+pendingTarget.id+'"]').waitFor();
       await button(rp,"返回待核查业务证据").click();
       await eventually(async()=>pendingEntry.evaluate(el=>document.activeElement===el),"待办实际页焦点恢复");
       assert.equal(await button(pending,"上一页").isEnabled(),true);
