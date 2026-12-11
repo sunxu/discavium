@@ -15,7 +15,7 @@ Discavium — 面向长期收藏的无损音乐档案管理软件。保护原件
 
 ## 技术选型与状态
 
-已确认 Go、Go-FUSE v3、SQLite（modernc.org/sqlite）及统一重挂载设计。当前源码构建最低 Go 1.26.11，CGO_ENABLED=0；技术选型与验证边界以 ADR 0002/0003 及项目文档为准。最新发布及验收见 [当前状态](docs/STATUS.md)，建设范围以 [开发路线](docs/ROADMAP.md) 中最新 Owner 授权为准。设计参考见 [UI 设计规范](DESIGN.md) 与 [离线交互原型](docs/design/prototype.html)；原型不代表已实现的产品功能。
+已确认 Go、Go-FUSE v3、SQLite（modernc.org/sqlite）及统一重挂载设计。当前源码构建最低 Go 1.26.12，CGO_ENABLED=0；技术选型与验证边界以 ADR 0002/0003 及项目文档为准。最新发布及验收见 [当前状态](docs/STATUS.md)，建设范围以 [开发路线](docs/ROADMAP.md) 中最新 Owner 授权为准。设计参考见 [UI 设计规范](DESIGN.md) 与 [离线交互原型](docs/design/prototype.html)；原型不代表已实现的产品功能。
 
 ## 项目文档
 

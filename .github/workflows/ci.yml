@@ -157,7 +157,7 @@ jobs:
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/sunxu/discavium-ci-linux@sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
       options: --user 1001:1001
     timeout-minutes: 15
     env:
@@ -177,27 +177,27 @@ jobs:
           CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
           CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
         run: |
-          bash scripts/ci-common-image.sh sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
+          bash scripts/ci-common-image.sh sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
       - name: Go 模块缓存（只读恢复）
         if: github.event_name != 'workflow_dispatch'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ steps.paths.outputs.gomod }}
-          key: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.11-${{ hashFiles('go.mod', 'go.sum') }}
+          key: discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.12-${{ hashFiles('go.mod', 'go.sum') }}
       - name: Go 编译缓存（只读恢复）
         if: github.event_name != 'workflow_dispatch'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ steps.paths.outputs.gocache }}
-          key: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          key: discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.12-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
           restore-keys: |
-            discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-
+            discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.12-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-
       - name: npm 下载缓存（只读恢复）
         if: github.event_name != 'workflow_dispatch'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ steps.paths.outputs.npm }}
-          key: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-npm-node22.23.5-${{ hashFiles('web/package-lock.json') }}
+          key: discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-npm-node22.23.5-${{ hashFiles('web/package-lock.json') }}
       - name: 冷 L4 不恢复项目缓存
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -282,7 +282,7 @@ jobs:
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/sunxu/discavium-ci-linux@sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
       options: --user 1001:1001
     timeout-minutes: 15
     env:
@@ -302,27 +302,27 @@ jobs:
           CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
           CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
         run: |
-          bash scripts/ci-common-image.sh sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
+          bash scripts/ci-common-image.sh sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
       - name: Go 模块缓存（恢复及唯一保存）
         if: github.event_name != 'workflow_dispatch'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ steps.paths.outputs.gomod }}
-          key: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.11-${{ hashFiles('go.mod', 'go.sum') }}
+          key: discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.12-${{ hashFiles('go.mod', 'go.sum') }}
       - name: Go 编译缓存（恢复及唯一保存）
         if: github.event_name != 'workflow_dispatch'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ steps.paths.outputs.gocache }}
-          key: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          key: discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.12-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
           restore-keys: |
-            discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-
+            discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.12-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-
       - name: npm 下载缓存（恢复及唯一保存）
         if: github.event_name != 'workflow_dispatch'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ steps.paths.outputs.npm }}
-          key: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-npm-node22.23.5-${{ hashFiles('web/package-lock.json') }}
+          key: discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-npm-node22.23.5-${{ hashFiles('web/package-lock.json') }}
       - name: 冷 L4 不恢复项目缓存
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -382,7 +382,7 @@ jobs:
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/sunxu/discavium-ci-linux@sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
       options: --user 1001:1001
     timeout-minutes: 15
     env:
@@ -402,27 +402,27 @@ jobs:
           CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
           CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
         run: |
-          bash scripts/ci-common-image.sh sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
+          bash scripts/ci-common-image.sh sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
       - name: Go 模块缓存（只读恢复）
         if: github.event_name != 'workflow_dispatch'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ steps.paths.outputs.gomod }}
-          key: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.11-${{ hashFiles('go.mod', 'go.sum') }}
+          key: discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.12-${{ hashFiles('go.mod', 'go.sum') }}
       - name: Go 编译缓存（只读恢复）
         if: github.event_name != 'workflow_dispatch'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ steps.paths.outputs.gocache }}
-          key: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          key: discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.12-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
           restore-keys: |
-            discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-
+            discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.12-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-
       - name: npm 下载缓存（只读恢复）
         if: github.event_name != 'workflow_dispatch'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ steps.paths.outputs.npm }}
-          key: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-npm-node22.23.5-${{ hashFiles('web/package-lock.json') }}
+          key: discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-npm-node22.23.5-${{ hashFiles('web/package-lock.json') }}
       - name: 冷 L4 不恢复项目缓存
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -466,7 +466,7 @@ jobs:
     if: needs.scope.outputs.full_native == 'true'
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/sunxu/discavium-ci-linux@sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
       options: --user 1001:1001
     timeout-minutes: 15
     env:
@@ -486,21 +486,21 @@ jobs:
           CI_TESTED_SHA: ${{ needs.scope.outputs.tested_sha }}
           CI_TESTED_TREE: ${{ needs.scope.outputs.tested_tree }}
         run: |
-          bash scripts/ci-common-image.sh sha256:d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc
+          bash scripts/ci-common-image.sh sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
       - name: Go 模块缓存（只读恢复）
         if: github.event_name != 'workflow_dispatch'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ steps.paths.outputs.gomod }}
-          key: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.11-${{ hashFiles('go.mod', 'go.sum') }}
+          key: discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-gomod-go1.26.12-${{ hashFiles('go.mod', 'go.sum') }}
       - name: Go 编译缓存（只读恢复）
         if: github.event_name != 'workflow_dispatch'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ steps.paths.outputs.gocache }}
-          key: discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          key: discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.12-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
           restore-keys: |
-            discavium-ci46-d232a8152f98c92f981bfa347ebd41d3ec00b284c9c479e2bc2a66d01f5c04dc-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.11-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-
+            discavium-ci46-05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019-${{ runner.os }}-${{ runner.arch }}-gobuild-go1.26.12-cgo0-${{ hashFiles('go.mod', 'go.sum') }}-
       - name: 冷 L4 不恢复项目缓存
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -555,7 +555,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           # 日常 CI 复用按平台、Go 版本及模块锁隔离的依赖和编译缓存。
           # 手动交付候选仍禁用 Go 缓存，保留原冷构建及完整验收口径。
           cache: ${{ github.event_name != 'workflow_dispatch' }}
@@ -601,10 +601,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CI_TESTED_SHA"
           test "$GITHUB_SHA" = "$CI_TESTED_SHA"
           test "$(git rev-parse HEAD^{tree})" = "$CI_TESTED_TREE"
-          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)/$(go env GOTOOLCHAIN)" = windows/amd64/0/go1.26.11/local
+          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)/$(go env GOTOOLCHAIN)" = windows/amd64/0/go1.26.12/local
           test ! -f cmd/discavium/web/dist/index.html
           test -z "$(git status --porcelain --untracked-files=all)"
-          echo "CI_WINDOWS_${CI_ROLE^^}_PLAN checkout=$CI_TESTED_SHA tree=$CI_TESTED_TREE run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT event=$GITHUB_EVENT_NAME repo=$GITHUB_REPOSITORY workflow=$(git rev-parse HEAD:.github/workflows/ci.yml) go_mod=$(git rev-parse HEAD:go.mod) go_sum=$(git rev-parse HEAD:go.sum) go=go1.26.11 platform=windows/amd64 cgo=0"
+          echo "CI_WINDOWS_${CI_ROLE^^}_PLAN checkout=$CI_TESTED_SHA tree=$CI_TESTED_TREE run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT event=$GITHUB_EVENT_NAME repo=$GITHUB_REPOSITORY workflow=$(git rev-parse HEAD:.github/workflows/ci.yml) go_mod=$(git rev-parse HEAD:go.mod) go_sum=$(git rev-parse HEAD:go.sum) go=go1.26.12 platform=windows/amd64 cgo=0"
       - name: 前端锁定依赖与构建
         working-directory: web
         run: |
@@ -714,7 +714,7 @@ jobs:
         if: (matrix.role == 'full' || matrix.role == 'delivery')
         run: |
           set -euxo pipefail
-          test "$(go env GOVERSION)" = "go1.26.11"
+          test "$(go env GOVERSION)" = "go1.26.12"
           # 固定独立审计工具版本，不加入产品模块依赖；有漏洞或扫描失败均不交付。
           go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -mode=binary ./discavium.exe
           git diff --exit-code -- go.mod go.sum
@@ -756,7 +756,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: ${{ github.event_name != 'workflow_dispatch' }}
           cache-dependency-path: |
             go.mod
@@ -774,10 +774,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CI_TESTED_SHA"
           test "$GITHUB_SHA" = "$CI_TESTED_SHA"
           test "$(git rev-parse HEAD^{tree})" = "$CI_TESTED_TREE"
-          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)/$(go env GOTOOLCHAIN)" = windows/amd64/0/go1.26.11/local
+          test "$(go env GOOS)/$(go env GOARCH)/$(go env CGO_ENABLED)/$(go env GOVERSION)/$(go env GOTOOLCHAIN)" = windows/amd64/0/go1.26.12/local
           test ! -f cmd/discavium/web/dist/index.html
           test -z "$(git status --porcelain --untracked-files=all)"
-          echo "CI_WINDOWS_NO_WEB_PLAN checkout=$CI_TESTED_SHA tree=$CI_TESTED_TREE run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT event=$GITHUB_EVENT_NAME repo=$GITHUB_REPOSITORY workflow=$(git rev-parse HEAD:.github/workflows/ci.yml) go_mod=$(git rev-parse HEAD:go.mod) go_sum=$(git rev-parse HEAD:go.sum) go=go1.26.11 platform=windows/amd64 cgo=0"
+          echo "CI_WINDOWS_NO_WEB_PLAN checkout=$CI_TESTED_SHA tree=$CI_TESTED_TREE run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT event=$GITHUB_EVENT_NAME repo=$GITHUB_REPOSITORY workflow=$(git rev-parse HEAD:.github/workflows/ci.yml) go_mod=$(git rev-parse HEAD:go.mod) go_sum=$(git rev-parse HEAD:go.sum) go=go1.26.12 platform=windows/amd64 cgo=0"
           go test -mod=readonly -count=1 -v ./cmd/discavium -run '^TestEmbeddedWeb$' | tee "$RUNNER_TEMP/discavium-no-web.log"
           test "$(grep -cE '^--- PASS: TestEmbeddedWeb \(' "$RUNNER_TEMP/discavium-no-web.log")" = 1
           echo "CI_NO_WEB_PASS platform=$RUNNER_OS"
@@ -799,7 +799,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: ${{ github.event_name != 'workflow_dispatch' }}
           cache-dependency-path: |
             go.mod
@@ -852,7 +852,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: ${{ github.event_name != 'workflow_dispatch' }}
           cache-dependency-path: |
             go.mod
