@@ -1,0 +1,90 @@
+name: P3 P4 product review core package
+on:
+  push:
+    branches: ['packaging/p34-review-4d24be2b']
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'sunxu/discavium'
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
+      options: --user 1001:1001
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_WEB: '1'
+      FROZEN_HEAD: 4d24be2bf66ad0840190072ea8f5c4583666f131
+      FROZEN_TREE: d863479158cad328148c1d3fc417213fe2c98268
+      FROZEN_BASE: c2cd0be9b71314cd8dfdb21c91a64bf7e5f6d77c
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 4d24be2bf66ad0840190072ea8f5c4583666f131
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify frozen source and toolchain
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$(pwd -P)"
+          test "$(git rev-parse HEAD)" = "$FROZEN_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$FROZEN_TREE"
+          git merge-base --is-ancestor "$FROZEN_BASE" "$FROZEN_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo "c0067dc774143a3dfe6ca1b432dfb3add2efa14bce1ebf659ce1772f1647835e  docs/design/cue-review-workspace.html" | sha256sum -c -
+          test "$(git rev-parse HEAD:docs/design/prototype.html)" = 7742d22ed61c81b2e934bc7d03f21636cc22a745
+          test "$(go env GOOS GOARCH CGO_ENABLED GOVERSION | paste -sd/ -)" = linux/amd64/0/go1.26.12
+          test "$(node --version)" = v22.23.5
+          test "$(node -p "require('playwright/package.json').version")" = 1.58.2
+          test "$(id -u)" = 1001
+          mkdir -p "$RUNNER_TEMP/review/core" "$RUNNER_TEMP/review/runtime"
+          echo "REVIEW_SOURCE_PASS head=$FROZEN_HEAD tree=$FROZEN_TREE"
+      - name: Build frozen Linux AMD64 candidate and offline fixture harness
+        run: |
+          set -euo pipefail
+          go mod verify
+          (cd web && npm ci && npm run build && git diff --exit-code -- package-lock.json)
+          test -f cmd/discavium/web/dist/index.html
+          test -z "$(git status --porcelain --untracked-files=all)"
+          out="$RUNNER_TEMP/review/core"
+          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium" ./cmd/discavium
+          GITHUB_SHA="$FROZEN_HEAD" node scripts/package-candidate.cjs "$RUNNER_TEMP/discavium" "$out/candidate"
+          go test -mod=readonly -c -o "$out/musicbrainz-fixture.test" ./cmd/discavium
+          go version -m "$out/candidate/discavium" > "$out/build-info.txt"
+          git archive --format=tar --prefix=source/ "$FROZEN_HEAD" | gzip -n > "$out/source.tar.gz"
+          git ls-tree -r "$FROZEN_HEAD" > "$out/source-git-tree.txt"
+          printf 'head=%s\nbase=%s\ntree=%s\npackaging_run=%s\nvalidation_run=48774858867\n' "$FROZEN_HEAD" "$FROZEN_BASE" "$FROZEN_TREE" "$GITHUB_RUN_ID" > "$out/identity.txt"
+          # Only a targeted real browser smoke, not the complete L3-Full.
+          node <<'JS'
+          const {chromium}=require("playwright"), {spawn}=require("node:child_process"), fs=require("node:fs"),os=require("node:os"),path=require("node:path"),net=require("node:net"),assert=require("node:assert/strict");
+          (async()=>{const data=fs.mkdtempSync(path.join(os.tmpdir(),"review-smoke-"));let child,browser;
+          try {const s=net.createServer();await new Promise(r=>s.listen(0,"127.0.0.1",r));const port=s.address().port;await new Promise(r=>s.close(r));const origin="http://127.0.0.1:"+port;child=spawn(process.env.RUNNER_TEMP+"/review/core/candidate/discavium",["-data-dir",data,"-port",String(port)],{stdio:"ignore"});
+          for(let i=0;i<100;i++){try{if((await fetch(origin+"/api/health")).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+          browser=await chromium.launch({headless:true});const page=await browser.newPage();await page.goto(origin);await page.getByRole("button",{name:"导入音乐",exact:true}).waitFor();assert.ok((await page.title()).includes("Discavium"));console.log("REVIEW_PACK_BROWSER_SMOKE_PASS");
+          }finally{if(browser)await browser.close();if(child&&child.exitCode===null){const done=new Promise(r=>child.once("exit",r));child.kill("SIGINT");await done;}fs.rmSync(data,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          (cd "$out" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - name: Pack updated core only
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/review/core"
+          go test -mod=readonly -c -o "$out/archive.test" ./internal/archive
+          go version -m "$out/archive.test" > "$out/archive-test-build-info.txt"
+          "$out/archive.test" -test.list '^TestLocalBackupAcceptance$' | grep -x TestLocalBackupAcceptance
+          (cd "$out" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          tar -C "$RUNNER_TEMP/review" -czf "$RUNNER_TEMP/cue-review-core.tar.gz" core
+          cd "$RUNNER_TEMP"
+          sha256sum cue-review-core.tar.gz > cue-review-archives.sha256
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: product-review-core-4d24be2b
+          path: |
+            ${{ runner.temp }}/cue-review-core.tar.gz
+            ${{ runner.temp }}/cue-review-archives.sha256
+          if-no-files-found: error
+          retention-days: 14
