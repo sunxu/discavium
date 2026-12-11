@@ -589,7 +589,7 @@ async function run() {
     const beforeExternal=sourceRequests;
     await button(page,"导入音乐").click();
     const scopeCard=card(page,"选择要整理的音乐目录");
-    const storages=await get("/storages");assert.equal(storages.length,4);
+    const storages=await get("/storages");assert.equal(storages.length,5);
     await scopeCard.getByLabel("音乐目录",{exact:true}).selectOption(String(storages[0].id));
     await button(scopeCard,"分析目录").click();
     const workspace=page.getByRole("region",{name:"集中审核",exact:true});
@@ -722,7 +722,7 @@ async function run() {
     await button(result,"继续选择并分析目录").click();
     const beforeArchives=await get("/archives"),beforeReleases=await get("/releases");
     const beforeExternal=sourceRequests;
-    const storages=await get("/storages");assert.equal(storages.length,4);
+    const storages=await get("/storages");assert.equal(storages.length,5);
     const scope=card(page,"选择要整理的音乐目录");
     await scope.getByLabel("音乐目录",{exact:true}).selectOption(String(storages[1].id));
     await button(scope,"分析目录").click();
@@ -743,6 +743,12 @@ async function run() {
     assert.equal((await actualPlan.json()).samples[0].samples,4410);
     const externalReview=card(page,"MusicBrainz CUE 外部候选比较");
     await externalReview.getByText(/当前：可用/).waitFor();
+    assert.equal(await externalReview.getByLabel("外部专辑标题",{exact:true}).inputValue(),"External CUE Fixture");
+    assert.equal(await externalReview.getByLabel("外部艺术家",{exact:true}).inputValue(),"Fixture Artist");
+    await externalReview.getByLabel("外部专辑标题",{exact:true}).fill("");
+    await button(workspace,"曲目对应").click();
+    await button(cueReview,"前往发行识别").click();
+    assert.equal(await externalReview.getByLabel("外部专辑标题",{exact:true}).inputValue(),"");
     await button(externalReview,"填入原始标签查询条件（不发送）").click();
     assert.equal(sourceRequests,beforeExternal);
     await button(externalReview,"搜索 MusicBrainz").click();
@@ -850,7 +856,9 @@ async function run() {
     assert.match(await externalInspector.innerText(),/Track MBID/);
     assert.match(await externalInspector.innerText(),/原始资源 #\d+/);
     const selected=mapping.getByRole("checkbox",{name:"固定外部 CUE 曲目 1",exact:true});
-    assert.equal(await selected.isChecked(),false);await selected.check();
+    const firstEvidence=externalPreview.comparisons.find(v=>v.medium_position===1).rows.find(v=>v.cue_number===1);
+    const preselected=firstEvidence.duration_state!=="different"&&(firstEvidence.external_duration_ms==null||["equal_at_reported_precision","within_source_precision"].includes(firstEvidence.duration_state));
+    assert.equal(await selected.isChecked(),preselected);if(!preselected)await selected.check();
     const externalTarget=mapping.getByLabel("外部 CUE 目标曲目 1",{exact:true});
     const manualTarget="aaaaaaaa-aaaa-4aaa-8aaa-000000000002";
     await externalTarget.waitFor({state:"visible"});
@@ -863,10 +871,9 @@ async function run() {
     const externalAck=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
     const confirmExternalTrack=button(externalInspector,"确认此外部曲目对应");
     assert.equal(await externalAck.isDisabled(),true);
-    assert.equal(await confirmExternalTrack.isDisabled(),true);
-    await button(mapping,"重新预览外部 CUE 对应").click();
-    await cueIdentity.getByText("已取得当前固定采样计划（尚未提交）",{exact:true}).waitFor();
+    assert.equal(await confirmExternalTrack.isDisabled(),false);
     await confirmExternalTrack.click();
+    await cueIdentity.getByText("已取得当前固定采样计划（尚未提交）",{exact:true}).waitFor();
     const externalOperations=mapping.getByRole("region",{name:"CUE 外部最终操作预览"});
     await externalOperations.getByText("展开逐曲目操作预览",{exact:true}).click();
     assert.equal(await externalOperations.getByRole("cell",{name:"建立对应",exact:true}).count(),1);
@@ -889,7 +896,7 @@ async function run() {
     }finally{if(previousSize)await page.setViewportSize(previousSize);}
     assert.equal(await externalOperations.getByLabel("CUE 归属声明").inputValue(),"unknown");
     await mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/}).check();
-    await button(mapping,"确认 CUE 外部发行与曲目对应").click();
+    await button(mapping,"确认外部发行及所选 1 首对应").click();
     page.once("dialog",d=>d.accept());await button(workspace,"修改 CUE 曲目对应").click();
     const candidateCheck=workspace.getByRole("region",{name:"收藏候选",exact:true}).locator('tr[data-current="true"]').getByRole("checkbox");
     assert.equal(await candidateCheck.isDisabled(),true);
@@ -906,16 +913,20 @@ async function run() {
     await openExternalTrack();assert.equal(await selected.isChecked(),false);assert.equal(await externalTarget.inputValue(),"");
     await externalTarget.selectOption(manualTarget);
     assert.equal(await externalAck.isDisabled(),true);
-    await button(mapping,"重新预览外部 CUE 对应").click();await confirmExternalTrack.click();
+    await confirmExternalTrack.click();
+    await cueIdentity.getByText("已取得当前固定采样计划（尚未提交）",{exact:true}).waitFor();
     console.log("V070_CUE_EXTERNAL_EDIT_LATEST_PASS cleared_mapping=true refresh=true");
     const ack=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
     assert.equal(await ack.isChecked(),false);assert.equal(await candidateCheck.isDisabled(),true);
     assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
-    await ack.check();await button(mapping,"确认 CUE 外部发行与曲目对应").click();
+    await ack.check();await button(mapping,"确认外部发行及所选 1 首对应").click();
     console.log("V070_CUE_EXTERNAL_REVIEW_RESUME_PASS exact_samples=true exact_medium=true prior_mapping=true refresh=true explicit_reconfirmation=true no_write=true");
-    await candidateCheck.check();
-    await button(workspace,"审核并确认所选").click();
+    assert.equal(await candidateCheck.isChecked(),false);
+    await button(workspace,"继续确认当前候选").click();
     const confirmation=card(page,"确认导入");
+    await button(confirmation,"返回审核").click();
+    assert.equal(await candidateCheck.isChecked(),false);
+    await button(workspace,"继续确认当前候选").click();
     await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
     await confirmation.getByLabel("发行归属范围",{exact:true}).selectOption("whole");
     await confirmation.getByText(/FIX-CD · 1111111111111.*碟 1/).waitFor();
@@ -974,7 +985,7 @@ async function run() {
     const result=card(page,"本次导入结果");
     await button(result,"继续选择并分析目录").click();
     const beforeArchives=await get("/archives"),beforeReleases=await get("/releases");
-    const storages=await get("/storages");assert.equal(storages.length,4);
+    const storages=await get("/storages");assert.equal(storages.length,5);
     const scope=card(page,"选择要整理的音乐目录");
     await scope.getByLabel("音乐目录",{exact:true}).selectOption(String(storages[2].id));
     await button(scope,"分析目录").click();
@@ -1025,7 +1036,7 @@ async function run() {
     const result=card(page,"本次导入结果");
     await button(result,"继续选择并分析目录").click();
     const beforeArchives=await get("/archives"),beforeReleases=await get("/releases");
-    const storages=await get("/storages");assert.equal(storages.length,4);
+    const storages=await get("/storages");assert.equal(storages.length,5);
     const scope=card(page,"选择要整理的音乐目录");
     await scope.getByLabel("音乐目录",{exact:true}).selectOption(String(storages[3].id));
     await button(scope,"分析目录").click();
@@ -1055,6 +1066,12 @@ async function run() {
     const preview=mapping.getByRole("region",{name:"CUE 外部最终操作预览"});
     const ack=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
     const choose=async(n,id)=>{await open(n);await target(n).selectOption(id);await button(mapping,"重新预览外部 CUE 对应").click();await button(mapping.getByRole("region",{name:"当前 CUE 曲目详情"}),"确认此外部曲目对应").click();await row(n).getByText("已明确审核",{exact:true}).waitFor();};
+    await button(mapping,"审核全部已预选强匹配（3 首）").click();
+    for(const n of [1,2,3])await row(n).getByText("已明确审核",{exact:true}).waitFor();
+    assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
+    await mapping.getByLabel("选择当前筛选的全部曲目",{exact:true}).check();
+    await button(mapping,"清除所选对应").click();
+    await button(mapping,"取消批量选择").click();
     await choose(1,mbid(2));
     await preview.getByText("展开逐曲目操作预览",{exact:true}).click();
     const op=preview.getByRole("row").filter({has:page.getByRole("cell",{name:"CUE 轨 1 · Same title",exact:true})});
@@ -1073,7 +1090,7 @@ async function run() {
     await open(1);assert.equal(await target(1).inputValue(),mbid(2));await button(mapping.getByRole("region",{name:"当前 CUE 曲目详情"}),"确认此外部曲目对应").click();
     await row(1).getByText("已明确审核",{exact:true}).waitFor();await row(3).getByText("已明确审核",{exact:true}).waitFor();
     await evidence.capture(page,"implementation","cue-repair-external-after-rebind",{width:390,height:900},true);
-    await ack.check();await button(mapping,"确认 CUE 外部发行与曲目对应").click();
+    await ack.check();await button(mapping,"确认外部发行及所选 2 首对应").click();
     await workspace.getByRole("region",{name:"收藏候选",exact:true}).locator('tr[data-current="true"]').getByRole("checkbox").check();
     await button(workspace,"审核并确认所选").click();const confirmation=card(page,"确认导入");
     await confirmation.getByText(/冻结逐曲目操作清单（确认时计划）/).click();assert.match(await confirmation.innerText(),/碟 1 \/ 轨 2 · Same title/);assert.match(await confirmation.innerText(),new RegExp(mbid(3)));
@@ -1089,6 +1106,149 @@ async function run() {
     await result.getByRole("cell",{name:"已识别，已固定 2 首曲目",exact:true}).waitFor();
     assert.deepEqual(errors,[]);
     console.log("CUE_EXTERNAL_DEPENDENCY_REPAIR_BROWSER_PASS dual_file=true same_title=true local_invalidation=true ack_reset=true cancel_no_write=true actual_receipt=true");
+    }
+
+    {
+    const result=card(page,"本次导入结果");
+    await button(result,"继续选择并分析目录").click();
+    const beforeArchives=await get("/archives"),beforeReleases=await get("/releases"),beforeExternal=sourceRequests;
+    const storages=await get("/storages");assert.equal(storages.length,5);
+    const scope=card(page,"选择要整理的音乐目录");
+    await scope.getByLabel("音乐目录",{exact:true}).selectOption(String(storages[4].id));
+    await button(scope,"分析目录").click();
+    const workspace=page.getByRole("region",{name:"集中审核",exact:true});
+    await workspace.getByRole("region",{name:"收藏候选",exact:true}).getByRole("row").nth(1).getByRole("button").click();
+    await button(workspace,"档案成员").click();
+    const review=workspace.getByRole("region",{name:"未登记 CUE 集中审核"});
+    await review.getByLabel("CUE 编码",{exact:true}).selectOption("GB18030");
+    await button(review,"读取 CUE 与 FILE 来源").click();
+    await review.getByLabel("绑定 FILE whole.flac",{exact:true}).waitFor();
+    await button(review,"继续发行识别").click();await button(review,"MusicBrainz CUE 发行识别").click();
+    const planResponse=page.waitForResponse(r=>r.url().endsWith("/archives/ungrouped-cue-plan")&&r.request().method()==="POST");
+    await button(review,"预览 CUE 固定采样").click();const actualPlan=await planResponse;
+    assert.equal(actualPlan.status(),200);const plan=await actualPlan.json();
+    assert.equal(plan.decoded_encoding,"GB18030");assert.equal(plan.samples.filter(t=>t.number>0).length,8);
+    assert.ok(plan.samples.filter(t=>t.number>0).every(t=>t.samples===44100&&t.confirmable));
+    const external=card(page,"MusicBrainz CUE 外部候选比较");
+    assert.equal(await external.getByLabel("外部专辑标题",{exact:true}).inputValue(),"连续导入合成专辑");
+    assert.equal(await external.getByLabel("外部艺术家",{exact:true}).inputValue(),"合成艺术家");
+    assert.equal(sourceRequests,beforeExternal);
+    assert.match(await workspace.getByRole("region",{name:"收藏候选",exact:true}).innerText(),/连续导入合成专辑/);
+    async function checkReviewedCUE(count,label){
+      const list=workspace.getByRole("region",{name:"已审核 CUE 曲目清单",exact:true});
+      await list.waitFor();
+      const rows=list.locator("tbody tr"),first=rows.first(),details=first.locator("details"),summary=details.locator("summary");
+      assert.equal(await rows.count(),8);
+      assert.equal(await list.locator('tbody tr[data-selected="true"]').count(),count);
+      assert.equal(await list.locator('tbody tr[data-selected="false"]').count(),8-count);
+      assert.equal(await list.getByText("拟建立对应 "+count+" 首 · 保持未关联 "+(8-count)+" 首",{exact:true}).count(),1);
+      assert.equal(await list.getByText("建立对应",{exact:true}).count(),count);
+      assert.equal(await list.getByText("保持未关联",{exact:true}).count(),8-count);
+      const viewport=page.viewportSize();
+      try{
+        for(const width of [1440,1280,390,320]){
+          await page.setViewportSize({width,height:900});
+          const text=await list.innerText();
+          assert.doesNotMatch(text,/Release MBID|Track MBID|原始资源 #|版本 #|44100 Hz/);
+          assert.match(text,/A long English title/);assert.match(text,/长中文曲名用于验证/);
+          const geometry=await list.evaluate(el=>({width:innerWidth,documentWidth:document.documentElement.scrollWidth,rows:[...el.querySelectorAll("tbody tr")].map(tr=>({layout:getComputedStyle(tr).display,source:tr.querySelector(".cue-reviewed-source").parentElement.getBoundingClientRect().width,target:tr.querySelector(".cue-reviewed-target").parentElement.getBoundingClientRect().width,operation:tr.querySelector(".cue-reviewed-operation").parentElement.getBoundingClientRect().width,details:tr.querySelector("details").open}))}));
+          assert.equal(geometry.documentWidth,width,JSON.stringify(geometry));
+          for(const g of geometry.rows){assert.ok(!g.details&&Math.min(g.source,g.target,g.operation)>=100,JSON.stringify(g));assert.equal(g.layout,width<=760?"grid":"table-row");}
+          await evidence.capture(page,"implementation","cf05-r01-"+label,{width,height:900},true);
+        }
+        await summary.focus();await summary.press("Enter");
+        assert.equal(await details.evaluate(el=>el.open),true);
+        const expanded=await details.innerText();
+        assert.match(expanded,/Release MBID/);assert.match(expanded,/Track MBID/);assert.match(expanded,/FILE whole\.flac/);assert.match(expanded,/原始资源 #\d+/);assert.match(expanded,/版本 #\d+/);assert.match(expanded,/\[0, 44100\) · 44100 Hz/);
+        await evidence.capture(page,"implementation","cf05-r01-"+label+"-evidence",{width:320,height:900},true);
+        await summary.press("Enter");assert.equal(await details.evaluate(el=>el.open),false);
+        assert.equal(await summary.evaluate(el=>el===document.activeElement),true);
+        assert.equal(await button(workspace,"继续确认当前候选").isEnabled(),true);
+        assert.equal(await button(workspace,"修改 CUE 曲目对应").isEnabled(),true);
+      }finally{if(viewport)await page.setViewportSize(viewport);}
+      assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
+    }
+    async function reopenReviewedCUE(){
+      page.once("dialog",d=>d.accept());await button(workspace,"修改 CUE 曲目对应").click();
+      await button(workspace,"核查并恢复原 CUE 对应").click();
+      await workspace.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
+    }
+    // 先用同一真实采样的差异版本检验局部降级、混合批选与零映射预览，不提交。
+    await external.getByLabel("外部专辑标题",{exact:true}).fill("连续导入差异版本");
+    await button(external,"搜索 MusicBrainz").click();await button(external,"查看外部详情：连续导入差异版本").click();
+    await button(external,"审核此外部发行及对应").click();
+    const mixed=review.getByRole("region",{name:"CUE 外部发行曲目对应"});
+    await mixed.getByLabel("MusicBrainz 目标碟").waitFor();
+    if(await mixed.getByLabel("MusicBrainz 目标碟").inputValue()!=="1")await mixed.getByLabel("MusicBrainz 目标碟").selectOption("1");
+    const mixedRow=n=>mixed.getByRole("row").filter({has:page.getByLabel("选择批量审核 CUE 曲目 "+n,{exact:true})});
+    for(const n of [2,3,5,6,7,8])await mixedRow(n).getByText("强匹配建议 · 待审核",{exact:true}).waitFor();
+    await mixedRow(1).getByText("待逐项审核",{exact:true}).waitFor();assert.match(await mixedRow(1).innerText(),/标题精确文本不同/);
+    await mixedRow(4).getByText("待逐项审核",{exact:true}).waitFor();assert.match(await mixedRow(4).innerText(),/差 2\.000 秒/);
+    await mixed.getByLabel("选择当前筛选的全部曲目",{exact:true}).check();
+    await mixed.getByText(/本次批量审核纳入 6 首，排除 2 首/).waitFor();
+    await button(mixed,"审核所选强匹配（6 首）").click();
+    for(const n of [2,3,5,6,7,8])await mixedRow(n).getByText("已明确审核",{exact:true}).waitFor();
+    assert.equal(await mixed.getByText("已明确审核",{exact:true}).count(),6);
+    await evidence.capture(page,"implementation","cf05-mixed-six-reviewed",evidence.desktop,true);
+    await evidence.capture(page,"implementation","cf05-mixed-six-reviewed",evidence.narrow,true);
+    await mixed.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/}).check();
+    await button(mixed,"确认外部发行及所选 6 首对应").click();
+    await checkReviewedCUE(6,"partial");await reopenReviewedCUE();
+    await mixed.getByLabel("选择当前筛选的全部曲目",{exact:true}).check();
+    await button(mixed,"清除所选对应").click();
+    await button(mixed,"重新预览外部 CUE 对应").click();
+    const zeroAck=mixed.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
+    await zeroAck.check();
+    assert.equal(await button(mixed,"确认外部发行（不关联音源）").isEnabled(),true);
+    await mixed.getByText(/拟建立对应 0 首 · 保持未关联 8 首 · 已选待审核 0 首/).waitFor();
+    await evidence.capture(page,"implementation","cf05-zero-mapping-preview",evidence.desktop,true);
+    await button(mixed,"确认外部发行（不关联音源）").click();
+    await checkReviewedCUE(0,"zero");await reopenReviewedCUE();
+    assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
+    console.log("CF05_MIXED_CUE_BROWSER_PASS suggested=6 excluded=2 duration_delta_ms=2000 zero_preview=true no_write=true");
+    await button(workspace,"返回 CUE 发行识别").click();
+    await external.getByLabel("外部专辑标题",{exact:true}).fill("连续导入合成专辑");
+    await button(external,"搜索 MusicBrainz").click();await button(external,"查看外部详情：连续导入合成专辑").click();
+    await button(external,"审核此外部发行及对应").click();
+    const mapping=review.getByRole("region",{name:"CUE 外部发行曲目对应"});
+    await mapping.getByLabel("MusicBrainz 目标碟").waitFor();
+    if(await mapping.getByLabel("MusicBrainz 目标碟").inputValue()!=="1")await mapping.getByLabel("MusicBrainz 目标碟").selectOption("1");
+    const row=n=>mapping.getByRole("row").filter({has:page.getByLabel("选择批量审核 CUE 曲目 "+n,{exact:true})});
+    for(let n=1;n<=8;n++)await row(n).getByText("强匹配建议 · 待审核",{exact:true}).waitFor();
+    assert.match(await row(2).innerText(),/目标时长未提供/);
+    const batch=button(mapping,"审核全部已预选强匹配（8 首）");
+    // 只读重验失败：不授权、不丢弃选择；同一明确批量动作可重试。
+    await page.route("**/api/musicbrainz/ungrouped-cue-preview",route=>route.fulfill({status:503,body:"CF05 preview unavailable"}),{times:1});
+    await batch.click();await review.getByRole("alert").filter({hasText:"CF05 preview unavailable"}).waitFor();
+    const ack=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
+    assert.equal(await ack.isDisabled(),true);assert.equal(await mapping.getByText("已明确审核",{exact:true}).count(),0);
+    let planRequests=0,externalPreviews=0;
+    const count=req=>{if(req.method()!=="POST")return;if(req.url().endsWith("/archives/ungrouped-cue-plan"))planRequests++;if(req.url().endsWith("/musicbrainz/ungrouped-cue-preview"))externalPreviews++;};
+    page.on("request",count);
+    await batch.click();for(let n=1;n<=8;n++)await row(n).getByText("已明确审核",{exact:true}).waitFor();
+    page.off("request",count);assert.equal(planRequests,1);assert.equal(externalPreviews,1);
+    assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
+    await evidence.capture(page,"implementation","cf05-continuous-eight-reviewed",evidence.desktop,true);
+    await evidence.capture(page,"implementation","cf05-continuous-eight-reviewed",{width:1440,height:900},true);
+    await evidence.capture(page,"implementation","cf05-continuous-eight-reviewed",evidence.narrow,true);
+    await evidence.capture(page,"implementation","cf05-continuous-eight-reviewed",{width:320,height:900},true);
+    await ack.check();await button(mapping,"确认外部发行及所选 8 首对应").click();
+    await checkReviewedCUE(8,"full");
+    console.log("CF05_R01_REVIEWED_CUE_BROWSER_PASS zero_partial_full=true widths=1440,1280,390,320 long_titles=true evidence_keyboard=true no_write=true");
+    await button(workspace,"继续确认当前候选").click();const confirmation=card(page,"确认导入");
+    await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
+    assert.equal(await confirmation.getByLabel("发行归属范围",{exact:true}).inputValue(),"unknown");
+    await evidence.capture(page,"implementation","cf05-eight-final-confirmation",evidence.desktop,true);
+    const confirmed=page.waitForResponse(r=>r.url().endsWith("/musicbrainz/ungrouped-cue-confirm")&&r.request().method()==="POST");
+    page.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();const response=await confirmed;
+    assert.equal(response.status(),200,await response.text());const receipt=await response.json(),payload=response.request().postDataJSON();
+    assert.equal(payload.cue.external.mappings.length,8);assert.equal(receipt.cue.mappings.length,8);assert.equal(receipt.cue.coverage,"unknown");
+    for(const m of receipt.cue.mappings)assert.equal((await get("/release-tracks/"+m.track_id+"/asset-links")).length,1);
+    await result.getByRole("cell",{name:"已识别，已固定 8 首曲目",exact:true}).waitFor();
+    assert.equal((await get("/archives")).length,beforeArchives.length+1);assert.equal((await get("/releases")).length,beforeReleases.length+1);
+    await evidence.capture(page,"implementation","cf05-eight-result",evidence.desktop,true);
+    assert.equal(externalPreviews,1);assert.deepEqual(errors,[]);
+    console.log("CF05_CONTINUOUS_CUE_BROWSER_PASS tracks=8 review_clicks=1 plan_refresh=1 external_refresh=1 failure_retry=true actual_receipt=true");
     }
 
   } finally { await browser.close(); }
