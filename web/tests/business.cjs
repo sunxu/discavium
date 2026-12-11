@@ -113,6 +113,10 @@ async function openSection(page, title) {
     await card(page, "CUE 整轨分轨审核").waitFor();
     return;
   }
+  if(["档案归属与固定音频","碟片与曲目","发行组与署名","发行版元数据、封面与批量编辑"].includes(title)){
+    const advanced=page.locator("summary").filter({hasText:/^高级管理与关系修正$/});
+    if(await advanced.count()&&!(await advanced.locator("..").evaluate(el=>el.open)))await advanced.click();
+  }
   const summary = page.locator("summary").filter({ hasText: new RegExp("^" + title + "$") });
   await summary.waitFor();
   if (!(await summary.locator("..").evaluate(el => el.open))) await summary.click();
@@ -748,6 +752,12 @@ async function run() {
     await releaseDetails.getByLabel("地区",{exact:true}).fill("Cancelled region");
     await releaseDetails.getByLabel("条码",{exact:true}).fill("000001");
     await releaseDetails.getByLabel("介质",{exact:true}).fill("CD");
+    for(const size of [{width:1440,height:900},evidence.desktop,evidence.narrow,{width:320,height:900}]){
+      const old=page.viewportSize();await page.setViewportSize(size);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"主编辑器不应横向溢出 "+size.width);
+      await shot(page,"release-detail-edit",true,size);
+      if(old)await page.setViewportSize(old);
+    }
     const editBefore=await api("/releases/"+firstID+"/metadata/detail-edit");
     const editForm=releaseDetails.getByRole("form",{name:"编辑发行资料"});
     const editRoute = "**/api/releases/" + firstID + "/metadata/detail-edit";
@@ -925,18 +935,39 @@ async function run() {
   console.log("N02_LOCAL_CANDIDATE_BROWSER_PASS offline=true explicit_sources=true unknown=true conflict=true read_only=true existing_release_navigation=true source_unchanged=true");
 
   // C01：复用实际录入凭据、同一双碟 fixture 及现有浏览器，不创建测试专用 API。
-  const groups = ["档案归属与固定音频", "碟片与曲目", "发行组与署名", "发行版元数据、封面与批量编辑", "MusicBrainz 外部资料与来源历史"];
+  const groups = ["收藏证据与确认历史","外部资料与字段来源","高级管理与关系修正"];
   for (const title of groups) {
     const summary = page.locator("summary").filter({ hasText: new RegExp("^" + title + "$") });
     await summary.waitFor();
     assert.equal(await summary.locator("..").evaluate(el => el.open), false);
   }
-  await openSection(page, "MusicBrainz 外部资料与来源历史");
+  // 三组默认折叠，主要入口必须真实展开父级和目标面板。
+  const advanced=page.locator("summary").filter({hasText:/^高级管理与关系修正$/});
+  await button(page,"管理发行身份").click();
+  const identitySection=page.locator("summary").filter({hasText:/^发行组与署名$/});
+  await identitySection.waitFor();
+  await eventually(async()=>identitySection.evaluate(el=>document.activeElement===el),"身份入口恢复实际焦点");
+  assert.equal(await advanced.locator("..").evaluate(el=>el.open),true);
+  assert.equal(await identitySection.locator("..").evaluate(el=>el.open),true);
+  await identitySection.click();await advanced.click();
+  await button(page,"封面管理").click();
+  const directCover=card(page,"发行版封面");
+  await button(directCover,"收起发行版封面").waitFor();
+  assert.equal(await advanced.locator("..").evaluate(el=>el.open),true);
+  await button(directCover,"收起发行版封面").click();await advanced.click();
+  await button(page,"核查资料来源与修改历史").click();
+  const directMetadata=card(page,"发行版元数据");
+  await button(directMetadata,"收起发行版元数据").waitFor();
+  await button(directMetadata,"收起发行版元数据").click();await advanced.click();
+  await button(page,"MusicBrainz").click();
+  const externalSection=page.locator("summary").filter({hasText:/^外部资料与字段来源$/});
+  await eventually(async()=>externalSection.evaluate(el=>document.activeElement===el),"外部资料入口焦点");
+  console.log("P301_DETAIL_MAINTENANCE_GROUP_BROWSER_PASS three_groups=true direct_identity=true direct_cover=true direct_fields=true direct_external=true");
   const noImport = card(page, "MusicBrainz 导入凭据");
   await button(noImport, "查看导入时证据").click();
   await noImport.getByRole("status").filter({ hasText: /没有 MusicBrainz 初始导入凭据/ }).waitFor();
   assert.equal(await noImport.getByRole("alert").count(), 0);
-  await page.locator("summary").filter({ hasText: /^MusicBrainz 外部资料与来源历史$/ }).click();
+  await page.locator("summary").filter({ hasText: /^外部资料与字段来源$/ }).click();
   console.log("BETA2_RELEASE_LAYOUT_BROWSER_PASS grouped=true association_first=false read_only_primary=true no_import_neutral=true");
   await openSection(page, "发行版元数据、封面与批量编辑");
   const releaseMetadata = card(page, "发行版元数据");
@@ -1169,7 +1200,7 @@ async function run() {
   assert.equal(activeReleaseSummary[0].has_active_audio,true);
   assert.equal(activeReleaseSummary[0].held_archives,1);
   assert.equal(activeReleaseSummary[0].related_archives,1);
-  await openSection(page, "收藏证据与参考清单");
+  await openSection(page, "收藏证据与确认历史");
   const individualCollection=card(page,"发行版收藏证据");
   await button(individualCollection,"逐档案查看覆盖证据").click();
   const individualRows=await api("/releases/"+firstID+"/collection-archives");

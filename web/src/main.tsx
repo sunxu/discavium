@@ -145,18 +145,21 @@ function ReleaseDetail({ id, bindingCandidate, onChange, openArchive }: { id: nu
         editor={editing ? <ReleaseDetailEditor key={id} releaseID={id} cancel={()=>setEditing(false)} done={()=>{setEditing(false);refresh();}}/> : undefined}/>
       {sourceFlow&&<ReleaseDetailOrdinaryFlow release={release} initialArchiveID={sourceFlow.archiveID} close={()=>setSourceFlow(null)} changed={refresh}/>}
       <ReleaseDetailTracks releaseID={id} summary={summary.data} revision={revision} unassociated={unassociated} setUnassociated={setUnassociated} onChange={refresh}/>
-      <Disclosure title="收藏证据与参考清单" lazy initialOpen={hasFrozen("discavium:collection-reference:" + id)}>
+      <Disclosure title="收藏证据与确认历史" lazy initialOpen={hasFrozen("discavium:collection-reference:" + id)}>
         <ReleaseCollectionPanel releaseID={id}/>
       </Disclosure>
-      <ReleaseOperations release={release} onChange={refresh} openArchive={openArchive} revealArchive={signal("archive")} revealIdentity={signal("identity")} />
-      <Disclosure title="发行版元数据、封面与批量编辑" reveal={signal("cover")??signal("fields")} initialOpen={hasFrozen("discavium:batch-confirm:" + id)} lazy>
-        <BatchPanel releaseID={id} onChange={refresh}/>
-        <CoverPanel kind="release" id={id} releaseID={id} onChange={refresh} reveal={signal("cover")}/>
-        <MetadataPanel kind="release" id={id} releaseID={id} onChange={refresh} onLocalChange={refresh} reveal={signal("fields")}/>
-      </Disclosure>
-      <Disclosure title="MusicBrainz 外部资料与来源历史" reveal={bindingCandidate??signal("external")} initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-track-map:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)} lazy>
+      <Disclosure title="外部资料与字段来源" reveal={bindingCandidate??signal("external")} focusOnReveal initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-track-map:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)} lazy>
         <MusicBrainzImportHistory releaseID={id} onChange={refresh}/>
         <MusicBrainzBindingPanel releaseID={id} candidate={bindingCandidate} onChange={refresh}/>
+      </Disclosure>
+      <Disclosure title="高级管理与关系修正" reveal={signal("archive")??signal("identity")??signal("cover")??signal("fields")} initialOpen={hasFrozen("discavium:batch-confirm:" + id)} lazy>
+        <p className="text-sm text-muted-foreground">仅在需要时修正本版归组、署名、碟轨结构、固定关系及字段历史。跨发行批量操作仍在发行版列表。</p>
+        <ReleaseOperations release={release} onChange={refresh} openArchive={openArchive} revealArchive={signal("archive")} revealIdentity={signal("identity")} />
+        <Disclosure title="发行版元数据、封面与批量编辑" reveal={signal("cover")??signal("fields")} initialOpen={hasFrozen("discavium:batch-confirm:" + id)} lazy>
+          <MetadataPanel kind="release" id={id} releaseID={id} onChange={refresh} onLocalChange={refresh} reveal={signal("fields")}/>
+          <CoverPanel kind="release" id={id} releaseID={id} onChange={refresh} reveal={signal("cover")}/>
+          <BatchPanel releaseID={id} onChange={refresh}/>
+        </Disclosure>
       </Disclosure>
     </>}
   </div>;

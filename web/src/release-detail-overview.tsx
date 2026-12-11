@@ -43,7 +43,7 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
         </button>
         <div className="rd-identity">
           <h2>{release.title}</h2><p className="rd-credit">已登记署名：{artist}</p>
-          <p className="rd-muted">{[release.release_date, release.edition, release.label, release.catalog_number].filter(Boolean).join(" · ") || "版本资料尚未登记"}</p>
+          <p className="rd-muted">{[release.release_date, release.edition, release.label, release.catalog_number, metadata.data?.fields.some(v=>v.field==="medium"&&v.value!==null&&v.mode!=="cleared")?field("medium"):null].filter(Boolean).join(" · ") || "版本资料尚未登记"}</p>
           <p className="rd-muted">{summary ? summary.disc_count + " 碟 · " + summary.track_count + " 首已登记曲目" : "碟轨数量待读取"}</p>
           <p className="rd-muted">发行版 #{release.id}</p><Status error={credits.error || image.error || summaryError} loading={false}/>
         </div>

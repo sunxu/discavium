@@ -325,7 +325,7 @@ export function ReleaseOperations({ release, onChange, openArchive, revealArchiv
     </Card>
     {disc !== null && !creating && <DiscDetail key={disc + ":" + linkRev} discID={disc} releaseID={release.id} done={refresh} />}
     </Disclosure>
-    <Disclosure title="发行组与署名" reveal={revealIdentity} lazy>
+    <Disclosure title="发行组与署名" reveal={revealIdentity} focusOnReveal lazy>
       <GroupEditor release={release} done={onChange} />
       <Credits path={"/releases/" + release.id + "/credits"} title="发行版署名" onChange={onChange} />
     </Disclosure>
