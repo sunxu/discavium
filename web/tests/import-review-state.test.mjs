@@ -261,3 +261,16 @@ test("CUE selected but unreviewed targets block final acknowledgement rather tha
   choices=selectCUETrack(choices,1,0);
   assert.deepEqual(unresolvedCUESelections(choices,[]),[]);
 });
+
+
+test("CUE removed source position remains blocked until explicit cancellation",()=>{
+  const row={number:1,eligible:[10],suggestion:10,fingerprint:id=>"before:"+id};
+  const prior=reconcileCUEChoices({},[row]);
+  const missing=reconcileCUEChoices(prior,[]);
+  assert.equal(missing[1].target,10);assert.equal(missing[1].status,"stale");
+  assert.deepEqual(unresolvedCUESelections(missing,cueApprovedMappings(missing,[],true)),[1]);
+  assert.deepEqual(unresolvedCUESelections(selectCUETrack(missing,1,0),[]),[]);
+  const restored=restoreCUEChoices([{number:1,track_id:10}],[]);
+  assert.equal(restored[1].status,"stale");assert.deepEqual(unresolvedCUESelections(restored,[]),[1]);
+  const back=reconcileCUEChoices(missing,[row]);assert.equal(back[1].status,"stale");assert.deepEqual(cueApprovedMappings(back,[row],true),[]);
+});

@@ -17,6 +17,8 @@ export function reconcileCUEChoices(prior:CUETrackChoices,rows:CUETrackEvidence[
     const evidence=row.fingerprint(old.target);
     result[row.number]={target:old.target,evidence,status:old.status==="manual-pending"?"manual-pending":old.evidence===evidence&&(old.status!=="suggested"||row.suggestion===old.target)?old.status:"stale"};
   }
+  // 原曲位消失不能使已选目标静默变成未关联；保留失效选择，等待明确放弃。
+  for(const [number,choice] of Object.entries(prior))if(choice.target>0&&!rows.some(row=>row.number===Number(number)))result[Number(number)]={target:choice.target,status:"stale"};
   return result;
 }
 export function selectCUETrack(choices:CUETrackChoices,number:number,target:number):CUETrackChoices{
@@ -40,10 +42,12 @@ export function cueApprovedMappings(choices:CUETrackChoices,rows:CUETrackEvidenc
 
 // 已审核草稿只恢复明确记录的集合，不能把未提交的强匹配建议重新选回。
 export function restoreCUEChoices(mappings:{number:number;track_id:number}[],rows:CUETrackEvidence[]):CUETrackChoices{
-  return reconcileCUEChoices(Object.fromEntries(rows.map(row=>{
+  const prior:CUETrackChoices=Object.fromEntries(rows.map(row=>{
     const target=mappings.find(m=>m.number===row.number)?.track_id??0;
     return [row.number,target?{target,status:"reviewed" as const,evidence:row.fingerprint(target)}:{target:0,status:"unmatched" as const}];
-  })),rows);
+  }));
+  for(const mapping of mappings)if(!rows.some(row=>row.number===mapping.number))prior[mapping.number]={target:mapping.track_id,status:"stale"};
+  return reconcileCUEChoices(prior,rows);
 }
 
 // 明确选中的目标不能在最终确认时静默降为未关联。
