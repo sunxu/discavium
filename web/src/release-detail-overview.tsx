@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import type { ArtistCredit, CollectionRelease, CoverView, EffectiveMetadata, HeldArchiveCoverage, Release, ReleaseCollection } from "./api";
+import type { ArtistCredit, CollectionRelease, CoverView, EffectiveMetadata, Release, ReleaseCollection } from "./api";
 import { Button, Card } from "./ui";
-import { Paged, Status, coverageLabel, useLoad } from "./common";
-import { sourceLabel } from "./collection";
+import { Status, useLoad } from "./common";
+import { ReleaseDetailSources } from "./release-detail-sources";
 import { collectionFacts, metadataText } from "./release-detail-facts";
 import "./release-detail.css";
 
@@ -54,6 +54,7 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
         <dl className="rd-facts">
           <Facts label="活动归属档案">{facts.archives ?? "未知"}</Facts>
           <Facts label="当前持有档案">{facts.held ?? "未知"}</Facts>
+          <Facts label="登记轨位已关联音源">{summary && summary.track_count > 0 ? (summary.track_count - summary.unassociated_tracks) + " / " + summary.track_count : summary ? "未登记目标曲目（无覆盖分母）" : "未知"}</Facts>
           <Facts label="持有档案的已登记轨覆盖">{facts.coverage}</Facts>
           <Facts label="独立完整原抓">{facts.complete ?? "未知"}</Facts>
           <Facts label="活动音频关联">{facts.activeAudio}</Facts>
@@ -62,9 +63,7 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
         {summary && summary.unassociated_tracks > 0 && <button type="button" className="rd-attention text-left" onClick={filterUnassociated}>查看 {summary.unassociated_tracks} 首未关联曲目</button>}
         {facts.archives === 0 && <p className="rd-attention">当前没有活动档案归属。仅登记发行不代表持有、缺失或丢失。</p>}
         <p className="rd-muted">覆盖、归属、持有和现场健康分别判断。</p>
-        {facts.held !== null && facts.held > 0 && <div className="rd-held-sources"><h3>当前持有档案</h3>
-          <Paged<HeldArchiveCoverage> path={path + "/collection-archives"} refreshKey={revision} id={v => v.archive_id} headers={["档案", "来源与归属", "覆盖"]} cells={v => [<button type="button" className="rd-link" onClick={() => openArchive(v.archive_id, release.id)}>{v.archive_name} <span className="rd-muted">#{v.archive_id}</span></button>, <>{sourceLabel(v.source_kind)}<br/>{coverageLabel(v.declared_coverage)}</>, v.covered_known_tracks]}/>
-        </div>}
+        <ReleaseDetailSources releaseID={release.id} revision={revision} openArchive={openArchive}/>
         <Button type="button" variant="outline" onClick={sources}>{facts.archives === 0 ? "选择已有原始资源" : "核查档案归属与音频来源"}</Button>
       </Card>
       <Card title="当前资料" className="rd-summary-panel">

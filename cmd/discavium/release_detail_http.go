@@ -27,6 +27,8 @@ func detailTrackFilters(r *http.Request) (string, bool, bool) {
 }
 
 func registerReleaseDetailRoutes(mux *http.ServeMux, s *archive.Store) {
+	registerChildList(mux, "/api/releases/{id}/detail-archives", s.ReleaseDetailSourcePage)
+	registerChildList(mux, "/api/archive-release-links/{id}/detail-locations", s.ReleaseDetailSourceLocations)
 	mux.HandleFunc("GET /api/releases/{id}/detail-summary", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {

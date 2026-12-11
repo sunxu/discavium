@@ -101,4 +101,18 @@ async function cueWorkspacePrototype(browser) {
     await shot("cue-workspace-composite");
   } finally {await page.close();}
 }
-module.exports={capture,prototype,cueWorkspacePrototype,desktop,narrow};
+async function releaseDetailPrototype(browser) {
+  if(!dir)return;
+  const page=await browser.newPage({viewport:desktop});
+  try {
+    await page.route(/^https?:\/\//,route=>route.abort());
+    await page.goto(pathToFileURL(path.resolve(__dirname,"../../docs/design/release-detail.html")).href);
+    for(const scenario of ["normal","multi","empty","risk","large"]){
+      await page.locator("#scenario").selectOption(scenario);
+      await page.locator("#tracks-title").waitFor({state:"visible"});
+      for(const size of [{width:1440,height:900},desktop,narrow,{width:320,height:900}])
+        await capture(page,"prototype","release-detail-"+scenario,size,true);
+    }
+  }finally{await page.close();}
+}
+module.exports={capture,prototype,cueWorkspacePrototype,releaseDetailPrototype,desktop,narrow};

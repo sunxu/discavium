@@ -166,6 +166,7 @@ async function run() {
   browser = await chromium.launch({ headless: true });
   await evidence.prototype(browser);
   await evidence.cueWorkspacePrototype(browser);
+  await evidence.releaseDetailPrototype(browser);
   const page = await browser.newPage();
   page.setDefaultTimeout(15000);
   const pageErrors = [];
@@ -775,6 +776,13 @@ async function run() {
     await eventually(async()=>await button(primaryTracks,"查看曲目 #"+tracks[1][0].id).count()===0,"发行范围搜索");
     await button(primaryTracks,"清除曲目搜索").click();
     await button(primaryTracks,"查看曲目 #"+tracks[1][0].id).waitFor();
+    for(const size of [{width:1440,height:900},evidence.desktop,evidence.narrow,{width:320,height:900}]){
+      await shot(page,"release-detail-primary",true,size);
+      const old=page.viewportSize();
+      await page.setViewportSize(size);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"发行详情不应整页横向溢出 "+size.width);
+      if(old)await page.setViewportSize(old);
+    }
     console.log("P301_DETAIL_PRIMARY_BROWSER_PASS default_expanded=true read_only_inspector=true cancel_no_write=true search=true no_global_stats=true");
     await button(page,"返回发行版列表").click();
     const identityList=card(page,"发行版");
@@ -926,8 +934,7 @@ async function run() {
   const activeCredit = await eventually(async () => (await api(releaseMetaPath + "/credit-history")).find(v => !v.ended_at && v.source), "明确署名来源");
   assert.equal(activeCredit.artist_id, artist.id);
   assert.equal(activeCredit.source.selections[0].comment, "ALBUMARTIST=Fixture Artist");
-  await button(releaseMetadata, "展开发行版元数据").waitFor();
-  await button(releaseMetadata, "展开发行版元数据").click();
+  await button(releaseMetadata, "收起发行版元数据").waitFor();
   await releaseMetadata.getByRole("heading", { name: "署名来源及历史" }).waitFor();
   await releaseMetadata.getByText(/\[\d+\] ALBUMARTIST=Fixture Artist/).first().waitFor();
   const priorCredit = (await api(releaseMetaPath + "/credit-history")).find(v => v.ended_at && !v.source);
@@ -937,13 +944,13 @@ async function run() {
   await button(releaseMetadata, "确认恢复完整署名列表").click();
   const manualCredit = await eventually(async () => (await api(releaseMetaPath + "/credit-history")).find(v => !v.ended_at && v.restored_from_id === priorCredit.id), "恢复人工署名历史");
   assert.equal(manualCredit.source, null);
-  await button(releaseMetadata, "展开发行版元数据").click();
+  await button(releaseMetadata, "收起发行版元数据").waitFor();
   await button(releaseMetadata, "选择署名 #" + activeCredit.id).click();
   page.once("dialog", dialog => dialog.accept());
   await button(releaseMetadata, "确认恢复完整署名列表").click();
   const restoredCredit = await eventually(async () => (await api(releaseMetaPath + "/credit-history")).find(v => !v.ended_at && v.restored_from_id === activeCredit.id), "恢复原始署名来源");
   assert.deepEqual(restoredCredit.source, activeCredit.source);
-  await button(releaseMetadata, "展开发行版元数据").click();
+  await button(releaseMetadata, "收起发行版元数据").waitFor();
   await releaseMetadata.getByText("恢复署名历史 #" + activeCredit.id, { exact: true }).waitFor();
   await button(releaseMetadata, "收起发行版元数据").click();
   const releaseCoverPath = "/releases/" + firstID + "/cover";
@@ -1077,6 +1084,18 @@ async function run() {
   assert.equal(individualRows[0].covered_known_tracks,1);
   assert.equal(individualRows[0].declared_coverage,"partial");
   await individualCollection.getByRole("row").filter({hasText:individualRows[0].archive_name}).getByRole("cell",{name:"1",exact:true}).waitFor();
+  const sourceRegion=page.getByRole("region",{name:"本版关联原始资源"});
+  const actualSource=sourceRegion.locator('[data-archive-id="'+group.id+'"]');
+  await actualSource.getByText("本档案已关联 1 首 · 有完整逻辑来源登记 1 首",{exact:true}).waitFor();
+  const readSources=await api("/releases/"+firstID+"/detail-archives");
+  assert.equal(readSources.find(v=>v.archive_id===group.id).archive_release_link_id,link.id);
+  await actualSource.getByText("查看固定来源位置及异常",{exact:true}).click();
+  const fixedLocations=await api("/archive-release-links/"+link.id+"/detail-locations");
+  assert.ok(fixedLocations.some(v=>v.version_id===source.content_version_id));
+  await button(actualSource,"现场核查位置 #"+fixedLocations[0].location_id).click();
+  await actualSource.getByRole("status").filter({hasText:"可打开（未校验内容）"}).waitFor();
+  await actualSource.getByText("查看固定来源位置及异常",{exact:true}).click();
+  console.log("P301_DETAIL_SOURCE_BROWSER_PASS real_archive=true exact_link=true fixed_version=true live_read_only=true");
   await button(individualCollection,"收起逐档案覆盖证据").click();
   assert.equal((await api("/releases/"+firstID+"/collection")).verified_complete_rips,null);
   assert.deepEqual(snapshot(),before);
