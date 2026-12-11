@@ -5640,6 +5640,71 @@ async function run() {
       assert.deepEqual(snapshot(),originals);
       await button(flow,"返回发行详情").click();
       console.log("P301_DETAIL_CUE_FLOW_BROWSER_PASS exact_target=true manual_correspondence=true preview_no_write=true back_retained=true cancel_no_write=true lost_ack=true reload_replay=true originals_unchanged=true");
+      // 使用同一真实固定音源，补充未关联轨位，形成单碟部分关联场景。
+      const third=await write("POST","/release-tracks",{disc_id:disc.id,number:4,title:"Unassociated"});
+      await write("PUT","/archives/"+archive.id+"/collection",{source_kind:"rip",collection_state:"held",expected_revision:0},200);
+      await openDetail();
+      const detailHeader=rp.getByRole("region",{name:"发行详情头部"});
+      const detailSources=rp.getByRole("region",{name:"本版关联原始资源"});
+      const sourceRow=detailSources.locator('[data-archive-id="'+archive.id+'"]');
+      const takeScenario=async name=>{
+        for(const size of [{width:1440,height:900},evidence.desktop,evidence.narrow,{width:320,height:900}]){
+          const old=rp.viewportSize();await rp.setViewportSize(size);
+          assert.ok(await rp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"发行详情 "+name+" 不应横向溢出 "+size.width);
+          await shot(rp,"release-detail-"+name,true,size);
+          if(old)await rp.setViewportSize(old);
+        }
+      };
+      await detailHeader.getByText("1 碟 · 3 首已登记曲目",{exact:true}).waitFor();
+      await sourceRow.getByText("本档案已关联 2 首 · 有完整逻辑来源登记 2 首",{exact:true}).waitFor();
+      await button(rp,"查看 1 首未关联曲目").waitFor();
+      await takeScenario("normal");
+      // 不伪造离线响应：临时移动测试授权根，实际读取现场不可见结果后原样恢复。
+      const beforeRisk=await assets(first.id);
+      const locs=await api("/archive-release-links/"+link.id+"/detail-locations");
+      assert.ok(locs.length>0);
+      const hiddenRoot=detailRoot+"-temporarily-unavailable";
+      fs.renameSync(detailRoot,hiddenRoot);
+      try{
+        await sourceRow.getByText("查看固定来源位置及异常",{exact:true}).click();
+        await button(sourceRow,"现场核查位置 #"+locs[0].location_id).click();
+        await sourceRow.getByText("授权根路径当前不可见；不代表设备已离线或文件已丢失",{exact:true}).waitFor();
+        assert.deepEqual(await assets(first.id),beforeRisk);
+        await takeScenario("risk");
+      }finally{fs.renameSync(hiddenRoot,detailRoot);}
+      assert.deepEqual(snapshot(),originals);
+      await sourceRow.getByText("查看固定来源位置及异常",{exact:true}).click();
+      // 第二碟与另一独立原始资源，仅建立归属，不自动固定附加音源。
+      const extraRoot=path.join(tmp,"p301-detail-additional-source");fs.mkdirSync(extraRoot);
+      fixture("01",["ALBUM=P301 CUE target","TITLE=Alternate source"],29,undefined,extraRoot);
+      const extraOriginal=createHash("sha256").update(fs.readFileSync(path.join(extraRoot,"01.flac"))).digest("hex");
+      await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+      await productStorage.getByLabel("授权根绝对路径").fill(extraRoot);rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+      await productStorage.getByText(/扫描完成：观察 1，未变化 0，新观察 1/).waitFor();
+      const extraStorage=(await api("/storages?limit=500")).find(v=>v.root_path===extraRoot);
+      const extraFiles=await api("/files?storage_id="+extraStorage.id+"&dir=.");
+      const extraArchive=await write("POST","/archives",{name:"P301 CUE Additional Resource"});
+      await write("POST","/archives/"+extraArchive.id+"/members",{original_file_ids:extraFiles.map(v=>v.original_file_id)},204);
+      await write("POST","/releases/"+target.id+"/archive-links",{archive_id:extraArchive.id,coverage:"partial"},200);
+      const nextDisc=await write("POST","/discs",{release_id:target.id,number:2});
+      const nextTrack=await write("POST","/release-tracks",{disc_id:nextDisc.id,number:1,title:"Disc two"});
+      await openDetail();
+      await detailHeader.getByText("2 碟 · 4 首已登记曲目",{exact:true}).waitFor();
+      await detailSources.locator('[data-archive-id="'+extraArchive.id+'"]').getByText("附加音源待确认；保留已有固定来源。",{exact:true}).waitFor();
+      assert.equal((await assets(nextTrack.id)).length,0);
+      assert.equal((await assets(third.id)).length,0);
+      await takeScenario("multi");
+      // 同名不同 ID 的独立登记发行，无活动归属。
+      await button(rp,"音乐收藏").click();await tab("发行版").click();
+      const emptyList=card(rp,"发行版");await emptyList.getByLabel("搜索发行版").fill("P301 CUE target");await button(emptyList,"搜索").click();
+      await emptyList.getByRole("listitem").filter({hasText:"Other CUE edition"}).getByRole("button",{name:"P301 CUE target",exact:true}).click();
+      await rp.locator('[aria-label="发行详情头部"][data-release-id="'+other.id+'"]').waitFor();
+      await button(rp,"选择已有原始资源").waitFor();
+      assert.equal((await api("/releases/"+other.id+"/detail-archives")).length,0);
+      await takeScenario("empty");
+      assert.deepEqual(snapshot(),originals);
+      assert.equal(createHash("sha256").update(fs.readFileSync(path.join(extraRoot,"01.flac"))).digest("hex"),extraOriginal);
+      console.log("P301_DETAIL_SCENARIOS_BROWSER_PASS normal=true multi=true empty=true risk_actual_root=true originals_unchanged=true four_viewports=true");
     }
     // 大型登记结构：真实 121 首、多碟、非 ID 排序及分页编辑连续性。
     {
@@ -5694,13 +5759,14 @@ async function run() {
       const list=card(rp,"发行版");
       await list.getByLabel("搜索发行版").fill("Page Fixture");await button(list,"搜索").click();
       await button(list,"Page Fixture 49").waitFor();
+      for(let n=0;n<24;n++)await write("POST","/releases",{title:"Page Fixture continuation "+n});
       const extra=await write("POST","/releases",{title:"Page Fixture final"});
       await button(list,"刷新").click();
       await eventually(async()=>button(list,"下一页").isEnabled(),"有第二页发行");
       await button(list,"下一页").click();
       const entry=button(list,extra.title);await entry.waitFor();
       await entry.evaluate(el=>{el.focus();el.scrollIntoView({block:"center"});});
-      const scroll=await rp.evaluate(()=>scrollY);
+      const scroll=await rp.evaluate(()=>scrollY);assert.ok(scroll>0,"真实非零滚动");
       await entry.click();
       await rp.locator('[aria-label="发行详情头部"][data-release-id="'+extra.id+'"]').waitFor();
       await button(rp,"返回发行版列表").click();
@@ -5713,7 +5779,9 @@ async function run() {
       const pending=card(rp,"待核查业务证据");
       await button(pending,"无活动档案归属的发行版").click();
       await eventually(async()=>button(pending,"下一页").isEnabled(),"待办第二页");
-      await button(pending,"下一页").click();
+      const nextPending=rp.waitForResponse(r=>r.url().includes("/api/releases/query?holding=unassociated")&&new URL(r.url()).searchParams.get("after")!=="0");
+      await button(pending,"下一页").click();await nextPending;
+      await eventually(async()=>pending.locator("tbody tr").count()>0,"待办第二页实际加载");
       const pendingEntry=button(pending,"核查发行版 #"+extra.id);
       // ID 有界分页，最后新增发行可能位于第三页。
       for(let n=0;n<5&&await pendingEntry.count()===0;n++){
