@@ -1,5 +1,5 @@
 import { recoveryHeaders } from "./recovery-storage";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, uploadCover } from "./api";
 import type { CoverChange, CoverView, CoverSource, PictureObservation, TagReceipt, FileEntry, MetadataRawSource, ArchiveLink, Member } from "./api";
 import { ConfirmedSourcePicker, validID } from "./confirmed-source-picker";
@@ -104,7 +104,7 @@ function CoverSources({ path, releaseID, trackID, done }: { path: string; releas
     <Status error={mutation.error} loading={false} />
     <Button disabled={mutation.busy || !source} variant="outline" onClick={() => { if (source) { clearPreview(); if (kind === "embedded") setPreview(source); else setCandidate(source); } }}>{kind === "embedded" ? "读取内嵌图片描述" : "预览登记目录图片"}</Button>
     {preview && <EmbeddedChoices key={JSON.stringify(preview)} source={preview} choose={setCandidate} busy={mutation.busy} />}
-    {candidate && <CandidatePreview key={kind + ":" + JSON.stringify(candidate)} path={path} kind={kind} source={candidate} adopt={adopt} busy={mutation.busy} />}
+    {candidate && <><CandidatePreview key={kind + ":" + JSON.stringify(candidate)} path={path} kind={kind} source={candidate} adopt={adopt} busy={mutation.busy}/><Button type="button" variant="outline" disabled={mutation.busy} onClick={()=>setCandidate(null)}>返回封面选择并保留来源</Button><Button type="button" variant="outline" disabled={mutation.busy} onClick={()=>{setFile(null);clearPreview();}}>取消封面预览</Button></>}
   </div>;
 }
 
@@ -131,8 +131,11 @@ function CoverContent({ kind, id, releaseID, onChange }: { kind: "release" | "tr
   </div>;
 }
 
-export function CoverPanel({ kind, id, releaseID, onChange }: { kind: "release" | "track"; id: number; releaseID: number; onChange?: () => void }) {
-  const [open, setOpen] = useState(false);
+export function CoverPanel({ kind, id, releaseID, onChange, reveal }: { kind: "release" | "track"; id: number; releaseID: number; onChange?: () => void; reveal?:string }) {
+  const [open, setOpen] = useState(!!reveal);
+  const [visited,setVisited]=useState(!!reveal);
+  const entry=useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(reveal){setOpen(true);setVisited(true);requestAnimationFrame(()=>{entry.current?.scrollIntoView({block:"start"});entry.current?.focus({preventScroll:true});});}},[reveal]);
   const title = kind === "release" ? "发行版封面" : "曲目封面";
-  return <Card title={title}><Button variant="outline" onClick={() => setOpen(v => !v)}>{open ? "收起" : "展开"}{title}</Button>{open && <CoverContent kind={kind} id={id} releaseID={releaseID} onChange={onChange} />}</Card>;
+  return <div ref={entry} tabIndex={-1}><Card title={title}><Button variant="outline" aria-expanded={open} onClick={() => {setVisited(true);setOpen(v => !v);}}>{open ? "收起" : "展开"}{title}</Button>{visited&&<div hidden={!open}><CoverContent kind={kind} id={id} releaseID={releaseID} onChange={onChange}/></div>}</Card></div>;
 }

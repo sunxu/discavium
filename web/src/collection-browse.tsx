@@ -143,7 +143,7 @@ export function ReleaseObjectRow({release,open,selection,identityLabel=false}:{r
       {release.cover_image_id&&!failed?<img loading="lazy" className="h-full w-full object-contain" alt={"发行版 #"+release.id+" 本地封面"} src={"/api/cover-images/"+release.cover_image_id} onError={()=>setFailed(true)}/>:failed?"读取失败":"无封面"}
     </div>
     <div className="min-w-[120px] flex-1 space-y-1">
-      <button type="button" aria-label={identityLabel?"打开发行版 #"+release.id:undefined} className="min-h-8 text-left font-semibold text-primary hover:underline break-words" onClick={open}>{release.title}</button>
+      <button type="button" data-release-open={release.id} aria-label={identityLabel?"打开发行版 #"+release.id:undefined} className="min-h-8 text-left font-semibold text-primary hover:underline break-words" onClick={open}>{release.title}</button>
       <p className="text-sm text-muted-foreground break-words">{release.credit_text || "署名未知"} · {release.release_date ?? "日期未知"} · {release.edition ?? "版本未知"}</p>
       <p className="text-xs text-muted-foreground break-words">{[release.label,release.catalog_number,"发行版 #"+release.id].filter(Boolean).join(" · ")}</p>
     </div>

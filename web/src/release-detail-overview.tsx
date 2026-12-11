@@ -10,7 +10,7 @@ import "./release-detail.css";
 export type DetailSummary = { release_id: number; disc_count: number; track_count: number; unassociated_tracks: number };
 type Props = {
   release: Release; revision: number; summary?: DetailSummary; summaryError: string; editor?: ReactNode;
-  edit: () => void; cover: () => void; identity: () => void; sources: () => void; reviewSource:(archiveID:number)=>void; filterUnassociated: () => void;
+  edit: () => void; cover: () => void; fields:()=>void; identity: () => void; sources: () => void; reviewSource:(archiveID:number)=>void; filterUnassociated: () => void;
   openArchive: (id: number, releaseID: number) => void;
 };
 function Facts({ label, children }: { label: string; children: ReactNode }) {
@@ -20,7 +20,7 @@ function Cover({ id }: { id: number }) {
   const [failed, setFailed] = useState(false);
   return failed ? <span>封面读取失败</span> : <img src={"/api/cover-images/" + id} alt="发行摘要正面封面" onError={() => setFailed(true)}/>;
 }
-export function ReleaseDetailOverview({ release, revision, summary, summaryError, edit, cover, identity, sources, reviewSource, filterUnassociated, editor, openArchive }: Props) {
+export function ReleaseDetailOverview({ release, revision, summary, summaryError, edit, cover, fields, identity, sources, reviewSource, filterUnassociated, editor, openArchive }: Props) {
   const path = "/releases/" + release.id;
   const credits = useLoad<ArtistCredit[]>(path + "/credits");
   const image = useLoad<CoverView>(path + "/cover");
@@ -76,6 +76,7 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
           <Facts label="流派">{field("genres")}</Facts>
         </dl>
         <p className="rd-muted">仅展示当前支持的资料，不从原始标签推测未知字段。</p>
+        <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={fields}>维护元数据与来源</Button><Button type="button" variant="outline" onClick={cover}>管理封面</Button></div>
       </Card>
     </div>
   </div>;
