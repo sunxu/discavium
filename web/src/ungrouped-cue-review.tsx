@@ -51,6 +51,14 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
   const [ack,setAck]=useState(false);
   const [approved,setApproved]=useState(false);
   const [filter,setFilter]=useState("all");
+  const [detailTrack,setDetailTrack]=useState<number>();
+  const inspectorTitle=useRef<HTMLHeadingElement>(null);
+  const detailTrigger=useRef<HTMLButtonElement|null>(null);
+  const restoreFocus=useRef(false);
+  useLayoutEffect(()=>{
+    if(detailTrack!==undefined&&section==="tracks")inspectorTitle.current?.focus();
+    else if(restoreFocus.current){restoreFocus.current=false;detailTrigger.current?.focus();}
+  },[detailTrack,section]);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [coverage,setCoverage]=useState("unknown");
@@ -64,7 +72,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
   const [dirty,setDirty]=useState(false);
   function changed(){setDirty(true);setAck(false);setApproved(false);onDraft(undefined);}
   function invalidateExternal(){changed();setExternal(undefined);setMedium(0);setExternalMappings({});}
-  function invalidate(){setCoverage("unknown");setResumeNotice("");invalidateExternal();setPlan(undefined);setMappings({});setAdditions({});setTitles({});setInitial({});setCredits({});setFilter("all");setError("");}
+  function invalidate(){setCoverage("unknown");setResumeNotice("");invalidateExternal();setPlan(undefined);setMappings({});setAdditions({});setTitles({});setInitial({});setCredits({});setFilter("all");setDetailTrack(undefined);setError("");}
   function original(key:string){const values=[...new Set(inspection?.document.fields.filter(v=>v.key===key).map(v=>v.value)??[])];return values.length===1?values[0]:"";}
   async function inspect(){
     if(locked||running.current||!cue)return;
@@ -165,6 +173,20 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
     onEdit(draft,{cueID,encoding,mode,kind,query,bindings,release,disc,token:plan?.token,title,date,discNumber,titles,initial,credits});
     // 仅依赖用户输入与证据身份，不因父级持久化重渲染重复保存。
   },[dirty,busy,approved,disabled,cueID,encoding,mode,kind,query,bindings,release,disc,plan,mappings,additions,titles,title,date,discNumber,initial,credits,external,medium,externalMappings,coverage]);
+  function fileEvidence(span:Span){
+    if(span.Source===-1)return "声明静音（非原件）";
+    const bound=[plan?.request.audio,...(plan?.request.additional_audio??[])][span.Source];
+    const path=plan?.audio_evidence[span.Source]?.path;
+    const reference=inspection?.files[span.Source]?.reference;
+    return bound?(reference?"FILE "+reference+" → ":"")+(path??"路径未提供")+" · 原始资源 #"+bound.original_file_id+" · 位置 #"+bound.location_id+" · 版本 #"+bound.version_id:"来源未提供";
+  }
+  function showDetail(number:number,button:HTMLButtonElement){
+    detailTrigger.current=button;
+    if(detailTrack===number)inspectorTitle.current?.focus();else setDetailTrack(number);
+  }
+  const sourceTitle=(number:number)=>plan?.document.tracks.find(v=>v.number===number)?.fields.filter(v=>v.key==="TITLE").map(v=>v.value).join("；")||"标题未提供";
+  const mappedTarget=(number:number)=>plan?.target?.tracks.find(v=>v.track.id===mappings[number])?.track;
+  const proposedCount=activeMappings.length+activeAdditions.length;
   function approve(){
     if(locked||!plan||!ack||approved)return;
     setError("");
@@ -255,15 +277,44 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
         {kind==="new"&&<fieldset disabled={locked} className="grid gap-2 sm:grid-cols-2"><Field label="CUE 新发行标题"><Input value={title} onChange={e=>{setTitle(e.target.value);setInitial(old=>({...old,"0:title":false}));changed();}}/></Field><Field label="CUE 新发行日期"><Input value={date} onChange={e=>{setDate(e.target.value);setInitial(old=>({...old,"0:release_date":false}));changed();}}/></Field><Field label="CUE 新碟编号"><Input value={discNumber} onChange={e=>{setDiscNumber(e.target.value);changed();}} placeholder="未知则留空"/></Field></fieldset>}
         <p className="text-sm text-muted-foreground">明确已有目标；建议预选只在单轨证据充分时提供。已有活动音源不覆盖；新增轨位由你选择后登记并固定。</p>
         <div className="flex flex-wrap items-center gap-2"><Field label="CUE 对应筛选"><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">全部</option><option value="pending">尚未选择</option></select></Field><Button variant="outline" disabled={locked} onClick={()=>{setMappings({});setAdditions({});changed();}}>清空对应选择</Button>{plan.tracks.some(t=>t.draft)&&<Button variant="outline" disabled={locked} onClick={()=>{setAdditions(Object.fromEntries(plan.tracks.filter(t=>t.draft).map(t=>[t.number,true])));changed();}}>选择全部可新增曲目</Button>}</div>
-        <Table scrollClassName="max-h-[55vh] overflow-auto" headers={["原始轨位与标题","实际来源时长","目标 / 状态","明确选择"]} rows={plan.tracks.filter(t=>filter==="all"||!mappings[t.number]&&!additions[t.number]).map(t=>{
+        <div className="cue-track-list" aria-label="CUE 曲目对应列表">
+          <table><thead><tr><th scope="col">来源曲目</th><th scope="col">实际来源时长</th><th scope="col">目标及状态</th><th scope="col">明确选择</th><th scope="col">证据</th></tr></thead>
+          <tbody>{plan.tracks.filter(t=>filter==="all"||!mappings[t.number]&&!additions[t.number]).map(t=>{
           const s=plan.samples.find(v=>v.number===t.number);
           const raw=plan.document.tracks.find(v=>v.number===t.number);
           const rawTitle=raw?.fields.filter(v=>v.key==="TITLE").map(v=>v.value).join("；")||"未知";
-          return [t.number+" · "+rawTitle,s?sampleDuration(s.samples,plan.rate):"未知",<div>{registrationState(t.state)}{t.existing.map(v=><p key={v.track.id}>{v.track.title??"未知标题"}{v.active_links?" · 已有活动音源":""}</p>)}</div>,
-          t.draft?<div className="space-y-1"><label className="flex gap-2"><input type="checkbox" aria-label={"登记并固定 CUE 曲目 "+t.number} checked={!!additions[t.number]} disabled={locked} onChange={e=>{setAdditions(old=>({...old,[t.number]:e.target.checked}));changed();}}/>登记并固定</label><Input aria-label={"CUE 新曲目标题 "+t.number} disabled={locked||!additions[t.number]} value={titles[t.number]??""} onChange={e=>{setTitles(old=>({...old,[t.number]:e.target.value}));setInitial(old=>({...old,[t.number+":title"]:false}));changed();}}/></div>:<select aria-label={"CUE 目标曲目 "+t.number} disabled={locked||!s?.confirmable||!t.existing.some(v=>!v.active_links)} value={mappings[t.number]||""} onChange={e=>{setMappings(old=>({...old,[t.number]:Number(e.target.value)}));changed();}}><option value="">不关联</option>{t.existing.map(v=><option key={v.track.id} value={v.track.id} disabled={!!v.active_links||Object.entries(mappings).some(([n,id])=>Number(n)!==t.number&&id===v.track.id)}>{v.track.title??"未知标题"}{v.active_links?"（已占用）":""}</option>)}</select>];
-        })}/>
+          return <tr key={t.number} data-current={detailTrack===t.number}>
+              <th scope="row">{t.number} · {rawTitle}</th>
+              <td data-label="实际来源时长">{s?sampleDuration(s.samples,plan.rate):"未知"}</td>
+              <td data-label="目标及状态"><div>{registrationState(t.state)}{t.existing.map(v=><p key={v.track.id}>{v.track.title??"未知标题"}{v.active_links?" · 已有活动音源":""}</p>)}</div></td>
+              <td data-label="明确选择">{t.draft?<div className="space-y-1"><label className="flex gap-2"><input type="checkbox" aria-label={"登记并固定 CUE 曲目 "+t.number} checked={!!additions[t.number]} disabled={locked} onChange={e=>{setAdditions(old=>({...old,[t.number]:e.target.checked}));changed();}}/>登记并固定</label><Input aria-label={"CUE 新曲目标题 "+t.number} disabled={locked||!additions[t.number]} value={titles[t.number]??""} onChange={e=>{setTitles(old=>({...old,[t.number]:e.target.value}));setInitial(old=>({...old,[t.number+":title"]:false}));changed();}}/></div>:<select aria-label={"CUE 目标曲目 "+t.number} disabled={locked||!s?.confirmable||!t.existing.some(v=>!v.active_links)} value={mappings[t.number]||""} onChange={e=>{setMappings(old=>({...old,[t.number]:Number(e.target.value)}));changed();}}><option value="">不关联</option>{t.existing.map(v=><option key={v.track.id} value={v.track.id} disabled={!!v.active_links||Object.entries(mappings).some(([n,id])=>Number(n)!==t.number&&id===v.track.id)}>{v.track.title??"未知标题"}{v.active_links?"（已占用）":""}</option>)}</select>}</td>
+              <td><Button variant="outline" aria-label={"查看 CUE 曲目 "+t.number+" 证据"} aria-expanded={detailTrack===t.number} onClick={e=>showDetail(t.number,e.currentTarget)}>查看证据</Button></td>
+            </tr>;
+          })}</tbody></table>
+        </div>
+        {detailTrack!==undefined&&(()=>{const t=plan.tracks.find(v=>v.number===detailTrack),sample=plan.samples.find(v=>v.number===detailTrack),raw=plan.document.tracks.find(v=>v.number===detailTrack),target=mappedTarget(detailTrack);
+          if(!t)return null;
+          return <section className="cue-track-inspector" aria-label="当前 CUE 曲目详情">
+            <div className="flex flex-wrap justify-between items-center gap-2"><h3 ref={inspectorTitle} tabIndex={-1} className="font-medium">曲目 {t.number} · {sourceTitle(t.number)}</h3><Button variant="outline" onClick={()=>{restoreFocus.current=true;setDetailTrack(undefined);}}>收起曲目详情</Button></div>
+            <div className="grid gap-3 sm:grid-cols-2"><div><h4 className="font-medium">来源证据</h4><p>原始 TITLE：{sourceTitle(t.number)}</p><p>原始 PERFORMER：{raw?.fields.filter(f=>f.key==="PERFORMER").map(f=>f.value).join("；")||"未提供"}</p><p>实际来源时长：{sample?sampleDuration(sample.samples,plan.rate):"未提供"}</p><p>采样率：{plan.rate} Hz</p></div><div><h4 className="font-medium">目标证据</h4><p>{target?"目标曲目 #"+target.id+" · "+(target.title??"标题未提供"):"尚未选择已登记目标"}</p><p>目标时长未提供，未比对</p><p>{registrationState(t.state)}</p>{sample?.reason&&<p>{sample.reason}</p>}</div></div>
+            <h4 className="font-medium">物理区间与声明静音</h4>
+            <p>{sample?.spans.length??0} 个输出区间；同属当前逻辑曲目。</p>
+            <Table headers={["FILE / 实际来源","采样边界（半开区间）","时长"]} rows={(sample?.spans??[]).map(span=>[fileEvidence(span),"["+span.Start+", "+span.End+") · "+plan.rate+" Hz",sampleDuration(span.End-span.Start,plan.rate)])}/>
+            <h4 className="font-medium">原始 TRACK / INDEX 声明</h4>
+            <Table headers={["TRACK / INDEX","FILE","CUE 时间 / 帧"]} rows={(raw?.indexes??[]).map(i=>["TRACK "+raw?.raw_number+" / INDEX "+String(i.number).padStart(2,"0"),inspection?.files[i.file]?.reference??"FILE 编号 "+i.file,i.time+" / "+i.frames])}/>
+            {!!raw?.gaps?.length&&<p>{raw.gaps.map(g=>g.kind+" "+g.time+"（"+g.frames+" 帧声明）").join("；")}</p>}
+          </section>;
+        })()}
+        {!!plan.hidden?.length&&<details><summary>独立 HTOA / 隐藏区间</summary><Table headers={["FILE / 实际来源","采样边界","时长"]} rows={plan.hidden.map(span=>[fileEvidence(span),"["+span.Start+", "+span.End+") · "+plan.rate+" Hz",sampleDuration(span.End-span.Start,plan.rate)])}/><p>不计入正式曲目，不自动登记。</p></details>}
         {!!activeFields.length&&<details><summary>采用原始字段与来源凭据</summary><Table headers={["来源字段","原始值","采用"]} rows={activeFields.map(v=>[(v.track_number?"曲目 "+v.track_number:"发行")+" · "+v.field,v.value||v.values?.join("；")||"未知",<input type="checkbox" aria-label={"采用 CUE 字段 "+fieldKey(v)} checked={!!initial[fieldKey(v)]} disabled={locked} onChange={e=>{setInitial(old=>({...old,[fieldKey(v)]:e.target.checked}));if(e.target.checked){if(v.field==="title"){if(v.track_number)setTitles(old=>({...old,[v.track_number]:v.value}));else setTitle(v.value);}if(v.field==="release_date")setDate(v.value);}changed();}}/>])}/></details>}
         {!!activeCredits.length&&<details><summary>明确采用原始署名</summary>{activeCredits.map(v=><div key={v.track_number} className="space-y-1"><p>{v.track_number?"曲目 "+v.track_number:"发行"} · {v.value}</p><NamedPicker path="/artists" kind="艺术家" label={"CUE 署名 "+v.track_number} value={credits[v.track_number]??""} disabled={locked} clearable onChange={id=>{setCredits(old=>({...old,[v.track_number]:id}));changed();}}/></div>)}</details>}
+        <section className="cue-track-inspector" aria-label="CUE 最终操作预览">
+          <h3 className="font-medium">本次审核结果</h3>
+          <p>拟建立对应 {proposedCount} 首 · 保持未关联 {plan.tracks.length-proposedCount} 首</p>
+          <Field label="CUE 归属声明"><select disabled={locked} value={coverage} onChange={e=>{setCoverage(e.target.value);changed();}}><option value="unknown">未确认整版归属</option><option value="partial">部分归属</option><option value="whole">明确声明整版归属</option></select></Field>
+          <p className="text-sm text-muted-foreground">整版归属由用户独立声明，不从曲目选择数量推导。</p>
+          <details><summary>展开逐曲目操作预览</summary><Table headers={["来源及 FILE 身份","目标","本次操作","审核说明"]} rows={plan.tracks.map(t=>{const sample=plan.samples.find(v=>v.number===t.number),mapped=mappedTarget(t.number),added=activeAdditions.find(v=>v.number===t.number);return [<div>{t.number} · {sourceTitle(t.number)}{(sample?.spans??[]).map((span,i)=><p key={i}>{fileEvidence(span)}</p>)}</div>,mapped?mapped.title??"目标标题未提供":added?added.title??"新曲目标题未提供":"未选择",mapped||added?"建立对应":"保持未关联",mapped||added?"当前选择，待明确确认":registrationState(t.state)];})}/></details>
+        </section>
         <p role="status">已有对应 {activeMappings.length} 首，新增并固定 {activeAdditions.length} 首。{!activeMappings.length&&!activeAdditions.length&&kind==="existing"?"仅确认发行归属，不固定音源。":""}</p>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={locked} checked={ack} onChange={e=>{setAck(e.target.checked);if(!e.target.checked){setApproved(false);onDraft(undefined);}}}/>我已审核当前 CUE 来源、目标、采样和明确选择，确认按所列资料提交。</label>
         <Button disabled={locked||!ack||approved||(kind==="new"&&!activeAdditions.length)} onClick={approve}>确认 CUE 发行与曲目对应</Button>{approved&&<p role="status">CUE 发行及对应已审核，尚未提交。</p>}
