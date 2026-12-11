@@ -4977,8 +4977,11 @@ async function run() {
     await firstSelect.selectOption("");
     await firstSelect.selectOption(String(third.id));
     await review.getByText(/跨曲位人工对应：CUE 1 → 目标碟曲目 3/).waitFor();
+    await cueIdentity.getByText("旧预览已失效，需重新预览",{exact:true}).waitFor();
+    await cueIdentity.getByText("旧预览标识（不可提交）",{exact:true}).waitFor();
     assert.equal(await review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/}).isDisabled(),true);
     await button(review,"重新预览当前 CUE 对应").click();
+    await cueIdentity.getByText("已取得当前固定采样计划（尚未提交）",{exact:true}).waitFor();
     await openCueTrack(1);
     const manualReview=review.getByRole("button",{name:"审核 CUE 曲目 1",exact:true});
     await manualReview.waitFor();

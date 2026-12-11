@@ -812,6 +812,10 @@ async function run() {
     await mapping.getByText(/FIX-CD · 1111111111111/).waitFor();
     assert.equal(await workspace.evaluate(el=>el.classList.contains("cue-focused-review")),true);
     const compactCandidates=workspace.getByRole("region",{name:"收藏候选",exact:true});
+    const cueIdentity=workspace.getByRole("region",{name:"CUE 来源与目标摘要",exact:true});
+    await cueIdentity.getByRole("button",{name:"返回 CUE 发行识别",exact:true}).waitFor();
+    assert.equal(await workspace.getByRole("button",{name:"上一项",exact:true}).count(),1);
+    assert.equal(await workspace.getByRole("button",{name:"下一项",exact:true}).count(),1);
     const candidateTools=button(compactCandidates,"候选筛选与批量选择");
     assert.equal(await candidateTools.getAttribute("aria-expanded"),"false");
     await candidateTools.click();await compactCandidates.getByLabel("搜索候选").waitFor({state:"visible"});
@@ -837,11 +841,14 @@ async function run() {
     assert.ok(options.some(v=>v.value===manualTarget&&!v.disabled),"正式目标碟的人工对应选项缺失："+JSON.stringify(options));
     await externalTarget.selectOption(manualTarget);
     await externalInspector.getByText(/人工跨曲位：/).waitFor();
+    await cueIdentity.getByText("旧预览已失效，需重新预览",{exact:true}).waitFor();
+    await cueIdentity.getByText("旧预览标识（不可提交）",{exact:true}).waitFor();
     const externalAck=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
     const confirmExternalTrack=button(externalInspector,"确认此外部曲目对应");
     assert.equal(await externalAck.isDisabled(),true);
     assert.equal(await confirmExternalTrack.isDisabled(),true);
     await button(mapping,"重新预览外部 CUE 对应").click();
+    await cueIdentity.getByText("已取得当前固定采样计划（尚未提交）",{exact:true}).waitFor();
     await confirmExternalTrack.click();
     const externalOperations=mapping.getByRole("region",{name:"CUE 外部最终操作预览"});
     await externalOperations.getByText("展开逐曲目操作预览",{exact:true}).click();
@@ -853,6 +860,16 @@ async function run() {
     await evidence.capture(page,"implementation","cue-external-manual-correspondence",evidence.narrow,true);
     await evidence.capture(page,"implementation","cue-external-manual-correspondence",{width:1440,height:900},true);
     await evidence.capture(page,"implementation","cue-external-manual-correspondence",{width:320,height:900},true);
+    const previousSize=page.viewportSize();
+    try {
+      for(const width of [1440,390,320]){
+        await page.setViewportSize({width,height:900});
+        const geometry=await workspace.evaluate(el=>{const top=selector=>Math.round(el.querySelector(selector).getBoundingClientRect().top+scrollY);return {width:innerWidth,documentWidth:document.documentElement.scrollWidth,source:top(".cue-workspace-summary"),tabs:top(".product-review-tabs"),tracks:top(".cue-mapping-section"),table:top(".cue-track-list")};});
+        assert.ok(geometry.source<geometry.tabs&&geometry.tabs<geometry.tracks&&geometry.tracks<geometry.table,JSON.stringify(geometry));
+        assert.equal(geometry.documentWidth,geometry.width,JSON.stringify(geometry));
+        console.log("V070_CUE_WORKSPACE_GEOMETRY "+JSON.stringify(geometry));
+      }
+    }finally{if(previousSize)await page.setViewportSize(previousSize);}
     assert.equal(await externalOperations.getByLabel("CUE 归属声明").inputValue(),"unknown");
     await mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/}).check();
     await button(mapping,"确认 CUE 外部发行与曲目对应").click();
