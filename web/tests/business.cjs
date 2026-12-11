@@ -4328,6 +4328,7 @@ async function run() {
     await button(linkedGroup,"打开发行版 #"+editionA.id).click();
     await rp.locator('[aria-label="发行详情头部"][data-release-id="'+editionA.id+'"]').filter({visible:true}).waitFor();
     await button(rp,"返回关联发行列表").click();
+    await eventually(async()=>button(linkedGroup,"打开发行版 #"+editionA.id).evaluate(el=>document.activeElement===el),"另一版本返回关联列表焦点");
     await button(linkedGroup,"打开发行版 #"+editionB.id).click();
     await eventually(async()=>versions.evaluate(el=>document.activeElement===el),"同专辑版本入口返回焦点");
     assert.equal(await navTracks.getByLabel("搜索曲目标题或编号").inputValue(),"Same Track");
