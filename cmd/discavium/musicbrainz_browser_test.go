@@ -17,15 +17,16 @@ import (
 
 // 仅测试二进制包含合成来源；真实管理路由、数据库及嵌入前端保持不变。
 type browserMusicBrainzSource struct {
-	mu      sync.Mutex
-	enabled bool
-	seen    map[string]bool
-	detail  musicbrainz.SourceResult[musicbrainz.Release]
-	second  musicbrainz.SourceResult[musicbrainz.Release]
-	third   musicbrainz.SourceResult[musicbrainz.Release]
-	fourth  musicbrainz.SourceResult[musicbrainz.Release]
-	fifth   musicbrainz.SourceResult[musicbrainz.Release]
-	large   musicbrainz.SourceResult[musicbrainz.Release]
+	mu         sync.Mutex
+	enabled    bool
+	seen       map[string]bool
+	detail     musicbrainz.SourceResult[musicbrainz.Release]
+	second     musicbrainz.SourceResult[musicbrainz.Release]
+	third      musicbrainz.SourceResult[musicbrainz.Release]
+	fourth     musicbrainz.SourceResult[musicbrainz.Release]
+	fifth      musicbrainz.SourceResult[musicbrainz.Release]
+	large      musicbrainz.SourceResult[musicbrainz.Release]
+	dependency musicbrainz.SourceResult[musicbrainz.Release]
 }
 
 func (s *browserMusicBrainzSource) Status() musicbrainz.ServiceStatus {
@@ -62,6 +63,8 @@ func (s *browserMusicBrainzSource) Search(_ context.Context, q musicbrainz.Searc
 		detail = s.second
 	} else if q.Title == s.fourth.Value.Title {
 		detail = s.fourth
+	} else if q.Title == s.dependency.Value.Title {
+		detail = s.dependency
 	} else if q.Title == s.large.Value.Title {
 		detail = s.large
 	}
@@ -97,6 +100,8 @@ func (s *browserMusicBrainzSource) Lookup(_ context.Context, id string) (musicbr
 		detail = s.fourth
 	} else if id == s.fifth.Value.ID {
 		detail = s.fifth
+	} else if id == s.dependency.Value.ID {
+		detail = s.dependency
 	} else if id == s.large.Value.ID {
 		detail = s.large
 	}
@@ -130,6 +135,9 @@ func (s *browserMusicBrainzSource) WithCachedDetail(_ context.Context, id string
 	}
 	if id == s.fifth.Value.ID {
 		return use(s.fifth)
+	}
+	if id == s.dependency.Value.ID {
+		return use(s.dependency)
 	}
 	if id == s.large.Value.ID {
 		return use(s.large)
@@ -284,6 +292,48 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	if _, err := s.Scan(ctx, largeRoot, false); err != nil {
 		t.Fatal(err)
 	}
+	// 独立双 FILE、三轨、同名目标，实际离线 MusicBrainz Store，不使用浏览器模拟响应。
+	source.dependency = source.detail
+	source.dependency.Value.ID = "12121212-1212-4121-8121-121212121212"
+	source.dependency.Value.Title = "External CUE dependency fixture"
+	three := 3
+	source.dependency.Value.Media = []musicbrainz.Medium{{Position: &one, Format: &cdFormat, TrackCount: &three}}
+	for n := 1; n <= 3; n++ {
+		pos := n
+		title, number := "Same title", fmt.Sprint(n)
+		source.dependency.Value.Media[0].Tracks = append(source.dependency.Value.Media[0].Tracks, musicbrainz.Track{ID: fmt.Sprintf("13131313-1313-4131-8131-%012d", n), Position: &pos, Number: &number, Title: &title, Recording: &musicbrainz.Recording{ID: fmt.Sprintf("14141414-1414-4141-8141-%012d", n), Title: title}})
+	}
+	if _, err := archive.BuildMusicBrainzImportPreview(source.dependency); err != nil {
+		t.Fatal(err)
+	}
+	dependencyRoot := t.TempDir()
+	dependencyOriginals := map[string][]byte{}
+	for i, name := range []string{"A", "B"} {
+		raw := filepath.Join(t.TempDir(), name+".raw")
+		samples := make([]byte, 4410*4)
+		samples[0] = byte(1 + i)
+		if err := os.WriteFile(raw, samples, 0600); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(dependencyRoot, name+".flac")
+		cmd := exec.CommandContext(ctx, "flac", "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=2", "--bps=16", "--sample-rate=44100", "-T", "ALBUM=External CUE dependency fixture", "-o", target, raw)
+		if body, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(string(body), err)
+		}
+		body, err := os.ReadFile(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dependencyOriginals[target] = body
+	}
+	dependencyCue := filepath.Join(dependencyRoot, "whole.cue")
+	dependencyOriginals[dependencyCue] = []byte("TITLE \"External CUE dependency fixture\"\nFILE \"A.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"Same title\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Same title\"\nINDEX 01 00:00:03\nFILE \"B.flac\" WAVE\nTRACK 03 AUDIO\nTITLE \"Same title\"\nINDEX 01 00:00:00\n")
+	if err := os.WriteFile(dependencyCue, dependencyOriginals[dependencyCue], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Scan(ctx, dependencyRoot, false); err != nil {
+		t.Fatal(err)
+	}
 	mux.HandleFunc("GET /api/storages", func(w http.ResponseWriter, r *http.Request) {
 		items, err := s.Storages(r.Context())
 		if err != nil {
@@ -317,7 +367,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	releases, err := s.Releases(ctx, 0, 10)
-	if err != nil || len(releases) != 5 {
+	if err != nil || len(releases) != 6 {
 		t.Fatal(releases, err)
 	}
 	receipt, err := s.MusicBrainzImportReceipt(ctx, releases[0].ID)
@@ -371,7 +421,7 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(thirdLinks, err)
 	}
 	groups, err := s.Groups(ctx, 0, 10)
-	if err != nil || len(groups) != 3 || groups[0].CollectionState != "held" || groups[1].CollectionState != "held" || groups[2].CollectionState != "held" {
+	if err != nil || len(groups) != 4 || groups[3].CollectionState != "held" || groups[0].CollectionState != "held" || groups[1].CollectionState != "held" || groups[2].CollectionState != "held" {
 		t.Fatal(groups, err)
 	}
 	body, err := os.ReadFile(output)
@@ -429,4 +479,32 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		}
 	}
 	t.Log("V070_LARGE_EXTERNAL_BROWSER_STORE_PASS tracks=60 discs=3 originals_unchanged=true")
+	dependencyReceipt, err := s.MusicBrainzImportReceipt(ctx, releases[5].ID)
+	if err != nil || dependencyReceipt.Preview.Source.ID != source.dependency.Value.ID || len(dependencyReceipt.Discs) != 1 || len(dependencyReceipt.Discs[0].Tracks) != 3 {
+		t.Fatal(dependencyReceipt, err)
+	}
+	for _, track := range dependencyReceipt.Discs[0].Tracks {
+		if track.Number == nil {
+			t.Fatal(track)
+		}
+		want := 0
+		if *track.Number == 2 || *track.Number == 3 {
+			want = 1
+		}
+		links, err := s.TrackAssetLinks(ctx, track.ID, 0, 10)
+		if err != nil || len(links) != want {
+			t.Fatal(track, links, err)
+		}
+	}
+	dependencyLinks, err := s.ArchiveReleaseLinks(ctx, releases[5].ID, 0, 10)
+	if err != nil || len(dependencyLinks) != 1 || dependencyLinks[0].Coverage != "unknown" {
+		t.Fatal(dependencyLinks, err)
+	}
+	for name, expected := range dependencyOriginals {
+		body, err := os.ReadFile(name)
+		if err != nil || string(body) != string(expected) {
+			t.Fatal("双 FILE 原件被修改", name, err)
+		}
+	}
+	t.Log("CUE_EXTERNAL_DEPENDENCY_REPAIR_STORE_PASS links=2 original_unchanged=true coverage=unknown")
 }

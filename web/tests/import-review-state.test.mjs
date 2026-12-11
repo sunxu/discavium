@@ -274,3 +274,45 @@ test("CUE removed source position remains blocked until explicit cancellation",(
   assert.equal(restored[1].status,"stale");assert.deepEqual(unresolvedCUESelections(restored,[]),[1]);
   const back=reconcileCUEChoices(missing,[row]);assert.equal(back[1].status,"stale");assert.deepEqual(cueApprovedMappings(back,[row],true),[]);
 });
+
+import {sourceDependencies,sourceFingerprint,externalFingerprint,localTargetLabel,externalTargetLabel,revokeExternalFileReviews,localCandidateReason} from "../src/cue-review-operation.ts";
+const repairSource=(id)=>({location_id:id,original_file_id:id,version_id:id});
+const repairPlan=()=>({request:{cue:repairSource(3),audio:repairSource(1),additional_audio:[repairSource(2)],mode:0},cue_sha256:"cue",decoded_encoding:"GB18030",rate:44100,bits:16,audio_evidence:[{frame_evidence_sha256:"a"},{frame_evidence_sha256:"b"}],samples:[{number:1,spans:[{Source:0,Start:0,End:588}],samples:588,confirmable:true},{number:2,spans:[{Source:0,Start:588,End:1176},{Source:1,Start:0,End:588}],samples:1176,confirmable:true},{number:3,spans:[{Source:1,Start:588,End:1176}],samples:588,confirmable:true}],document:{tracks:[{number:1,file:0},{number:2,file:0,indexes:[{file:1}]},{number:3,file:1}]}});
+const repairRows=[1,2,3].map(n=>({cue_number:n,external_track_id:"track-"+n,raw_position:String(n),external_title:"同名曲目",position_state:"position_equal",title_state:"equal",duration_state:"unknown"}));
+const repairExternal=()=>({import:{source:{id:"release-a",title:"同名发行",media:[{position:1,format:"CD","track-count":3,tracks:repairRows.map(r=>({id:r.external_track_id,title:r.external_title,number:r.raw_position}))}]},release:{title:"同名发行"},evidence_key:"global"},review_key:"review",plan_token:"token"});
+test("P1-01 same-title local and external tracks have distinct final identities",()=>{
+  const release={id:9,title:"同名发行"},disc={id:7,number:1};
+  const one=localTargetLabel(release,disc,{id:21,number:2,title:"同名曲目"});
+  const two=localTargetLabel(release,disc,{id:22,number:3,title:"同名曲目"});
+  assert.notEqual(one,two);assert.match(one,/发行 #9.*碟 1.*轨 2.*曲目 #21/);assert.match(two,/轨 3.*曲目 #22/);
+  const external=repairExternal();assert.notEqual(externalTargetLabel(external,1,repairRows[1]),externalTargetLabel(external,1,repairRows[2]));
+  assert.match(externalTargetLabel(external,1,repairRows[1]),/Release MBID release-a.*碟 1.*轨 2.*Track MBID track-2/);
+});
+test("P1-02 occupied, mismatched, and unknown title reasons remain distinguishable",()=>{
+  const track={id:21,number:2,title:"目标"};
+  assert.match(localCandidateReason({existing:[{track,active_links:1}]},["来源"]),/已有音频关系.*曲目 #21.*1 条活动关系/);
+  assert.match(localCandidateReason({existing:[{track,active_links:0}]},["来源"]),/标题不同/);
+  assert.match(localCandidateReason({existing:[{track,active_links:0}]},[]),/未提供唯一值/);
+  assert.equal(localCandidateReason({existing:[{track,active_links:0}]},["目标"]),undefined);
+});
+test("P1-03 FILE A change revokes only dependent tracks, even on same plan token",()=>{
+  const plan=repairPlan(),external=repairExternal();
+  const review=Object.fromEntries(repairRows.map(r=>[r.cue_number,externalFingerprint(plan,external,1,r.cue_number,r)]));
+  assert.deepEqual([1,2,3].map(n=>sourceDependencies(plan,n)),[[0],[0,1],[1]]);
+  assert.deepEqual(revokeExternalFileReviews(review,plan,0),{1:"stale",2:"stale",3:review[3]});
+  const changed=structuredClone(plan);changed.request.audio=repairSource(4);changed.audio_evidence[0].frame_evidence_sha256="new-a";
+  const next=structuredClone(external);next.review_key="new-global";next.import.evidence_key="new-evidence";next.plan_token="new-token";
+  for(const n of [1,2])assert.notEqual(externalFingerprint(changed,next,1,n,repairRows[n-1]),review[n]);
+  assert.equal(externalFingerprint(changed,next,1,3,repairRows[2]),review[3]);
+  assert.notEqual(externalFingerprint(changed,next,2,3,repairRows[2]),review[3]);
+  next.import.source.media[0].tracks[2].title="changed target";
+  assert.notEqual(externalFingerprint(changed,next,1,3,repairRows[2]),review[3]);
+  assert.deepEqual(revokeExternalFileReviews(review,plan),{1:"stale",2:"stale",3:"stale"});
+  assert.notEqual(sourceFingerprint(plan,2),sourceFingerprint(changed,2));
+});
+test("P1-01/P1-02 freezing preserves readable operation snapshot outside server payload",()=>{
+  const r=rows()[0];r.evidence=r.members.map(evidence);r.status="ready";r.selected=true;r.choice={cue:{plan:{target_disc_id:7},mappings:[{number:1,track_id:21}],token:"current",coverage:"unknown"}};
+  r.display={fields:[],tracks:[{source:"CUE 轨 1",target:"碟 1 / 轨 2 · 同名",selected:true,operation:"建立对应",evidence:"FILE A"},{source:"CUE 轨 2",target:"碟 1 / 轨 3 · 同名",selected:false,operation:"保持未关联",evidence:"已有音频关系，不覆盖"}]};
+  const [frozen]=freezeSelection([r]);assert.deepEqual(frozen.display,r.display);assert.equal(frozen.payload.display,undefined);
+  assert.deepEqual(frozen.payload.cue.mappings,[{number:1,track_id:21}]);r.display.tracks[1].evidence="changed";assert.match(frozen.display.tracks[1].evidence,/已有音频关系/);
+});

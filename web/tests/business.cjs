@@ -4970,7 +4970,7 @@ async function run() {
     const disc=await write("POST","/discs",{release_id:release.id,number:1});
     const first=await write("POST","/release-tracks",{disc_id:disc.id,number:1,title:"First"});
     const second=await write("POST","/release-tracks",{disc_id:disc.id,number:2,title:"Second"});
-    const third=await write("POST","/release-tracks",{disc_id:disc.id,number:3,title:"Uncovered"});
+    const third=await write("POST","/release-tracks",{disc_id:disc.id,number:3,title:"First"});
     const other=await write("POST","/discs",{release_id:release.id,number:2});
     await write("POST","/release-tracks",{disc_id:other.id,number:1,title:"Another disc"});
     await button(result,"继续选择并分析目录").click();
@@ -5078,6 +5078,14 @@ async function run() {
       }
     } finally {if(cueOriginalViewport)await rp.setViewportSize(cueOriginalViewport);}
     console.log("CUE_NARROW_FILTER_SELECTION_PASS widths=390,320 single_control=true scoped_uncheck=true");
+    // 同名目标必须依靠明确碟片与曲位消歧，不能只显示标题。
+    const identityPreview=review.getByRole("region",{name:"CUE 最终操作预览"});
+    await identityPreview.getByText("展开逐曲目操作预览",{exact:true}).click();
+    const sourceOperation=identityPreview.getByRole("row").filter({has:identityPreview.getByRole("cell",{name:"CUE 轨 1 · First",exact:true})});
+    assert.match(await sourceOperation.innerText(),/碟 1.*轨 1 · First/);
+    assert.match(await sourceOperation.innerText(),new RegExp("曲目 #"+first.id+"(?:\\s|$)"));
+    await identityPreview.getByText("展开逐曲目操作预览",{exact:true}).click();
+    assert.match(await trackList.getByRole("row").filter({has:trackList.getByLabel("选择批量审核 CUE 曲目 1",{exact:true})}).innerText(),/FILE A\.flac.*FILE B\.flac/s);
     // 人工改为明确跨曲位对应，必须重新预览且不能直接取得审核资格。
     await firstSelect.selectOption("");
     await firstSelect.selectOption(String(third.id));
@@ -5113,6 +5121,9 @@ async function run() {
     const operationPreview=review.getByRole("region",{name:"CUE 最终操作预览"});
     await operationPreview.getByText("展开逐曲目操作预览",{exact:true}).click();
     assert.equal(await operationPreview.getByRole("cell",{name:"建立对应",exact:true}).count(),2);
+    const selectedOperation=operationPreview.getByRole("row").filter({has:operationPreview.getByRole("cell",{name:"CUE 轨 1 · First",exact:true})});
+    assert.match(await selectedOperation.innerText(),/碟 1.*轨 3 · First/);
+    assert.match(await selectedOperation.innerText(),new RegExp("曲目 #"+third.id+"(?:\\s|$)"));
     assert.equal(await operationPreview.getByLabel("CUE 归属声明").inputValue(),"unknown");
     await shot(rp,"cue-track-operation-preview",true);
     await shot(rp,"cue-track-operation-preview",true,evidence.narrow);
@@ -5138,6 +5149,9 @@ async function run() {
     await openCueTrack(1);assert.equal(await firstSelect.inputValue(),String(third.id));await openCueTrack(2);assert.equal(await secondSelect.inputValue(),"");assert.equal(await ack.isChecked(),false);
     await ack.check();await button(review,"确认 CUE 发行与曲目对应").click();
     await confirmCurrentSelection(workspace);assert.deepEqual(await api("/archives?limit=500"),before);
+    await confirmation.getByText(/冻结逐曲目操作清单（确认时计划）/).click();
+    assert.match(await confirmation.innerText(),/碟 1.*轨 3 · First/);
+    assert.match(await confirmation.innerText(),new RegExp("曲目 #"+third.id+"(?:\\s|$)"));
     const confirmed=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-confirm")&&res.request().method()==="POST");
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
     const response=await confirmed;assert.equal(response.status(),200);
@@ -5154,6 +5168,38 @@ async function run() {
     await result.getByText("本次关联 1 / 4 个登记曲位",{exact:true}).waitFor();
     assert.deepEqual(snapshot(),originals);
     console.log("V070_CUE_LOCAL_EDIT_LATEST_PASS cleared_mapping=true refresh=true target_disc=3 target_release=4 mapped=1 originals_unchanged=true");
+    // 同一正式目标的第三轨已有活动关系：新档案不能覆盖，最终操作清单也不得丢失原因。
+    const conflictRoot=path.join(tmp,"cue-occupied-final-preview");fs.mkdirSync(conflictRoot);
+    fixture("conflict",["ALBUM=Existing CUE browser album"],91,undefined,conflictRoot);
+    fs.writeFileSync(path.join(conflictRoot,"whole.cue"),'TITLE "Existing CUE browser album"\nFILE "conflict.flac" WAVE\nTRACK 01 AUDIO\nTITLE "Different title"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE "Second"\nINDEX 01 00:00:02\nTRACK 03 AUDIO\nTITLE "First"\nINDEX 01 00:00:04\n');
+    const conflictSnapshot=()=>fs.readdirSync(conflictRoot).map(n=>createHash("sha256").update(fs.readFileSync(path.join(conflictRoot,n))).digest("hex"));
+    const conflictOriginals=conflictSnapshot(),occupiedBefore=await api("/release-tracks/"+third.id+"/asset-links"),beforeConflict=await api("/archives?limit=500");
+    await button(result,"继续选择并分析目录").click();await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+    await productStorage.getByLabel("授权根绝对路径").fill(conflictRoot);rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+    await productStorage.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+    const conflictStorage=(await api("/storages?limit=500")).find(v=>v.root_path===conflictRoot).id;
+    await button(rp,"导入音乐").click();await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(conflictStorage));
+    await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();await focusCandidate(workspace,0);await button(workspace,"档案成员").click();
+    await button(review,"读取 CUE 与 FILE 来源").click();await review.getByLabel("绑定 FILE conflict.flac",{exact:true}).waitFor();
+    await button(review,"继续发行识别").click();await button(review,"查询本地 CUE 发行").click();
+    await review.getByRole("checkbox",{name:"比较 CUE 发行版 #"+release.id}).check();await button(review,"比较所选 CUE 版本（1）").click();
+    await comparison.getByLabel("比较碟片 #"+release.id).selectOption(String(disc.id));await button(review,"使用 CUE 发行版 #"+release.id).click();
+    await button(review,"预览固定采样与曲目对应").click();await openCueTrack(2);await secondSelect.selectOption(String(second.id));
+    if(await button(review,"重新预览当前 CUE 对应").count())await button(review,"重新预览当前 CUE 对应").click();
+    await openCueTrack(2);const checkSecond=review.getByRole("button",{name:"审核 CUE 曲目 2",exact:true});if(await checkSecond.count()&&await checkSecond.isEnabled())await checkSecond.click();
+    const conflictPreview=review.getByRole("region",{name:"CUE 最终操作预览"});await conflictPreview.getByText("展开逐曲目操作预览",{exact:true}).click();
+    const blocked=conflictPreview.getByRole("row").filter({has:conflictPreview.getByRole("cell",{name:"CUE 轨 3 · First",exact:true})});
+    assert.match(await blocked.innerText(),/碟 1.*轨 3 · First/);assert.match(await blocked.innerText(),/已有音频关系，不覆盖/);assert.match(await blocked.innerText(),/保持未关联/);
+    const mismatch=conflictPreview.getByRole("row").filter({has:conflictPreview.getByRole("cell",{name:"CUE 轨 1 · Different title",exact:true})});
+    assert.match(await mismatch.innerText(),/来源与目标标题不同/);assert.doesNotMatch(await mismatch.innerText(),/已有音频关系/);
+    await shot(rp,"cue-repair-occupied-final-preview",true);await ack.check();await button(review,"确认 CUE 发行与曲目对应").click();
+    await confirmCurrentSelection(workspace);await confirmation.getByText(/冻结逐曲目操作清单（确认时计划）/).click();assert.match(await confirmation.innerText(),/已有音频关系，不覆盖/);
+    assert.deepEqual(await api("/archives?limit=500"),beforeConflict);
+    const conflictConfirmed=rp.waitForResponse(r=>r.url().endsWith("/archives/ungrouped-confirm")&&r.request().method()==="POST");
+    rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();const conflictResponse=await conflictConfirmed;assert.equal(conflictResponse.status(),200,await conflictResponse.text());
+    const conflictReceipt=await conflictResponse.json();assert.equal(conflictReceipt.cue.mappings.length,1);assert.equal(conflictReceipt.cue.mappings[0].track_id,second.id);
+    await result.getByRole("cell",{name:"已识别，已固定 1 首曲目",exact:true}).waitFor();assert.deepEqual(await api("/release-tracks/"+third.id+"/asset-links"),occupiedBefore);assert.deepEqual(conflictSnapshot(),conflictOriginals);
+    console.log("CUE_OCCUPIED_FINAL_REPAIR_PASS retained_reason=true actual_commit=true no_overwrite=true source_unchanged=true");
     }
 
     // 一次冻结两份同发行不相交的碟；第三项真实目标结构变化，拒绝后恢复历史审核。
