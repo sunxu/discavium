@@ -385,7 +385,7 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={short} disabled={busy} onChange={e => {setShort(e.target.checked);invalidate();}}/>显示短 HTOA 独立 00 轨</label>
       </div>
       {cue && audio.length > 0 && !compatible && <p role="alert">请选择同一授权目录的不同成员、位置及版本。</p>}
-      <div className="flex flex-wrap gap-2"><Button disabled={busy || !compatible || (!!detail&&!disc)} onClick={() => void load()}>预览 CUE 采样区间</Button><span className="text-sm text-muted-foreground">无需先登记发行；选择目标后重新预览。</span></div>
+      <div className="flex flex-wrap gap-2"><Button disabled={busy || !compatible || (!!detail&&!disc)} onClick={() => void load()}>预览 CUE 采样区间</Button><span className="text-sm text-muted-foreground">{detail?"先选择本版目标碟，再预览实际采样。":"无需先登记发行；选择目标后重新预览。"}</span></div>
       </section>
       <section id={reviewPrefix+"-edition"} tabIndex={-1} aria-label="CUE 发行识别" className="scroll-mt-3 space-y-2">
       <h3 className="font-medium">目标发行与外部证据</h3>

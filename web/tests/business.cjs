@@ -5508,6 +5508,107 @@ async function run() {
       await button(rp.getByRole("region",{name:"发行详情实际确认回执"}),"返回发行详情").click();
       console.log("P301_DETAIL_ORDINARY_FLOW_BROWSER_PASS exact_target=true noop_rejected=true preview_no_write=true back_retained=true cancel_no_write=true lost_ack=true reload_replay=true originals_unchanged=true");
     }
+    // 发行详情 CUE 真实审核：固定目标、跨轨号明确对应及同一冻结请求恢复。
+    {
+      const detailRoot=path.join(tmp,"p301-detail-cue");fs.mkdirSync(detailRoot);
+      fixture("whole",["ALBUM=P301 CUE target"],29,undefined,detailRoot);
+      fs.writeFileSync(path.join(detailRoot,"whole.cue"),'TITLE "P301 CUE target"\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "First"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE "Second"\nINDEX 01 00:00:03\n');
+      const snapshot=()=>fs.readdirSync(detailRoot).sort().map(n=>[n,createHash("sha256").update(fs.readFileSync(path.join(detailRoot,n))).digest("hex")]);
+      const originals=snapshot();
+      await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+      await productStorage.getByLabel("授权根绝对路径").fill(detailRoot);rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+      await productStorage.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+      const storage=(await api("/storages?limit=500")).find(v=>v.root_path===detailRoot);
+      const files=await api("/files?storage_id="+storage.id+"&dir=.");
+      const source=files.find(v=>v.relative_path.endsWith(".cue"));
+      const archive=await write("POST","/archives",{name:"P301 CUE Existing Resource"});
+      await write("POST","/archives/"+archive.id+"/members",{original_file_ids:files.map(v=>v.original_file_id)},204);
+      const members=await api("/archives/"+archive.id+"/members");
+      const target=await write("POST","/releases",{title:"P301 CUE target",edition:"Correct CUE edition"});
+      const other=await write("POST","/releases",{title:"P301 CUE target",edition:"Other CUE edition"});
+      const disc=await write("POST","/discs",{release_id:target.id,number:1});
+      const first=await write("POST","/release-tracks",{disc_id:disc.id,number:1,title:"First"});
+      const second=await write("POST","/release-tracks",{disc_id:disc.id,number:3,title:"Second"});
+      const otherDisc=await write("POST","/discs",{release_id:other.id,number:1});
+      const otherTrack=await write("POST","/release-tracks",{disc_id:otherDisc.id,number:1,title:"First"});
+      const link=await write("POST","/releases/"+target.id+"/archive-links",{archive_id:archive.id,coverage:"partial"},200);
+      const assets=id=>api("/release-tracks/"+id+"/asset-links");
+      async function openDetail(){
+        await button(rp,"音乐收藏").click();await tab("发行版").click();
+        const list=card(rp,"发行版");
+        await list.getByLabel("搜索发行版").fill("P301 CUE target");await button(list,"搜索").click();
+        await list.getByRole("listitem").filter({hasText:"Correct CUE edition"}).getByRole("button",{name:"P301 CUE target",exact:true}).click();
+        await rp.locator('[aria-label="发行详情头部"][data-release-id="'+target.id+'"]').waitFor();
+      }
+      const flow=rp.getByRole("region",{name:"发行详情 CUE 来源整理"});
+      const panel=card(rp,"CUE 整轨分轨审核");
+      const op=rp.getByRole("region",{name:"发行详情 CUE 最终操作预览"});
+      async function review(){
+        await button(rp,"继续整理档案 #"+archive.id).click();
+        await button(rp.getByRole("region",{name:"发行详情来源整理"}),"改用 CUE 整轨分轨审核").click();
+        await button(panel,"审核 CUE 来源成员 #"+members.find(v=>v.original_file_id===source.original_file_id).id).click();
+        await button(panel,"选择 CUE 固定来源 #"+source.location_id).click();
+        await panel.getByLabel("CUE 编码",{exact:true}).selectOption("UTF-8");
+        await button(panel,"读取 CUE 原始资料").click();
+        await panel.getByRole("status").filter({hasText:/已选 1 个 FLAC 来源/}).waitFor();
+        await button(panel,"选择 CUE 目标碟 #"+disc.id).click();
+        assert.equal(await button(panel,"选择 CUE 目标碟 #"+otherDisc.id).count(),0);
+        assert.equal(await button(panel,"审核 CUE 建档草案").count(),0);
+        await button(panel,"预览 CUE 采样区间").click();
+        const firstChoice=panel.getByLabel("CUE 轨 1 目标曲目",{exact:true});
+        const secondChoice=panel.getByLabel("CUE 轨 2 目标曲目",{exact:true});
+        await firstChoice.waitFor();
+        assert.equal(await firstChoice.inputValue(),"");
+        assert.equal(await secondChoice.inputValue(),"");
+        await firstChoice.selectOption(String(first.id));
+        await secondChoice.selectOption(String(second.id));
+        await panel.getByText("我已审核采样区间、编码和目标曲目，仅确认所选固定关系。",{exact:true}).click();
+        await button(panel,"返回发行详情并重新预览").click();
+        await op.waitFor();
+        assert.match(await op.innerText(),/新增关联 2 首/);
+        assert.match(await op.innerText(),/人工跨轨号对应/);
+        assert.equal(await button(op,"确认本次 CUE 来源整理").isDisabled(),true);
+        assert.equal((await assets(first.id)).length,0);
+        assert.equal((await assets(second.id)).length,0);
+      }
+      await openDetail();await review();
+      await shot(rp,"release-detail-cue-preview",true);
+      await button(op,"返回 CUE 审核并保留草稿").click();
+      assert.equal(await panel.getByLabel("CUE 轨 2 目标曲目",{exact:true}).inputValue(),String(second.id));
+      await button(flow,"取消 CUE 来源整理").click();
+      assert.equal((await assets(first.id)).length,0);
+      assert.deepEqual(snapshot(),originals);
+      await review();
+      await op.getByRole("checkbox").check();
+      const endpoint="**/api/archives/"+archive.id+"/cue-confirm";
+      let submitted,actualReceipt;
+      await rp.route(endpoint,async route=>{
+        submitted=route.request().postDataJSON();
+        const response=await route.fetch();assert.equal(response.status(),200,await response.text());
+        actualReceipt=await response.json();await route.abort("failed");
+      });
+      await button(op,"确认本次 CUE 来源整理").click();
+      const frozen=rp.getByRole("region",{name:"发行详情冻结 CUE 请求"});
+      await flow.getByRole("alert").filter({hasText:"提交结果待核查"}).waitFor();await frozen.waitFor();
+      assert.equal(submitted.expected_release_id,target.id);
+      assert.equal(submitted.expected_archive_link_id,link.id);
+      assert.equal(submitted.preview.target_disc_id,disc.id);
+      assert.equal(submitted.mappings[1].manual_correspondence,true);
+      assert.equal(actualReceipt.mappings.length,2);
+      assert.equal((await assets(first.id)).length,1);
+      assert.equal((await assets(second.id)).length,1);
+      assert.equal(await button(flow,"取消 CUE 来源整理").isDisabled(),true);
+      await rp.unroute(endpoint);await rp.reload();await openDetail();await frozen.waitFor();
+      const replay=rp.waitForRequest(r=>r.url().endsWith("/archives/"+archive.id+"/cue-confirm")&&r.method()==="POST");
+      await button(frozen,"重试同一 CUE 请求").click();assert.deepEqual((await replay).postDataJSON(),submitted);
+      await rp.getByRole("region",{name:"发行详情 CUE 实际确认回执"}).getByText(/新增固定 2 首/).waitFor();
+      assert.equal((await assets(first.id)).length,1);assert.equal((await assets(second.id)).length,1);
+      assert.equal((await assets(otherTrack.id)).length,0);
+      assert.deepEqual(snapshot(),originals);
+      await button(flow,"返回发行详情").click();
+      console.log("P301_DETAIL_CUE_FLOW_BROWSER_PASS exact_target=true manual_correspondence=true preview_no_write=true back_retained=true cancel_no_write=true lost_ack=true reload_replay=true originals_unchanged=true");
+    }
+
 
 
 

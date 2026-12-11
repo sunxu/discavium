@@ -24,8 +24,14 @@ export function hasDetailCUERecovery(releaseID:number){
   try{return pendingDetailCUE(releaseID).length>0;}catch{return true;}
 }
 const sameLink=(a:ArchiveLink|null,b:ArchiveLink|null)=>a===null&&b===null||a!==null&&b!==null&&a.id===b.id&&a.archive_id===b.archive_id&&a.release_id===b.release_id&&a.coverage===b.coverage&&a.ended_at===b.ended_at;
-function otherPending(archiveID:number){
-  return ["local-match","tag-confirm"].some(k=>reviewStorage.getItem("discavium:"+k+":"+archiveID)!==null);
+function otherPending(archiveID:number,releaseID:number){
+  if(["local-match","tag-confirm"].some(k=>reviewStorage.getItem("discavium:"+k+":"+archiveID)!==null))return true;
+  return reviewStorage.keys().filter(k=>k.startsWith("discavium:local-match:")).some(k=>{
+    const raw=reviewStorage.getItem(k);
+    if(raw===null)return false;
+    const value=JSON.parse(raw);
+    return value?.release_id===releaseID&&value.expected_archive_link_id!==undefined;
+  });
 }
 function makePayload(releaseID:number,archiveID:number,p:Preview,mappings:Mapping[],coverage:string,link:ArchiveLink|null):Reviewed{
   if(!p.target||p.target.release.id!==releaseID||p.target.disc.release_id!==releaseID||p.target.disc.id!==p.request.target_disc_id||p.request.archive_id!==archiveID||!(/^[0-9a-f]{64}$/.test(p.token)))throw Error("CUE 目标或来源证据不一致");
@@ -56,7 +62,7 @@ export function ReleaseDetailCUEFlow({release,archiveID,link,recovery,close,back
     running.current=true;setBusy(true);setError("");setAck(false);setPlan(undefined);
     const read=new AbortController();controller.current=read;
     try{
-      if(otherPending(archiveID)||reviewStorage.getItem(cueStorageKey(archiveID))!==null)throw Error("档案已有未决确认，请先恢复");
+      if(otherPending(archiveID,release.id)||reviewStorage.getItem(cueStorageKey(archiveID))!==null)throw Error("档案已有未决确认，请先恢复");
       // 返回的是未提交草稿；以同一请求重新核验实际 CUE 字节、采样、目标及归属。
       const next=await api<Preview>("/archives/"+archiveID+"/cue-preview","POST",p.request,read.signal);
       const now=await api<ArchiveLink|null>("/releases/"+release.id+"/detail-archive-link?archive_id="+archiveID,"GET",undefined,read.signal);
@@ -76,7 +82,7 @@ export function ReleaseDetailCUEFlow({release,archiveID,link,recovery,close,back
       const old=reviewStorage.getItem(k);
       if(retry){if(old===null||JSON.stringify(JSON.parse(old))!==raw)throw Error("冻结请求不存在或变化，禁止另建");}
       else{
-        if(old!==null||otherPending(archiveID)||pendingDetailCUE(release.id).length)throw Error("存在未决请求，禁止覆盖");
+        if(old!==null||otherPending(archiveID,release.id)||pendingDetailCUE(release.id).length)throw Error("存在未决请求，禁止覆盖");
         reviewStorage.setItem(k,raw);
       }
       setPending(p);sent=true;
