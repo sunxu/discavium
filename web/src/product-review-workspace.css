@@ -97,7 +97,6 @@
 @media(max-width:760px) {
   .cue-workspace-summary { grid-template-columns:1fr; }
   .cue-mapping-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .cue-mapping-metrics > div:first-child { grid-column:1/-1; }
   .cue-mapping-toolbar > input,.cue-inspector-controls > label { flex-basis:100%; }
 }
 
@@ -164,4 +163,22 @@
 @media(max-width:760px) {
   .cue-candidate-navigation { flex-basis:100%; order:3; }
   .cue-candidate-navigation .product-import-stats { flex-basis:100%; }
+}
+
+/* 同一可见范围复选框在桌面与卡片模式均可操作，不复制控件。 */
+.cue-visible-selection { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; color:var(--color-muted-foreground); }
+.cue-visible-selection label { display:flex; align-items:center; gap:6px; cursor:pointer; }
+.cue-visible-selection input { flex:none; }
+@media(max-width:760px) {
+  .cue-mapping-metrics { gap:6px; }
+  .cue-mapping-metrics > div { padding:6px 8px; }
+  .cue-mapping-metrics strong { font-size:18px; }
+  .cue-track-list td:last-child button { width:100%; }
+  .cue-track-list td[data-label="审核状态"] strong { display:inline-block; border-radius:12px; padding:2px 7px; background:#edf2f6; }
+  .cue-track-list td[data-label="审核状态"] strong[data-category="suggested"] { background:#e8f5eb; color:#15803d; }
+  .cue-track-list td[data-label="审核状态"] strong[data-category="conflict"] { background:#fef2f2; }
+  .cue-track-list td[data-label="审核状态"] strong[data-category="pending"] { background:#fffbeb; }
+  .cue-candidate-navigation .product-import-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+  .cue-candidate-navigation .product-import-stats > * { display:block; }
+  .cue-candidate-navigation .product-import-stats strong { display:inline; margin-right:3px; }
 }
