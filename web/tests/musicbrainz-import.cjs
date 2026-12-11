@@ -812,6 +812,10 @@ async function run() {
     assert.match(await externalInspector.innerText(),/原始资源 #\d+/);
     const selected=mapping.getByRole("checkbox",{name:"固定外部 CUE 曲目 1",exact:true});
     assert.equal(await selected.isChecked(),false);await selected.check();
+    const externalTarget=mapping.getByLabel("外部 CUE 目标曲目 1",{exact:true});
+    const manualTarget="aaaaaaaa-aaaa-4aaa-8aaa-000000000002";
+    await externalTarget.selectOption(manualTarget);
+    await externalInspector.getByText(/人工跨曲位：/).waitFor();
     const externalAck=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
     const confirmExternalTrack=button(externalInspector,"确认此外部曲目对应");
     assert.equal(await externalAck.isDisabled(),true);
@@ -821,7 +825,11 @@ async function run() {
     const externalOperations=mapping.getByRole("region",{name:"CUE 外部最终操作预览"});
     await externalOperations.getByText("展开逐曲目操作预览",{exact:true}).click();
     assert.equal(await externalOperations.getByRole("cell",{name:"建立对应",exact:true}).count(),1);
+    assert.match(await externalOperations.innerText(),/人工跨曲位已审核/);
+    assert.match(await externalOperations.innerText(),/Explicit alternate track/);
     assert.match(await externalOperations.innerText(),/原始资源 #\d+/);
+    await evidence.capture(page,"implementation","cue-external-manual-correspondence",evidence.desktop,true);
+    await evidence.capture(page,"implementation","cue-external-manual-correspondence",evidence.narrow,true);
     assert.equal(await externalOperations.getByLabel("CUE 归属声明").inputValue(),"unknown");
     await mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/}).check();
     await button(mapping,"确认 CUE 外部发行与曲目对应").click();
@@ -833,11 +841,13 @@ async function run() {
     await workspace.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor().catch(async e=>{console.error("CUE restoration failure:",await workspace.innerText());throw e;});
     assert.equal(await mapping.getByLabel("MusicBrainz 目标碟").inputValue(),"1");
     await openExternalTrack();assert.equal(await selected.isChecked(),true);
+    assert.equal(await externalTarget.inputValue(),manualTarget);
     await selected.uncheck();
     await page.reload();await button(page,"导入音乐").click();
     await button(workspace,"核查并恢复原 CUE 对应").click();
     await workspace.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
-    await openExternalTrack();assert.equal(await selected.isChecked(),false);await selected.check();
+    await openExternalTrack();assert.equal(await selected.isChecked(),false);assert.equal(await externalTarget.inputValue(),"");
+    await externalTarget.selectOption(manualTarget);
     assert.equal(await externalAck.isDisabled(),true);
     await button(mapping,"重新预览外部 CUE 对应").click();await confirmExternalTrack.click();
     console.log("V070_CUE_EXTERNAL_EDIT_LATEST_PASS cleared_mapping=true refresh=true");
@@ -866,7 +876,14 @@ async function run() {
     await Promise.race([done,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error("未取得 CUE 外部确认回执")),15000);done.then(()=>clearTimeout(timer));})]);
     await confirmation.getByRole("cell",{name:"结果未知",exact:true}).waitFor();
     assert.equal(payload.cue.external.release_mbid,"99999999-9999-4999-8999-999999999999");
-    assert.equal(payload.cue.external.mappings[0].track_mbid,"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    assert.equal(payload.cue.external.mappings[0].track_mbid,manualTarget);
+    assert.equal(payload.cue.external.mappings[0].manual_correspondence,true);
+    assert.equal(receipt.cue.mappings[0].manual_correspondence,true);
+    assert.equal(receipt.cue.mappings[0].number,1);
+    const crossTarget=receipt.musicbrainz.discs[0].tracks.find(t=>t.number===2);
+    const originalTarget=receipt.musicbrainz.discs[0].tracks.find(t=>t.number===1);
+    assert.equal(receipt.cue.mappings[0].track_id,crossTarget.id);
+    assert.equal((await get("/release-tracks/"+originalTarget.id+"/asset-links")).length,0);
     assert.equal(receipt.cue_review_token,payload.cue.token);assert.equal(receipt.cue.mappings.length,1);
     assert.equal(receipt.cue.preview.target.release.id,receipt.musicbrainz.release.id);
     assert.equal(receipt.cue.preview.tracks[0].samples,4410);
@@ -893,7 +910,7 @@ async function run() {
     assert.equal((await get("/archives")).length,beforeArchives.length+1);
     assert.equal((await get("/releases")).length,beforeReleases.length+1);
     assert.equal(external,0);assert.deepEqual(errors,[]);
-    console.log("V070_ATOMIC_CUE_MB_IMPORT_BROWSER_PASS explicit_medium=true exact_samples=true explicit_track=true cancel_no_write=true lost_response_replay=true cache_empty=true no_network=true");
+    console.log("V070_ATOMIC_CUE_MB_IMPORT_BROWSER_PASS explicit_medium=true exact_samples=true explicit_track=true cancel_no_write=true lost_response_replay=true cache_empty=true no_network=true manual_cross_position=true original_target_unlinked=true");
     }
 
     {

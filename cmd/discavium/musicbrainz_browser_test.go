@@ -184,6 +184,9 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	source.fourth.Value.Media[0].Tracks[0].ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	// 第二个 CUE 发行仅供并列审核：两张碟、未知时长及不同曲名，禁止按全局轨号猜碟。
 	two := 2
+	crossTitle, crossNumber := "Explicit alternate track", "2"
+	source.fourth.Value.Media[0].TrackCount = &two
+	source.fourth.Value.Media[0].Tracks = append(source.fourth.Value.Media[0].Tracks, musicbrainz.Track{ID: "aaaaaaaa-aaaa-4aaa-8aaa-000000000002", Position: &two, Number: &crossNumber, Title: &crossTitle})
 	cdFormat, dvdFormat := "CD", "DVD"
 	cdCatalog, dvdCatalog := "FIX-CD", "FIX-CD-DVD"
 	cdBarcode, dvdBarcode := "1111111111111", "2222222222222"
