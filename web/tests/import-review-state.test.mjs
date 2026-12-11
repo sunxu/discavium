@@ -1,5 +1,5 @@
 import {test} from "node:test";
-import {externalStrongMappings} from "../src/cue-external-suggestions.ts";
+import {externalStrongMappings,externalStrongSelection} from "../src/cue-external-suggestions.ts";
 import {cueQueryDefaults,resolveCUEQuery} from "../src/cue-external-query.ts";
 import assert from "node:assert/strict";
 import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,freezeCurrentSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview} from "../src/import-review-state.ts";
@@ -370,4 +370,12 @@ test("external CUE strong mapping rejects stale context, occupied release and am
   assert.deepEqual(Object.keys(externalStrongMappings(plan,preview,1,true)),["3","4","5","6","7","8"]);
   plan.document.issues.push({code:"unsafe_file_reference"});
   assert.deepEqual(externalStrongMappings(plan,preview,1,true),{});
+});
+
+test("mixed strong batch preserves cleared mapping and excludes occupied or manual target",()=>{
+  const suggestions={1:"a",2:"b",3:"c",4:"d",5:"e"};
+  const mappings={1:"a",2:"",3:"d",6:"e"};
+  assert.deepEqual(externalStrongSelection(suggestions,mappings,[1,2,3,4,5,7,1]),{available:[1,2],selected:[1],excluded:[2,3,4,5,7]});
+  assert.deepEqual(mappings,{1:"a",2:"",3:"d",6:"e"});
+  assert.deepEqual(externalStrongSelection(suggestions,{...mappings,2:"b"},[1,2]),{available:[1,2],selected:[1,2],excluded:[]});
 });

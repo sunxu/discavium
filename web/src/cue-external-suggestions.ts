@@ -27,3 +27,11 @@ export function externalStrongMappings(plan:{token:string;rate:number;samples:Pr
   }
   return out;
 }
+
+// 批选只表示动作范围，不占用目标；明确选择时才补入尚未被占用的强匹配。
+export function externalStrongSelection(suggestions:Record<number,string>,mappings:Record<number,string>,scope:number[]){
+  const numbers=[...new Set(scope)];
+  const available=numbers.filter(n=>!!suggestions[n]&&(!mappings[n]||mappings[n]===suggestions[n])&&!Object.entries(mappings).some(([other,id])=>Number(other)!==n&&id===suggestions[n]));
+  const selected=available.filter(n=>mappings[n]===suggestions[n]);
+  return {available,selected,excluded:numbers.filter(n=>!selected.includes(n))};
+}
