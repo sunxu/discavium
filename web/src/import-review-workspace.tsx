@@ -223,11 +223,14 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
   const pending=rows.filter(r=>effectiveReviewStatus(r)==="review"||r.status==="deferred").length;
   const currentTracks=current?.cueSummary?.declared_tracks??(current?.evidence?.some(v=>v.tag_state==="parsed")?current.evidence.filter(v=>v.tag_state==="parsed").length:undefined);
   const reasons:Record<string,string>={members_need_evidence:"成员已调整，待重新读取证据",grouping_requires_review:"同目录存在独立收藏或曲位歧义，需核查成员",optional_tags_require_review:"发行资料存在差异或缺失，在发行识别中核查",core_tags_require_review:"原始标签存在差异、缺失或未知曲位，不代表独立收藏",duplicate_position:"存在重复碟轨位置",duplicate_identity:"存在重复原始身份",observation_requires_review:"来源观察需复核",attachment_unresolved:"附属资料归属待审核",unresolved_metadata:"原始资料不足",position_unknown:"存在未知曲位",member_budget_requires_review:"成员超出单次审核范围"};
-  return <section aria-label="集中审核" className="product-review">
-    <ImportStatistics label="候选统计" items={[["发现的资源候选",rows.length],["可集中确认",rows.filter(confirmable).length],["需要人工处理",pending]]}/>
+  const cueFocused=!!current&&hasCUE(current)&&current.tab==="tracks"&&!!(current.cueForm||current.editCUE||current.choice?.cue);
+  const stats=<ImportStatistics label="候选统计" items={[["发现的资源候选",rows.length],["可集中确认",rows.filter(confirmable).length],["需要人工处理",pending]]}/>;
+  return <section aria-label="集中审核" className={"product-review"+(cueFocused?" cue-focused-review":"")}>
+    {!cueFocused&&stats}
     <section aria-label="收藏候选" className="product-review-picker">
       <header className="product-review-toolbar">
         <h2>收藏候选 <span>{visible.length}/{rows.length} 项 · 已选 {selected.length} 项</span></h2>
+        {cueFocused&&stats}
         <Button variant="outline" aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?"展开候选":"收起候选"}</Button>
       </header>
       <div hidden={collapsed}>
@@ -258,9 +261,9 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       </header>
       <div className="product-review-object">
         <div className="product-review-toolbar"><span className={effectiveReviewStatus(current)==="review"?"product-review-warning":confirmable(current)&&current.status==="ready"||current.status==="done"?"product-review-success":""}>{reviewStatusText(current)}</span><span>{sourceType(current)}</span></div>
-        <h2>{current.name}</h2><p>{artist(current)||"署名未知"}</p>
+        <div className="product-review-object-title"><h2>{current.name}</h2><p>{artist(current)||"署名未知"}</p></div>
         <p className="product-review-muted">{current.members.length} 个成员 · {currentTracks===undefined?"曲目数未知":current.cueSummary?.declared_tracks!==undefined?"声明 "+currentTracks+" 轨":"已读取 "+currentTracks+" 个 FLAC 标签"}</p>
-        <p className="product-review-path">{locationSummary(current)}</p>
+        {cueFocused?<details className="product-review-technical-path"><summary>查看档案目录</summary><p className="product-review-path">{locationSummary(current)}</p></details>:<p className="product-review-path">{locationSummary(current)}</p>}
         {current.reasons.filter(v=>reasons[v]).length>0&&effectiveReviewStatus(current)==="review"&&<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>}
         {cueSummaryText(current)&&<p className="product-review-muted">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}
       </div>

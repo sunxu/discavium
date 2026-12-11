@@ -400,7 +400,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
         {!currentExternal||currentExternal.existing_release_id?<p>先审核明确的外部发行版本。</p>:<section aria-label="CUE 外部发行曲目对应" className="space-y-2">
           <h3 className="font-medium">{externalEditionLabel(currentExternal.import.source)}</h3>
           <p className="text-sm text-muted-foreground">明确选择一张碟；位置、标题及实际采样时长只提供比较证据，不证明同一录音。不同或未知证据需人工判断。</p>
-          <Table headers={["待采用字段","值"]} rows={[["标题",currentExternal.import.release.title],["日期",currentExternal.import.release.release_date??"未知"],["厂牌",currentExternal.import.release.label??"未知"],["目录号",currentExternal.import.release.catalog_number??"未知"]]}/>
+          <details className="cue-external-adoption-fields"><summary>查看待采用发行资料</summary><Table headers={["待采用字段","值"]} rows={[["标题",currentExternal.import.release.title],["日期",currentExternal.import.release.release_date??"未知"],["厂牌",currentExternal.import.release.label??"未知"],["目录号",currentExternal.import.release.catalog_number??"未知"]]}/></details>
           <p className="text-sm text-muted-foreground">比较中已选择的碟片仅作为待审核建议；可调整，必须明确确认实际对应。</p><Field label="MusicBrainz 目标碟"><select disabled={locked} value={medium||""} onChange={e=>{setMedium(Number(e.target.value));setExternalMappings({});setExternalReviewed({});setExternalRefreshRequired(false);setDetailTrack(undefined);setBatchTracks([]);changed();}}><option value="">明确选择碟片</option>{currentExternal.comparisons.map(v=><option key={v.medium_position} value={v.medium_position}>碟 {v.medium_position}</option>)}</select></Field>
           {compared&&<>
             {externalRefreshRequired&&<p role="alert">外部映射已变化，旧审核资格与 ACK 已失效。请重新预览，再明确审核所选曲目。</p>}

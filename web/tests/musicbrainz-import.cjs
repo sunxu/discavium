@@ -810,6 +810,12 @@ async function run() {
     await mapping.getByLabel("MusicBrainz 目标碟").waitFor();
     assert.equal(await mapping.getByLabel("MusicBrainz 目标碟").inputValue(),"1");
     await mapping.getByText(/FIX-CD · 1111111111111/).waitFor();
+    assert.equal(await workspace.evaluate(el=>el.classList.contains("cue-focused-review")),true);
+    const adoptionDetails=mapping.locator("details.cue-external-adoption-fields");
+    assert.equal(await adoptionDetails.evaluate(el=>el.open),false);
+    await adoptionDetails.locator("summary").click();
+    await adoptionDetails.getByRole("cell",{name:"FIX-CD",exact:true}).waitFor();
+    await adoptionDetails.locator("summary").click();
     console.log("V070_CUE_MEDIUM_HANDOFF_PASS validated_suggestion=true explicit_mapping_required=true");
     const openExternalTrack=async()=>{await mapping.getByRole("button",{name:"查看 CUE 曲目 1 证据",exact:true}).click();};
     await openExternalTrack();

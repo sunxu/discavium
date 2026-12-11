@@ -100,3 +100,20 @@
   .cue-mapping-metrics > div:first-child { grid-column:1/-1; }
   .cue-mapping-toolbar > input,.cue-inspector-controls > label { flex-basis:100%; }
 }
+
+/* 曲目审核是 CUE 的主工作区：批次统计并入候选导航，目录证据按需展开。
+   仅作用于已有 CUE 编辑状态的曲目页，保留同一批次选择与审核对象。 */
+.cue-focused-review { gap:12px; }
+.cue-focused-review .product-review-picker { padding:10px 14px; }
+.cue-focused-review .product-review-picker > .product-review-toolbar > .product-import-stats { display:flex; flex-wrap:wrap; gap:8px 14px; margin:0; align-items:center; }
+.cue-focused-review .product-review-picker > .product-review-toolbar > .product-import-stats > * { display:flex; gap:5px; align-items:baseline; flex-wrap:wrap; background:none; border:0; padding:0; min-width:0; }
+.cue-focused-review .product-review-picker > .product-review-toolbar > .product-import-stats strong { font-size:14px; line-height:1.2; }
+.cue-focused-review .product-review-picker .product-review-controls { margin:4px 0; }
+.cue-focused-review .product-review-detail { padding:14px; gap:10px; }
+.cue-focused-review .product-review-object-title { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:baseline; margin-top:4px; }
+.cue-focused-review .product-review-object-title h2,.cue-focused-review .product-review-object-title p { margin:0; }
+.cue-focused-review .product-review-technical-path,.cue-external-adoption-fields { color:var(--color-muted-foreground); font-size:12px; }
+@media(max-width:760px) {
+  .cue-focused-review .product-review-picker > .product-review-toolbar > .product-import-stats { order:3; flex-basis:100%; gap:4px 10px; }
+  .cue-focused-review .product-review-detail,.cue-focused-review .product-review-picker { padding:10px; }
+}
