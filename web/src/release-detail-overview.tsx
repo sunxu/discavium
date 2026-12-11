@@ -54,7 +54,7 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
         <dl className="rd-facts">
           <Facts label="活动归属档案">{facts.archives ?? "未知"}</Facts>
           <Facts label="当前持有档案">{facts.held ?? "未知"}</Facts>
-          <Facts label="登记轨位已关联音源">{summary && summary.track_count > 0 ? (summary.track_count - summary.unassociated_tracks) + " / " + summary.track_count : summary ? "未登记目标曲目（无覆盖分母）" : "未知"}</Facts>
+          <Facts label="登记轨位已关联音源">{summary && summary.track_count > 0 ? (summary.track_count - summary.unassociated_tracks) + " / " + summary.track_count : summary ? "尚未登记曲目" : "未知"}</Facts>
           <Facts label="持有档案的已登记轨覆盖">{facts.coverage}</Facts>
           <Facts label="独立完整原抓">{facts.complete ?? "未知"}</Facts>
           <Facts label="活动音频关联">{facts.activeAudio}</Facts>

@@ -180,9 +180,9 @@ function MetadataContent({ kind, id, releaseID, done }: { kind: MetadataKind; id
     </section>
   </div>;
 }
-export function MetadataPanel({ kind, id, releaseID, onChange }: { kind: MetadataKind; id: number; releaseID: number; onChange: () => void }) {
+export function MetadataPanel({ kind, id, releaseID, onChange, onLocalChange }: { kind: MetadataKind; id: number; releaseID: number; onChange: () => void; onLocalChange?: () => void }) {
   const [open, setOpen] = useState(false);
   const [visited, setVisited] = useState(false);
   const [revision, setRevision] = useState(0);
-  return <Card title={title[kind]}><Button variant="outline" aria-expanded={open} onClick={() => {setVisited(true);setOpen(v=>!v);}}>{open ? "收起" : "展开"}{title[kind]}</Button>{visited && <div hidden={!open}><MetadataContent key={kind+":"+id+":"+revision} kind={kind} id={id} releaseID={releaseID} done={refreshCore => { setRevision(v => v + 1); if (refreshCore) onChange(); }} /></div>}</Card>;
+  return <Card title={title[kind]}><Button variant="outline" aria-expanded={open} onClick={() => {setVisited(true);setOpen(v=>!v);}}>{open ? "收起" : "展开"}{title[kind]}</Button>{visited && <div hidden={!open}><MetadataContent key={kind+":"+id+":"+revision} kind={kind} id={id} releaseID={releaseID} done={refreshCore => { setRevision(v => v + 1); if (refreshCore) onChange(); else onLocalChange?.(); }} /></div>}</Card>;
 }

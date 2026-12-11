@@ -147,7 +147,7 @@ function ReleaseDetail({ id, bindingCandidate, onChange, openArchive }: { id: nu
       <Disclosure title="发行版元数据、封面与批量编辑" reveal={signal("metadata")} initialOpen={hasFrozen("discavium:batch-confirm:" + id)} lazy>
         <BatchPanel releaseID={id} onChange={refresh}/>
         <CoverPanel kind="release" id={id} releaseID={id} onChange={refresh}/>
-        <MetadataPanel kind="release" id={id} releaseID={id} onChange={refresh}/>
+        <MetadataPanel kind="release" id={id} releaseID={id} onChange={refresh} onLocalChange={refresh}/>
       </Disclosure>
       <Disclosure title="MusicBrainz 外部资料与来源历史" reveal={bindingCandidate} initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-track-map:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)} lazy>
         <MusicBrainzImportHistory releaseID={id} onChange={refresh}/>

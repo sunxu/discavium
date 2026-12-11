@@ -909,6 +909,7 @@ async function run() {
   const releaseMetaPath = "/releases/" + firstID + "/metadata";
   await eventually(async () => (await api(releaseMetaPath)).declared_total === 2 && (await api(releaseMetaPath)).genres?.[0] === "Manual Genre", "人工编辑基础元数据");
   await releaseMetadata.getByText('"Manual Genre"', { exact: false }).first().waitFor();
+  await card(page,"当前资料").getByText("Manual Genre",{exact:true}).waitFor();
   await button(releaseMetadata, "查看来源 #" + track.id).click();
   await releaseMetadata.getByText("CUSTOM=001", { exact: true }).waitFor();
   await releaseMetadata.getByLabel("采用目标字段").selectOption("genres");
@@ -920,6 +921,7 @@ async function run() {
   const genreSource = await eventually(async () => (await api(releaseMetaPath + "/sources")).find(v => v.field === "genres" && v.source), "字段来源保存");
   assert.equal(genreSource.source.content_version_id, source.content_version_id);
   assert.deepEqual(genreSource.source.selections.map(v => v.comment), ["GENRE=Rock", "GENRE=Folk"]);
+  await card(page,"当前资料").getByText("Rock、Folk",{exact:true}).waitFor();
   await releaseMetadata.getByRole("heading", { name: "当前字段来源" }).waitFor();
   await releaseMetadata.getByText(/版本 #/).first().waitFor();
   await button(releaseMetadata, "查看来源 #" + track.id).click();
