@@ -889,7 +889,7 @@ async function run() {
     }finally{if(previousSize)await page.setViewportSize(previousSize);}
     assert.equal(await externalOperations.getByLabel("CUE 归属声明").inputValue(),"unknown");
     await mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/}).check();
-    await button(mapping,"确认 CUE 外部发行与曲目对应").click();
+    await button(mapping,"确认外部发行及所选 1 首对应").click();
     page.once("dialog",d=>d.accept());await button(workspace,"修改 CUE 曲目对应").click();
     const candidateCheck=workspace.getByRole("region",{name:"收藏候选",exact:true}).locator('tr[data-current="true"]').getByRole("checkbox");
     assert.equal(await candidateCheck.isDisabled(),true);
@@ -911,7 +911,7 @@ async function run() {
     const ack=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
     assert.equal(await ack.isChecked(),false);assert.equal(await candidateCheck.isDisabled(),true);
     assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
-    await ack.check();await button(mapping,"确认 CUE 外部发行与曲目对应").click();
+    await ack.check();await button(mapping,"确认外部发行及所选 1 首对应").click();
     console.log("V070_CUE_EXTERNAL_REVIEW_RESUME_PASS exact_samples=true exact_medium=true prior_mapping=true refresh=true explicit_reconfirmation=true no_write=true");
     await candidateCheck.check();
     await button(workspace,"审核并确认所选").click();
@@ -1073,7 +1073,7 @@ async function run() {
     await open(1);assert.equal(await target(1).inputValue(),mbid(2));await button(mapping.getByRole("region",{name:"当前 CUE 曲目详情"}),"确认此外部曲目对应").click();
     await row(1).getByText("已明确审核",{exact:true}).waitFor();await row(3).getByText("已明确审核",{exact:true}).waitFor();
     await evidence.capture(page,"implementation","cue-repair-external-after-rebind",{width:390,height:900},true);
-    await ack.check();await button(mapping,"确认 CUE 外部发行与曲目对应").click();
+    await ack.check();await button(mapping,"确认外部发行及所选 2 首对应").click();
     await workspace.getByRole("region",{name:"收藏候选",exact:true}).locator('tr[data-current="true"]').getByRole("checkbox").check();
     await button(workspace,"审核并确认所选").click();const confirmation=card(page,"确认导入");
     await confirmation.getByText(/冻结逐曲目操作清单（确认时计划）/).click();assert.match(await confirmation.innerText(),/碟 1 \/ 轨 2 · Same title/);assert.match(await confirmation.innerText(),new RegExp(mbid(3)));

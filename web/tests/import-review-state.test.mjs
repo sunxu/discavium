@@ -1,6 +1,7 @@
 import {test} from "node:test";
+import {cueQueryDefaults,resolveCUEQuery} from "../src/cue-external-query.ts";
 import assert from "node:assert/strict";
-import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview} from "../src/import-review-state.ts";
+import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,freezeCurrentSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -315,4 +316,27 @@ test("P1-01/P1-02 freezing preserves readable operation snapshot outside server 
   r.display={fields:[],tracks:[{source:"CUE 轨 1",target:"碟 1 / 轨 2 · 同名",selected:true,operation:"建立对应",evidence:"FILE A"},{source:"CUE 轨 2",target:"碟 1 / 轨 3 · 同名",selected:false,operation:"保持未关联",evidence:"已有音频关系，不覆盖"}]};
   const [frozen]=freezeSelection([r]);assert.deepEqual(frozen.display,r.display);assert.equal(frozen.payload.display,undefined);
   assert.deepEqual(frozen.payload.cue.mappings,[{number:1,track_id:21}]);r.display.tracks[1].evidence="changed";assert.match(frozen.display.tracks[1].evidence,/已有音频关系/);
+});
+
+test("current CUE confirmation freezes only current candidate without altering batch selection",()=>{
+  const original=rows().map(r=>({...r,evidence:[evidence(r.members[0])],status:"resource",selected:true}));
+  const current={...original[1],status:"ready",selected:false,choice:{cue:{plan:{},token:"token",mappings:[]}}};
+  const batch=[original[0],current,original[2]];
+  const result=freezeCurrentSelection(batch,current.id);
+  assert.equal(result.length,1);assert.equal(result[0].rowID,current.id);
+  assert.equal(result[0].payload.cue.token,"token");
+  assert.deepEqual(batch.map(r=>r.selected),[true,false,true]);
+  assert.throws(()=>freezeCurrentSelection(batch,original[0].id));
+  assert.throws(()=>freezeCurrentSelection(batch,"missing"));
+  assert.throws(()=>freezeCurrentSelection([ {...current,evidence:undefined}],current.id));
+});
+
+test("CUE search defaults only use reliable fields and preserve intentional clearing",()=>{
+  const fields=[{key:"TITLE",value:"  Café "},{key:"PERFORMER",value:"A"},{key:"PERFORMER",value:"B"},{key:"CATALOG",value:"0123"},{key:"REM BARCODE",value:"456"}];
+  const defaults=cueQueryDefaults(fields);
+  assert.deepEqual(defaults,{title:"Café",artist:"",catalog:"0123",barcode:"456",offset:0});
+  const draft={scope:"cue-1",query:{...defaults,title:"",artist:"edited"}};
+  assert.deepEqual(resolveCUEQuery("cue-1",fields,draft),draft.query);
+  assert.deepEqual(resolveCUEQuery("cue-2",fields,draft),defaults);
+  assert.equal(cueQueryDefaults([{key:"TITLE",value:"a"},{key:"TITLE",value:""}]).title,"");
 });

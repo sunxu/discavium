@@ -148,6 +148,12 @@ export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:Reviewed
   });
 }
 
+// 当前候选确认仅冻结明确范围，不修改批量勾选或绕过原冻结校验。
+export function freezeCurrentSelection(rows:ReviewRow[],id:string):ReturnType<typeof freezeSelection>{
+  if(!rows.some(r=>r.id===id&&r.status==="ready"&&r.choice?.cue&&confirmable(r)))throw Error("当前 CUE 候选尚未具备确认条件");
+  return freezeSelection(rows.map(r=>({...r,selected:r.id===id})));
+}
+
 export function mergeRows(rows:ReviewRow[],targetID:string,sourceID:string):ReviewRow[]{
   const target=rows.find(r=>r.id===targetID),source=rows.find(r=>r.id===sourceID);
   if(!target||!source||target===source||target.status==="done"||source.status==="done")throw Error("请选择两个未登记候选");

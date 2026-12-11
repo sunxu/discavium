@@ -10,7 +10,7 @@ import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
 import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
-import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, batchTargetConflicts, hasReviewWork, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, toggleDeferred, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
+import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, freezeCurrentSelection, batchTargetConflicts, hasReviewWork, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, toggleDeferred, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
 import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
@@ -200,6 +200,10 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
     if(locked||busyAdding.current||!selected.length)return;
     try{setError("");onConfirm(freezeSelection(rows));}catch(e){setError(String(e));}
   }
+  function confirmCurrent(){
+    if(locked||busyAdding.current||!current)return;
+    try{setError("");onConfirm(freezeCurrentSelection(latest.current,current.id));}catch(e){setError(String(e));}
+  }
   function regroup(fn:()=>ReviewRow[]){
     if(locked||busyAdding.current||!window.confirm("调整归组将使涉及候选的原审核证据及确认选择失效，是否继续？"))return;
     try{const next=fn();onRows(()=>next);setError("");}catch(e){setError(String(e));}
@@ -305,6 +309,11 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       {/* 隐藏保留各候选的证据及草稿，成员修订变化才销毁对应编辑器。 */}
       {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&!hasCUE(r))}><EditionEditor row={r} active={r.id===id} summaryHost={cueSummaryHost} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,current=>current.revision===r.revision?fn(current):current)} onAddMember={source=>void addMember(r,source)}/></div>)}
       {cueFocused&&current?.evidence&&current.status!=="done"&&<details><summary>原始碟轨证据</summary><EvidenceTable rows={current.evidence} tracks/></details>}
+      {current?.status==="ready"&&current.choice?.cue&&<div className="product-review-object-actions">
+        <Button disabled={locked||!confirmable(current)} onClick={confirmCurrent}>继续确认当前候选</Button>
+        <Button variant="outline" disabled={locked||!confirmable(current)||current.selected} onClick={()=>select(current,true)}>{current.selected?"已加入批量确认":"加入批量确认"}</Button>
+        <p className="text-sm text-muted-foreground">继续确认仅包含当前候选，其他勾选保持不变。</p>
+      </div>}
       {current&&current.status!=="done"&&<footer className="product-review-object-actions">
         <Button variant="outline" disabled={locked||current.status==="deferred"||current.members.length>200||!current.evidence?.length||!current.name.trim()} onClick={()=>{if(!hasReviewWork(current)||window.confirm("仅登记资源将放弃当前发行、曲目对应及未确认编辑草稿。是否继续？"))update(current.id,r=>resetReview(r,"resource"));}}>仅登记原始资源</Button>
         <Button variant="outline" disabled={locked} onClick={()=>update(current.id,r=>toggleDeferred(r))}>{current.status==="deferred"?"恢复审核":"稍后整理"}</Button>
