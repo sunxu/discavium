@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
-import type { Archive, ArchiveLink } from "./api";
+import type { Archive, ArchiveLink, Release } from "./api";
+import { ReleaseDetailCUEFlow, pendingDetailCUE, type FrozenCUE } from "./release-detail-cue-flow";
 import { Button, Card } from "./ui";
 import { Paged, Status, coverageLabel } from "./common";
 import { sourceLabel, holdingLabel } from "./collection";
@@ -42,7 +43,10 @@ function sameLink(a:ArchiveLink|null,b:ArchiveLink|null){
   return a===null&&b===null||a!==null&&b!==null&&a.id===b.id&&a.archive_id===b.archive_id&&a.release_id===b.release_id&&a.coverage===b.coverage&&a.ended_at===b.ended_at;
 }
 
-export function ReleaseDetailOrdinaryFlow({releaseID,title,initialArchiveID,close,changed}:{releaseID:number;title:string;initialArchiveID?:number;close:()=>void;changed:()=>void}) {
+export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,changed}:{release:Release;initialArchiveID?:number;close:()=>void;changed:()=>void}) {
+  const releaseID=release.id,title=release.title;
+  const [cueMode,setCueMode]=useState(false);
+  const [cueRecovery,setCueRecovery]=useState<FrozenCUE>();
   const [stage,setStage]=useState<"choose"|"review"|"preview">("choose");
   const [choice,setChoice]=useState<Choice>();
   const [plan,setPlan]=useState<LocalPlan>();
@@ -63,7 +67,7 @@ export function ReleaseDetailOrdinaryFlow({releaseID,title,initialArchiveID,clos
     const controller=new AbortController();reading.current=controller;
     try{
       const existing=pendingForRelease(releaseID);
-      if(existing.length){setRecoveryBlock(true);throw Error("本发行已有未决归属请求，请先恢复原请求。");}
+      if(existing.length||pendingDetailCUE(releaseID).length){setRecoveryBlock(true);throw Error("本发行已有未决归属请求，请先恢复原请求。");}
       assertOtherRequestsClear(archiveID);
       if(reviewStorage.getItem(localMatchStorageKey(archiveID))!==null)throw Error("该档案已有未决归属请求，请先恢复。");
       const [source,link]=await Promise.all([api<Source>("/archives/"+archiveID+"/browse","GET",undefined,controller.signal),readLink(archiveID,releaseID,controller.signal)]);
@@ -77,7 +81,9 @@ export function ReleaseDetailOrdinaryFlow({releaseID,title,initialArchiveID,clos
   useEffect(()=>{
     try{
       const found=pendingForRelease(releaseID);
-      if(found.length>1){setRecoveryBlock(true);setError("存在多个未决归属请求，请先在待办事项逐一恢复。");return;}
+      const cues=pendingDetailCUE(releaseID);
+      if(found.length+cues.length>1){setRecoveryBlock(true);setError("存在多个未决归属请求，请先在待办事项逐一恢复。");return;}
+      if(cues.length===1){setCueRecovery(cues[0]);setCueMode(true);return;}
       if(found.length===1){setPending(found[0]);setStage("preview");focus();return;}
       if(initialArchiveID!==undefined)void choose(initialArchiveID);
       else focus();
@@ -114,7 +120,7 @@ export function ReleaseDetailOrdinaryFlow({releaseID,title,initialArchiveID,clos
       if(retrying){
         if(raw===null||JSON.stringify(JSON.parse(raw))!==serialized)throw Error("原冻结请求不存在或已变化，禁止另建请求。");
       }else{
-        if(raw!==null||pendingForRelease(releaseID).length)throw Error("已有未决归属请求，禁止覆盖。");
+        if(raw!==null||pendingForRelease(releaseID).length||pendingDetailCUE(releaseID).length)throw Error("已有未决归属请求，禁止覆盖。");
         reviewStorage.setItem(key,serialized);
       }
       setPending(frozen);
@@ -134,9 +140,10 @@ export function ReleaseDetailOrdinaryFlow({releaseID,title,initialArchiveID,clos
     }finally{running.current=false;setBusy(false);}
   }
   const locked=!!pending||busy;
+  if(cueMode&&(cueRecovery||choice))return <ReleaseDetailCUEFlow key={cueRecovery?.archiveID??choice!.source.id} release={release} archiveID={cueRecovery?.archiveID??choice!.source.id} link={choice?.link??null} recovery={cueRecovery} close={close} changed={changed} back={cueRecovery?undefined:()=>setCueMode(false)}/>;
   return <section aria-label="发行详情来源整理" className="rounded-lg border border-border bg-card p-3 space-y-3 min-w-0">
     <div className="flex flex-wrap justify-between gap-2"><h2 ref={heading} tabIndex={-1} className="font-semibold break-words">继续整理 · {title}</h2><Button type="button" variant="outline" disabled={locked} onClick={close}>{receipt?"完成":"取消来源整理"}</Button></div>
-    <p className="text-sm">目标发行 #{releaseID}。普通分轨审核仅返回明确草稿；最终确认前不写入。保留原固定音源。</p>
+    <p className="text-sm">目标发行 #{releaseID}。普通分轨与 CUE 审核仅返回明确草稿；最终确认前不写入。保留原固定音源。</p>
     <Status error={error} loading={busy}/>
     {!pending&&!receipt&&!recoveryBlock&&stage==="choose"&&<Card title="选择已有原始资源">
       <Paged<Source> path="/archives/browse" id={v=>v.id} objectRow={v=><div className="space-y-2">
@@ -150,6 +157,7 @@ export function ReleaseDetailOrdinaryFlow({releaseID,title,initialArchiveID,clos
     {!receipt&&choice&&<div hidden={stage!=="review"||!!pending} inert={busy||!!pending}>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={()=>{setStage("choose");setPlan(undefined);setAck(false);focus();}}>返回选择档案</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={()=>setCueMode(true)}>改用 CUE 整轨分轨审核</Button>
         <span className="font-medium break-words">{choice.source.name} · #{choice.source.id}</span>
       </div>
       <p className="text-sm">当前归属：{choice.link?coverageLabel(choice.link.coverage)+" · #"+choice.link.id:"无活动归属，需明确声明"}</p>
