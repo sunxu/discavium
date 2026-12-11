@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { CollectionSummary, CollectionArtist, CollectionArtistSummary, CollectionAlbum, CollectionTrack, CollectionRelease } from "./api";
 import { useLoad, Status, Table } from "./common";
+import type { TableLayout } from "./common";
 import { Button, Input, Card } from "./ui";
 import { TrackDetail } from "./release-operations";
 
@@ -49,9 +50,9 @@ type Cursor = { id: number; kind?: "group" | "release" };
 const first: Cursor = { id: 0 };
 const pageSize = 50;
 
-function BrowseList<T>({ path, label, headers, cells, cursor, revision, searchable = true, empty, objectRow }: {
+function BrowseList<T>({ path, label, headers, cells, cursor, revision, searchable = true, empty, objectRow, layout }: {
   path: string; label: string; headers?: string[]; cells?: (v: T) => ReactNode[];
-  cursor: (v: T) => Cursor; revision: number; searchable?: boolean; empty?:ReactNode; objectRow?:(v:T)=>ReactNode;
+  cursor: (v: T) => Cursor; revision: number; searchable?: boolean; empty?:ReactNode; objectRow?:(v:T)=>ReactNode; layout?:TableLayout;
 }) {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
@@ -70,7 +71,7 @@ function BrowseList<T>({ path, label, headers, cells, cursor, revision, searchab
       <Button type="submit">搜索</Button><Button type="button" variant="outline" onClick={() => { setInput(""); setQuery(""); setHistory([first]); }}>清除搜索</Button>
     </form>}
     <Status error={result.error} loading={!result.data} />
-    {result.data && (result.data.length ? (objectRow?<ul aria-label="浏览结果" className="divide-y divide-border">{result.data.map(v=>{const k=cursor(v);return <li key={(k.kind??"")+":"+k.id} className="py-3">{objectRow(v)}</li>})}</ul>:<Table headers={headers??[]} rows={result.data.map(v=>cells?.(v)??[])} />) : showEmptyGuide?empty:
+    {result.data && (result.data.length ? (objectRow?<ul aria-label="浏览结果" className="divide-y divide-border">{result.data.map(v=>{const k=cursor(v);return <li key={(k.kind??"")+":"+k.id} className="py-3">{objectRow(v)}</li>})}</ul>:<Table headers={headers??[]} rows={result.data.map(v=>cells?.(v)??[])} layout={layout} />) : showEmptyGuide?empty:
       <p role="status" className="py-6 text-center text-sm text-muted-foreground">{query ? "没有符合搜索条件的记录" : path.includes("holding=") ? "没有符合筛选条件的记录" : history.length > 1 ? "已到最后一页" : "暂无已登记记录"}</p>)}
     {!showEmptyGuide&&<div className="flex flex-wrap items-center gap-2"><Button variant="outline" disabled={history.length === 1 || !result.data} onClick={() => setHistory(v => v.slice(0, -1))}>上一页</Button>
       <span className="text-sm text-muted-foreground">第 {history.length} 页</span>
@@ -126,8 +127,8 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange, e
       {album && <Card title={"发行组 #" + album.id}><Button variant="outline" onClick={() => setAlbum(undefined)}>返回专辑列表</Button><div className="my-3 flex items-center gap-3"><AlbumCover album={album} /><div className="min-w-0"><h3 className="text-lg font-semibold break-words">{album.title}</h3><AlbumMusic album={album}/>{album.cover_release_id && <p className="text-xs text-muted-foreground">代表封面来自发行版 #{album.cover_release_id}，不改变各版本封面。</p>}</div></div><p className="text-sm text-muted-foreground">同一明确发行组的不同发行版本独立管理。列表读取时：登记 {album.registered_releases} 版，已声明持有 {album.held_releases} 版，关联 {album.related_archives} 份独立原始资源。</p><RelatedReleases key={album.id} path={"/releases/query?group_id=" + album.id} openRelease={openRelease} revision={revision} /></Card>}
     </div>}
     {show("track") && <div hidden={dimension !== "track"} role="tabpanel" id="collection-panel-track" aria-labelledby="collection-tab-track" className="space-y-3">
-      <div hidden={!!track}><Card title="曲目浏览" className="border-0 p-0" headingClassName="sr-only"><BrowseList<CollectionTrack> empty={empty} path="/collections/tracks" label="搜索曲目或发行资料" revision={revision} cursor={v => ({ id: v.id })} headers={["曲目", "曲目署名", "所属发行", "发行署名", "碟位", "轨位", "身份"]} cells={v => [
-        <Button variant="outline" aria-label={"打开曲目 #" + v.id} onClick={() => setTrack(v)}>{v.title ?? "未登记标题"}</Button>, trackCredit(v), <Button variant="outline" aria-label={"打开曲目所属发行 #" + v.release_id} onClick={() => openRelease(v.release_id)}>{v.release_title}</Button>, releaseCredit(v), v.disc_raw_number ?? v.disc_number ?? "未知", v.raw_number ?? v.number ?? "未知", "#" + v.id]} /></Card></div>
+      <div hidden={!!track}><Card title="曲目浏览" className="border-0 p-0" headingClassName="sr-only"><BrowseList<CollectionTrack> empty={empty} path="/collections/tracks" label="搜索曲目或发行资料" revision={revision} cursor={v => ({ id: v.id })} headers={["曲目", "曲目署名", "所属发行", "发行署名", "碟位", "轨位", "身份"]} layout={{label:"曲目列表（可横向滚动）",minWidth:960,columns:[22,20,22,20,5,5,6]}} cells={v => [
+        <Button variant="outline" className="w-full min-w-0 justify-start whitespace-normal text-left [overflow-wrap:anywhere]" aria-label={"打开曲目 #" + v.id} onClick={() => setTrack(v)}>{v.title ?? "未登记标题"}</Button>, trackCredit(v), <Button variant="outline" className="w-full min-w-0 justify-start whitespace-normal text-left [overflow-wrap:anywhere]" aria-label={"打开曲目所属发行 #" + v.release_id} onClick={() => openRelease(v.release_id)}>{v.release_title}</Button>, releaseCredit(v), v.disc_raw_number ?? v.disc_number ?? "未知", v.raw_number ?? v.number ?? "未知", "#" + v.id]} /></Card></div>
       {track && <><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setTrack(undefined)}>返回曲目列表</Button><Button variant="outline" onClick={() => openRelease(track.release_id)}>打开所属发行版</Button></div><TrackDetail key={track.id} discID={track.disc_id} releaseID={track.release_id} trackID={track.id} done={onChange} /></>}
     </div>}
   </>;
