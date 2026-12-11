@@ -353,15 +353,14 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
         <p className="break-all text-sm">{cue?.relative_path??"尚未明确选择 CUE"}</p>
         {cue&&<p className="text-xs text-muted-foreground break-all">原始资源 #{cue.original_file_id} · 位置 #{cue.location_id} · 版本 #{cue.version_id}</p>}
         <p className="text-sm">{inspection?inspection.files.length+" 个 FILE · "+inspection.document.tracks.filter(t=>t.kind.toUpperCase()==="AUDIO").length+" 个 AUDIO 声明 · "+inspection.decoded_encoding:"FILE 和曲目数量待读取"}</p>
-        <p className="text-sm">{inspection?(inspection.document.issues.length?"CUE 声明存在问题，需核查":"CUE 文本已读取"):"CUE 文本尚未读取"}</p>
+        <p className={"text-sm"+(inspection&&(inspection.document.issues.length||!compatible)?" product-review-warning":"")}>{inspection?(inspection.document.issues.length?"CUE 声明存在问题，需核查":"CUE 文本已读取")+" · "+(compatible?"FILE 已明确绑定":"FILE 来源尚需核查"):"CUE 文本尚未读取"}</p>
         {inspection?.files.map((f,i)=>{const chosen=selected[i];return <div key={i} className="text-xs break-all"><strong>FILE {f.reference} → </strong>{chosen?<>{chosen.path} · 原始资源 #{chosen.source.original_file_id} · 位置 #{chosen.source.location_id} · 版本 #{chosen.source.version_id}</>:"未绑定"}</div>;})}
-        {inspection&&<p className="text-sm">{compatible?"FILE 已明确绑定":"FILE 来源尚需核查"}</p>}
       </div>
       <div className="min-w-0 space-y-1 rounded-md border border-border p-3">
         <h3 className="font-medium">正式目标与预览</h3>
         {kind==="existing"&&release&&disc&&disc.release_id===release.id?<><p className="break-all text-sm">{release.title} · {release.edition??"版本未提供"} · 碟 {disc.number??disc.raw_number??"编号未知"}</p><p className="text-xs text-muted-foreground">发行 #{release.id} · 碟片 #{disc.id}</p></>:kind==="musicbrainz"&&currentExternal&&!currentExternal.existing_release_id&&compared?<><p className="break-all text-sm">{currentExternal.import.source.title} · 碟 {medium}（待确认外部发行）</p><p className="text-xs break-all text-muted-foreground">Release MBID：{currentExternal.import.source.id}</p></>:kind==="new"&&plan?<p className="break-all text-sm">待登记：{title||"标题未提供"} · 碟 {discNumber||"编号待确认"}</p>:<p className="text-sm">尚未明确选择正式目标发行及碟片。</p>}
-        <p className="text-sm">{previewRequired?"旧预览已失效，需重新预览":plan?"已取得当前固定采样计划（尚未提交）":"尚未生成当前固定采样计划"}</p>
-        {plan&&!previewRequired&&<details><summary className="text-xs">当前预览标识</summary><p className="break-all text-xs">{plan.token}</p></details>}
+        <p className={"text-sm"+(previewRequired||externalRefreshRequired?" product-review-warning":"")}>{previewRequired||externalRefreshRequired?"旧预览已失效，需重新预览":plan?"已取得当前固定采样计划（尚未提交）":"尚未生成当前固定采样计划"}</p>
+        <div className="cue-summary-actions">{section==="tracks"&&<Button variant="outline" disabled={locked} onClick={onShowEdition}>返回 CUE 发行识别</Button>}{plan&&<details><summary className="text-xs">{previewRequired||externalRefreshRequired?"旧预览标识（不可提交）":"当前预览标识"}</summary><p className="break-all text-xs">{plan.token}</p></details>}</div>
       </div>
     </section>;
   return <section aria-label="未登记 CUE 集中审核" className="cue-review-workspace space-y-3">
@@ -393,7 +392,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
         {kind==="musicbrainz"&&plan&&<><MusicBrainzQuery key={plan.token} selectedReleaseID={null} openRelease={()=>{}} selectBinding={()=>{}} ungroupedContext={{cuePlan:{plan:plan.request,token:plan.token},local:{title:original("TITLE"),release_date:original("REM DATE")||original("DATE")||null,catalog_number:original("CATALOG")||null},localArtist:original("PERFORMER"),localTracks:plan.samples.filter(t=>t.number>0).map(t=>({key:String(t.number),disc:null,track:t.number,position:String(t.number),title:plan.document.tracks.find(v=>v.number===t.number)?.fields.find(v=>v.key==="TITLE")?.value,duration:sampleDuration(t.samples,plan.rate)})),disabled:locked,onInvalidate:invalidateExternal,onReview:(v:UngroupedCUEMBPreview,suggestedMedium?:number)=>{setExternal(v);setMedium(suggestedMedium??0);setExternalMappings({});setExternalReviewed({});setExternalRefreshRequired(false);changed();if(!v.existing_release_id)onShowTracks();}}}/>{currentExternal?.existing_release_id&&<p role="status">已有本地发行 #{currentExternal.existing_release_id} 绑定此外部身份，请转入“采用已有 CUE 发行”，不会重复创建。</p>}</>}
       </>}
     </div>
-    {section==="tracks"&&<><Button variant="outline" disabled={locked} onClick={onShowEdition}>返回 CUE 发行识别</Button>
+    {section==="tracks"&&<>
       {resume&&!plan&&<Button variant="outline" disabled={locked} onClick={()=>void restore()}>核查并恢复原 CUE 对应</Button>}
       {resumeNotice&&<p role="status">{resumeNotice}</p>}
       {!plan?<><p>先完成 CUE 来源、目标及固定采样预览。</p>{!inspection&&<Button variant="outline" disabled={locked} onClick={()=>void inspect()}>重新读取 CUE 来源</Button>}{inspection&&compatible&&kind==="existing"&&release&&disc&&<Button disabled={locked} onClick={()=>void preview()}>重新预览当前 CUE 对应</Button>}</>:kind==="musicbrainz"?<>

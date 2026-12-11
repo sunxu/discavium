@@ -231,7 +231,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
     <section aria-label="收藏候选" className="product-review-picker">
       <header className="product-review-toolbar">
         <h2>收藏候选 <span>{visible.length}/{rows.length} 项 · 已选 {selected.length} 项</span></h2>
-        {cueFocused&&stats}
+        {cueFocused&&<div className="cue-candidate-navigation">{stats}<div className="product-review-actions"><span>当前 {index+1} / {visible.length}</span><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div></div>}
         {cueFocused&&!collapsed&&<Button variant="outline" aria-expanded={candidateTools||!!query||filter!=="all"} onClick={()=>setCandidateTools(v=>!v)}>候选筛选与批量选择</Button>}
         <Button variant="outline" aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?"展开候选":"收起候选"}</Button>
       </header>
@@ -259,17 +259,16 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       </div>
     </section>
     <section aria-label="候选审核工作区" className="product-review-detail">
-      {current?<><header className="product-review-toolbar">
+      {current?<>{!cueFocused&&<header className="product-review-toolbar">
         <span>候选审核 · {index+1} / {visible.length}</span>
         <div className="product-review-actions"><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div>
-      </header>
+      </header>}
       <div className="product-review-object">
-        <div className="product-review-toolbar"><span className={effectiveReviewStatus(current)==="review"?"product-review-warning":confirmable(current)&&current.status==="ready"||current.status==="done"?"product-review-success":""}>{reviewStatusText(current)}</span><span>{sourceType(current)}</span></div>
-        <div className="product-review-object-title"><h2>{current.name}</h2><p>{artist(current)||"署名未知"}</p></div>
+        <div className="product-review-object-heading"><div className="product-review-object-title"><h2>{current.name}</h2><p>{artist(current)||"署名未知"}</p></div><div className="product-review-toolbar"><span className={effectiveReviewStatus(current)==="review"?"product-review-warning":confirmable(current)&&current.status==="ready"||current.status==="done"?"product-review-success":""}>{reviewStatusText(current)}</span><span>{sourceType(current)}</span></div></div>
         <p className="product-review-muted">{current.members.length} 个成员 · {currentTracks===undefined?"曲目数未知":current.cueSummary?.declared_tracks!==undefined?"声明 "+currentTracks+" 轨":"已读取 "+currentTracks+" 个 FLAC 标签"}</p>
         {cueFocused?<details className="product-review-technical-path"><summary>查看档案目录</summary><p className="product-review-path">{locationSummary(current)}</p></details>:<p className="product-review-path">{locationSummary(current)}</p>}
-        {current.reasons.filter(v=>reasons[v]).length>0&&effectiveReviewStatus(current)==="review"&&<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>}
-        {cueSummaryText(current)&&<p className="product-review-muted">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}
+        {current.reasons.filter(v=>reasons[v]).length>0&&effectiveReviewStatus(current)==="review"&&(cueFocused?<details className="product-review-technical-path"><summary className="product-review-warning">档案资料待核查</summary><p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p></details>:<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>)}
+        {!cueFocused&&cueSummaryText(current)&&<p className="product-review-muted">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}
       </div>
       <div ref={setCUESummaryHost} className="cue-summary-host">
         {current.choice?.cue&&["ready","done"].includes(current.status)&&<section className="cue-workspace-summary" aria-label="CUE 来源与目标摘要">
@@ -300,11 +299,12 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
           {current.evidence&&<><details><summary>原始标签摘要</summary><EvidenceTable rows={current.evidence}/></details><details><summary>查看原始字段证据</summary><Table scrollClassName="max-h-64 overflow-auto" headers={["成员","原始字段","值"]} rows={current.evidence.flatMap(v=>Object.entries(v.fields??{}).map(([k,f])=>[v.file.relative_path,k,rawField(f)]))}/></details></>}
         </div>}
         {current.tab==="members"&&<><EditionDifferences row={current}/><MemberTable key={current.id+":"+current.revision} row={current} disabled={locked} onChange={(members,excluded)=>memberChange(current,members,excluded)} others={rows.filter(r=>r.id!==current.id&&r.status!=="done")} onMerge={sourceID=>regroup(()=>mergeRows(rows,current.id,sourceID))} onSplit={(ids,name)=>regroup(()=>splitRow(rows,current.id,ids,crypto.randomUUID(),name))}/></>}
-        {current.tab==="tracks"&&current.evidence&&<details><summary>原始碟轨证据</summary><EvidenceTable rows={current.evidence} tracks/></details>}
+        {current.tab==="tracks"&&current.evidence&&!cueFocused&&<details><summary>原始碟轨证据</summary><EvidenceTable rows={current.evidence} tracks/></details>}
       </>}
       </>:<p className="product-review-empty">没有可操作的候选详情。</p>}
       {/* 隐藏保留各候选的证据及草稿，成员修订变化才销毁对应编辑器。 */}
       {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&!hasCUE(r))}><EditionEditor row={r} active={r.id===id} summaryHost={cueSummaryHost} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,current=>current.revision===r.revision?fn(current):current)} onAddMember={source=>void addMember(r,source)}/></div>)}
+      {cueFocused&&current?.evidence&&current.status!=="done"&&<details><summary>原始碟轨证据</summary><EvidenceTable rows={current.evidence} tracks/></details>}
       {current&&current.status!=="done"&&<footer className="product-review-object-actions">
         <Button variant="outline" disabled={locked||current.status==="deferred"||current.members.length>200||!current.evidence?.length||!current.name.trim()} onClick={()=>{if(!hasReviewWork(current)||window.confirm("仅登记资源将放弃当前发行、曲目对应及未确认编辑草稿。是否继续？"))update(current.id,r=>resetReview(r,"resource"));}}>仅登记原始资源</Button>
         <Button variant="outline" disabled={locked} onClick={()=>update(current.id,r=>toggleDeferred(r))}>{current.status==="deferred"?"恢复审核":"稍后整理"}</Button>

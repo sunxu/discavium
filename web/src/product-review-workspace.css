@@ -145,3 +145,23 @@
   .cue-candidate-strip tbody { display:grid; grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:minmax(220px,85%); }
   .cue-external-targetname { min-width:0; flex-basis:100%; }
 }
+
+/* CUE 任务头部只保留当前对象及来源/目标，导航和次级资料不再重复占行。 */
+.cue-candidate-navigation { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; flex:1; }
+.cue-candidate-navigation .product-import-stats { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin:0; }
+.cue-candidate-navigation .product-import-stats > * { display:flex; gap:4px; align-items:baseline; background:none; border:0; padding:0; min-width:0; }
+.cue-candidate-navigation .product-import-stats strong { font-size:14px; }
+.cue-candidate-navigation .product-review-actions button { min-height:30px; padding:4px 8px; font-size:12px; }
+.cue-candidate-navigation .product-review-actions span { font-size:12px; color:var(--color-muted-foreground); }
+.cue-focused-review .product-review-object-heading { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; flex-basis:100%; }
+.cue-focused-review .product-review-object-heading .product-review-toolbar { gap:8px; justify-content:flex-start; }
+.cue-focused-review .product-review-object-heading .product-review-object-title { margin:0; }
+.cue-summary-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.cue-summary-actions button { min-height:28px; padding:4px 8px; font-size:12px; }
+.cue-focused-review .cue-workspace-summary > div { padding:10px; }
+.cue-focused-review .cue-mapping-metrics > div { padding:6px 10px; }
+.cue-focused-review .cue-mapping-toolbar button { min-height:32px; padding:4px 9px; font-size:12px; }
+@media(max-width:760px) {
+  .cue-candidate-navigation { flex-basis:100%; order:3; }
+  .cue-candidate-navigation .product-import-stats { flex-basis:100%; }
+}
