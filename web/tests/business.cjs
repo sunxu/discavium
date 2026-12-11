@@ -4883,7 +4883,7 @@ async function run() {
     const disc=await write("POST","/discs",{release_id:release.id,number:1});
     const first=await write("POST","/release-tracks",{disc_id:disc.id,number:1,title:"First"});
     const second=await write("POST","/release-tracks",{disc_id:disc.id,number:2,title:"Second"});
-    await write("POST","/release-tracks",{disc_id:disc.id,number:3,title:"Uncovered"});
+    const third=await write("POST","/release-tracks",{disc_id:disc.id,number:3,title:"Uncovered"});
     const other=await write("POST","/discs",{release_id:release.id,number:2});
     await write("POST","/release-tracks",{disc_id:other.id,number:1,title:"Another disc"});
     await button(result,"继续选择并分析目录").click();
@@ -4972,9 +4972,10 @@ async function run() {
     await trackList.getByLabel("选择当前筛选的全部曲目").check();
     await trackList.getByLabel("搜索曲目").fill("");assert.equal(await trackList.getByLabel("选择批量审核 CUE 曲目 1").isChecked(),true);assert.equal(await trackList.getByLabel("选择批量审核 CUE 曲目 2").isChecked(),true);
     await button(trackList,"取消批量选择").click();
-    // 人工重选同一合法轨位，必须重新预览且不能直接取得审核资格。
+    // 人工改为明确跨曲位对应，必须重新预览且不能直接取得审核资格。
     await firstSelect.selectOption("");
-    await firstSelect.selectOption(String(first.id));
+    await firstSelect.selectOption(String(third.id));
+    await review.getByText(/跨曲位人工对应：CUE 1 → 目标碟曲目 3/).waitFor();
     assert.equal(await review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/}).isDisabled(),true);
     await button(review,"重新预览当前 CUE 对应").click();
     await openCueTrack(1);
@@ -4983,6 +4984,10 @@ async function run() {
     await review.getByText("人工选择 · 待审核",{exact:true}).first().waitFor();
     assert.equal(await review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/}).isDisabled(),true);
     assert.equal(await button(review,"确认 CUE 发行与曲目对应").isDisabled(),true);
+    const pendingPreview=review.getByRole("region",{name:"CUE 最终操作预览"});
+    await pendingPreview.getByText("展开逐曲目操作预览",{exact:true}).click();
+    assert.equal(await pendingPreview.getByRole("cell",{name:"待审核，不能提交",exact:true}).count()>0,true);
+    await pendingPreview.getByText("展开逐曲目操作预览",{exact:true}).click();
     await manualReview.click();
     await review.getByText("人工审核完成",{exact:true}).first().waitFor();
     await openCueTrack(2);const secondManual=review.getByRole("button",{name:"审核 CUE 曲目 2",exact:true});if(await secondManual.count())await secondManual.click();
@@ -5002,6 +5007,7 @@ async function run() {
     assert.equal(await operationPreview.getByLabel("CUE 归属声明").inputValue(),"unknown");
     await shot(rp,"cue-track-operation-preview",true);
     await shot(rp,"cue-track-operation-preview",true,evidence.narrow);
+    await shot(rp,"cue-track-operation-preview-320",true,{width:320,height:900});
     const ack=review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/});
     await ack.check();await button(review,"确认 CUE 发行与曲目对应").click();
     rp.once("dialog",d=>d.accept());await button(workspace,"修改 CUE 曲目对应").click();
@@ -5012,14 +5018,14 @@ async function run() {
     await button(review,"重新预览当前 CUE 对应").click();
     await ack.waitFor();
     await review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/}).waitFor();
-    await openCueTrack(1);assert.equal(await firstSelect.inputValue(),String(first.id));await openCueTrack(2);assert.equal(await secondSelect.inputValue(),"");
+    await openCueTrack(1);assert.equal(await firstSelect.inputValue(),String(third.id));await openCueTrack(2);assert.equal(await secondSelect.inputValue(),"");
     rp.once("dialog",d=>d.dismiss());await button(workspace,"仅登记原始资源").click();
-    await openCueTrack(1);assert.equal(await firstSelect.inputValue(),String(first.id));await openCueTrack(2);assert.equal(await secondSelect.inputValue(),"");
+    await openCueTrack(1);assert.equal(await firstSelect.inputValue(),String(third.id));await openCueTrack(2);assert.equal(await secondSelect.inputValue(),"");
     console.log("V070_RESOURCE_ONLY_CANCEL_PASS latest_draft_preserved=true");
     await rp.reload();await button(rp,"导入音乐").click();
     await button(review,"核查并恢复原 CUE 对应").click();
     await review.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
-    await openCueTrack(1);assert.equal(await firstSelect.inputValue(),String(first.id));await openCueTrack(2);assert.equal(await secondSelect.inputValue(),"");assert.equal(await ack.isChecked(),false);
+    await openCueTrack(1);assert.equal(await firstSelect.inputValue(),String(third.id));await openCueTrack(2);assert.equal(await secondSelect.inputValue(),"");assert.equal(await ack.isChecked(),false);
     await ack.check();await button(review,"确认 CUE 发行与曲目对应").click();
     await confirmCurrentSelection(workspace);assert.deepEqual(await api("/archives?limit=500"),before);
     const confirmed=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-confirm")&&res.request().method()==="POST");
@@ -5027,7 +5033,9 @@ async function run() {
     const response=await confirmed;assert.equal(response.status(),200);
     const actual=await response.json();assert.equal(actual.cue.mappings.length,1);assert.equal(actual.cue.release_track_count,4);
     assert.equal(actual.cue.mappings[0].additional_track_asset_link_ids.length,1);
-    assert.equal((await api("/release-tracks/"+first.id+"/asset-links")).length,2);
+    assert.equal(actual.cue.mappings[0].number,1);assert.equal(actual.cue.mappings[0].track_id,third.id);assert.equal(actual.cue.mappings[0].manual_correspondence,true);
+    assert.equal((await api("/release-tracks/"+third.id+"/asset-links")).length,2);
+    assert.equal((await api("/release-tracks/"+first.id+"/asset-links")).length,0);
     await result.getByRole("cell",{name:"已识别，已固定 1 首曲目",exact:true}).waitFor();
     await result.getByText(/本次实际建立 2 条音源关联/).waitFor();
     await shot(rp,"cue-composite-import-result",true);await shot(rp,"cue-composite-import-result",true,evidence.narrow);

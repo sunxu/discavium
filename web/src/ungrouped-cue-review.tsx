@@ -412,9 +412,9 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
           {currentExternal.import.warnings.map((v,i)=><p key={i} className="text-sm">{v}</p>)}
           {compared&&<section className="cue-track-inspector" aria-label="CUE 外部最终操作预览">
             <h3 className="font-medium">本次审核结果</h3>
-            <p>拟建立对应 {externalCount} 首 · 保持未关联 {externalOperations.length-externalCount} 首</p>
+            <p>拟建立对应 {externalCount} 首 · 保持未关联 {externalOperations.length-externalCount-unresolvedExternal.length} 首 · 已选待审核 {unresolvedExternal.length} 首</p>
             {coverageControl()}
-            <details><summary>展开逐曲目操作预览</summary><Table headers={["来源及 FILE 身份","目标","本次操作","审核说明"]} rows={externalOperations.map(({sample,row})=>[<div>{sample.number} · {sourceTitle(sample.number)}{sample.spans.map((span,i)=><p key={i}>{fileEvidence(span)}</p>)}</div>,row?.external_title??"未选择",row?"建立对应":"保持未关联",row?"已明确选择，待最终确认":"未选或位置证据不可确认"])}/></details>
+            <details><summary>展开逐曲目操作预览</summary><Table headers={["来源及 FILE 身份","目标","本次操作","审核说明"]} rows={externalOperations.map(({sample,row})=>[<div>{sample.number} · {sourceTitle(sample.number)}{sample.spans.map((span,i)=><p key={i}>{fileEvidence(span)}</p>)}</div>,row?.external_title??"未选择",row?"建立对应":unresolvedExternal.includes(sample.number)?"待审核，不能提交":"保持未关联",row?"已明确选择，待最终确认":unresolvedExternal.includes(sample.number)?"已选目标尚未取得审核资格":"未选或位置证据不可确认"])}/></details>
           </section>}
           <details><summary>完整外部来源证据</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(currentExternal.import.source,null,2)}</pre></details>
           {!!unresolvedExternal.length&&<p role="alert">已选但尚未审核：{unresolvedExternal.join("、")}。须完成审核或取消对应。</p>}
@@ -446,9 +446,9 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,onEdit,se
         {!!activeCredits.length&&<details><summary>明确采用原始署名</summary>{activeCredits.map(v=><div key={v.track_number} className="space-y-1"><p>{v.track_number?"曲目 "+v.track_number:"发行"} · {v.value}</p><NamedPicker path="/artists" kind="艺术家" label={"CUE 署名 "+v.track_number} value={credits[v.track_number]??""} disabled={locked} clearable onChange={id=>{setCredits(old=>({...old,[v.track_number]:id}));changed();}}/></div>)}</details>}
         <section className="cue-track-inspector" aria-label="CUE 最终操作预览">
           <h3 className="font-medium">本次审核结果</h3>
-          <p>拟建立对应 {proposedCount} 首 · 保持未关联 {plan.tracks.length-proposedCount} 首 · 需人工处理 {pendingCount} 首</p>
+          <p>拟建立对应 {proposedCount} 首 · 保持未关联 {plan.tracks.length-proposedCount-unresolvedSelections.length} 首 · 已选待审核 {unresolvedSelections.length} 首 · 需人工处理 {pendingCount} 首</p>
           {coverageControl()}
-          <details><summary>展开逐曲目操作预览</summary><Table headers={["来源及 FILE 身份","目标","本次操作","审核说明"]} rows={plan.tracks.map(t=>{const sample=plan.samples.find(v=>v.number===t.number),mapped=mappedTarget(t.number),added=activeAdditions.find(v=>v.number===t.number);return [<div>{t.number} · {sourceTitle(t.number)}{(sample?.spans??[]).map((span,i)=><p key={i}>{fileEvidence(span)}</p>)}</div>,mapped?mapped.title??"目标标题未提供":added?added.title??"新曲目标题未提供":"未选择",activeMappings.some(m=>m.number===t.number)||added?"建立对应":"保持未关联",added?"明确新增":trackStatus(t.number)];})}/></details>
+          <details><summary>展开逐曲目操作预览</summary><Table headers={["来源及 FILE 身份","目标","本次操作","审核说明"]} rows={plan.tracks.map(t=>{const sample=plan.samples.find(v=>v.number===t.number),mapped=mappedTarget(t.number),added=activeAdditions.find(v=>v.number===t.number);return [<div>{t.number} · {sourceTitle(t.number)}{(sample?.spans??[]).map((span,i)=><p key={i}>{fileEvidence(span)}</p>)}</div>,mapped?mapped.title??"目标标题未提供":added?added.title??"新曲目标题未提供":"未选择",activeMappings.some(m=>m.number===t.number)||added?"建立对应":unresolvedSelections.includes(t.number)?"待审核，不能提交":"保持未关联",added?"明确新增":trackStatus(t.number)];})}/></details>
         </section>
         {!!unresolvedSelections.length&&<p role="alert" className="product-review-warning">已选择但尚未审核的曲目：{unresolvedSelections.join("、")}。请完成审核或明确取消对应，不能直接确认。</p>}
         <p role="status">已有对应 {activeMappings.length} 首，新增并固定 {activeAdditions.length} 首。{!activeMappings.length&&!activeAdditions.length&&kind==="existing"?"仅确认发行归属，不固定音源。":""}</p>
