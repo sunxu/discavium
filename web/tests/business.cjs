@@ -4918,7 +4918,7 @@ async function run() {
     await comparison.getByText("Alternate first",{exact:true}).waitFor();
     const creditRow=comparison.getByRole("row").filter({hasText:"艺术家署名"});
     assert.match(await creditRow.innerText(),/Original CUE Artist/);assert.match(await creditRow.innerText(),/Alternate CUE Artist/);
-    const fieldToggle=comparison.getByRole("checkbox",{name:"仅显示差异及未知"});
+    const fieldToggle=comparison.getByRole("checkbox",{name:"仅显示差异",exact:true});
     await fieldToggle.uncheck();
     for(const field of ["地区","介质","条码","总时长","MusicBrainz Release MBID","Disc ID"]){
       const row=comparison.getByRole("rowheader",{name:field,exact:true}).locator("..");
