@@ -84,8 +84,12 @@ async function cueWorkspacePrototype(browser) {
     await page.locator("#tab-tracks").click();
     await page.locator("#inspectorTitle").waitFor({state:"visible"});
     await shot("cue-workspace-tracks");
+    await page.locator("#ack").check();
+    await page.locator("#confirmImport").click();
+    await page.locator("#confirmDialog").waitFor({state:"visible"});
     await page.locator("#operationPreview > summary").click();
     await shot("cue-workspace-operation-preview");
+    await page.locator("#cancelConfirm").click();
     await page.locator("#scenario").selectOption("global");
     await shot("cue-workspace-global-conflict");
     await page.locator("#scenario").selectOption("composite");
