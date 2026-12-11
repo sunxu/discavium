@@ -1,0 +1,976 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Discavium · CUE 曲目审核工作区 · 交互原型 v0.3.1</title>
+<style>
+:root{
+  --bg:#f8fafc;--card:#fff;--ink:#172033;--muted:#526178;--subtle:#eef2f6;
+  --border:#dce3ed;--primary:#24465e;--primary-ink:#fff;--selected:#eaf1f6;
+  --focus:#2563eb;--success:#15803d;--success-bg:#eff8f1;--warn:#92400e;--warn-bg:#fff7ed;
+  --danger:#b91c1c;--danger-bg:#fef2f2;--unknown:#526178;--radius:8px;
+  --shadow:0 1px 2px rgba(23,32,51,.04);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button,select,input,textarea{border:1px solid var(--border);border-radius:6px;background:#fff}
+button{min-height:34px;padding:7px 11px;cursor:pointer}
+button:hover:not(:disabled){background:var(--selected)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-ink)}
+button.primary:hover:not(:disabled){background:#315b76}
+button.secondary{background:#fff}
+button.ghost{border-color:transparent;background:transparent;color:var(--primary)}
+button.danger-ghost{border-color:transparent;background:transparent;color:var(--danger)}
+input,select,textarea{min-height:36px;padding:7px 9px;max-width:100%}
+input[type=checkbox],input[type=radio]{min-height:0;width:16px;height:16px;accent-color:var(--primary)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+:focus:not(:focus-visible){outline:none}
+a{color:var(--primary)}
+h1,h2,h3,p{margin:0}
+h1{font-size:24px;line-height:1.25;letter-spacing:-.3px}
+h2{font-size:17px;line-height:1.35}
+h3{font-size:14px;line-height:1.35}
+small,.small{font-size:12px}
+.muted{color:var(--muted)}
+.eyebrow{font-size:11px;color:var(--muted);font-weight:650;letter-spacing:.06em;text-transform:uppercase}
+.path,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;overflow-wrap:anywhere}
+.app-shell{display:grid;grid-template-columns:216px minmax(0,1fr);min-height:100vh}
+.sidebar{height:100vh;position:sticky;top:0;background:#fff;border-right:1px solid var(--border);padding:22px 14px;display:flex;flex-direction:column;gap:22px}
+.brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:720;letter-spacing:-.4px;padding:2px 7px}
+.brand-mark{width:28px;height:28px;border:2px solid var(--primary);border-radius:50%;display:grid;place-items:center}
+.brand-mark:after{content:"";width:9px;height:9px;border:1.5px solid var(--primary);border-radius:50%}
+.nav{display:grid;gap:4px}
+.nav button{border:0;text-align:left;background:transparent;display:flex;align-items:center;gap:10px;justify-content:flex-start;padding:9px 10px;min-height:38px}
+.nav button.active{background:var(--selected);font-weight:650;color:var(--primary)}
+.nav .nav-dot{width:7px;height:7px;border:1.5px solid #8090a2;border-radius:2px;flex:none}
+.nav button.active .nav-dot{background:var(--primary);border-color:var(--primary)}
+.sidebar-foot{margin-top:auto;border-top:1px solid var(--border);padding:13px 8px 0;color:var(--muted);font-size:11px;line-height:1.7}
+.main{min-width:0;width:100%;max-width:1500px;margin:0 auto;padding:22px 30px 42px}
+.topline{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--border);padding-bottom:10px;margin-bottom:20px;color:var(--muted);font-size:12px}
+.topline-right{display:flex;align-items:center;gap:10px}
+.prototype-tag{padding:3px 7px;border:1px solid var(--border);border-radius:999px;background:#fff;white-space:nowrap}
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:17px}
+.page-head p{margin-top:5px;color:var(--muted)}
+.steps{display:flex;gap:0;align-items:center;flex-wrap:wrap;margin:0 0 17px;padding:0 0 12px;border-bottom:1px solid var(--border)}
+.step{display:flex;align-items:center;gap:7px;color:#778497;font-size:12px;padding-right:24px;white-space:nowrap}
+.step-number{width:20px;height:20px;border:1px solid var(--border);border-radius:50%;display:grid;place-items:center;font-size:11px;background:#fff}
+.step.current{color:var(--primary);font-weight:700}
+.step.current .step-number{background:var(--primary);color:#fff;border-color:var(--primary)}
+.step.done{color:var(--success)}
+.candidate-panel{background:#fff;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:17px;box-shadow:var(--shadow)}
+.candidate-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 13px;border-bottom:1px solid var(--border)}
+.candidate-head-left{display:flex;align-items:center;gap:9px}
+.candidate-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:9px}
+.candidate{min-width:0;border:1px solid var(--border);border-radius:6px;padding:8px 10px;display:flex;align-items:center;gap:9px;text-align:left;background:#fff}
+.candidate.active{background:var(--selected);border-color:#a8bdcc;box-shadow:inset 3px 0 var(--primary)}
+.candidate .candidate-no{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+.candidate .candidate-text{min-width:0;flex:1}
+.candidate .candidate-title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:650}
+.candidate .candidate-meta{display:block;color:var(--muted);font-size:11px;margin-top:1px}
+.candidate-status{font-size:11px;white-space:nowrap;color:var(--warn)}
+.candidate-list[hidden]{display:none}
+.workspace-head{display:flex;align-items:flex-end;justify-content:space-between;gap:15px;margin:19px 0 13px}
+.workspace-title{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;margin-top:3px}
+.workspace-title h2{font-size:20px}
+.workspace-title .artist{color:var(--muted);font-size:13px}
+.workspace-meta{display:flex;gap:7px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.status-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:999px;padding:3px 8px;font-size:11px;line-height:1.4;white-space:nowrap;background:#fff;color:var(--muted)}
+.status-chip.success{border-color:#b9d9c2;background:var(--success-bg);color:var(--success)}
+.status-chip.warning{border-color:#ead1b3;background:var(--warn-bg);color:var(--warn)}
+.status-chip.danger{border-color:#efc3c3;background:var(--danger-bg);color:var(--danger)}
+.status-chip.primary{border-color:#b9cad6;background:var(--selected);color:var(--primary)}
+.summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:15px}
+.summary-card{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:13px 15px;min-width:0;box-shadow:var(--shadow)}
+.summary-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px}
+.summary-title{font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.02em}
+.summary-name{font-size:16px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+.summary-sub{color:var(--muted);font-size:12px;margin-top:2px}
+.summary-facts{display:flex;gap:6px 14px;flex-wrap:wrap;margin-top:10px;font-size:12px}
+.summary-facts span{white-space:normal}
+.summary-actions{display:flex;gap:6px;align-items:center;margin-top:9px;flex-wrap:wrap}
+.summary-actions button{min-height:29px;padding:4px 8px;font-size:12px}
+.tabbar{display:flex;align-items:center;gap:4px;overflow-x:auto;border-bottom:1px solid var(--border);margin-bottom:14px;scrollbar-width:thin}
+.tabbar button{flex:none;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:9px 13px 10px;color:var(--muted);font-weight:600;white-space:nowrap}
+.tabbar button[aria-selected=true]{color:var(--primary);border-bottom-color:var(--primary)}
+.tabbar button:hover:not(:disabled){background:var(--selected)}
+.tab-content{min-width:0}
+.section{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin-bottom:13px;min-width:0}
+.section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.section-head p{color:var(--muted);font-size:12px;margin-top:3px}
+.toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.toolbar button{font-size:12px}
+.field-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.field{display:grid;gap:5px;min-width:0}
+.field label,.field-label{font-size:12px;color:var(--muted);font-weight:600}
+.field input,.field select,.field textarea{width:100%}
+.data-table-wrap{width:100%;overflow:auto;border:1px solid var(--border);border-radius:6px;max-height:470px;overscroll-behavior:contain}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:12px}
+th{background:#f4f7fa;color:var(--muted);font-weight:650;position:sticky;top:0;z-index:1;white-space:nowrap}
+th,td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:#f8fafc}
+.track-table{min-width:850px;table-layout:fixed}
+.track-table th:nth-child(1){width:38px}
+.track-table th:nth-child(2){width:45px}
+.track-table th:nth-child(3){width:260px}
+.track-table th:nth-child(4){width:145px}
+.track-table th:nth-child(5){width:245px}
+.track-table th:nth-child(6){width:130px}
+.track-table th:nth-child(7){width:82px}
+.track-row.selected{background:var(--selected)}
+.track-row.current{box-shadow:inset 3px 0 var(--primary)}
+.track-no{font-variant-numeric:tabular-nums;color:var(--muted)}
+.track-title{font-weight:650;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.track-sub{display:block;font-size:11px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.target-title{font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.target-sub{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.table-action{font-size:11px;padding:4px 7px;min-height:27px}
+.mapping-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.metric{border:1px solid var(--border);border-radius:6px;padding:9px 10px;background:#fff;min-width:0}
+.metric strong{display:block;font-size:20px;font-variant-numeric:tabular-nums;line-height:1.15}
+.metric span{display:block;font-size:11px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.metric.good strong{color:var(--success)}
+.metric.warn strong{color:var(--warn)}
+.metric.bad strong{color:var(--danger)}
+.filter-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 9px}
+.filters{display:flex;gap:5px;flex-wrap:wrap}
+.filter-btn{min-height:29px;padding:4px 9px;font-size:11px;border-radius:999px;background:#fff}
+.filter-btn[aria-pressed=true]{background:var(--selected);border-color:#b7c8d4;color:var(--primary);font-weight:700}
+.search{width:min(220px,100%);min-height:30px;font-size:12px}
+.selection-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#f4f7fa;border:1px solid var(--border);border-radius:6px;padding:8px 10px;margin-top:9px}
+.selection-bar[hidden]{display:none}
+.selection-count{font-size:12px;font-weight:700}
+.batch-editor{display:flex;align-items:end;gap:8px;flex-wrap:wrap;padding:10px;border:1px solid var(--border);border-radius:6px;margin-top:8px;background:#fbfcfd}
+.batch-editor[hidden]{display:none}
+.batch-editor .field{min-width:220px;flex:1}
+.empty-state{padding:22px;text-align:center;color:var(--muted)}
+.inspector{border:1px solid var(--border);border-radius:var(--radius);background:#fff;margin-top:13px;overflow:hidden}
+.inspector-head{padding:13px 15px;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.inspector-head p{color:var(--muted);font-size:12px;margin-top:3px}
+.inspector-body{padding:14px 15px}
+.inspector-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.evidence-block{border:1px solid var(--border);border-radius:6px;padding:11px;min-width:0}
+.evidence-block h3{margin-bottom:8px}
+.evidence-line{display:grid;grid-template-columns:100px minmax(0,1fr);gap:8px;padding:5px 0;border-bottom:1px solid #edf0f4;font-size:12px}
+.evidence-line:last-child{border-bottom:0}
+.evidence-line .key{color:var(--muted)}
+.evidence-line .value{overflow-wrap:anywhere}
+.inspector-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.inline-note{padding:9px 10px;background:#f4f7fa;border-radius:6px;color:var(--muted);font-size:12px;margin-top:10px}
+.inline-note.warning{background:var(--warn-bg);color:var(--warn)}
+.inline-note.danger{background:var(--danger-bg);color:var(--danger)}
+details.tech{border-top:1px solid var(--border);margin-top:12px;padding-top:10px}
+details.tech summary{cursor:pointer;color:var(--primary);font-size:12px;font-weight:600}
+.tech-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.tech-item{background:#f8fafc;border:1px solid var(--border);border-radius:5px;padding:8px;font-size:11px}
+.htoa{margin-top:12px;border:1px dashed #b9c5d2;border-radius:6px;padding:10px 12px;background:#fbfcfd}
+.htoa summary{cursor:pointer;font-weight:650;font-size:12px}
+.htoa p{font-size:12px;color:var(--muted);margin-top:7px}
+.final-review{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,.85fr);gap:14px;align-items:start}
+.coverage-options{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.radio-card{display:flex;align-items:flex-start;gap:7px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;flex:1;min-width:115px;cursor:pointer}
+.radio-card strong{display:block;font-size:12px}
+.radio-card small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.ack{display:flex;align-items:flex-start;gap:8px;padding:11px;border:1px solid var(--border);border-radius:6px;margin-top:11px;font-size:12px}
+.ack input{margin-top:2px;flex:none}
+.actionbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;background:#fff;border:1px solid var(--border);border-radius:8px;margin-top:13px;box-shadow:var(--shadow)}
+.actionbar-info{font-size:12px;color:var(--muted)}
+.actionbar-actions{display:flex;gap:7px;flex-wrap:wrap}
+.notice{border:1px solid #ead1b3;background:var(--warn-bg);color:var(--warn);border-radius:6px;padding:10px 12px;font-size:12px;margin-bottom:12px}
+.notice.danger{border-color:#efc3c3;background:var(--danger-bg);color:var(--danger)}
+.notice.success{border-color:#b9d9c2;background:var(--success-bg);color:var(--success)}
+.release-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.release-card{border:1px solid var(--border);border-radius:7px;padding:12px;min-width:0}
+.release-card.selected{border-color:#9fb6c6;background:#f5f9fb;box-shadow:inset 3px 0 var(--primary)}
+.release-card h3{margin:4px 0}
+.release-card p{font-size:12px;color:var(--muted);margin-top:3px}
+.release-card .toolbar{margin-top:9px}
+.compare-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:13px 0 8px}
+.compare-picks{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.compare-picks label{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink);font-weight:600}
+.compare-explain{font-size:11px;color:var(--muted);margin-bottom:8px}
+.release-comparison-table{min-width:900px;table-layout:fixed}
+.release-comparison-table th:first-child,.release-comparison-table td:first-child{width:150px;position:sticky;left:0;z-index:2;background:#f4f7fa;font-weight:650}
+.release-comparison-table th:not(:first-child),.release-comparison-table td:not(:first-child){min-width:230px}
+.release-comparison-table tr.comparison-diff td{background:#fff8e9}
+.release-comparison-table tr.comparison-diff td:first-child{border-left:3px solid var(--warn);background:#fff2d8}
+.comparison-value{display:block;overflow-wrap:anywhere}
+.comparison-note{display:block;color:var(--muted);font-size:11px;margin-top:3px}
+.inspector-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.inspector-head h2:focus{outline:3px solid var(--focus);outline-offset:3px;border-radius:3px}
+.operation-preview{margin:14px 0;border:1px solid var(--border);border-radius:7px;background:#fff}
+.operation-preview summary{padding:11px 12px;cursor:pointer;font-size:12px;font-weight:700;color:var(--primary)}
+.operation-preview-body{padding:0 12px 12px}
+.operation-preview-meta{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.operation-preview-table-wrap{max-height:340px;overflow:auto;border:1px solid var(--border);border-radius:6px}
+.operation-preview-table{min-width:760px;font-size:12px}
+.operation-preview-table th{position:sticky;top:0;z-index:1}
+.operation-preview-table td{vertical-align:top}
+.operation-preview-table .operation-action{font-weight:700;white-space:nowrap}
+.operation-preview-table .operation-action.link{color:var(--success)}
+.operation-preview-table .operation-action.keep{color:var(--warn)}
+.operation-preview-table small{display:block;color:var(--muted);margin-top:3px;line-height:1.45}
+.member-list{display:grid;gap:8px}
+.member-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,260px) 110px;align-items:center;gap:10px;border:1px solid var(--border);border-radius:6px;padding:10px}
+.member-row strong{display:block;font-size:12px;overflow-wrap:anywhere}
+.member-row small{display:block;color:var(--muted);margin-top:2px}
+.member-row select{width:100%;font-size:12px}
+.member-row .member-state{font-size:11px;color:var(--success);text-align:right}
+.field-table{min-width:640px}
+.dialog{border:1px solid var(--border);border-radius:10px;padding:0;width:min(520px,calc(100vw - 28px));box-shadow:0 18px 60px rgba(23,32,51,.2)}
+.dialog::backdrop{background:rgba(23,32,51,.34)}
+.dialog-head{padding:15px 17px;border-bottom:1px solid var(--border)}
+.dialog-body{padding:15px 17px}
+.dialog-foot{padding:12px 17px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:7px}
+.dialog-body p{font-size:13px;margin-bottom:8px}
+.dialog-list{padding-left:18px;margin:9px 0;color:var(--muted);font-size:12px}
+.toast{position:fixed;right:22px;bottom:18px;z-index:10;max-width:min(460px,calc(100vw - 32px));padding:10px 13px;border:1px solid var(--border);border-radius:7px;background:#fff;box-shadow:0 8px 28px rgba(23,32,51,.14);font-size:12px;opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .18s,transform .18s}
+.toast.show{opacity:1;transform:translateY(0)}
+.scenario-panel{display:none;background:#f4f7fa;border:1px dashed #b9c5d2;border-radius:6px;padding:9px 11px;margin:-7px 0 14px;align-items:center;gap:9px;flex-wrap:wrap}
+.scenario-panel.open{display:flex}
+.scenario-panel label{font-size:11px;color:var(--muted)}
+.scenario-panel select{min-height:30px;font-size:12px}
+.global-lock{border:1px solid #efc3c3;background:var(--danger-bg);color:var(--danger);padding:11px 12px;border-radius:6px;margin-bottom:12px;font-size:12px}
+.hidden{display:none!important}
+@media(max-width:1050px){.app-shell{grid-template-columns:190px minmax(0,1fr)}.main{padding:19px 20px 34px}.candidate-list{grid-template-columns:1fr}.candidate{min-height:52px}.candidate-list{max-height:190px;overflow:auto}.mapping-summary{grid-template-columns:repeat(5,minmax(0,1fr))}.track-table{min-width:820px}}
+@media(max-width:760px){.app-shell{display:block}.sidebar{position:static;height:auto;padding:10px 12px;gap:8px;border-right:0;border-bottom:1px solid var(--border)}.brand{font-size:17px;padding:0 3px}.brand-mark{width:24px;height:24px}.nav{display:flex;overflow-x:auto;gap:3px;padding-bottom:1px}.nav button{white-space:nowrap;min-height:34px;padding:7px 9px;font-size:12px;flex:none}.nav .nav-dot{display:none}.sidebar-foot{display:none}.main{padding:14px 12px 28px}.topline{font-size:11px;margin-bottom:14px}.page-head{align-items:flex-start}.page-head h1{font-size:21px}.page-head p{font-size:12px;max-width:36ch}.page-head>button{font-size:11px;min-height:30px;padding:5px 8px}.steps{gap:0;justify-content:space-between}.step{padding-right:6px;gap:4px;font-size:10px}.step-number{width:18px;height:18px}.candidate-head{padding:8px 10px}.candidate-list{padding:7px;max-height:160px}.candidate{padding:7px 8px;min-height:46px}.workspace-head{align-items:flex-start;flex-direction:column;margin:15px 0 10px}.workspace-meta{justify-content:flex-start}.workspace-title h2{font-size:18px}.summary-grid{grid-template-columns:1fr;gap:8px}.summary-card{padding:11px 12px}.summary-name{font-size:15px}.tabbar{margin-bottom:11px}.tabbar button{padding:8px 10px;font-size:12px}.section{padding:12px;margin-bottom:10px}.section-head{flex-direction:column;align-items:flex-start}.mapping-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.metric{padding:8px}.metric strong{font-size:18px}.metric span{font-size:10px}.filter-row{align-items:flex-start}.search{width:100%;max-width:none}.filters{width:100%;overflow-x:auto;flex-wrap:nowrap;padding-bottom:3px}.filter-btn{flex:none}.data-table-wrap{max-height:390px}.track-table{min-width:820px}.inspector-grid{grid-template-columns:1fr}.inspector-controls{grid-template-columns:1fr}.evidence-line{grid-template-columns:92px minmax(0,1fr)}.tech-grid{grid-template-columns:1fr}.final-review{grid-template-columns:1fr}.actionbar{align-items:flex-start;flex-direction:column}.actionbar-actions{width:100%}.actionbar-actions button{flex:1}.member-row{grid-template-columns:1fr;gap:7px}.member-row .member-state{text-align:left}.field-grid{grid-template-columns:1fr}.release-grid{grid-template-columns:1fr}.topline-right .prototype-tag{display:none}.dialog-foot{justify-content:stretch}.dialog-foot button{flex:1}}
+@media(max-width:390px){.main{padding-left:9px;padding-right:9px}.step{font-size:9px}.step-number{width:17px;height:17px}.workspace-meta{gap:5px}.status-chip{font-size:10px;padding:2px 6px}.summary-facts{gap:5px 9px}.metric span{white-space:normal}.candidate-status{display:none}}
+.physical-interval-list{display:grid;gap:8px;margin-top:8px}.physical-interval{border:1px solid var(--border);border-radius:7px;padding:9px 11px;background:#fbfcfe}.physical-interval-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}.composite-evidence{margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:7px}.composite-evidence h3{margin-bottom:4px}
+.track-cards{display:none}.track-card{border:1px solid var(--border);border-radius:8px;background:#fff;padding:10px;display:grid;gap:8px}.track-card.selected{border-color:var(--primary);background:var(--selected)}.track-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:7px}.track-card-head label{display:flex;align-items:flex-start;gap:6px;min-width:0}.track-card-head strong{overflow-wrap:anywhere}.track-card-credit{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.track-card-target{display:grid;gap:2px;font-size:12px}.track-card-target strong{overflow-wrap:anywhere}.mobile-select-all{display:flex;justify-content:space-between;align-items:center;padding:4px 2px 8px;font-size:12px}.track-cards{gap:8px}
+@media(max-width:390px){.track-table-wrap{display:none}.track-cards{display:grid}.mapping-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.track-card button{width:100%}}
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Discavium</div>
+    <nav class="nav" aria-label="主导航">
+      <button><span class="nav-dot"></span>音乐收藏</button>
+      <button class="active" aria-current="page"><span class="nav-dot"></span>导入音乐</button>
+      <button><span class="nav-dot"></span>待办事项</button>
+      <button><span class="nav-dot"></span>原始资源</button>
+      <button><span class="nav-dot"></span>虚拟曲库</button>
+      <button><span class="nav-dot"></span>系统设置</button>
+    </nav>
+    <div class="sidebar-foot">CUE 审核工作区 · 交互原型 v0.3.1<br>固定演示数据 · 不访问真实文件<br>原始音频、CUE 与来源只读</div>
+  </aside>
+  <main class="main">
+    <div class="topline">
+      <span>导入音乐 <span aria-hidden="true">/</span> 集中审核</span>
+      <div class="topline-right">
+        <span class="prototype-tag">原型模拟 · 不联网 · 不写入生产</span>
+        <button class="ghost" id="toggleScenario" aria-expanded="false" aria-controls="scenarioPanel">演示场景</button>
+      </div>
+    </div>
+    <div class="scenario-panel" id="scenarioPanel">
+      <label for="scenario">原型测试场景</label>
+      <select id="scenario">
+        <option value="local">正常来源 · 局部差异（默认）</option>
+        <option value="global">多义来源 · 全局结构阻断</option>
+        <option value="disc">多碟发行 · 尚未选择目标碟</option>
+        <option value="composite">复合区间 · HTOA 独立展示</option><option value="duration">单曲目标时长矛盾 · 局部阻断</option>
+      </select>
+      <label for="evidenceChange">证据变化演示</label><select id="evidenceChange"><option value="file-binding">FILE 来源绑定</option><option value="cue-encoding">CUE 编码</option><option value="cue-digest">CUE 文档摘要</option><option value="gap-policy">间隙策略</option><option value="track-index">TRACK / INDEX</option><option value="interval-boundary">物理区间边界</option><option value="sample-evidence">采样证据</option><option value="target-release">目标发行版</option><option value="target-disc">目标碟片</option><option value="track-mapping">单曲映射</option></select><button class="secondary" id="applyEvidenceChange">应用证据变化</button>
+      <span class="small muted">仅用于检查边界状态，不属于正式产品控件。</span>
+    </div>
+    <header class="page-head">
+      <div><h1>导入音乐</h1><p>识别原始音源与发行资料，审核曲目对应后明确确认。原始文件始终只读。</p></div>
+      <button class="secondary" id="exitImport">退出导入</button>
+    </header>
+    <div class="steps" aria-label="导入流程">
+      <div class="step done"><span class="step-number">1</span>选择范围</div>
+      <div class="step current" aria-current="step"><span class="step-number">2</span>集中审核</div>
+      <div class="step"><span class="step-number">3</span>确认导入</div>
+      <div class="step"><span class="step-number">4</span>查看结果</div>
+    </div>
+    <section class="candidate-panel" aria-label="本批候选">
+      <div class="candidate-head">
+        <div class="candidate-head-left"><strong>本批候选</strong><span class="status-chip">3 项</span><span class="small muted">当前审核 01</span></div>
+        <button class="ghost" id="toggleCandidates" aria-expanded="true" aria-controls="candidateList">收起候选</button>
+      </div>
+      <div class="candidate-list" id="candidateList">
+        <button class="candidate active" data-candidate="cue-main" aria-pressed="true">
+          <span class="candidate-no">01</span><span class="candidate-text"><span class="candidate-title">梵高先生</span><span class="candidate-meta">李志 · 整轨 CUE · 2 FILE</span></span><span class="candidate-status">需审核</span>
+        </button>
+        <div class="candidate" aria-disabled="true">
+          <span class="candidate-no">02</span><span class="candidate-text"><span class="candidate-title">如也</span><span class="candidate-meta">陈粒 · 整轨 CUE · 演示候选</span></span><span class="candidate-status">未打开</span>
+        </div>
+        <div class="candidate" aria-disabled="true">
+          <span class="candidate-no">03</span><span class="candidate-text"><span class="candidate-title">我用什么把你留住</span><span class="candidate-meta">福禄寿 · 普通分轨</span></span><span class="candidate-status">未打开</span>
+        </div>
+      </div>
+    </section>
+    <section class="workspace-head">
+      <div>
+        <div class="eyebrow">正在审核 · CUE 原始档案</div>
+        <div class="workspace-title"><h2 id="workspaceTitle">梵高先生</h2><span class="artist" id="workspaceArtist">李志 · 整轨 CUE</span></div>
+      </div>
+      <div class="workspace-meta" id="workspaceMeta">
+        <span class="status-chip success">CUE 已解析</span>
+        <span class="status-chip primary">发行目标已选择</span>
+        <span class="status-chip warning" id="previewChip">预览有效</span>
+      </div>
+    </section>
+    <section class="summary-grid" aria-label="来源与目标摘要">
+      <article class="summary-card" id="sourceSummary">
+        <div class="summary-top"><span class="summary-title">来源 · 原始档案</span><span class="status-chip success" id="sourceState">来源唯一</span></div>
+        <div class="summary-name" id="sourceName">梵高先生.cue</div>
+        <div class="summary-sub" id="sourcePath">/Music/李志/梵高先生/梵高先生.cue</div>
+        <div class="summary-facts"><span>2 个 FILE</span><span>8 首曲目</span><span>1 条 HTOA 证据</span></div>
+        <div class="file-source-summary" id="fileSourceSummary" aria-live="polite"></div>
+        <div class="summary-actions"><button class="secondary" data-tab="members">查看档案成员</button><button class="ghost" id="previewButton">重新预览</button></div>
+      </article>
+      <article class="summary-card" id="targetSummary">
+        <div class="summary-top"><span class="summary-title">目标 · 发行资料</span><span class="status-chip success" id="targetState">目标明确</span></div>
+        <div class="summary-name" id="targetName">梵高先生</div>
+        <div class="summary-sub" id="targetSub">李志 · 2007 · 本地发行候选 A</div>
+        <div class="summary-facts"><span id="targetDiscFact">Disc 1 / 1</span><span id="targetTrackCount">8 个目标轨位</span><span>发行身份待最终确认</span></div>
+        <div class="summary-actions"><button class="secondary" data-tab="edition">查看发行比较</button><span class="small muted" id="previewToken">预览标识：PV-DEMO-001</span></div>
+      </article>
+    </section>
+    <div class="tabbar" role="tablist" aria-label="候选审核内容">
+      <button role="tab" id="tab-basic" data-tab="basic" aria-selected="false" aria-controls="tabContent">基本资料</button>
+      <button role="tab" id="tab-members" data-tab="members" aria-selected="false" aria-controls="tabContent">档案成员</button>
+      <button role="tab" id="tab-edition" data-tab="edition" aria-selected="false" aria-controls="tabContent">发行识别</button>
+      <button role="tab" id="tab-tracks" data-tab="tracks" aria-selected="true" aria-controls="tabContent">曲目对应</button>
+    </div>
+    <div id="tabContent" class="tab-content" role="tabpanel" aria-labelledby="tab-tracks"></div>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<dialog class="dialog" id="confirmDialog" aria-labelledby="dialogTitle">
+  <div class="dialog-head"><h2 id="dialogTitle">确认本次审核结果</h2></div>
+  <div class="dialog-body" id="dialogBody"></div>
+  <div class="dialog-foot"><button class="secondary" id="cancelConfirm">返回检查</button><button class="primary" id="completeConfirm">模拟确认</button></div>
+</dialog>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const baseTracks = [
+    {id:'t1',no:'01',sourceFileIds:['file1'],sourceTitle:'你离开了南京，从此没有人和我说话',sourceCredit:'李志',targetNo:'01',targetTitle:'你离开了南京，从此没有人和我说话',targetId:'r1',status:'suggested',interval:'FILE 01 · 00:00–04:12',duration:'04:12',reason:'来源曲号唯一；单一 TITLE 精确一致；目标无活动关系。',effectiveCredit:'李志'},
+    {id:'t2',no:'02',sourceFileIds:['file1'],sourceTitle:'董卓瑶',sourceCredit:'李志',targetNo:'02',targetTitle:'董卓瑶',targetId:'r2',status:'suggested',interval:'FILE 01 · 04:12–08:35',duration:'04:23',reason:'来源曲号唯一；单一 TITLE 精确一致；目标无活动关系。',effectiveCredit:'李志'},
+    {id:'t3',no:'03',sourceFileIds:['file1'],sourceTitle:'春末的南方城市',sourceCredit:'李志',targetNo:'03',targetTitle:'春末的南方城市（录音室版）',targetId:'r3',status:'review',interval:'FILE 01 · 08:35–13:02',duration:'04:27',reason:'标题存在版本后缀差异；目标时长口径不作为自动确认依据。',effectiveCredit:'李志'},
+    {id:'t4',no:'04',sourceFileIds:['file1'],sourceTitle:'来了',sourceCredit:'李志',targetNo:'04',targetTitle:'来了',targetId:'r4',status:'conflict',interval:'FILE 01 · 13:02–17:18',duration:'04:16',reason:'目标曲目已有活动音频关系，不能建立重复关系。',effectiveCredit:'李志'},
+    {id:'t5',no:'05',sourceFileIds:['file1'],sourceTitle:'暧昧',sourceCredit:'李志',targetNo:'',targetTitle:'未找到唯一目标',targetId:'',status:'unmatched',interval:'FILE 01 · 17:18–21:40',duration:'04:22',reason:'当前目标中没有可唯一对应的曲目。',effectiveCredit:'李志'},
+    {id:'t6',no:'06',sourceFileIds:['file2'],sourceTitle:'想起了他',sourceCredit:'李志',targetNo:'06',targetTitle:'想起了他',targetId:'r6',status:'suggested',interval:'FILE 02 · 00:00–03:55',duration:'03:55',reason:'曲号及标题证据充分；目标时长未提供，未比对。',effectiveCredit:'李志'},
+    {id:'t7',no:'07',sourceFileIds:['file1','file2'],sourceTitle:'梵高先生',sourceCredit:'李志',targetNo:'07',targetTitle:'梵高先生',targetId:'r7',status:'suggested',interval:'FILE 01 + FILE 02 · 2 个物理区间',duration:'04:49',reason:'来源曲号唯一；单一 TITLE 精确一致；目标无活动关系。',effectiveCredit:'李志',composite:true,physicalIntervals:[{id:'t7-i1',fileId:'file1',fileName:'梵高先生-A.flac',trackIndex:'TRACK 07 · INDEX 01',indexStart:'00:00:00',indexEnd:'00:01:32:00',sampleStart:0,sampleEnd:2434320,sampleRate:44100,silence:'无额外静音声明'},{id:'t7-i2',fileId:'file2',fileName:'梵高先生-B.flac',trackIndex:'TRACK 07 · INDEX 01',indexStart:'00:00:00',indexEnd:'00:03:17:00',sampleStart:0,sampleEnd:5190570,sampleRate:44100,silence:'无额外静音声明'}]},
+    {id:'t8',no:'08',sourceFileIds:['file2'],sourceTitle:'斜',sourceCredit:'李志',targetNo:'08',targetTitle:'斜',targetId:'r8',status:'suggested',interval:'FILE 02 · 08:44–12:01',duration:'03:17',reason:'来源曲号唯一；单一 TITLE 精确一致；目标无活动关系。',effectiveCredit:'李志'}
+  ];
+  const targetTracks = [
+    {id:'r1',no:'01',title:'你离开了南京，从此没有人和我说话',active:false},
+    {id:'r2',no:'02',title:'董卓瑶',active:false},
+    {id:'r3',no:'03',title:'春末的南方城市（录音室版）',active:false},
+    {id:'r4',no:'04',title:'来了',active:true},
+    {id:'r5',no:'05',title:'暧昧（不确定版本）',active:false},
+    {id:'r6',no:'06',title:'想起了他',active:false},
+    {id:'r7',no:'07',title:'梵高先生',active:false},
+    {id:'r8',no:'08',title:'斜',active:false}
+  ];
+  const targetTrackSets = {
+    'release-a': {
+      'disc-1': targetTracks
+    },
+    'release-b': {
+      'disc-1': [
+        {id:'b-d1-r1',no:'01',title:'再版 · 你离开了南京',active:false},
+        {id:'b-d1-r2',no:'02',title:'再版 · 董卓瑶',active:false},
+        {id:'b-d1-r3',no:'03',title:'再版 · 春末的南方城市',active:false},
+        {id:'b-d1-r4',no:'04',title:'再版 · 来了',active:false},
+        {id:'b-d1-r5',no:'05',title:'再版 · 暧昧',active:false},
+        {id:'b-d1-r6',no:'06',title:'再版 · 想起了他',active:false},
+        {id:'b-d1-r7',no:'07',title:'再版 · 梵高先生',active:false},
+        {id:'b-d1-r8',no:'08',title:'再版 · 斜',active:false}
+      ],
+      'disc-2': [
+        {id:'b-d2-r1',no:'01',title:'第二碟 · 续篇一',active:false},
+        {id:'b-d2-r2',no:'02',title:'第二碟 · 续篇二',active:false},
+        {id:'b-d2-r3',no:'03',title:'第二碟 · 续篇三',active:false},
+        {id:'b-d2-r4',no:'04',title:'第二碟 · 续篇四',active:false},
+        {id:'b-d2-r5',no:'05',title:'第二碟 · 续篇五',active:false},
+        {id:'b-d2-r6',no:'06',title:'第二碟 · 续篇六',active:false}
+      ]
+    }
+  };
+  function currentTargetIdentity(){
+    return {releaseId:state.targetRelease,discId:state.targetDisc};
+  }
+  function currentTargetTracks(){
+    const identity=currentTargetIdentity();
+    return clone(targetTrackSets[identity.releaseId]?.[identity.discId]||[]);
+  }
+  function syncCurrentTargets(){state.targets=currentTargetTracks();}
+  const state = {
+    tab:'tracks', scenario:'local', tracks:clone(baseTracks), targets:clone(targetTracks),
+    selectedTrack:'t3', selectedIds:new Set(), filter:'all', query:'',
+    previewValid:true, previewToken:'PV-DEMO-001', previewCounter:1, ack:false, coverage:'unknown', cueEvidence:{encoding:'GB18030',digest:'CUE-DEMO-001',gapPolicy:'preserve'}, targetDurationEvidence:{'release-a':{'disc-1':{'r1':{value:'04:12',basis:'假设演示数据'},'r2':{value:'04:23',basis:'假设演示数据'},'r3':{value:'04:29',basis:'假设演示数据'},'r4':{value:'04:16',basis:'假设演示数据'},'r7':{value:'04:49',basis:'假设演示数据'},'r8':{value:'03:17',basis:'假设演示数据'}}}},
+    globalConflict:false, discRequired:false, batchOpen:false, confirmDone:false, draftSaved:null, simulatedReceipt:null,
+    sourceBindings:{file1:'src1',file2:'src2'}, targetRelease:'release-a', targetDisc:'disc-1',
+    compareReleaseIds:['release-a','release-b'], showAllReleaseFields:false, inspectorOpen:true, detailOpenerId:'t3'
+  };
+  const statusInfo = {
+    suggested:{label:'強匹配建議',cls:'success'},
+    reviewed:{label:'已人工核對 · 建議待确认',cls:'primary'},
+    review:{label:'待逐项审核',cls:'warning'},
+    conflict:{label:'冲突 · 不可对应',cls:'danger'},
+    unmatched:{label:'未匹配',cls:''},
+    manual:{label:'人工对应 · 已核对',cls:'primary'},
+    'manual-pending':{label:'人工映射 · 待核对',cls:'warning'},
+    stale:{label:'证据已失效',cls:'danger'}
+  };
+  function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+  function toast(message){const el=$('toast');el.textContent=message;el.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('show'),2600);}
+  function selectedTrack(){return state.tracks.find(t=>t.id===state.selectedTrack)||state.tracks[0];}
+  function targetDurationFor(track){
+    if(!track?.targetId)return null;
+    return state.targetDurationEvidence?.[state.targetRelease]?.[state.targetDisc]?.[track.targetId]||null;
+  }
+  function invalidateEvidence(reason, mappingChanged=false, affectedTrackIds=null, preserveMappingIds=[]){
+    state.previewValid=false;state.previewToken='—';state.ack=false;
+    const ids=mappingChanged===true?state.tracks.map(t=>t.id):(Array.isArray(affectedTrackIds)?affectedTrackIds:[]);
+    const preserved=new Set(preserveMappingIds);
+    ids.forEach(id=>{
+      const t=state.tracks.find(item=>item.id===id);if(!t)return;
+      if(preserved.has(id)&&t.targetId){
+        t.status='manual-pending';
+        t.reason='人工选择的目标已保留；旧预览及审核资格已失效。重新预览后必须再次人工核对。';
+      }else{
+        t.status='stale';t.targetId='';t.targetNo='';t.targetTitle='待重新对应';
+        t.reason='依赖证据已变化；原审核资格失效，重新预览后仍须逐项核对。';
+      }
+    });
+    updateSummary();renderTabPreservingPosition();
+    toast(reason+'；旧预览与 ACK 已失效'+(preserved.size?'；新人工映射已保留为待核对状态。':'；受影响曲目的旧映射及审核资格已失效。'));
+  }
+  function sourceBindingLabel(value){
+    return ({src1:'原始资源 A',src1b:'原始资源 B',src2:'原始资源 C',src2b:'原始资源 D',ambiguous:'待消歧'})[value]||'未绑定';
+  }
+  function sourceFileIdsFor(track){
+    if(Array.isArray(track?.physicalIntervals)&&track.physicalIntervals.length)return [...new Set(track.physicalIntervals.map(interval=>interval.fileId).filter(Boolean))];
+    return Array.isArray(track?.sourceFileIds)?[...new Set(track.sourceFileIds)]:[];
+  }
+  function sourceFileSummaryFor(track){
+    return sourceFileIdsFor(track).map(id=>`${id==='file1'?'FILE 01':'FILE 02'} → ${sourceBindingLabel(state.sourceBindings[id])}`).join('；')||'来源 FILE 身份未提供';
+  }
+  function releaseDisplayName(releaseId){return releaseId==='release-b'?'本地候选 B':'本地候选 A';}
+  function comparisonFields(){
+    return [
+      {key:'title',label:'发行标题',source:'梵高先生',a:'梵高先生',b:'梵高先生'},
+      {key:'artist',label:'艺术家',source:'李志',a:'李志',b:'李志'},
+      {key:'date',label:'发行日期',source:'未提供',a:'2007（年精度）',b:'未提供'},
+      {key:'region',label:'发行地区',source:'未提供',a:'未提供',b:'未提供'},
+      {key:'label',label:'厂牌',source:'未提供',a:'未提供',b:'未提供'},
+      {key:'medium',label:'介质',source:'未提供',a:'CD',b:'CD'},
+      {key:'catalog-number',label:'目录号',source:'未提供',a:'未提供',b:'未提供'},
+      {key:'barcode',label:'条码',source:'未提供',a:'未提供',b:'未提供'},
+      {key:'disc-count',label:'碟数',source:'未提供',a:'1 碟',b:'2 碟（合成演示结构）'},
+      {key:'track-count',label:'曲目数',source:'8 首（CUE 声明）',a:'8 首',b:'14 首（合成演示结构）'},
+      {key:'track-order',label:'曲目顺序',source:'01–08（CUE 声明）',a:'01–08',b:'Disc 1：01–08；Disc 2：01–06（合成演示结构）'},
+      {key:'duration',label:'总时长',source:'未提供 / 未比对',a:'未提供 / 未比对',b:'未提供 / 未比对'},
+      {key:'mbid',label:'MusicBrainz Release MBID',source:'未提供',a:'未提供',b:'未提供'},
+      {key:'disc-id',label:'Disc ID',source:'未提供',a:'未提供',b:'未提供'}
+    ];
+  }
+  function comparisonUnknownKey(value){return ['未提供','未提供 / 未比对','未比对','未知','—'].includes(value)?'__unknown__':value;}
+  function renderReleaseComparison(){
+    const selected=state.compareReleaseIds;
+    const fields=comparisonFields().map(field=>{
+      const values=[field.source,...selected.map(id=>id==='release-a'?field.a:field.b)];
+      const diff=new Set(values.map(comparisonUnknownKey)).size>1;
+      return {...field,diff};
+    }).filter(field=>state.showAllReleaseFields||field.diff);
+    const headers=selected.map(id=>`<th>${id==='release-a'?'候选 A':'候选 B'}</th>`).join('');
+    const rows=fields.map(field=>`<tr data-comparison-field="${field.key}" class="${field.diff?'comparison-diff':''}"><td>${field.label}${field.diff?'<span class="comparison-note">存在差异 / 未知信息</span>':''}</td><td><span class="comparison-value">${esc(field.source)}</span></td>${selected.map(id=>`<td><span class="comparison-value">${esc(id==='release-a'?field.a:field.b)}</span></td>`).join('')}</tr>`).join('');
+    return `<table id="releaseComparisonTable" class="release-comparison-table"><thead><tr><th>比较字段</th><th>本地档案 / CUE</th>${headers}</tr></thead><tbody>${rows||`<tr><td colspan="${selected.length+2}"><div class="empty-state">当前没有可显示的差异；可切换全部字段，或选择重点候选。</div></td></tr>`}</tbody></table>`;
+  }
+  function updateSummary(){
+    $('previewToken').textContent='预览标识：'+state.previewToken;
+    const fileSummary=$('fileSourceSummary');
+    if(fileSummary)fileSummary.innerHTML=`<span><strong>FILE 01</strong> → ${esc(sourceBindingLabel(state.sourceBindings.file1))}</span><span><strong>FILE 02</strong> → ${esc(sourceBindingLabel(state.sourceBindings.file2))}</span>`;
+    const previewButton=$('previewButton');if(previewButton)previewButton.disabled=state.confirmDone;
+    $('sourceState').className='status-chip '+(state.globalConflict?'danger':'success');
+    $('sourceState').textContent=state.globalConflict?'来源存在歧义':'来源唯一';
+    $('targetState').className='status-chip '+(state.discRequired?'warning':'success');
+    $('targetState').textContent=state.discRequired?'尚未选择目标碟':'目标明确';
+    $('targetName').textContent=state.targetRelease==='release-b'?'梵高先生 · 再版候选':'梵高先生';
+    $('targetSub').textContent=state.targetRelease==='release-b'?'李志 · 日期精度未知 · 本地发行候选 B':'李志 · 2007 · 本地发行候选 A';
+    $('targetDiscFact').textContent=state.discRequired?'目标碟未选择':(state.targetRelease==='release-b'?(state.targetDisc==='disc-2'?'Disc 2 / 2':'Disc 1 / 2'):'Disc 1 / 1');
+    $('targetTrackCount').textContent=state.discRequired?'目标碟未选择':`${state.targets.length} 个目标轨位`; 
+    const meta=$('workspaceMeta');
+    meta.innerHTML=`<span class="status-chip ${state.globalConflict?'danger':'success'}">${state.globalConflict?'来源待消歧':'CUE 已解析'}</span><span class="status-chip ${state.discRequired?'warning':'primary'}">${state.discRequired?'目标碟待选择':'发行目标已选择'}</span><span class="status-chip ${state.previewValid?'success':'danger'}">${state.previewValid?'预览有效':'预览已失效'}</span>`;
+  }
+  function statusChip(t){const x=statusInfo[t.status]||statusInfo.review;return `<span class="status-chip ${x.cls}">${x.label}</span>`;}
+  function filteredTracks(){
+    return state.tracks.filter(t=>{
+      const f=state.filter==='all'||(state.filter==='suggested'&&['suggested','reviewed'].includes(t.status))||(state.filter==='review'&&['review','stale','manual-pending'].includes(t.status))||(state.filter==='conflict'&&['conflict','unmatched'].includes(t.status));
+      const q=(t.no+' '+t.sourceTitle+' '+t.targetTitle).toLowerCase();return f&&q.includes(state.query.toLowerCase());
+    });
+  }
+  function renderTabs(){
+    document.querySelectorAll('[role=tab][data-tab]').forEach(b=>{const active=b.dataset.tab===state.tab;b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;});
+    $('tabContent').setAttribute('aria-labelledby','tab-'+state.tab);
+  }
+  function renderBasic(){
+    $('tabContent').innerHTML=`
+      <section class="section">
+        <div class="section-head"><div><h2>档案基本资料</h2><p>区分 CUE 原始声明、当前采用值与外部候选；不在此处重复展开逐曲目字段。</p></div><span class="status-chip primary">当前档案</span></div>
+        <div class="data-table-wrap"><table class="field-table"><thead><tr><th>字段</th><th>原始 CUE 声明</th><th>当前建议值</th><th>采用状态</th></tr></thead><tbody>
+          <tr><td>档案建议名称</td><td>梵高先生</td><td>梵高先生</td><td><span class="status-chip">待确认</span></td></tr>
+          <tr><td>专辑署名</td><td>李志</td><td>李志</td><td><span class="status-chip">沿用本地声明</span></td></tr>
+          <tr><td>日期</td><td>未提供</td><td>2007（发行候选）</td><td><span class="status-chip warning">外部候选 · 未采用</span></td></tr>
+          <tr><td>厂牌</td><td>未提供</td><td>未提供</td><td><span class="status-chip">未知</span></td></tr>
+          <tr><td>目录号</td><td>未提供</td><td>未提供</td><td><span class="status-chip">未知</span></td></tr>
+        </tbody></table></div>
+        <div class="inline-note">原始字段保留原值。外部字段默认不采用；本页面不模拟自动写入或字段继承。</div>
+      </section>`;
+  }
+  function physicalIntervalsFor(track){
+    if(Array.isArray(track.physicalIntervals)&&track.physicalIntervals.length)return track.physicalIntervals;
+    const fileId=sourceFileIdsFor(track)[0]||'file1';
+    return [{id:track.id+'-interval-1',fileId,fileName:'来源 FILE · 固定演示值',trackIndex:`TRACK ${track.no} · INDEX 01`,indexStart:'未提供',indexEnd:'未提供',sampleStart:null,sampleEnd:null,sampleRate:null,silence:'未提供'}];
+  }
+  function renderPhysicalIntervals(track){
+    return physicalIntervalsFor(track).map((interval,index)=>`<div class="physical-interval" data-physical-interval="${esc(interval.id)}"><div class="physical-interval-head"><strong>区间 ${index+1}</strong><span class="status-chip">${esc(interval.fileId==='file1'?'FILE 01':'FILE 02')}</span></div><div class="evidence-line"><span class="key">实际文件</span><span class="value">${esc(interval.fileName)}</span></div><div class="evidence-line"><span class="key">CUE 声明</span><span class="value">${esc(interval.trackIndex)} · ${esc(interval.indexStart)} → ${esc(interval.indexEnd)}</span></div><div class="evidence-line"><span class="key">采样边界</span><span class="value">${interval.sampleRate?`${interval.sampleRate} Hz · ${interval.sampleStart} → ${interval.sampleEnd} sample`:'未提供 / 未验证'}</span></div><div class="evidence-line"><span class="key">静音声明</span><span class="value">${esc(interval.silence)}</span></div></div>`).join('');
+  }
+  function renderMembers(){
+    $('tabContent').innerHTML=`
+      <section class="section">
+        <div class="section-head"><div><h2>FILE 来源绑定</h2><p>每个 FILE 声明独立核验；更换实际来源会使当前采样预览和对应审核资格失效。</p></div><span class="status-chip ${state.globalConflict?'danger':'success'}">${state.globalConflict?'多义来源':'2 个 FILE · 已绑定'}</span></div>
+        <div class="member-list">
+          <div class="member-row"><div><strong>FILE 01 · 梵高先生-A.flac</strong><small>/Music/李志/梵高先生/梵高先生-A.flac · FLAC · 44.1 kHz</small></div><select aria-label="FILE 01 实际来源" id="binding1" ${state.confirmDone?'disabled':''}><option value="src1" ${state.sourceBindings.file1==='src1'?'selected':''}>唯一候选 · 原始资源 A</option><option value="src1b" ${state.sourceBindings.file1==='src1b'?'selected':''}>另一份独立登记资源 B</option><option value="ambiguous" ${state.sourceBindings.file1==='ambiguous'?'selected':''}>两个可能来源 · 未消歧</option></select><span class="member-state">${state.sourceBindings.file1==='ambiguous'?'待消歧':'已绑定候选'}</span></div>
+          <div class="member-row"><div><strong>FILE 02 · 梵高先生-B.flac</strong><small>/Music/李志/梵高先生/梵高先生-B.flac · FLAC · 44.1 kHz</small></div><select aria-label="FILE 02 实际来源" id="binding2" ${state.confirmDone?'disabled':''}><option value="src2" ${state.sourceBindings.file2==='src2'?'selected':''}>唯一候选 · 原始资源 C</option><option value="src2b" ${state.sourceBindings.file2==='src2b'?'selected':''}>另一份独立登记资源 D</option><option value="ambiguous" ${state.sourceBindings.file2==='ambiguous'?'selected':''}>两个可能来源 · 未消歧</option></select><span class="member-state">${state.sourceBindings.file2==='ambiguous'?'待消歧':'已绑定候选'}</span></div>
+        </div>
+        <div class="inline-note">不同登记位置保留独立身份。相同发行资料不意味着可以合并原始档案或静默替换固定来源。</div>
+      </section>
+      <section class="section">
+        <div class="section-head"><div><h2>采样预览</h2><p>查看当前 CUE 区间与来源绑定的有效性。来源、区间或间隙策略变化后必须重新预览。</p></div><button class="primary" id="previewMembers" ${state.confirmDone?'disabled':''}>${state.previewValid?'重新生成预览':'重新生成有效预览'}</button></div>
+        <div class="mapping-summary" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          <div class="metric"><strong>8</strong><span>CUE 曲目</span></div><div class="metric"><strong>2</strong><span>FILE 来源</span></div><div class="metric"><strong>1</strong><span>HTOA 独立区间</span></div>
+        </div>
+        <div class="data-table-wrap"><table><thead><tr><th>轨位</th><th>FILE</th><th>采样区间</th><th>结构</th></tr></thead><tbody>
+          <tr><td>01–05</td><td>FILE 01</td><td>00:00–21:40</td><td>连续区间</td></tr><tr><td>06、08</td><td>FILE 02</td><td>固定演示位置</td><td>连续区间</td></tr><tr><td>07</td><td colspan="3"><div class="physical-interval-list">${renderPhysicalIntervals(state.tracks.find(t=>t.id==='t7'))}</div></td></tr><tr><td>HTOA</td><td>FILE 01</td><td>轨前隐藏区间</td><td>不作为正式曲目</td></tr>
+        </tbody></table></div>
+        <div class="inline-note ${state.previewValid?'':'warning'}">${state.previewValid?'当前预览有效：'+state.previewToken:'当前预览失效。必须重新生成预览，不能使用旧 token 提交。'}</div>
+      </section>`;
+  }
+  function renderEdition(){
+    const compareA=state.compareReleaseIds.includes('release-a');
+    const compareB=state.compareReleaseIds.includes('release-b');
+    $('tabContent').innerHTML=`
+      <section class="section">
+        <div class="section-head"><div><h2>发行候选比较</h2><p>同名不代表同一发行版。先比较本地档案与多个候选的发行身份，再明确选择目标发行及碟片。</p></div><span class="status-chip ${state.discRequired?'warning':'success'}">${state.discRequired?'目标碟待选择':`已选择 ${state.targetDisc==='disc-2'?'目标碟 2':'目标碟 1'}`}</span></div>
+        <div class="release-grid">
+          <article class="release-card ${state.targetRelease==='release-a'?'selected':''}"><span class="status-chip">候选 A</span><h3>梵高先生</h3><p>李志 · 发行日期：2007（年精度）</p><p>地区：未提供 · 厂牌：未提供</p><p>介质：CD · 1 碟 · 8 轨</p><p>目录号：未提供 · 条码：未提供</p><div class="toolbar"><button class="${state.targetRelease==='release-a'?'primary':'secondary'}" data-release="release-a" ${state.confirmDone?'disabled':''}>${state.targetRelease==='release-a'?'当前目标':'选择此发行'}</button></div></article>
+          <article class="release-card ${state.targetRelease==='release-b'?'selected':''}"><span class="status-chip">候选 B · 同名候选</span><h3>梵高先生</h3><p>李志 · 发行日期：未提供</p><p>地区：未提供 · 厂牌：未提供</p><p>介质：CD · 2 碟 · 14 轨（合成演示结构）</p><p>目录号：未提供 · 条码：未提供</p><div class="toolbar"><button class="${state.targetRelease==='release-b'?'primary':'secondary'}" data-release="release-b" ${state.confirmDone?'disabled':''}>${state.targetRelease==='release-b'?'当前目标':'选择此发行'}</button></div></article>
+        </div>
+        <div class="compare-toolbar">
+          <div class="compare-picks" role="group" aria-label="选择重点比较候选">
+            <label><input type="checkbox" id="compareReleaseA" data-compare-release="release-a" ${compareA?'checked':''}> 比较候选 A</label>
+            <label><input type="checkbox" id="compareReleaseB" data-compare-release="release-b" ${compareB?'checked':''}> 比较候选 B</label>
+          </div>
+          <button class="secondary" id="toggleAllReleaseFields">${state.showAllReleaseFields?'仅看差异字段':'显示全部字段'}</button>
+        </div>
+        <p class="compare-explain">默认突出存在差异的字段；切换“全部字段”可检查完整身份资料。未知资料明确标记，不推测、不补造。候选勾选仅控制比较视图，不改变当前目标。</p>
+        <div class="data-table-wrap" aria-label="本地档案与发行候选并列比较">${renderReleaseComparison()}</div>
+        <div class="field-grid" style="margin-top:13px">
+          <div class="field"><label for="targetDisc">目标碟片</label><select id="targetDisc" ${state.confirmDone?'disabled':''}><option value="disc-1" ${state.targetDisc==='disc-1'?'selected':''}>Disc 1 · ${state.targetRelease==='release-b'?'8':'8'} 轨</option><option value="disc-2" ${state.targetDisc==='disc-2'?'selected':''} ${state.targetRelease==='release-a'?'disabled':''}>Disc 2 · 6 轨${state.targetRelease==='release-a'?'（此发行无此碟）':''}</option><option value="unselected" ${state.targetDisc==='unselected'?'selected':''}>尚未明确目标碟</option></select></div>
+          <div class="field"><label>当前选择状态</label><div style="padding:8px 0"><span class="status-chip ${state.discRequired?'warning':'success'}">${state.discRequired?'未选定目标碟':'目标发行及碟片已明确'}</span></div></div>
+        </div>
+        <div class="inline-note">发行候选的地区、厂牌、目录号、条码、总时长、MBID 或 Disc ID 未提供时明确显示未知。候选比较、目标选择与曲目对应是不同动作；目标变化会使旧审核资格失效，必须重新预览及核对。</div>
+      </section>`;
+  }
+  function renderTrackRows(){
+    const rows=filteredTracks();
+    if(!rows.length)return `<tr><td colspan="7"><div class="empty-state">没有符合当前筛选条件的曲目。</div></td></tr>`;
+    return rows.map(t=>{
+      const checked=state.selectedIds.has(t.id),current=state.selectedTrack===t.id;
+      const target=t.targetId?state.targets.find(x=>x.id===t.targetId):null;
+      return `<tr class="track-row ${checked?'selected':''} ${current?'current':''}" data-row="${t.id}">
+        <td><input type="checkbox" aria-label="选择第 ${t.no} 首 ${esc(t.sourceTitle)}" data-select-track="${t.id}" ${checked?'checked':''} ${state.confirmDone?'disabled':''}></td>
+        <td class="track-no">${t.no}</td>
+        <td><span class="track-title">${esc(t.sourceTitle)}</span><span class="track-sub">${esc(t.sourceCredit||'署名未提供')}${t.composite?' · 复合区间':''}</span></td>
+        <td><span class="track-sub">${esc(t.interval)}</span><span class="track-sub">${physicalIntervalsFor(t).length} 个物理区间</span></td>
+        <td>${target?`<span class="target-title">${esc(target.no+' · '+target.title)}</span><span class="target-sub">${target.active?'已有活动音频关系':'尚无活动关系'}</span>`:`<span class="target-title muted">${esc(t.targetTitle||'未选择目标')}</span><span class="target-sub">不建立对应</span>`}</td>
+        <td>${statusChip(t)}</td>
+        <td><button class="table-action secondary" data-open-track="${t.id}">查看</button></td>
+      </tr>`;
+    }).join('');
+  }
+  function renderTrackCards(){
+    return `<div class="track-cards" aria-label="曲目审核卡片"><div class="mobile-select-all"><label><input type="checkbox" id="selectVisibleMobile" aria-label="选择当前筛选的全部曲目"> 选择当前列表全部曲目</label><span class="small muted">${filteredTracks().length} 首</span></div>${filteredTracks().map(t=>{
+      const target=t.targetId?state.targets.find(x=>x.id===t.targetId):null;
+      return `<article class="track-card ${state.selectedIds.has(t.id)?'selected':''}" data-track-card="${t.id}"><div class="track-card-head"><label><input type="checkbox" aria-label="选择第 ${t.no} 首 ${esc(t.sourceTitle)}" data-select-track="${t.id}" ${state.selectedIds.has(t.id)?'checked':''} ${state.confirmDone?'disabled':''}> <strong>${t.no} · ${esc(t.sourceTitle)}</strong></label>${statusChip(t)}</div><p class="track-card-credit">${esc(t.sourceCredit||'署名未提供')} · ${esc(t.interval)}</p><div class="track-card-target"><span class="muted">目标</span><strong>${target?`${esc(target.no)} · ${esc(target.title)}`:esc(t.targetTitle||'未选择')}</strong></div><button class="secondary" data-open-track="${t.id}">查看来源与目标证据</button></article>`;
+    }).join('')}</div>`;
+  }
+  function renderInspector(){
+    if(!state.inspectorOpen)return '';
+    const t=selectedTrack();if(!t)return '';
+    const target=t.targetId?state.targets.find(x=>x.id===t.targetId):null;
+    const options=state.targets.map(x=>{
+      const occupied=state.tracks.find(other=>other.id!==t.id&&other.targetId===x.id&&['suggested','reviewed','manual','manual-pending'].includes(other.status));
+      const disabled=x.active||!!occupied||state.globalConflict||state.discRequired;
+      const suffix=x.active?'（已有活动关系）':occupied?`（已被第 ${occupied.no} 首占用）`:'';
+      return `<option value="${x.id}" ${t.targetId===x.id?'selected':''} ${disabled?'disabled':''}>${x.no} · ${esc(x.title)}${suffix}</option>`;
+    }).join('');
+    return `<section class="inspector" aria-label="当前曲目详情">
+      <div class="inspector-head"><div><div class="eyebrow">当前选中曲目 · ${t.no}</div><h2 id="inspectorTitle" tabindex="-1" style="margin-top:3px">${esc(t.sourceTitle)}</h2><p>${esc(t.interval)} · ${physicalIntervalsFor(t).length} 个物理区间</p></div><div class="toolbar">${statusChip(t)}<button class="ghost" id="closeInspector" aria-label="收起当前曲目详情">收起详情</button></div></div>
+      <div class="inspector-body">
+        ${t.status==='conflict'?`<div class="notice danger">${esc(t.reason)}该目标不会出现在可选列表中；可保持未关联，或选择其他合法目标。</div>`:''}
+        ${t.status==='stale'?`<div class="notice danger">${esc(t.reason)}重新预览后仍须逐项复核，不能恢复旧审核结论。</div>`:''}
+        <div class="inspector-grid">
+          <div class="evidence-block"><h3>来源证据</h3><div class="evidence-line"><span class="key">原始 TITLE</span><span class="value">${esc(t.sourceTitle)}</span></div><div class="evidence-line"><span class="key">原始 PERFORMER</span><span class="value">${esc(t.sourceCredit||'未提供')}</span></div><div class="evidence-line"><span class="key">FILE / 区间</span><span class="value">${esc(t.interval)}</span></div><div class="evidence-line"><span class="key">来源时长</span><span class="value">${esc(t.duration)}</span></div></div>
+          <div class="evidence-block"><h3>目标证据</h3><div class="evidence-line"><span class="key">目标轨位</span><span class="value">${target?target.no:'未选择'}</span></div><div class="evidence-line"><span class="key">目标标题</span><span class="value">${target?esc(target.title):'未提供 / 未匹配'}</span></div><div class="evidence-line"><span class="key">目标时长（独立发行证据）</span><span class="value">${targetDurationFor(t)?`${esc(targetDurationFor(t).value)} · ${esc(targetDurationFor(t).basis)}`:'未提供 / 未比对'}</span></div><div class="evidence-line"><span class="key">活动关系</span><span class="value">${target?(target.active?'已有活动关系 · 阻止重复关联':'未发现活动关系'):'未检查 / 无目标'}</span></div></div>
+        </div>
+        ${t.composite?`<section class="evidence-block composite-evidence"><h3>物理音频区间 · ${physicalIntervalsFor(t).length} 段</h3><p class="small muted">以下是固定合成演示证据，不是真实文件解析或实际采样结果。</p><div class="physical-interval-list">${renderPhysicalIntervals(t)}</div><div class="inline-note">一个逻辑曲目，由 ${physicalIntervalsFor(t).length} 个物理区间构成；仍只计为一首正式曲目。</div></section>`:''}
+        <div class="inspector-controls">
+          <div class="field"><label for="trackTarget">对应目标曲目</label><select id="trackTarget" ${state.globalConflict||state.discRequired||state.confirmDone?'disabled':''}><option value="">不建立对应</option>${options}</select></div>
+          <div class="field"><label for="effectiveTitle">当前采用标题</label><input id="effectiveTitle" value="${esc(t.effectiveTitle||t.sourceTitle)}" ${state.confirmDone?'disabled':''}></div>
+          <div class="field"><label for="effectiveCredit">当前生效署名</label><input id="effectiveCredit" value="${esc(t.effectiveCredit||'')}" ${state.confirmDone?'disabled':''}></div>
+        </div>
+        <div class="toolbar" style="margin-top:10px"><button class="secondary" id="adoptSourceTitle" ${state.confirmDone?'disabled':''}>采用来源标题</button><button class="secondary" id="adoptSourceCredit" ${state.confirmDone?'disabled':''}>采用来源署名</button><button class="ghost" id="clearMapping" ${state.confirmDone?'disabled':''}>清除对应</button>${['manual-pending','manual'].includes(t.status)?`<button class="primary" id="confirmManualMapping" ${t.status==='manual-pending'&&state.previewValid&&!state.globalConflict&&!state.discRequired&&!state.confirmDone?'':'disabled'}>${t.status==='manual-pending'?'确认此人工对应':'人工对应已核对'}</button>`:''}</div>
+        ${t.status==='manual-pending'?`<div class="inline-note warning">新目标已保留，但旧预览和旧审核资格已清除。请重新预览，再单独确认这项人工对应；在此之前不会进入拟提交数量。</div>`:''}
+        <div class="inline-note ${!targetDurationFor(t)?'warning':''}">${esc(t.reason)} ${!targetDurationFor(t)?'目标时长未提供，未比对；不以来源时长替代。':`目标时长来自独立发行证据：${targetDurationFor(t).basis}。`}</div>
+        <details class="tech"><summary>查看完整 CUE / 采样技术证据</summary><div class="tech-grid"><div class="tech-item"><strong>TRACK</strong><br>${t.no} AUDIO</div><div class="tech-item"><strong>CUE 编码</strong><br>${esc(state.cueEvidence.encoding)} · 固定演示值</div><div class="tech-item"><strong>CUE 文档摘要</strong><br>${esc(state.cueEvidence.digest)}</div><div class="tech-item"><strong>间隙策略</strong><br>${esc(state.cueEvidence.gapPolicy)}</div><div class="tech-item"><strong>INDEX 01</strong><br>固定演示值 · 原始声明只读</div><div class="tech-item"><strong>预览 token</strong><br>${esc(state.previewToken)} · ${state.previewValid?'有效':'已失效'}</div><div class="tech-item"><strong>映射来源</strong><br>${t.status==='suggested'?'唯一编号 + 精确 TITLE 建议':t.status==='manual'?'用户人工选择':t.status==='conflict'?'活动关系冲突':'需重新审核'}</div><div class="tech-item"><strong>区间数量</strong><br>${physicalIntervalsFor(t).length} 个实际物理区间</div><div class="tech-item"><strong>原件保护</strong><br>原始音频 / CUE 只读，不在原件写入标签</div></div></details>
+      </div>
+    </section>`;
+  }
+  function renderTracks(){
+    const suggestions=state.tracks.filter(t=>['suggested','reviewed'].includes(t.status)).length;
+    const reviews=state.tracks.filter(t=>['review','stale','manual-pending'].includes(t.status)).length;
+    const conflicts=state.tracks.filter(t=>t.status==='conflict').length;
+    const unmatched=state.tracks.filter(t=>t.status==='unmatched').length;
+    const manual=state.tracks.filter(t=>t.status==='manual').length;
+    const manualPending=state.tracks.filter(t=>t.status==='manual-pending').length;
+    const blocked=state.globalConflict||state.discRequired;
+    const selected=state.tracks.filter(t=>state.selectedIds.has(t.id));
+    const canBatchReview=selected.length>0&&selected.every(t=>t.status==='suggested');
+    $('tabContent').innerHTML=`
+      ${state.globalConflict?`<div class="global-lock"><strong>全局结构冲突：自动预选已阻断。</strong><br>来源绑定存在多个可能来源。必须先解决 FILE 来源歧义并重新预览；当前不能将任何曲目建议视为有效。</div>`:''}
+      ${state.discRequired?`<div class="global-lock"><strong>全局目标未明确：自动预选已阻断。</strong><br>当前发行包含多个可能碟片，必须先明确目标碟片，再重新预览并评估曲目。</div>`:''}
+      <section class="section">
+        <div class="section-head"><div><h2>曲目对应概况</h2><p>全局结构先行判断；每首曲目独立评估。建议不等于正式关系。</p></div><span class="status-chip ${blocked?'danger':'primary'}">${blocked?'自动预选阻断':`当前目标：${state.targetRelease==='release-a'?'候选 A':'候选 B'} · ${state.targetDisc==='disc-2'?'Disc 2':'Disc 1'}`}</span></div>
+        <div class="mapping-summary">
+          <div class="metric"><strong>${state.tracks.length}</strong><span>来源曲目</span></div>
+          <div class="metric good"><strong>${suggestions}</strong><span>强匹配建议</span></div>
+          <div class="metric warn"><strong>${reviews}</strong><span>待逐项审核</span></div>
+          <div class="metric bad"><strong>${conflicts}</strong><span>明确冲突</span></div>
+          <div class="metric"><strong>${unmatched}</strong><span>未匹配</span></div>
+        </div>
+        <div class="filter-row">
+          <div class="filters" role="group" aria-label="曲目筛选">
+            <button class="filter-btn" data-filter="all" aria-pressed="${state.filter==='all'}">全部 ${state.tracks.length}</button>
+            <button class="filter-btn" data-filter="suggested" aria-pressed="${state.filter==='suggested'}">建议 ${suggestions}</button>
+            <button class="filter-btn" data-filter="review" aria-pressed="${state.filter==='review'}">待审核 ${reviews}</button>
+            <button class="filter-btn" data-filter="conflict" aria-pressed="${state.filter==='conflict'}">冲突 / 未匹配 ${conflicts+unmatched}</button>
+          </div>
+          <input class="search" id="trackSearch" type="search" placeholder="搜索曲号或曲目标题" value="${esc(state.query)}" aria-label="搜索曲目">
+        </div>
+        <div class="data-table-wrap track-table-wrap" role="region" aria-label="曲目对应表，可在表格区域内横向滚动" tabindex="0">
+          <table class="track-table"><thead><tr><th><input type="checkbox" id="selectVisible" aria-label="选择当前筛选的全部曲目"></th><th>曲号</th><th>来源曲目</th><th>物理区间</th><th>目标曲目</th><th>审核状态</th><th>详情</th></tr></thead><tbody>${renderTrackRows()}</tbody></table>
+        </div>
+        ${renderTrackCards()}
+        <div class="selection-bar" id="selectionBar" ${selected.length?'':'hidden'}>
+          <span class="selection-count">已选择 ${selected.length} 首 · 仅作用于当前明确选择</span>
+          <div class="toolbar"><button class="secondary" id="batchReview" ${canBatchReview&&!state.confirmDone?'':'disabled'}>批量标记已核对</button><button class="secondary" id="toggleBatchCredit" ${state.confirmDone?'disabled':''}>批量编辑署名</button><button class="ghost" id="clearSelection" ${state.confirmDone?'disabled':''}>清除选择</button></div>
+        </div>
+        <div class="batch-editor" id="batchEditor" ${state.batchOpen&&selected.length?'':'hidden'}>
+          <div class="field"><label for="batchCredit">统一署名（仅应用于上方已选曲目）</label><input id="batchCredit" placeholder="输入要采用的统一署名"></div>
+          <button class="primary" id="applyBatchCredit">应用到 ${selected.length} 首</button><button class="secondary" id="cancelBatchCredit">取消</button>
+        </div>
+        ${renderInspector()}
+        <details class="htoa"><summary>HTOA / 隐藏前轨证据 · 独立于正式曲目（1 条）</summary><p>来源：FILE 01 · 轨前隐藏区间 · 固定演示采样证据。</p><p>HTOA 不自动创建正式目标曲目，不计入上方 8 首正式曲目及发行曲目对应数量。</p></details>
+      </section>
+      <section class="section">
+        <div class="section-head"><div><h2>归属与集中确认</h2><p>曲目对应、人工整版归属和完整原抓是不同事实；整版归属必须明确声明。</p></div><span class="status-chip ${state.previewValid?'success':'danger'}">${state.previewValid?'预览有效':'需重新预览'}</span></div>
+        <div class="final-review">
+          <div>
+            <div class="eyebrow">发行归属声明</div>
+            <div class="coverage-options">
+              <label class="radio-card"><input type="radio" name="coverage" value="unknown" ${state.coverage==='unknown'?'checked':''} ${state.confirmDone?'disabled':''}><span><strong>未确认</strong><small>暂不声明覆盖范围</small></span></label>
+              <label class="radio-card"><input type="radio" name="coverage" value="partial" ${state.coverage==='partial'?'checked':''} ${state.confirmDone?'disabled':''}><span><strong>部分归属</strong><small>人工确认仅覆盖部分发行</small></span></label>
+              <label class="radio-card"><input type="radio" name="coverage" value="whole" ${state.coverage==='whole'?'checked':''} ${state.confirmDone?'disabled':''}><span><strong>整版全部归属</strong><small>由用户明确声明，不由曲目数量推断</small></span></label>
+            </div>
+            <div class="inline-note">当前声明：${state.coverage==='unknown'?'未确认':state.coverage==='partial'?'部分归属':'整版全部归属（人工声明）'}。选择全部曲目不会自动改变此值。</div>
+          </div>
+          <div>
+            <div class="eyebrow">本次审核摘要</div>
+            <div class="evidence-line"><span class="key">可确认建议</span><span class="value">${suggestions} 首（仍需明确 ACK）</span></div>
+            <div class="evidence-line"><span class="key">待处理</span><span class="value">${reviews-manualPending+conflicts+unmatched} 首（不含单列的人工映射待核对）</span></div>
+            <div class="evidence-line"><span class="key">人工对应 · 已核对</span><span class="value">${manual} 首</span></div>
+            <div class="evidence-line"><span class="key">人工映射 · 待核对</span><span class="value">${manualPending} 首（重新预览并逐项确认后才可提交）</span></div>
+            <div class="evidence-line"><span class="key">预览标识</span><span class="value mono">${esc(state.previewToken)} · ${state.previewValid?'有效':'失效'}</span></div>
+          </div>
+        </div>
+        <label class="ack"><input type="checkbox" id="ack" ${state.ack?'checked':''} ${!state.previewValid||blocked||manualPending>0||state.confirmDone?'disabled':''}><span>我已核对当前 CUE 来源、发行目标及曲目对应；理解未确认或冲突曲目不会被自动建立关系，整版归属是独立人工声明。</span></label>
+        <div class="actionbar">
+          <div class="actionbar-info">拟提交 ${suggestions+manual} 首可确认对应 · ${reviews+conflicts+unmatched} 首待处理/保留未关联<br><span class="small">${!state.previewValid?'预览失效，需重新预览。':blocked?'存在全局结构问题，不能确认。':manualPending>0?'仍有人工映射待核对，请逐项确认。':!state.ack?'请完成审核声明。':state.confirmDone?'本轮模拟结果已冻结。':'当前审核声明已完成，可进入模拟确认。'}</span></div>
+          <div class="actionbar-actions"><button class="secondary" id="saveDraft" ${state.confirmDone?'disabled':''}>保留审核草稿</button><button class="primary" id="confirmImport" ${state.previewValid&&!blocked&&manualPending===0&&state.ack&&!state.confirmDone?'':'disabled'}>${state.confirmDone?'模拟结果已生成':'确认导入（模拟）'}</button></div>
+        </div>
+        ${state.draftSaved?`<div class="inline-note" id="draftFeedback"><strong>演示草稿已保留 · ${state.draftSaved.trackCount} 首</strong><br>仅当前页面内存，刷新后清除；未写入文件、浏览器存储或生产数据。目标：${state.draftSaved.releaseId} / ${state.draftSaved.discId}；整版归属声明：${state.draftSaved.coverage}。</div>`:''}
+        ${state.simulatedReceipt?`<section class="section simulated-result" id="simulatedReceipt"><span class="status-chip warning">模拟结果 · 非真实业务回执</span><h3>本地演示确认已完成</h3><p>演示编号：<span class="mono">${state.simulatedReceipt.id}</span></p><p>目标：${state.simulatedReceipt.releaseId} / ${state.simulatedReceipt.discId}</p><p>模拟对应：${state.simulatedReceipt.mappingCount} 首。此结果仅存在于当前页面内存，刷新后清除。</p><p>当前发行目标、曲目映射及来源证据已冻结，避免回执与页面上下文不一致。</p><button class="secondary" id="startNewDemo">开始新一轮演示</button></section>`:''}
+      </section>`;
+    const visibleIds=filteredTracks().map(x=>x.id);
+    const selectVisible=$('selectVisible');
+    if(selectVisible){const chosen=visibleIds.filter(id=>state.selectedIds.has(id)).length;selectVisible.checked=visibleIds.length>0&&chosen===visibleIds.length;selectVisible.indeterminate=chosen>0&&chosen<visibleIds.length;}
+    renderTabs();
+  }
+  function renderTab(){
+    renderTabs();
+    if(state.tab==='basic')renderBasic();
+    else if(state.tab==='members')renderMembers();
+    else if(state.tab==='edition')renderEdition();
+    else renderTracks();
+  }
+  function updateSelectionUI(){
+    const visible=filteredTracks();
+    const selected=state.tracks.filter(t=>state.selectedIds.has(t.id));
+    document.querySelectorAll('[data-select-track]').forEach(input=>{
+      const id=input.dataset.selectTrack;
+      input.checked=state.selectedIds.has(id);
+      input.closest('tr')?.classList.toggle('selected',input.checked);input.closest('[data-track-card]')?.classList.toggle('selected',input.checked);
+    });
+    const bar=$('selectionBar');
+    if(bar){bar.hidden=selected.length===0;const count=bar.querySelector('.selection-count');if(count)count.textContent=`已选择 ${selected.length} 首 · 仅作用于当前明确选择`;}
+    const review=$('batchReview');
+    if(review)review.disabled=selected.length===0||!selected.every(t=>t.status==='suggested');
+    const editor=$('batchEditor');
+    if(editor)editor.hidden=!(state.batchOpen&&selected.length);
+    const apply=$('applyBatchCredit');
+    if(apply)apply.textContent=`应用到 ${selected.length} 首`;
+    const chosen=visible.filter(t=>state.selectedIds.has(t.id)).length;
+    ['selectVisible','selectVisibleMobile'].forEach(id=>{const box=$(id);if(box){box.checked=visible.length>0&&chosen===visible.length;box.indeterminate=chosen>0&&chosen<visible.length;}});
+  }
+  function focusDescriptor(element){
+    if(!element||element===document.body)return null;
+    if(element.id)return {kind:'id',value:element.id};
+    for(const attr of ['data-select-track','data-open-track','data-filter','data-release','data-tab']){
+      if(element.hasAttribute(attr))return {kind:'attr',attr,value:element.getAttribute(attr)};
+    }
+    if(element.type==='radio'&&element.name)return {kind:'name-value',name:element.name,value:element.value};
+    if(element.name)return {kind:'name',value:element.name,type:element.type||''};
+    return null;
+  }
+  function isVisibleElement(element){
+    if(!element||element.disabled||element.closest('[hidden]')||element.getAttribute('aria-hidden')==='true')return false;
+    const style=getComputedStyle(element);
+    return style.display!=='none'&&style.visibility!=='hidden'&&element.getClientRects().length>0;
+  }
+  function firstVisibleElement(selector){
+    if(!selector)return null;
+    return [...document.querySelectorAll(selector)].find(isVisibleElement)||null;
+  }
+  function renderTabPreservingPosition(focusSelector){
+    const active=document.activeElement;
+    const descriptor=focusDescriptor(active);
+    const selection=active&&typeof active.selectionStart==='number'?{start:active.selectionStart,end:active.selectionEnd}:null;
+    const scrollPositions=[...document.querySelectorAll('#tabContent .data-table-wrap')].map(el=>({top:el.scrollTop,left:el.scrollLeft}));
+    const windowPosition={x:window.scrollX,y:window.scrollY};
+    renderTab();
+    [...document.querySelectorAll('#tabContent .data-table-wrap')].forEach((el,index)=>{
+      const saved=scrollPositions[index];if(saved){el.scrollTop=saved.top;el.scrollLeft=saved.left;}
+    });
+    window.scrollTo(windowPosition.x,windowPosition.y);
+    let focusTarget=firstVisibleElement(focusSelector);
+    if(!focusTarget&&descriptor){
+      let selector=null;
+      if(descriptor.kind==='id')selector=`#${CSS.escape(descriptor.value)}`;
+      else if(descriptor.kind==='attr')selector=`[${descriptor.attr}="${CSS.escape(descriptor.value)}"]`;
+      else if(descriptor.kind==='name')selector=`[name="${CSS.escape(descriptor.value)}"]${descriptor.type?`[type="${CSS.escape(descriptor.type)}"]`:''}`;
+      else if(descriptor.kind==='name-value')selector=`[name="${CSS.escape(descriptor.name)}"][value="${CSS.escape(descriptor.value)}"]`;
+      focusTarget=firstVisibleElement(selector);
+    }
+    if(focusTarget){focusTarget.focus({preventScroll:true});if(selection&&typeof focusTarget.setSelectionRange==='function'){try{focusTarget.setSelectionRange(selection.start,selection.end);}catch{}}}
+  }
+  function setTab(tab){state.tab=tab;renderTab();}
+  function rePreview(){
+    if(state.globalConflict||state.discRequired){toast('请先解决全局来源或目标碟歧义。');return;}
+    state.previewValid=true;state.previewCounter=(state.previewCounter||0)+1;state.previewToken='PV-DEMO-'+String(state.previewCounter).padStart(3,'0');state.ack=false;
+    state.tracks.forEach(t=>{if(t.status==='stale'){t.status='review';t.reason='已取得新预览；此曲目需要重新逐项核对，不恢复旧建议。';}});
+    updateSummary();renderTabPreservingPosition();toast('已生成新的模拟预览；旧审核结论未自动恢复。');
+  }
+  function changeSourceBinding(which,value){
+    if(state.confirmDone){toast('本轮模拟结果已生成；请开始新一轮演示后再修改。');return;}
+    state.sourceBindings[which]=value;
+    state.globalConflict=Object.values(state.sourceBindings).includes('ambiguous');
+    const affected=state.tracks.filter(t=>sourceFileIdsFor(t).includes(which)).map(t=>t.id);
+    invalidateEvidence('FILE 来源绑定已变化',state.globalConflict,state.globalConflict?null:affected);
+  }
+  function changeTargetRelease(release){
+    if(state.confirmDone){toast('本轮模拟结果已冻结；请开始新一轮演示后再修改。');return;}
+    if(state.targetRelease===release)return;
+    state.targetRelease=release;state.targetDisc=release==='release-b'?'unselected':'disc-1';state.discRequired=state.targetDisc==='unselected';syncCurrentTargets();
+    invalidateEvidence('发行目标已变化',true);
+  }
+  function changeDisc(value){
+    if(state.confirmDone){toast('本轮模拟结果已冻结；请开始新一轮演示后再修改。');return;}
+    state.targetDisc=value;state.discRequired=value==='unselected';syncCurrentTargets();
+    invalidateEvidence('目标碟片选择已变化',true);
+  }
+  function applyTargetToTrack(id){
+    if(state.confirmDone){toast('本轮模拟结果已冻结；请开始新一轮演示后再修改。');return;}
+    const t=selectedTrack();if(!t)return;
+    const value=$(id).value;
+    if(value){
+      const target=state.targets.find(x=>x.id===value);
+      const occupied=state.tracks.find(other=>other.id!==t.id&&other.targetId===value&&['suggested','reviewed','manual','manual-pending'].includes(other.status));
+      if(state.globalConflict||state.discRequired){toast('全局来源或目标尚未明确，不能选择曲目对应。');renderTabPreservingPosition();return;}
+      if(!target||target.active||occupied){toast(target?.active?'目标已有活动音频关系，不能选择。':occupied?`目标已被第 ${occupied.no} 首占用，不能重复对应。`:'目标无效，不能选择。');renderTabPreservingPosition();return;}
+      t.targetId=target.id;t.targetNo=target.no;t.targetTitle=target.title;t.status='manual-pending';t.reason='人工选择已保留；必须在新预览下再次人工核对后才能进入最终确认。';
+      invalidateEvidence('曲目对应已变化',false,[t.id],[t.id]);
+    }else{
+      t.targetId='';t.targetNo='';t.targetTitle='未建立对应';t.status='unmatched';t.reason='用户明确选择不建立对应。';
+      invalidateEvidence('曲目对应已变化',false,[t.id]);
+    }
+  }
+  function confirmManualMapping(){
+    if(state.confirmDone){toast('本轮模拟结果已冻结；请开始新一轮演示后再修改。');return;}
+    const t=selectedTrack();
+    if(!t||t.status!=='manual-pending'||!t.targetId||!state.previewValid||state.globalConflict||state.discRequired){toast('必须先完成有效预览，并选择一个仍然可用的目标曲目。');return;}
+    const target=state.targets.find(x=>x.id===t.targetId);
+    const occupied=state.tracks.find(other=>other.id!==t.id&&other.targetId===t.targetId&&['suggested','reviewed','manual','manual-pending'].includes(other.status));
+    if(!target||target.active||occupied){toast('当前目标已不可用，请重新选择。');return;}
+    t.status='manual';t.reason='人工映射已在当前有效预览下逐项核对；等待最终审核声明。';
+    state.ack=false;renderTabPreservingPosition('#trackTarget');toast('人工曲目对应已核对；仍需完成最终审核声明。');
+  }
+  function markReviewed(ids){
+    if(state.confirmDone)return;
+    ids.forEach(id=>{const t=state.tracks.find(x=>x.id===id);if(t&&t.status==='suggested'){t.status='reviewed';t.reviewed=true;}});
+    state.ack=false;state.batchOpen=false;
+    const focusId=ids[0];
+    renderTabPreservingPosition(focusId?`[data-select-track="${CSS.escape(focusId)}"]`:undefined);
+    toast('已标记人工核对；选择范围保持不变，仍是待确认建议，不是正式音频关系。');
+  }
+  function applyBatchCredit(){
+    if(state.confirmDone)return;
+    const value=$('batchCredit')?.value.trim();if(!value){toast('请先填写统一署名。');return;}
+    const ids=[...state.selectedIds];ids.forEach(id=>{const t=state.tracks.find(x=>x.id===id);if(t)t.effectiveCredit=value;});
+    state.ack=false;state.batchOpen=false;renderTabPreservingPosition('#toggleBatchCredit');toast('已将署名应用于明确选中的 '+ids.length+' 首曲目。');
+  }
+  function isSubmittableMapping(track){
+    return ['suggested','reviewed','manual'].includes(track.status)&&!!track.targetId&&state.targets.some(target=>target.id===track.targetId&&!target.active);
+  }
+  function renderOperationPreview(){
+    const mappings=state.tracks.filter(isSubmittableMapping);
+    const needsManual=state.tracks.filter(t=>['review','stale','conflict','unmatched','manual-pending'].includes(t.status));
+    const rows=state.tracks.map(t=>{
+      const linked=isSubmittableMapping(t);
+      const target=t.targetId?state.targets.find(x=>x.id===t.targetId):null;
+      const targetText=linked?`${state.targetDisc==='disc-2'?'Disc 2':'Disc 1'} / Track ${target.no} · ${target.title}`:target?`候选目标：${state.targetDisc==='disc-2'?'Disc 2':'Disc 1'} / Track ${target.no} · ${target.title}（未确认）`:'—（未选择目标）';
+      const note=linked?'已审核候选，纳入本次拟提交范围':`${(statusInfo[t.status]||statusInfo.review).label}；${t.reason}`;
+      return `<tr data-track-id="${t.id}"><td><strong>Track ${t.no} · ${esc(t.sourceTitle)}</strong><small>${esc(sourceFileSummaryFor(t))}</small></td><td>${esc(targetText)}${target?.active?'<small>已有活动关系，禁止重复关联</small>':''}</td><td class="operation-action ${linked?'link':'keep'}">${linked?'建立对应':'保持未关联'}</td><td>${esc(note)}</td></tr>`;
+    }).join('');
+    return `<div class="operation-preview-meta"><span class="status-chip success">拟建立对应 ${mappings.length} 首</span><span class="status-chip warning">保持未关联 ${state.tracks.length-mappings.length} 首</span><span class="status-chip ${needsManual.length?'warning':'success'}">需要人工处理 ${needsManual.length} 首</span></div><details class="operation-preview" id="operationPreview"><summary>展开逐曲目操作预览 · ${state.tracks.length} 首来源曲目</summary><div class="operation-preview-body"><div class="operation-preview-table-wrap"><table class="operation-preview-table"><thead><tr><th>来源曲目 / 来源身份</th><th>目标曲目 / 候选证据</th><th>本次操作</th><th>审核说明</th></tr></thead><tbody>${rows}</tbody></table></div></div></details>`;
+  }
+  function openConfirm(){
+    if(state.confirmDone||state.tracks.some(t=>t.status==='manual-pending'))return;
+    const mappings=state.tracks.filter(isSubmittableMapping);
+    const sourceSummary=['file1','file2'].map(id=>`${id==='file1'?'FILE 01':'FILE 02'} → ${sourceBindingLabel(state.sourceBindings[id])}`).join('；');
+    const targetLabel=`${releaseDisplayName(state.targetRelease)} · ${state.targetDisc==='disc-2'?'Disc 2':'Disc 1'}`;
+    $('dialogBody').innerHTML=`<p><strong>当前来源：</strong>梵高先生.cue · ${sourceSummary}</p><p><strong>目标发行及碟片：</strong>${esc(targetLabel)} · ${state.targets.length} 个目标曲位</p><p><strong>本次操作：</strong>${mappings.length} 首建立对应；${state.tracks.length-mappings.length} 首保持未关联。</p><p><strong>归属声明：</strong>${state.coverage==='unknown'?'未确认':state.coverage==='partial'?'部分归属':'整版全部归属（人工声明）'}</p>${renderOperationPreview()}<ul class="dialog-list"><li>本操作仅为静态原型模拟，不访问生产 API。</li><li>真实实现仍须服务端重验当前 preview token、ACK、request_key、目标与活动关系。</li><li>原始音频和 CUE 文件不修改。</li></ul><div class="notice">模拟确认不会建立真实发行关系，也不代表真实事务成功。</div>`;
+    $('confirmDialog').showModal();
+  }
+  function mutateEvidence(kind){
+    if(state.confirmDone){toast('本轮模拟结果已冻结；请开始新一轮演示后再修改。');return;}
+    if(kind==='file-binding'){changeSourceBinding('file1',state.sourceBindings.file1==='src1'?'src1b':'src1');return;}
+    if(kind==='target-release'){changeTargetRelease(state.targetRelease==='release-a'?'release-b':'release-a');return;}
+    if(kind==='target-disc'){
+      if(state.targetRelease!=='release-b')changeTargetRelease('release-b');
+      changeDisc(state.targetDisc==='disc-2'?'disc-1':'disc-2');return;
+    }
+    if(kind==='track-mapping'){
+      const t=state.tracks.find(x=>x.id==='t3');if(t){t.targetId='';t.targetNo='';t.targetTitle='未建立对应';t.status='unmatched';}
+      invalidateEvidence('曲目映射证据已变化',false,['t3']);return;
+    }
+    if(kind==='track-index'||kind==='interval-boundary'||kind==='sample-evidence'){
+      const t=state.tracks.find(x=>x.id==='t7');
+      if(t){const intervals=physicalIntervalsFor(t);const first=intervals[0];
+        if(kind==='track-index')first.indexStart=first.indexStart==='00:00:00'?'00:00:01':'00:00:00';
+        if(kind==='interval-boundary')first.indexEnd=first.indexEnd==='00:01:32:00'?'00:01:31:00':'00:01:32:00';
+        if(kind==='sample-evidence')first.sampleEnd=(first.sampleEnd||2434320)+44100;
+        t.physicalIntervals=intervals;t.intervalEvidenceChanged=true;
+      }
+      invalidateEvidence('单曲 '+kind+' 证据已变化',false,['t7']);return;
+    }
+    if(kind==='cue-encoding')state.cueEvidence.encoding=state.cueEvidence.encoding==='GB18030'?'UTF-8':'GB18030';
+    if(kind==='cue-digest')state.cueEvidence.digest=state.cueEvidence.digest==='CUE-DEMO-001'?'CUE-DEMO-002':'CUE-DEMO-001';
+    if(kind==='gap-policy')state.cueEvidence.gapPolicy=state.cueEvidence.gapPolicy==='preserve'?'append':'preserve';
+    invalidateEvidence('全局 CUE 证据 '+kind+' 已变化',true);
+  }
+  function resetScenario(name){
+    state.scenario=name;state.tracks=clone(baseTracks);state.targets=clone(targetTracks);state.selectedIds.clear();state.selectedTrack='t3';state.detailOpenerId='t3';state.inspectorOpen=true;state.filter='all';state.query='';state.previewValid=true;state.previewToken='PV-DEMO-001';state.previewCounter=1;state.cueEvidence={encoding:'GB18030',digest:'CUE-DEMO-001',gapPolicy:'preserve'};state.targetDurationEvidence={'release-a':{'disc-1':{'r1':{value:'04:12',basis:'假设演示数据'},'r2':{value:'04:23',basis:'假设演示数据'},'r3':{value:'04:29',basis:'假设演示数据'},'r4':{value:'04:16',basis:'假设演示数据'},'r7':{value:'04:49',basis:'假设演示数据'},'r8':{value:'03:17',basis:'假设演示数据'}}}};state.ack=false;state.coverage='unknown';state.draftSaved=null;state.simulatedReceipt=null;state.confirmDone=false;state.globalConflict=false;state.discRequired=false;state.batchOpen=false;state.sourceBindings={file1:'src1',file2:'src2'};state.targetRelease='release-a';state.targetDisc='disc-1';syncCurrentTargets();
+    if(name==='global'){state.previewValid=false;state.previewToken='—';state.sourceBindings.file1='ambiguous';state.globalConflict=true;state.tracks.forEach(t=>{t.status='stale';t.targetId='';t.targetNo='';t.targetTitle='待重新对应';});}
+    if(name==='disc'){state.previewValid=false;state.previewToken='—';state.discRequired=true;state.targetRelease='release-b';state.targetDisc='unselected';syncCurrentTargets();state.tracks.forEach(t=>{t.status='stale';t.targetId='';t.targetNo='';t.targetTitle='待重新对应';});}
+    if(name==='composite'){const t=state.tracks.find(t=>t.id==='t7');t.composite=true;t.interval='FILE 01 + FILE 02 · 3 个物理区间';t.physicalIntervals=[{id:'t7-i1',fileId:'file1',fileName:'梵高先生-A.flac',trackIndex:'TRACK 07 · INDEX 01',indexStart:'00:00:00',indexEnd:'00:01:32:00',sampleStart:0,sampleEnd:2434320,sampleRate:44100,silence:'无额外静音声明'},{id:'t7-i2',fileId:'file2',fileName:'梵高先生-B.flac',trackIndex:'TRACK 07 · INDEX 00',indexStart:'00:00:00',indexEnd:'00:00:18:00',sampleStart:0,sampleEnd:476280,sampleRate:44100,silence:'拼接处静音声明：未提供'},{id:'t7-i3',fileId:'file2',fileName:'梵高先生-B.flac',trackIndex:'TRACK 07 · INDEX 01',indexStart:'00:00:18:00',indexEnd:'00:03:17:00',sampleStart:476280,sampleEnd:5190570,sampleRate:44100,silence:'无额外静音声明'}];t.status='review';t.reason='复合区间须逐段核对 FILE、INDEX、位置及采样证据；示例数据不产生强匹配。';}
+    if(name==='duration'){const t=state.tracks.find(x=>x.id==='t2');state.targetDurationEvidence['release-a']['disc-1']['r2']={value:'05:01',basis:'假设演示数据 · 可比目标时长矛盾'};t.status='review';t.reason='来源与目标标题相同、目标曲号唯一，但独立目标时长证据存在矛盾；仅此曲目需审核。';}
+    $('scenario').value=name;updateSummary();renderTab();
+  }
+  document.addEventListener('click',ev=>{
+    const tab=ev.target.closest('[data-tab]');if(tab){setTab(tab.dataset.tab);return;}
+    const filter=ev.target.closest('[data-filter]');if(filter){state.filter=filter.dataset.filter;state.selectedIds.clear();state.batchOpen=false;renderTabPreservingPosition();return;}
+    const row=ev.target.closest('[data-open-track]');if(row){state.selectedTrack=row.dataset.openTrack;state.detailOpenerId=row.dataset.openTrack;state.inspectorOpen=true;renderTabPreservingPosition('#inspectorTitle');return;}
+    if(ev.target.id==='closeInspector'){state.inspectorOpen=false;const opener=state.detailOpenerId||state.selectedTrack;renderTabPreservingPosition(`[data-open-track="${CSS.escape(opener)}"]`);return;}
+    const candidate=ev.target.closest('[data-candidate]');if(candidate){if(candidate.dataset.candidate!=='cue-main'){toast('该候选仅用于展示候选列表；本原型聚焦当前 CUE 工作区。');return;}document.querySelectorAll('.candidate').forEach(x=>{const active=x===candidate;x.classList.toggle('active',active);x.setAttribute('aria-pressed',String(active));});return;}
+    const release=ev.target.closest('[data-release]');if(release){changeTargetRelease(release.dataset.release);return;}
+    if(ev.target.id==='applyEvidenceChange'){mutateEvidence($('evidenceChange').value);return;}
+    if(ev.target.id==='toggleScenario'){const p=$('scenarioPanel');p.classList.toggle('open');ev.target.setAttribute('aria-expanded',String(p.classList.contains('open')));return;}
+    if(ev.target.id==='toggleCandidates'){const list=$('candidateList');list.hidden=!list.hidden;ev.target.textContent=list.hidden?'展开候选':'收起候选';ev.target.setAttribute('aria-expanded',String(!list.hidden));return;}
+    if(ev.target.id==='toggleAllReleaseFields'){state.showAllReleaseFields=!state.showAllReleaseFields;renderTabPreservingPosition('#toggleAllReleaseFields');return;}
+    if(ev.target.id==='previewButton'||ev.target.id==='previewMembers'){rePreview();return;}
+    if(ev.target.id==='batchReview'){if(!ev.target.disabled)markReviewed([...state.selectedIds]);return;}
+    if(ev.target.id==='toggleBatchCredit'){state.batchOpen=!state.batchOpen;renderTabPreservingPosition('#toggleBatchCredit');return;}
+    if(ev.target.id==='applyBatchCredit'){applyBatchCredit();return;}
+    if(ev.target.id==='cancelBatchCredit'){state.batchOpen=false;renderTabPreservingPosition('#toggleBatchCredit');return;}
+    if(ev.target.id==='clearSelection'){state.selectedIds.clear();state.batchOpen=false;renderTabPreservingPosition('#selectVisible, #selectVisibleMobile');return;}
+    if(ev.target.id==='clearMapping'){if(state.confirmDone){toast('本轮模拟结果已冻结；请开始新一轮演示后再修改。');return;}const t=selectedTrack();t.targetId='';t.targetNo='';t.targetTitle='未建立对应';t.status='unmatched';t.reason='用户明确清除对应。';invalidateEvidence('曲目对应已变化',false,[t.id]);return;}
+    if(ev.target.id==='adoptSourceTitle'){if(state.confirmDone)return;const t=selectedTrack();t.effectiveTitle=t.sourceTitle;state.ack=false;renderTabPreservingPosition();toast('已明确采用当前曲目的来源标题。');return;}
+    if(ev.target.id==='adoptSourceCredit'){if(state.confirmDone)return;const t=selectedTrack();t.effectiveCredit=t.sourceCredit||'';state.ack=false;renderTabPreservingPosition();toast('已明确采用当前曲目的来源署名。');return;}
+    if(ev.target.id==='saveDraft'){state.draftSaved={trackCount:state.tracks.length,trackIds:state.tracks.map(t=>t.id),coverage:state.coverage,releaseId:state.targetRelease,discId:state.targetDisc};renderTabPreservingPosition('#saveDraft');toast('演示草稿已保留在当前页面内存；刷新后清除。');return;}
+    if(ev.target.id==='confirmImport'){if(!ev.target.disabled)openConfirm();return;}
+    if(ev.target.id==='cancelConfirm'){$('confirmDialog').close();return;}
+    if(ev.target.id==='completeConfirm'){if(state.confirmDone||!state.previewValid||state.globalConflict||state.discRequired||state.tracks.some(t=>t.status==='manual-pending')||!state.ack)return;const mappings=state.tracks.filter(t=>['suggested','reviewed','manual'].includes(t.status));state.simulatedReceipt={id:'DEMO-RECEIPT-001',releaseId:state.targetRelease,discId:state.targetDisc,mappingCount:mappings.length};state.confirmDone=true;$('confirmDialog').close();renderTabPreservingPosition();toast('仅生成当前页面内存中的模拟结果，不代表真实业务提交。');return;}
+    if(ev.target.id==='confirmManualMapping'){confirmManualMapping();return;}
+    if(ev.target.id==='startNewDemo'){resetScenario(state.scenario);toast('已开始新一轮演示；旧模拟回执已清除。');return;}
+    if(ev.target.id==='exitImport'){toast('原型演示结束；没有修改任何真实数据。');return;}
+  });
+  document.addEventListener('change',ev=>{
+    const t=ev.target;
+    if(t.matches('[data-select-track]')){const id=t.dataset.selectTrack;t.checked?state.selectedIds.add(id):state.selectedIds.delete(id);updateSelectionUI();return;}
+    if(t.id==='selectVisible'||t.id==='selectVisibleMobile'){const ids=filteredTracks().map(x=>x.id);ids.forEach(id=>t.checked?state.selectedIds.add(id):state.selectedIds.delete(id));updateSelectionUI();return;}
+    if(t.id==='trackTarget'){applyTargetToTrack('trackTarget');return;}
+    if(t.matches('[data-compare-release]')){const id=t.dataset.compareRelease;if(t.checked&&!state.compareReleaseIds.includes(id))state.compareReleaseIds.push(id);if(!t.checked)state.compareReleaseIds=state.compareReleaseIds.filter(x=>x!==id);renderTabPreservingPosition(`#${t.id}`);return;}
+    if(t.id==='targetDisc'){changeDisc(t.value);return;}
+    if(t.id==='binding1'){changeSourceBinding('file1',t.value);return;}
+    if(t.id==='binding2'){changeSourceBinding('file2',t.value);return;}
+    if(t.name==='coverage'){if(state.confirmDone)return;state.coverage=t.value;state.ack=false;renderTabPreservingPosition();return;}
+    if(t.id==='ack'){state.ack=t.checked;const b=$('confirmImport');if(b)b.disabled=!state.previewValid||state.globalConflict||state.discRequired||!state.ack;return;}
+  });
+  document.addEventListener('input',ev=>{
+    if(ev.target.id==='trackSearch'){state.query=ev.target.value;state.selectedIds.clear();state.batchOpen=false;renderTabPreservingPosition();return;}
+    if(ev.target.id==='effectiveTitle'){if(state.confirmDone)return;const t=selectedTrack();t.effectiveTitle=ev.target.value;state.ack=false;return;}
+    if(ev.target.id==='effectiveCredit'){if(state.confirmDone)return;const t=selectedTrack();t.effectiveCredit=ev.target.value;state.ack=false;return;}
+  });
+  $('scenario').addEventListener('change',ev=>{if(state.confirmDone){ev.target.value=state.scenario;toast('本轮模拟结果已冻结；请使用“开始新一轮演示”。');return;}resetScenario(ev.target.value);});
+  document.querySelector('.tabbar').addEventListener('keydown',ev=>{
+    if(!ev.target.matches('[role=tab]'))return;
+    const tabs=[...document.querySelectorAll('[role=tab][data-tab]')];
+    const index=tabs.indexOf(ev.target);let next=index;
+    if(ev.key==='ArrowRight')next=(index+1)%tabs.length;
+    else if(ev.key==='ArrowLeft')next=(index-1+tabs.length)%tabs.length;
+    else if(ev.key==='Home')next=0;
+    else if(ev.key==='End')next=tabs.length-1;
+    else return;
+    ev.preventDefault();setTab(tabs[next].dataset.tab);tabs[next].focus();
+  });
+  $('toggleCandidates').addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();$('toggleCandidates').click();}});
+  $('confirmDialog').addEventListener('click',ev=>{if(ev.target===$('confirmDialog'))$('confirmDialog').close();});
+  resetScenario('local');
+  // Expose a tiny, read-only diagnostic surface for automated prototype verification.
+  window.__prototype = {state, setTab, resetScenario, rePreview, markReviewed, invalidateEvidence, mutateEvidence, currentTargetIdentity, currentTargetTracks, sourceFileIdsFor, renderOperationPreview};
+})();
+</script>
+</body>
+</html>
