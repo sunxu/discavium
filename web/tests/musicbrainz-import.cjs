@@ -812,6 +812,12 @@ async function run() {
     assert.match(await externalInspector.innerText(),/原始资源 #\d+/);
     const selected=mapping.getByRole("checkbox",{name:"固定外部 CUE 曲目 1",exact:true});
     assert.equal(await selected.isChecked(),false);await selected.check();
+    const externalAck=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
+    const confirmExternalTrack=button(externalInspector,"确认此外部曲目对应");
+    assert.equal(await externalAck.isDisabled(),true);
+    assert.equal(await confirmExternalTrack.isDisabled(),true);
+    await button(mapping,"重新预览外部 CUE 对应").click();
+    await confirmExternalTrack.click();
     const externalOperations=mapping.getByRole("region",{name:"CUE 外部最终操作预览"});
     await externalOperations.getByText("展开逐曲目操作预览",{exact:true}).click();
     assert.equal(await externalOperations.getByRole("cell",{name:"建立对应",exact:true}).count(),1);
@@ -832,6 +838,8 @@ async function run() {
     await button(workspace,"核查并恢复原 CUE 对应").click();
     await workspace.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
     await openExternalTrack();assert.equal(await selected.isChecked(),false);await selected.check();
+    assert.equal(await externalAck.isDisabled(),true);
+    await button(mapping,"重新预览外部 CUE 对应").click();await confirmExternalTrack.click();
     console.log("V070_CUE_EXTERNAL_EDIT_LATEST_PASS cleared_mapping=true refresh=true");
     const ack=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
     assert.equal(await ack.isChecked(),false);assert.equal(await candidateCheck.isDisabled(),true);
