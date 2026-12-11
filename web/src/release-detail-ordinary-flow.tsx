@@ -146,7 +146,7 @@ export function ReleaseDetailOrdinaryFlow({releaseID,title,initialArchiveID,clos
         <Button type="button" variant="outline" disabled={busy} onClick={()=>void choose(v.id)}>审核普通分轨档案 #{v.id}</Button>
       </div>} emptyMessage="没有已登记原始资源，请先导入或登记资源。"/>
     </Card>}
-    {!pending&&!receipt&&choice&&<div hidden={stage!=="review"}>
+    {!receipt&&choice&&<div hidden={stage!=="review"||!!pending} inert={busy||!!pending}>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={()=>{setStage("choose");setPlan(undefined);setAck(false);focus();}}>返回选择档案</Button>
         <span className="font-medium break-words">{choice.source.name} · #{choice.source.id}</span>

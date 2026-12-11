@@ -5408,6 +5408,108 @@ async function run() {
     console.log("V070_REJECTED_DRAFT_BROWSER_PASS real_409=true historical_review=true refresh=true explicit_reconfirm=true no_duplicate=true originals_unchanged=true");
     }
 
+    // 发行详情普通分轨：真实已有档案、同名异发行、取消与丢失 ACK 重放。
+    {
+      const detailRoot=path.join(tmp,"p301-detail-ordinary");fs.mkdirSync(detailRoot);
+      fixture("01",["ALBUM=P301 Ordinary target","TITLE=First","DISCNUMBER=1","TRACKNUMBER=1"],29,undefined,detailRoot);
+      const original=createHash("sha256").update(fs.readFileSync(path.join(detailRoot,"01.flac"))).digest("hex");
+      await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+      await productStorage.getByLabel("授权根绝对路径").fill(detailRoot);rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+      await productStorage.getByText(/扫描完成：观察 1，未变化 0，新观察 1/).waitFor();
+      const storage=(await api("/storages?limit=500")).find(v=>v.root_path===detailRoot);
+      const files=await api("/files?storage_id="+storage.id+"&dir=.");
+      assert.equal(files.length,1);
+      const archive=await write("POST","/archives",{name:"P301 Existing Resource"});
+      await write("POST","/archives/"+archive.id+"/members",{original_file_ids:[files[0].original_file_id]},204);
+      const target=await write("POST","/releases",{title:"P301 Ordinary target",edition:"Correct edition"});
+      const other=await write("POST","/releases",{title:"P301 Ordinary target",edition:"Other edition"});
+      const disc=await write("POST","/discs",{release_id:target.id,number:1});
+      const track=await write("POST","/release-tracks",{disc_id:disc.id,number:1,title:"First"});
+      const otherDisc=await write("POST","/discs",{release_id:other.id,number:1});
+      const otherTrack=await write("POST","/release-tracks",{disc_id:otherDisc.id,number:1,title:"First"});
+      const link=await write("POST","/releases/"+target.id+"/archive-links",{archive_id:archive.id,coverage:"partial"},200);
+      const linkPath="/releases/"+target.id+"/detail-archive-link?archive_id="+archive.id;
+      assert.equal((await api(linkPath)).id,link.id);
+      assert.equal(await api("/releases/"+other.id+"/detail-archive-link?archive_id="+archive.id),null);
+      const assetPath="/release-tracks/"+track.id+"/asset-links";
+      const otherAssetPath="/release-tracks/"+otherTrack.id+"/asset-links";
+      async function openDetail(){
+        await button(rp,"音乐收藏").click();await tab("发行版").click();
+        const list=card(rp,"发行版");
+        await list.getByLabel("搜索发行版").fill("P301 Ordinary target");
+        await button(list,"搜索").click();
+        await list.getByRole("listitem").filter({hasText:"Correct edition"}).getByRole("button",{name:"P301 Ordinary target",exact:true}).click();
+        await rp.locator('[aria-label="发行详情头部"][data-release-id="'+target.id+'"]').waitFor();
+      }
+      const flow=rp.getByRole("region",{name:"发行详情来源整理"});
+      const exact=card(rp,"固定发行目标的普通分轨审核");
+      const op=rp.getByRole("region",{name:"发行详情最终操作预览"});
+      async function review(){
+        await button(rp,"继续整理档案 #"+archive.id).click();
+        await button(flow,"批量选择明确音频来源").click();
+        await button(flow,"预览原始标签").click();
+        await exact.getByRole("heading",{name:"P301 Ordinary target · 发行版 #"+target.id}).waitFor();
+        assert.equal(await button(flow,"确认归属及所选固定音频").count(),0);
+        assert.equal(await exact.getByRole("combobox",{name:/关联目标曲目，成员/}).locator("option[value='"+otherTrack.id+"']").count(),0);
+      }
+      await openDetail();
+      await review();
+      // 已有归属零映射不得生成可提交的预览。
+      await button(exact,"返回发行详情并重新预览").click();
+      await flow.getByRole("alert").filter({hasText:"本次没有业务变化"}).waitFor();
+      assert.equal((await api(assetPath)).length,0);
+      await button(exact,"选择明确且空闲的轨位").click();
+      await button(exact,"返回发行详情并重新预览").click();
+      await op.waitFor();
+      assert.match(await op.innerText(),/新增关联 1 首/);
+      assert.equal(await button(op,"确认本次来源整理").isEnabled(),false);
+      await shot(rp,"release-detail-ordinary-preview",true);
+      await button(op,"返回审核并保留草稿").click();
+      assert.equal(await exact.getByRole("combobox",{name:/关联目标曲目，成员/}).inputValue(),String(track.id));
+      await button(flow,"取消来源整理").click();
+      assert.equal((await api(assetPath)).length,0);
+      assert.equal((await api(linkPath)).id,link.id);
+      await review();
+      await button(exact,"选择明确且空闲的轨位").click();
+      await button(exact,"返回发行详情并重新预览").click();
+      await op.getByRole("checkbox").check();
+      const endpoint="**/api/archives/"+archive.id+"/local-match-confirm";
+      let submitted, actualReceipt;
+      await rp.route(endpoint,async route=>{
+        submitted=route.request().postDataJSON();
+        const response=await route.fetch();
+        assert.equal(response.status(),200,await response.text());
+        actualReceipt=await response.json();
+        await route.abort("failed");
+      });
+      await button(op,"确认本次来源整理").click();
+      const frozen=rp.getByRole("region",{name:"发行详情冻结归属请求"});
+      await flow.getByRole("alert").filter({hasText:"提交结果待核查"}).waitFor();
+      await frozen.waitFor();
+      assert.equal(submitted.expected_archive_link_id,link.id);
+      assert.equal(submitted.release_id,target.id);
+      assert.equal(submitted.mappings.length,1);
+      assert.equal(submitted.mappings[0].track_id,track.id);
+      assert.equal((await api(assetPath)).length,1);
+      assert.equal(await button(flow,"取消来源整理").isDisabled(),true);
+      await rp.unroute(endpoint);
+      await rp.reload();
+      await openDetail();
+      await frozen.waitFor();
+      const replay=rp.waitForRequest(r=>r.url().endsWith("/archives/"+archive.id+"/local-match-confirm")&&r.method()==="POST");
+      await button(frozen,"重试同一归属请求").click();
+      assert.deepEqual((await replay).postDataJSON(),submitted);
+      await rp.getByRole("region",{name:"发行详情实际确认回执"}).getByText(/新增固定 1 首/).waitFor();
+      assert.deepEqual(await api("/local-match-receipts/"+encodeURIComponent(submitted.request_key)),actualReceipt);
+      assert.equal((await api(assetPath)).length,1);
+      assert.equal((await api(otherAssetPath)).length,0);
+      assert.equal(await api("/releases/"+other.id+"/detail-archive-link?archive_id="+archive.id),null);
+      assert.equal(createHash("sha256").update(fs.readFileSync(path.join(detailRoot,"01.flac"))).digest("hex"),original);
+      await button(rp.getByRole("region",{name:"发行详情实际确认回执"}),"返回发行详情").click();
+      console.log("P301_DETAIL_ORDINARY_FLOW_BROWSER_PASS exact_target=true noop_rejected=true preview_no_write=true back_retained=true cancel_no_write=true lost_ack=true reload_replay=true originals_unchanged=true");
+    }
+
+
 
 
   }

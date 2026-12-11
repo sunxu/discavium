@@ -400,6 +400,11 @@ func TestReleaseDetailStrictLocalMatch(t *testing.T) {
 		}
 		return p.Candidates[0].EvidenceKey
 	}
+	current, err := s.ReleaseDetailArchiveLink(ctx, r.ID, g.ID)
+	check(t, err)
+	if current != nil {
+		t.Fatal("未归属档案返回活动关系", current)
+	}
 	zero := int64(0)
 	// 零映射仅允许建立新的独立归属。
 	input := ReviewedLocalMatch{RequestKey: "detail-attribution-only", ReleaseID: r.ID, EvidenceKey: getEvidence(), Coverage: "partial", Sources: []TagSource{source}, Mappings: []ReviewedLocalTrack{}, ExpectedArchiveLinkID: &zero}
@@ -407,6 +412,11 @@ func TestReleaseDetailStrictLocalMatch(t *testing.T) {
 	check(t, err)
 	if receipt.LinkID <= 0 || len(receipt.Mappings) != 0 {
 		t.Fatal(receipt)
+	}
+	current, err = s.ReleaseDetailArchiveLink(ctx, r.ID, g.ID)
+	check(t, err)
+	if current == nil || current.ID != receipt.LinkID || current.Coverage != "partial" {
+		t.Fatal(current)
 	}
 	again, err := s.ConfirmLocalMatch(ctx, g.ID, input)
 	check(t, err)
