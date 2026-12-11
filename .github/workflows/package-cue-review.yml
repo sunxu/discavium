@@ -1,0 +1,127 @@
+name: Frozen CUE independent review package
+on:
+  push:
+    branches: ['packaging/cue-independent-review-33cf8266']
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'sunxu/discavium'
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
+      options: --user 1001:1001
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_WEB: '1'
+      FROZEN_HEAD: 33cf8266b6b507309f086ced95cc72ed22616138
+      FROZEN_TREE: 75973309e9e3fccd9aeb800ed037ef3c9b2e1011
+      FROZEN_BASE: bd04d228419bcc32386442f585a6088e8c53d902
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 33cf8266b6b507309f086ced95cc72ed22616138
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify frozen source and toolchain
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$(pwd -P)"
+          test "$(git rev-parse HEAD)" = "$FROZEN_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$FROZEN_TREE"
+          git merge-base --is-ancestor "$FROZEN_BASE" "$FROZEN_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo "c0067dc774143a3dfe6ca1b432dfb3add2efa14bce1ebf659ce1772f1647835e  docs/design/cue-review-workspace.html" | sha256sum -c -
+          test "$(go env GOOS GOARCH CGO_ENABLED GOVERSION | paste -sd/ -)" = linux/amd64/0/go1.26.12
+          test "$(node --version)" = v22.23.5
+          test "$(node -p "require('playwright/package.json').version")" = 1.58.2
+          test "$(id -u)" = 1001
+          mkdir -p "$RUNNER_TEMP/review/core" "$RUNNER_TEMP/review/runtime"
+          echo "REVIEW_SOURCE_PASS head=$FROZEN_HEAD tree=$FROZEN_TREE"
+      - name: Build frozen Linux AMD64 candidate and offline fixture harness
+        run: |
+          set -euo pipefail
+          go mod verify
+          (cd web && npm ci && npm run build && git diff --exit-code -- package-lock.json)
+          test -f cmd/discavium/web/dist/index.html
+          test -z "$(git status --porcelain --untracked-files=all)"
+          out="$RUNNER_TEMP/review/core"
+          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium" ./cmd/discavium
+          GITHUB_SHA="$FROZEN_HEAD" node scripts/package-candidate.cjs "$RUNNER_TEMP/discavium" "$out/candidate"
+          go test -mod=readonly -c -o "$out/musicbrainz-fixture.test" ./cmd/discavium
+          go version -m "$out/candidate/discavium" > "$out/build-info.txt"
+          git archive --format=tar --prefix=source/ "$FROZEN_HEAD" | gzip -n > "$out/source.tar.gz"
+          git ls-tree -r "$FROZEN_HEAD" > "$out/source-git-tree.txt"
+          mkdir "$out/fixture"
+          python3 - "$out/fixture" <<'PY'
+          import sys, pathlib, wave, subprocess, json
+          p=pathlib.Path(sys.argv[1])
+          frames=[0,5385,20219,38724,62091,78413,98925,117656,133913]
+          total=78740844
+          assert frames[-1]*588==total
+          wav=p/'source.wav'
+          with wave.open(str(wav),'wb') as f:
+              f.setparams((2,2,44100,total,'NONE','not compressed'))
+              for n in range(0,total,44100):
+                  f.writeframesraw(bytes(min(44100,total-n)*4))
+          subprocess.run(['flac','--silent','--verify','-o',str(p/'whole.flac'),str(wav)],check=True)
+          wav.unlink()
+          subprocess.run(['flac','--silent','-t',str(p/'whole.flac')],check=True)
+          raw=bytes.fromhex('5449544c452022c4e4c3fbcad5b2d8220a504552464f524d45522022c4e4c3fbcaf0c3fb220a')+b'FILE "whole.flac" WAVE\n'
+          for i,f in enumerate(frames[:-1],1):
+              raw+=f'TRACK {i:02} AUDIO\nTITLE "Track {i}"\nINDEX 01 {f//4500:02}:{f//75%60:02}:{f%75:02}\n'.encode()
+          (p/'whole.cue').write_bytes(raw)
+          (p/'fixture.json').write_text(json.dumps({'kind':'historical anonymized reconstruction, synthetic silence','encoding':'GB18030','files':1,'tracks':8,'sample_rate':44100,'bits_per_sample':16,'channels':2,'total_samples':total,'frame_boundaries':frames,'sample_counts':[(b-a)*588 for a,b in zip(frames,frames[1:])]},indent=2)+'\n')
+          PY
+          printf 'head=%s\nbase=%s\ntree=%s\npackaging_run=%s\nvalidation_run=48737650503\n' "$FROZEN_HEAD" "$FROZEN_BASE" "$FROZEN_TREE" "$GITHUB_RUN_ID" > "$out/identity.txt"
+          # Only a targeted real browser smoke, not the complete L3-Full.
+          node <<'JS'
+          const {chromium}=require("playwright"), {spawn}=require("node:child_process"), fs=require("node:fs"),os=require("node:os"),path=require("node:path"),net=require("node:net"),assert=require("node:assert/strict");
+          (async()=>{const data=fs.mkdtempSync(path.join(os.tmpdir(),"review-smoke-"));let child,browser;
+          try {const s=net.createServer();await new Promise(r=>s.listen(0,"127.0.0.1",r));const port=s.address().port;await new Promise(r=>s.close(r));const origin="http://127.0.0.1:"+port;child=spawn(process.env.RUNNER_TEMP+"/review/core/candidate/discavium",["-data-dir",data,"-port",String(port)],{stdio:"ignore"});
+          for(let i=0;i<100;i++){try{if((await fetch(origin+"/api/health")).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+          browser=await chromium.launch({headless:true});const page=await browser.newPage();await page.goto(origin);await page.getByRole("button",{name:"导入音乐",exact:true}).waitFor();assert.ok((await page.title()).includes("Discavium"));console.log("REVIEW_PACK_BROWSER_SMOKE_PASS");
+          }finally{if(browser)await browser.close();if(child&&child.exitCode===null){const done=new Promise(r=>child.once("exit",r));child.kill("SIGINT");await done;}fs.rmSync(data,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          (cd "$out" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - name: Prepare offline browser runtime
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/review/runtime"
+          mkdir -p "$out/bin" "$out/browsers" "$out/node_modules"
+          cp "$(command -v node)" "$out/bin/node"
+          cp /usr/local/LICENSE "$out/NODE-LICENSE" || true
+          cp -a /opt/discavium-browser/node_modules/. "$out/node_modules/"
+          cp -a /opt/discavium-browsers/. "$out/browsers/"
+          # Native system libraries are intentionally not copied across Linux distributions.
+          # Supported runtime: Ubuntu 24.04 with Chromium runtime libraries and FLAC installed,
+          # or the exact existing public CI image. Browser tools run without npm/network.
+          dpkg-query -W -f='${binary:Package}\t${Version}\n' > "$out/ubuntu-24.04-packages.tsv"
+          NODE_PATH="$out/node_modules" PLAYWRIGHT_BROWSERS_PATH="$out/browsers" "$out/bin/node" -e 'const {chromium}=require("playwright"); (async()=>{const b=await chromium.launch();try{const p=await b.newPage();await p.setContent("<title>offline runtime</title>");if(await p.title()!=="offline runtime")throw Error("smoke");console.log("REVIEW_PACK_RUNTIME_PASS")}finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1})'
+          (cd "$out" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+      - name: Pack review artifacts
+        run: |
+          set -euo pipefail
+          tar -C "$RUNNER_TEMP/review" -czf "$RUNNER_TEMP/cue-review-core.tar.gz" core
+          tar -C "$RUNNER_TEMP/review" -czf "$RUNNER_TEMP/cue-review-browser-runtime.tar.gz" runtime
+          cd "$RUNNER_TEMP"
+          sha256sum cue-review-core.tar.gz cue-review-browser-runtime.tar.gz > cue-review-archives.sha256
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: cue-review-core-33cf8266
+          path: |
+            ${{ runner.temp }}/cue-review-core.tar.gz
+            ${{ runner.temp }}/cue-review-archives.sha256
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: cue-review-browser-runtime-33cf8266
+          path: ${{ runner.temp }}/cue-review-browser-runtime.tar.gz
+          if-no-files-found: error
+          retention-days: 14
