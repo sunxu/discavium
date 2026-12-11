@@ -365,6 +365,12 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	fmt.Fprintf(&cueText, "TITLE \"%s\"\nPERFORMER \"合成艺术家\"\nFILE \"whole.flac\" WAVE\n", continuousTitle)
 	for n := 1; n <= eight; n++ {
 		pos, number, title := n, fmt.Sprint(n), fmt.Sprintf("合成曲目 %d", n)
+		if n == 3 {
+			title += " · A long English title with several words and an uninterrupted " + strings.Repeat("LongTitle", 8)
+		}
+		if n == 5 {
+			title += " · " + strings.Repeat("长中文曲名用于验证审核后曲目展示的完整可读性", 4)
+		}
 		duration := int64(1000)
 		track := musicbrainz.Track{ID: fmt.Sprintf("16161616-1616-4161-8161-%012d", n), Position: &pos, Number: &number, Title: &title, Length: &duration, Recording: &musicbrainz.Recording{ID: fmt.Sprintf("17171717-1717-4171-8171-%012d", n), Title: title}}
 		if n == 2 {

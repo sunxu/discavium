@@ -1134,6 +1134,45 @@ async function run() {
     assert.equal(await external.getByLabel("外部艺术家",{exact:true}).inputValue(),"合成艺术家");
     assert.equal(sourceRequests,beforeExternal);
     assert.match(await workspace.getByRole("region",{name:"收藏候选",exact:true}).innerText(),/连续导入合成专辑/);
+    async function checkReviewedCUE(count,label){
+      const list=workspace.getByRole("region",{name:"已审核 CUE 曲目清单",exact:true});
+      await list.waitFor();
+      const rows=list.locator("tbody tr"),first=rows.first(),details=first.locator("details"),summary=details.locator("summary");
+      assert.equal(await rows.count(),8);
+      assert.equal(await list.locator('tbody tr[data-selected="true"]').count(),count);
+      assert.equal(await list.locator('tbody tr[data-selected="false"]').count(),8-count);
+      assert.equal(await list.getByText("拟建立对应 "+count+" 首 · 保持未关联 "+(8-count)+" 首",{exact:true}).count(),1);
+      assert.equal(await list.getByText("建立对应",{exact:true}).count(),count);
+      assert.equal(await list.getByText("保持未关联",{exact:true}).count(),8-count);
+      const viewport=page.viewportSize();
+      try{
+        for(const width of [1440,1280,390,320]){
+          await page.setViewportSize({width,height:900});
+          const text=await list.innerText();
+          assert.doesNotMatch(text,/Release MBID|Track MBID|原始资源 #|版本 #|44100 Hz/);
+          assert.match(text,/A long English title/);assert.match(text,/长中文曲名用于验证/);
+          const geometry=await list.evaluate(el=>({width:innerWidth,documentWidth:document.documentElement.scrollWidth,rows:[...el.querySelectorAll("tbody tr")].map(tr=>({layout:getComputedStyle(tr).display,source:tr.querySelector(".cue-reviewed-source").parentElement.getBoundingClientRect().width,target:tr.querySelector(".cue-reviewed-target").parentElement.getBoundingClientRect().width,operation:tr.querySelector(".cue-reviewed-operation").parentElement.getBoundingClientRect().width,details:tr.querySelector("details").open}))}));
+          assert.equal(geometry.documentWidth,width,JSON.stringify(geometry));
+          for(const g of geometry.rows){assert.ok(!g.details&&Math.min(g.source,g.target,g.operation)>=100,JSON.stringify(g));assert.equal(g.layout,width<=760?"grid":"table-row");}
+          await evidence.capture(page,"implementation","cf05-r01-"+label,{width,height:900},true);
+        }
+        await summary.focus();await summary.press("Enter");
+        assert.equal(await details.evaluate(el=>el.open),true);
+        const expanded=await details.innerText();
+        assert.match(expanded,/Release MBID/);assert.match(expanded,/Track MBID/);assert.match(expanded,/FILE whole\.flac/);assert.match(expanded,/原始资源 #\d+/);assert.match(expanded,/版本 #\d+/);assert.match(expanded,/\[0, 44100\) · 44100 Hz/);
+        await evidence.capture(page,"implementation","cf05-r01-"+label+"-evidence",{width:320,height:900},true);
+        await summary.press("Enter");assert.equal(await details.evaluate(el=>el.open),false);
+        assert.equal(await summary.evaluate(el=>el===document.activeElement),true);
+        assert.equal(await button(workspace,"继续确认当前候选").isEnabled(),true);
+        assert.equal(await button(workspace,"修改 CUE 曲目对应").isEnabled(),true);
+      }finally{if(viewport)await page.setViewportSize(viewport);}
+      assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
+    }
+    async function reopenReviewedCUE(){
+      page.once("dialog",d=>d.accept());await button(workspace,"修改 CUE 曲目对应").click();
+      await button(workspace,"核查并恢复原 CUE 对应").click();
+      await workspace.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
+    }
     // 先用同一真实采样的差异版本检验局部降级、混合批选与零映射预览，不提交。
     await external.getByLabel("外部专辑标题",{exact:true}).fill("连续导入差异版本");
     await button(external,"搜索 MusicBrainz").click();await button(external,"查看外部详情：连续导入差异版本").click();
@@ -1152,6 +1191,10 @@ async function run() {
     assert.equal(await mixed.getByText("已明确审核",{exact:true}).count(),6);
     await evidence.capture(page,"implementation","cf05-mixed-six-reviewed",evidence.desktop,true);
     await evidence.capture(page,"implementation","cf05-mixed-six-reviewed",evidence.narrow,true);
+    await mixed.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/}).check();
+    await button(mixed,"确认外部发行及所选 6 首对应").click();
+    await checkReviewedCUE(6,"partial");await reopenReviewedCUE();
+    await mixed.getByLabel("选择当前筛选的全部曲目",{exact:true}).check();
     await button(mixed,"清除所选对应").click();
     await button(mixed,"重新预览外部 CUE 对应").click();
     const zeroAck=mixed.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
@@ -1159,7 +1202,8 @@ async function run() {
     assert.equal(await button(mixed,"确认外部发行（不关联音源）").isEnabled(),true);
     await mixed.getByText(/拟建立对应 0 首 · 保持未关联 8 首 · 已选待审核 0 首/).waitFor();
     await evidence.capture(page,"implementation","cf05-zero-mapping-preview",evidence.desktop,true);
-    await zeroAck.uncheck();
+    await button(mixed,"确认外部发行（不关联音源）").click();
+    await checkReviewedCUE(0,"zero");await reopenReviewedCUE();
     assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
     console.log("CF05_MIXED_CUE_BROWSER_PASS suggested=6 excluded=2 duration_delta_ms=2000 zero_preview=true no_write=true");
     await button(workspace,"返回 CUE 发行识别").click();
@@ -1189,6 +1233,8 @@ async function run() {
     await evidence.capture(page,"implementation","cf05-continuous-eight-reviewed",evidence.narrow,true);
     await evidence.capture(page,"implementation","cf05-continuous-eight-reviewed",{width:320,height:900},true);
     await ack.check();await button(mapping,"确认外部发行及所选 8 首对应").click();
+    await checkReviewedCUE(8,"full");
+    console.log("CF05_R01_REVIEWED_CUE_BROWSER_PASS zero_partial_full=true widths=1440,1280,390,320 long_titles=true evidence_keyboard=true no_write=true");
     await button(workspace,"继续确认当前候选").click();const confirmation=card(page,"确认导入");
     await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
     assert.equal(await confirmation.getByLabel("发行归属范围",{exact:true}).inputValue(),"unknown");
