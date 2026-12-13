@@ -2,7 +2,7 @@ import {test} from "node:test";
 import {externalStrongMappings,externalStrongSelection} from "../src/cue-external-suggestions.ts";
 import {cueQueryDefaults,resolveCUEQuery} from "../src/cue-external-query.ts";
 import assert from "node:assert/strict";
-import {createReviewRows,memberDirectories,locationSummary,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,freezeCurrentSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview,mergeCUEBlocks,replaceCUEBlock} from "../src/import-review-state.ts";
+import {createReviewRows,memberDirectories,locationSummary,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,freezeCurrentSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview,mergeCUEBlocks,replaceCUEBlock,reviewedDisplay} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -508,4 +508,21 @@ test("ordinary confirmation freezes adopted and omitted fields and explicit trac
   r.display.fields[0][1]="changed";r.display.tracks[0].selected=true;
   assert.equal(frozen.display.fields[0][1],"001（采用 · MusicBrainz）");assert.equal(frozen.display.tracks[0].selected,false);
   const resource=freezeSelection([{...r,status:"resource",choice:undefined}])[0];assert.equal(resource.display,undefined);
+});
+
+
+test("new local release freezes the same reviewed fields and source-specific new track operations",()=>{
+  const r=rows()[0];r.members=[file(1),file(2)];r.evidence=r.members.map(evidence);r.status="ready";r.selected=true;
+  const credit={artist_id:10,credited_name:"明确署名",role:null,join_phrase:""};
+  const tracks=r.members.map((f,i)=>({source:{location_id:f.location_id,original_file_id:f.original_file_id,version_id:f.version_id},track:{number:i+1,raw_number:String(i+1),title:"曲目 "+(i+1)},credits:i===0?[credit]:[]}));
+  r.choice={new_release:{release:{title:"实际录入专辑",group_id:null,edition:null,release_date:"2024",label:null,catalog_number:"001"},credits:[credit],discs:[{disc:{number:1,raw_number:"1"},tracks}],coverage:"unknown",fixed_sources:[tracks[0].source]}};
+  const [frozen]=freezeSelection([r]);
+  assert.deepEqual(frozen.display,reviewedDisplay(r));
+  assert.deepEqual(frozen.display.fields.find(([k])=>k==="目录号"),["目录号","001"]);
+  assert.deepEqual(frozen.display.fields.find(([k])=>k==="发行署名"),["发行署名","明确署名"]);
+  assert.deepEqual(frozen.display.tracks.map(t=>[t.source,t.selected,t.operation]),[["1.flac",true,"明确新增并关联"],["2.flac",false,"新增曲目，保持未关联"]]);
+  assert.equal(frozen.payload.display,undefined);
+  r.choice.new_release.fixed_sources.push(tracks[1].source);r.choice.new_release.release.catalog_number="002";
+  assert.equal(frozen.display.tracks[1].selected,false);assert.equal(frozen.display.fields.find(([k])=>k==="目录号")[1],"001");
+  const only=freezeSelection([{...r,status:"resource",choice:undefined}])[0];assert.equal(only.display,undefined);
 });

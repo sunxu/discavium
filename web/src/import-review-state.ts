@@ -163,6 +163,18 @@ export function batchTargetConflicts(rows:ReviewRow[]):string[]{
   }
   return [...messages];
 }
+// 新发行的摘要直接来自明确审核的录入及固定来源，不从标签或候选推测采用事实。
+export function reviewedDisplay(row:ReviewRow):ReviewDisplay|undefined{
+  const draft=row.choice?.new_release;
+  if(!draft)return row.display;
+  const credits=(items:typeof draft.credits)=>items.map(c=>c.credited_name+(c.role?"（"+c.role+"）":"")+c.join_phrase).join("")||"未录入署名";
+  const fixed=new Set(draft.fixed_sources.map(cueBlockKey));
+  const members=new Map(row.members.map(f=>[sourceKey(f),f.relative_path]));
+  return {fields:[["发行名称",draft.release.title],["日期",draft.release.release_date??"未知"],["厂牌",draft.release.label??"未知"],["目录号",draft.release.catalog_number??"未知"],["版本",draft.release.edition??"未知"],["发行署名",credits(draft.credits)]],tracks:draft.discs.flatMap(d=>d.tracks.map(t=>{
+    const key=cueBlockKey(t.source),selected=fixed.has(key);
+    return {source:members.get(key)??"来源 #"+t.source.location_id,target:"碟 "+(d.disc.number??d.disc.raw_number??"未知")+" / 轨 "+(t.track.number??t.track.raw_number??"未知")+" · "+(t.track.title??"未知"),selected,operation:selected?"明确新增并关联":"新增曲目，保持未关联",evidence:"明确录入目标曲目 · "+credits(t.credits)};
+  }))};
+}
 export const hasReviewWork=(r:ReviewRow)=>!!(r.choice||r.editLocal||r.editMusicBrainz||r.editCUE||r.editNew||r.newForm||r.cueForm||r.display);
 export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:ReviewedArchive;paths:string[];targetLabel?:string;display?:ReviewDisplay}[]{
   const selected=rows.filter(r=>r.selected);
@@ -180,7 +192,8 @@ export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:Reviewed
     }
     if(seen.size>5000)throw Error("单次最多确认 5000 个成员");
     const payload:ReviewedArchive={request_key:crypto.randomUUID(),name:r.name.trim(),sources:r.members.map(({location_id,original_file_id,version_id})=>({location_id,original_file_id,version_id})),...(r.status==="ready"?r.choice:{})};
-    return {rowID:r.id,payload,paths:r.members.map(f=>"#"+f.storage_id+"/"+f.relative_path),targetLabel:r.targetLabel,...(r.status==="ready"&&r.choice&&r.display?{display:structuredClone(r.display)}:{})};
+    const display=r.status==="ready"&&r.choice?reviewedDisplay(r):undefined;
+    return {rowID:r.id,payload,paths:r.members.map(f=>"#"+f.storage_id+"/"+f.relative_path),targetLabel:r.targetLabel,...(display?{display:structuredClone(display)}:{})};
   });
 }
 

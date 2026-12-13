@@ -4781,19 +4781,21 @@ async function run() {
     assert.deepEqual(await api(linksPath),[]);assert.deepEqual(await api(audioPath),[]);
     rp.once("dialog",d=>d.dismiss());await button(confirmation,"确认导入 1 项").click();
     assert.deepEqual(await api("/archives?limit=500"),adoptBefore);
-    let adoptPayload;
+    let adoptPayload,finishAdopt;
+    const adoptDone=new Promise(resolve=>{finishAdopt=resolve;});
     await rp.route("**/api/archives/ungrouped-confirm",async route=>{
       adoptPayload=route.request().postDataJSON();
       const response=await route.fetch();assert.equal(response.status(),200);
       const receipt=await response.json();assert.equal(receipt.local_match.release_id,adoptedRelease.id);assert.equal(receipt.local_match.mappings.length,1);
-      await route.abort();
+      await route.abort();finishAdopt();
     },{times:1});
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
     await confirmation.getByRole("cell",{name:"结果未知",exact:true}).waitFor();
+    await Promise.race([adoptDone,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error("未取得实际本地确认回执并完成丢响应模拟")),15000);adoptDone.then(()=>clearTimeout(timer));})]);
     assert.equal(adoptPayload.holding,"held");assert.equal(adoptPayload.local_match.coverage,"partial");
     assert.equal((await api("/archives?limit=500")).length,adoptBefore.length+1);
     assert.equal((await api(linksPath)).length,1);assert.equal((await api(audioPath)).length,1);
-    await rp.reload();await button(rp,"导入音乐").click();
+    await rp.reload({waitUntil:"domcontentloaded"});await button(rp,"导入音乐").click();
     const adoptReplay=rp.waitForRequest(req=>req.url().endsWith("/archives/ungrouped-confirm")&&req.method()==="POST");
     await button(confirmation,"继续同一建档批次").click();
     assert.deepEqual((await adoptReplay).postDataJSON(),adoptPayload);
@@ -4869,6 +4871,13 @@ async function run() {
     console.log("V070_NEW_EDITION_REVIEW_RESUME_PASS title=true fixed_subset=true refresh=true explicit_reconfirmation=true no_write=true");
     await confirmCurrentSelection(workspace);
     await confirmation.getByText(/新建发行 · Reviewed new local album · 所选音源 1 首/).waitFor();
+    const frozenNew=confirmation.getByRole("region",{name:/冻结审核摘要/});
+    await frozenNew.getByRole("cell",{name:"Reviewed new local album",exact:true}).waitFor();
+    await frozenNew.getByText(/冻结逐曲目操作清单（确认时计划）/).click();
+    const firstNewRow=frozenNew.getByRole("row").filter({has:rp.getByRole("cell",{name:"01.flac",exact:true})});
+    const secondNewRow=frozenNew.getByRole("row").filter({has:rp.getByRole("cell",{name:"02.flac",exact:true})});
+    await firstNewRow.getByRole("cell",{name:"明确新增并关联",exact:true}).waitFor();
+    await secondNewRow.getByRole("cell",{name:"新增曲目，保持未关联",exact:true}).waitFor();
     assert.deepEqual(await api("/archives?limit=500"),oldArchives);
     assert.deepEqual(await api("/releases?limit=500"),oldReleases);
     rp.once("dialog",d=>d.dismiss());await button(confirmation,"确认导入 1 项").click();

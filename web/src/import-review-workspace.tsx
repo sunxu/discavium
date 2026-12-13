@@ -11,7 +11,7 @@ import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
 import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
-import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, freezeCurrentSelection, batchTargetConflicts, hasReviewWork, memberKey, memberDirectories, locationSummary, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, toggleDeferred, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
+import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, freezeCurrentSelection, batchTargetConflicts, hasReviewWork, memberKey, memberDirectories, locationSummary, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, toggleDeferred, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, reviewedDisplay, visibleFocus, visibleRows } from "./import-review-state";
 import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
@@ -93,8 +93,7 @@ function ReviewedDetails({row}:{row:ReviewRow}){
   const coverage=receipt?.coverage??choice?.local_match?.coverage??choice?.new_release?.coverage??choice?.musicbrainz?.coverage??choice?.cue?.coverage;
   const coverageText=coverage==="whole"?"整版":coverage==="partial"?"部分":"未知";
   const sourceName=(v:{location_id:number;original_file_id:number;version_id:number})=>row.members.find(f=>f.location_id===v.location_id&&f.original_file_id===v.original_file_id&&f.version_id===v.version_id)?.relative_path??"来源 #"+v.location_id;
-  const newRelease=choice?.new_release;
-  const display:ReviewDisplay|undefined=row.display??(newRelease?{fields:[["发行名称",newRelease.release.title],["日期",newRelease.release.release_date??"未知"],["厂牌",newRelease.release.label??"未知"],["目录号",newRelease.release.catalog_number??"未知"],["版本",newRelease.release.edition??"未知"]] as [string,string][],tracks:newRelease.discs.flatMap(d=>d.tracks.map(t=>({source:sourceName(t.source),target:"碟 "+(d.disc.number??"未知")+" / 轨 "+(t.track.number??t.track.raw_number??"未知")+" · "+(t.track.title??"未知"),selected:newRelease.fixed_sources.some(s=>s.location_id===t.source.location_id),evidence:"明确录入目标曲目"})))}:undefined);
+  const display=reviewedDisplay(row);
   const fallback:ReviewDisplay["tracks"]=choice?.local_match?.mappings.map(v=>({source:sourceName(v),target:"目标曲目 #"+v.track_id,selected:true,evidence:"固定选择"}))??choice?.musicbrainz?.mappings.map(v=>({source:sourceName(v),target:"Track MBID "+v.track_mbid,selected:true,evidence:"固定选择"}))??(choice?.cue?[...choice.cue.mappings.map(v=>({source:"CUE 轨 "+v.number,target:"目标曲目 #"+v.track_id,selected:true,evidence:"固定选择"})),...(choice.cue.registration?.additions??[]).map(v=>({source:"CUE 轨 "+(v.number??"未知"),target:v.title??"未知标题",selected:true,evidence:"明确新增"})),...(choice.cue.external?.mappings??[]).map(v=>({source:"CUE 轨 "+v.number,target:"Track MBID "+v.track_mbid,selected:true,evidence:"固定选择"}))]:[]);
   if(!choice)return <p>{done?"本次仅登记原始资源。":"尚未审核发行。"}</p>;
   return <div className="space-y-3">

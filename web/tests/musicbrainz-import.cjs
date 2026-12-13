@@ -692,7 +692,8 @@ async function run() {
     await button(workspace,"审核并确认所选").click();
     const confirmation=card(page,"确认导入");
     const frozenOrdinary=confirmation.getByRole("region",{name:/冻结审核摘要/});
-    await frozenOrdinary.getByRole("row").filter({has:frozenOrdinary.getByRole("cell",{name:"日期",exact:true})}).getByText(/2021.*采用 · MusicBrainz/).waitFor();
+    const frozenDate=frozenOrdinary.getByRole("row").filter({has:page.getByRole("cell",{name:"日期",exact:true})});
+    await frozenDate.getByRole("cell",{name:"2021（采用 · MusicBrainz）",exact:true}).waitFor();
     await frozenOrdinary.getByText(/冻结逐曲目操作清单（确认时计划）/).click();
     assert.equal(await frozenOrdinary.getByRole("cell",{name:"建立对应",exact:true}).count(),1);
     await confirmation.getByLabel("新登记资源的持有事实").selectOption("held");
@@ -716,6 +717,9 @@ async function run() {
     await confirmation.getByRole("button",{name:"继续同一建档批次",exact:true}).waitFor();
     assert.ok(payload&&receipt,"实际外部确认请求及服务端回执必须已取得");
     assert.equal(payload.musicbrainz.release_mbid,siblingID);
+    assert.deepEqual(payload.musicbrainz.edition_fields,["release_date"]);
+    assert.deepEqual(receipt.musicbrainz.edition_fields,["release_date"]);
+    assert.equal(receipt.musicbrainz.release.release_date,"2021");
     assert.equal(payload.musicbrainz.mappings[0].track_mbid,"88888888-8888-4888-8888-888888888888");
     assert.equal(receipt.musicbrainz.preview.source.id,siblingID);assert.equal(receipt.local_match.mappings.length,1);
     assert.equal((await get("/archives")).length,beforeArchives.length+1);
