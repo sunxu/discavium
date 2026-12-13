@@ -43,6 +43,7 @@ type CUEPreviewRequest struct {
 	// for geometry only; no physical verification or frame digest is claimed.
 	ExcludedAudio     []int  `json:"excluded_audio,omitempty"`
 	ExpectedCUESHA256 string `json:"expected_cue_sha256,omitempty"`
+	ReboundFiles      []int  `json:"rebound_files,omitempty"`
 }
 
 type CUETrackPreview struct {
@@ -318,7 +319,15 @@ func (s *Store) PreviewCUE(ctx context.Context, req CUEPreviewRequest) (CUEPrevi
 func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply func(CUEPreview, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error) (CUEPreview, error) {
 	return s.previewCUEWithSource(ctx, req, func(ctx context.Context) (cuePreviewSource, error) {
 		return s.cuePreviewSource(ctx, req)
-	}, apply)
+	}, func(p CUEPreview, frozen cuePreviewSource, c *verifiedObservation, audio []*verifiedObservation) error {
+		if err := validateRegisteredCUERebind(ctx, s.db, req, p.CUESHA256); err != nil {
+			return err
+		}
+		if apply != nil {
+			return apply(p, frozen, c, audio)
+		}
+		return nil
+	})
 }
 
 // 共享真实文件句柄、帧索引、采样规划及重复核查。来源授权由调用方提供；

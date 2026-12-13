@@ -212,6 +212,9 @@ func TestUngroupedCUEPartialConfirmAndVirtualRead(t *testing.T) {
 	if receipt.CUE == nil || len(receipt.CUE.Mappings) != 1 || receipt.CUE.Mappings[0].Number != 2 || !reflect.DeepEqual(receipt.CUE.Unassociated, []int{1}) || len(receipt.Sources) != 3 || !validPartialCUEReceipt(receipt.CUE.Preview) {
 		t.Fatal(receipt)
 	}
+	if !reflect.DeepEqual(receipt.CUERebindRequirements, []CUERebindRequirement{{CUE: req.CUE, CUESHA256: prior.CUESHA256, Files: []int{0}}}) {
+		t.Fatal("partial confirmation must persist the actual exclusion", receipt.CUERebindRequirements)
+	}
 	omitted, err := s.TrackAssetLinks(ctx, targets[0].TrackID, 0, 100)
 	check(t, err)
 	if len(omitted) != 0 {

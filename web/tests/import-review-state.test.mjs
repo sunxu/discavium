@@ -526,3 +526,15 @@ test("new local release freezes the same reviewed fields and source-specific new
   assert.equal(frozen.display.tracks[1].selected,false);assert.equal(frozen.display.fields.find(([k])=>k==="目录号")[1],"001");
   const only=freezeSelection([{...r,status:"resource",choice:undefined}])[0];assert.equal(only.display,undefined);
 });
+
+test("resource-only registration freezes pending FILE scopes without any release or audio mapping",()=>{
+  const r=rows()[0];const cue={...file(1),relative_path:"album.cue",format:"cue"};
+  r.members=[cue,file(2)];r.evidence=r.members.map(evidence);r.status="resource";r.selected=true;
+  const scope={cue:{location_id:1,original_file_id:1,version_id:1},cueSHA256:"a".repeat(64),bindings:[{index:0}]};
+  r.cueSourceBlocks=[scope];
+  const [frozen]=freezeSelection([r]);
+  assert.deepEqual(frozen.payload.cue_rebind_requirements,[{cue:scope.cue,cue_sha256:scope.cueSHA256,files:[0]}]);
+  assert.equal(frozen.payload.cue,undefined);assert.equal(frozen.payload.local_match,undefined);assert.equal(frozen.payload.musicbrainz,undefined);
+  const merged=mergeCUEBlocks([scope],[{...scope,bindings:[{index:0,source:{location_id:2,original_file_id:2,version_id:2}}]}]);
+  assert.deepEqual(merged,[scope]);
+});

@@ -25,7 +25,7 @@ import { reconcileCUEChoices, selectCUETrack, reviewCUETrack, cueApprovedMapping
 import type { CUETrackChoices, CUETrackEvidence } from "./cue-track-review-state";
 import { sourceFingerprint, externalFingerprint, localTargetLabel, externalTargetLabel, revokeExternalFileReviews, localCandidateReason, sourceDependencies, reconcileCUEFileBinding } from "./cue-review-operation";
 import type { CUEOperation } from "./cue-review-operation";
-import { checkedPartialFiles, verifyPartialPlan, partialDisposition, blockedFiles, retainBlockedFiles, explicitlyRebindFile } from "./cue-partial-review";
+import { checkedPartialFiles, verifyPartialPlan, partialDisposition, blockedFiles, retainBlockedFiles, explicitlyRebindFile, inspectedCUEBlock } from "./cue-partial-review";
 import type { CUEAvailability, CUEBlockedFiles } from "./cue-partial-review";
 
 type Candidate={source:ArchiveSource;path:string;match:string;state:string};
@@ -102,7 +102,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
   const running=useRef(false);
   const locked=disabled||busy;
   const cue=cues.find(v=>String(v.location_id)===cueID);
-  const sourceBlock=cue?sourceBlocks.find(b=>equal(b.cue,source(cue))):undefined;
+  const sourceBlock=cue?sourceBlocks.find(b=>b.cue.original_file_id===cue.original_file_id):undefined;
   const candidates=(f:InspectionResult["files"][number])=>f.candidates.filter(v=>v.match==="exact"&&v.state==="candidate"&&files.some(a=>equal(source(a),v.source)));
   const selected=inspection?.files.map((f,i)=>candidates(f).find(v=>String(v.source.location_id)===bindings[i]))??[];
   const compatible=!!cue&&!!inspection&&selected.length>0&&selected.every(v=>!!v)&&new Set(selected.map(v=>v?.source.original_file_id)).size===selected.length;
@@ -171,9 +171,11 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
       const oldAudio=priorPlan?[priorPlan.request.audio,...(priorPlan.request.additional_audio??[])]:[];
       const nextBindings=Object.fromEntries(v.files.map((f,i)=>{
         const prior=bindings[i],identity=oldAudio[i]&&String(oldAudio[i].location_id)===prior?oldAudio[i]:inspection?.files[i]&&candidates(inspection.files[i]).find(c=>String(c.source.location_id)===prior)?.source;
-        return [i,reconcileCUEFileBinding(prior,identity,f.state,candidates(f).map(c=>c.source))];
+        const blocked=sourceBlock?.bindings.some(b=>b.index===i);
+        return [i,sourceBlock&&(!equal(sourceBlock.cue,req.cue)||sourceBlock.cueSHA256!==v.cue_sha256)||blocked&&prior===undefined?"":reconcileCUEFileBinding(prior,identity,f.state,candidates(f).map(c=>c.source))];
       }));
       setBindings(nextBindings);
+      setSourceBlocks(old=>replaceCUEBlock(old,req.cue,inspectedCUEBlock(old.find(b=>b.cue.original_file_id===req.cue.original_file_id),req.cue,v.cue_sha256,v.files.map((_,i)=>nextBindings[i]??""))));
       if(priorPlan){
         const global=priorPlan.cue_sha256!==v.cue_sha256||priorPlan.decoded_encoding!==v.decoded_encoding||!equal(priorPlan.request.cue,req.cue)||v.files.length!==oldAudio.length;
         const affected=new Set(v.files.flatMap((f,i)=>nextBindings[i]!==String(oldAudio[i]?.location_id)?[i]:[]));
@@ -193,6 +195,8 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
     setFileReport(undefined);
     try{
       Object.assign(request,retainBlockedFiles(sourceBlock,request,inspection.cue_sha256));
+      const carried=retainBlockedFiles(sourceBlocks.find(b=>equal(b.cue,request.cue)),request,inspected.cue_sha256);
+      if(JSON.stringify(carried.excluded_audio??[])!==JSON.stringify(request.excluded_audio??[]))throw Error("原 FILE 待核查范围已变化，请明确重新审核");
       const v=await api<Plan>("/archives/ungrouped-cue-plan","POST",request);
       const q=v.request;
       if(!equal(q.cue,request.cue)||!equal(q.audio,request.audio)||(q.additional_audio??[]).length!==audio.length-1||(q.additional_audio??[]).some((a,i)=>!equal(a,audio[i+1]))||(q.target_disc_id??0)!==request.target_disc_id||q.mode!==mode||(q.encoding??"")!==encoding||q.show_short_htoa!==false||JSON.stringify(q.excluded_audio??[])!==JSON.stringify(request.excluded_audio??[])||(q.expected_cue_sha256??"")!==(request.expected_cue_sha256??"")||v.cue_sha256!==inspection.cue_sha256||!(/^[0-9a-f]{64}$/.test(v.token))||(v.target?.disc.id??0)!==request.target_disc_id)throw Error("固定 CUE 计划与所选来源或目标不一致");
@@ -230,6 +234,8 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
       if(![request.cue,...audio].every(s=>files.some(f=>equal(source(f),s))))throw Error("原 CUE 或 FILE 成员已变化");
       const inspected=await api<InspectionResult>("/archives/ungrouped-cue-inspect","POST",{cue:request.cue,encoding:request.encoding});
       if(!equal(inspected.request.cue,request.cue)||(inspected.request.encoding??"")!==request.encoding||inspected.files.length!==audio.length||inspected.files.some((f,i)=>!candidates(f).some(c=>equal(c.source,audio[i]))))throw Error("原 FILE 对应已变化");
+      const carried=retainBlockedFiles(sourceBlocks.find(b=>equal(b.cue,request.cue)),request,inspected.cue_sha256);
+      if(JSON.stringify(carried.excluded_audio??[])!==JSON.stringify(request.excluded_audio??[]))throw Error("原 FILE 待核查范围已变化，请明确重新审核");
       const v=await api<Plan>("/archives/ungrouped-cue-plan","POST",request);
       const q=v.request, qAudio=[q.audio,...(q.additional_audio??[])];
       if(v.token!==resume.token||v.cue_sha256!==inspected.cue_sha256||!equal(q.cue,request.cue)||qAudio.length!==audio.length||qAudio.some((a,i)=>!equal(a,audio[i]))||(q.target_disc_id??0)!==request.target_disc_id||q.mode!==request.mode||(q.encoding??"")!==request.encoding||q.show_short_htoa!==request.show_short_htoa||JSON.stringify(q.excluded_audio??[])!==JSON.stringify(request.excluded_audio??[])||(q.expected_cue_sha256??"")!==(request.expected_cue_sha256??"")||(v.target?.disc.id??0)!==request.target_disc_id)throw Error("原采样或目标证据已变化");
@@ -563,7 +569,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
       </fieldset>
       {inspection&&<>
         <p>{original("TITLE")||"标题未知"} · {original("PERFORMER")||"署名未知"} · {inspection.decoded_encoding} · {inspection.document.tracks.length} 个原始轨位</p>
-        <Table headers={["FILE","选定来源","状态"]} rows={inspection.files.map((f,i)=>[f.reference,<select aria-label={"绑定 FILE "+f.reference} disabled={locked} value={bindings[i]??""} onChange={e=>{const value=e.target.value;setSourceBlocks(old=>cue?replaceCUEBlock(old,source(cue),explicitlyRebindFile(old.find(b=>equal(b.cue,source(cue))),i,candidates(f).find(v=>String(v.source.location_id)===value)?.source)):old);setBindings(old=>({...old,[i]:value}));invalidate(false,i);}}><option value="">明确选择</option>{candidates(f).map(v=><option key={v.source.location_id} value={v.source.location_id}>{v.path}</option>)}</select>,sourceBlock&&cue&&equal(sourceBlock.cue,source(cue))&&sourceBlock.bindings.some(b=>b.index===i)?"来源需重新核查；明确重绑后重新预览":selected[i]?"已选成员":candidates(f).length?"需选择":"无当前成员中的可用来源"])}/>
+        <Table headers={["FILE","选定来源","状态"]} rows={inspection.files.map((f,i)=>[f.reference,<select aria-label={"绑定 FILE "+f.reference} disabled={locked} value={bindings[i]??""} onChange={e=>{const value=e.target.value;setSourceBlocks(old=>cue?replaceCUEBlock(old,source(cue),value?explicitlyRebindFile(old.find(b=>equal(b.cue,source(cue))),i,candidates(f).find(v=>String(v.source.location_id)===value)?.source):inspectedCUEBlock(old.find(b=>b.cue.original_file_id===cue.original_file_id),source(cue),inspection.cue_sha256,inspection.files.map((_,j)=>j===i?value:bindings[j]??""))):old);setBindings(old=>({...old,[i]:value}));invalidate(false,i);}}><option value="">明确选择</option>{candidates(f).map(v=><option key={v.source.location_id} value={v.source.location_id}>{v.path}</option>)}</select>,sourceBlock&&cue&&equal(sourceBlock.cue,source(cue))&&sourceBlock.bindings.some(b=>b.index===i)?"来源需重新核查；明确重绑后重新预览":selected[i]?"已选成员":candidates(f).length?"需选择":"无当前成员中的可用来源"])}/>
         {onAddMember&&inspection.files.some(f=>f.candidates.some(v=>v.state==="candidate"&&!files.some(a=>a.location_id===v.source.location_id)))&&<details open><summary>补充 FILE 建议成员</summary><Table headers={["FILE","登记来源","操作"]} rows={inspection.files.flatMap((f,i)=>f.candidates.flatMap((v,j)=>v.state==="candidate"&&!files.some(a=>a.location_id===v.source.location_id)?[[f.reference,v.path,<Button variant="outline" disabled={locked} onClick={()=>onAddMember(v.source)}>{files.some(a=>a.original_file_id===v.source.original_file_id)?"加入替代位置，随后排除重复成员":"加入 CUE 建议成员"} #{i+1}.{j+1}</Button>]]:[]))}/></details>}
         {!compatible&&<p role="alert">FILE 来源未完整、唯一绑定。请明确调整档案成员；不从 CUE 文本打开任意路径。</p>}
         {separateMembers&&<Button disabled={locked||!compatible} onClick={onShowEdition}>继续发行识别</Button>}

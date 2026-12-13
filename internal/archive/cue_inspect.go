@@ -27,6 +27,7 @@ type CUEInspection struct {
 	CUESHA256       string               `json:"cue_sha256"`
 	Document        cue.Document         `json:"document"`
 	Files           []CUEFileCandidates  `json:"files"`
+	RebindRequired  []int                `json:"rebind_required,omitempty"`
 }
 
 type CUEFileCandidates struct {
@@ -209,8 +210,13 @@ func (s *Store) InspectCUE(ctx context.Context, req CUEInspectionRequest) (CUEIn
 	if err != nil {
 		return CUEInspection{}, err
 	}
+	sha := hex.EncodeToString(digest[:])
+	rebind, err := registeredCUERebindFiles(ctx, tx, req.ArchiveID, req.CUE, sha, len(files))
+	if err != nil {
+		return CUEInspection{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return CUEInspection{}, err
 	}
-	return CUEInspection{Request: req, DecodedEncoding: encoding, CUEPath: frozen.path, CUESHA256: hex.EncodeToString(digest[:]), Document: doc, Files: files}, nil
+	return CUEInspection{Request: req, DecodedEncoding: encoding, CUEPath: frozen.path, CUESHA256: sha, Document: doc, Files: files, RebindRequired: rebind}, nil
 }

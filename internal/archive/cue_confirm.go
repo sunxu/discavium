@@ -178,6 +178,9 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 			out = old
 			return tx.Commit()
 		}
+		if err := validateRegisteredCUERebind(ctx, tx, input.Preview, p.CUESHA256); err != nil {
+			return err
+		}
 		now, err := readCUEPreviewSource(ctx, tx, input.Preview)
 		if err != nil {
 			return err

@@ -33,7 +33,7 @@ export function partialDisposition(samples:PreviewTrack[],mapped:number[],explic
 
 // The source block is independent of the selected edition, target disc and preview token.
 // Store only the bound source identities and CUE digest; never store a usable preview.
-export type CUEBlockedFiles={cue:UngroupedCUEPlanRequest["cue"];cueSHA256:string;bindings:{index:number;source:UngroupedCUEPlanRequest["audio"]}[]};
+export type CUEBlockedFiles={cue:UngroupedCUEPlanRequest["cue"];cueSHA256:string;bindings:{index:number;source?:UngroupedCUEPlanRequest["audio"]}[]};
 const sourceEqual=(a:UngroupedCUEPlanRequest["audio"],b:UngroupedCUEPlanRequest["audio"])=>a.location_id===b.location_id&&a.original_file_id===b.original_file_id&&a.version_id===b.version_id;
 export function blockedFiles(plan:PartialPlanEvidence,excluded:number[]):CUEBlockedFiles|undefined{
   if(!excluded.length)return undefined;
@@ -42,9 +42,10 @@ export function blockedFiles(plan:PartialPlanEvidence,excluded:number[]):CUEBloc
   return {cue:plan.request.cue,cueSHA256:plan.cue_sha256,bindings:excluded.map(index=>({index,source:audio[index]}))};
 }
 export function retainBlockedFiles(lock:CUEBlockedFiles|undefined,request:UngroupedCUEPlanRequest,cueSHA256:string):UngroupedCUEPlanRequest{
-  if(!lock||!sourceEqual(lock.cue,request.cue))return request;
+  if(!lock||lock.cue.original_file_id!==request.cue.original_file_id)return request;
+  if(!sourceEqual(lock.cue,request.cue))throw Error("CUE 固定身份已变化，请重新核查 FILE");
   const audio=[request.audio,...(request.additional_audio??[])];
-  if(lock.cueSHA256!==cueSHA256||lock.bindings.some(b=>!audio[b.index]||!sourceEqual(audio[b.index],b.source)))throw Error("原 FILE 核查身份已变化，请明确重新绑定");
+  if(lock.cueSHA256!==cueSHA256||lock.bindings.some(b=>!b.source||!audio[b.index]||!sourceEqual(audio[b.index],b.source)))throw Error("原 FILE 核查身份已变化，请明确重新绑定");
   if(lock.bindings.length>=audio.length)throw Error("全部 FILE 需要重新核查，不能部分提交");
   return {...request,excluded_audio:lock.bindings.map(b=>b.index),expected_cue_sha256:lock.cueSHA256};
 }
@@ -52,4 +53,16 @@ export function explicitlyRebindFile(lock:CUEBlockedFiles|undefined,index:number
   if(!lock||!selected)return lock;
   const bindings=lock.bindings.filter(b=>b.index!==index);
   return bindings.length?{...lock,bindings}:undefined;
+}
+
+// An unresolved FILE has no fixed audio identity. It cannot be used even in a
+// partial plan until an explicit binding is made. Preserve it across inspections.
+export function inspectedCUEBlock(prior:CUEBlockedFiles|undefined,cue:UngroupedCUEPlanRequest["cue"],cueSHA256:string,bindings:string[]):CUEBlockedFiles|undefined{
+  const previous=prior&&prior.cue.original_file_id===cue.original_file_id?prior:undefined;
+  const changed=!!previous&&(!sourceEqual(previous.cue,cue)||previous.cueSHA256!==cueSHA256);
+  const current=bindings.flatMap((v,index)=>{
+    const old=previous?.bindings.find(b=>b.index===index);
+    return changed||!v?[{index}]:old?[old]:[];
+  });
+  return current.length?{cue,cueSHA256,bindings:current}:undefined;
 }

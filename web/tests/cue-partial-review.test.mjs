@@ -20,3 +20,20 @@ test("FILE block survives target changes and empty binding; only explicit select
   assert.throws(()=>retainBlockedFiles(lock,full.request,sha("f")));
   assert.throws(()=>retainBlockedFiles(blockedFiles(full,[0,1]),full.request,full.cue_sha256));
 });
+
+import {inspectedCUEBlock} from "../src/cue-partial-review.ts";
+test("unresolved FILE before a valid preview is a durable block, not a physical exclusion",()=>{
+  const lock=inspectedCUEBlock(undefined,full.request.cue,full.cue_sha256,["", "3"]);
+  assert.deepEqual(lock.bindings,[{index:0}]);
+  assert.throws(()=>retainBlockedFiles(lock,full.request,full.cue_sha256));
+  assert.deepEqual(inspectedCUEBlock(lock,full.request.cue,full.cue_sha256,["2","3"]),lock);
+  assert.deepEqual(inspectedCUEBlock(lock,full.request.cue,sha("f"),["2","3"]).bindings,[{index:0},{index:1}]);
+  assert.equal(explicitlyRebindFile(lock,0,id(2)),undefined);
+});
+
+test("a changed fixed CUE version cannot silently release the same original's pending FILE scope",()=>{
+  const lock=blockedFiles(full,[0]);
+  const changed={...full.request.cue,version_id:99};
+  assert.throws(()=>retainBlockedFiles(lock,{...full.request,cue:changed},full.cue_sha256));
+  assert.deepEqual(inspectedCUEBlock(lock,changed,full.cue_sha256,["2","3"]).bindings,[{index:0},{index:1}]);
+});

@@ -5178,7 +5178,7 @@ async function run() {
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 3 项").click();
     await result.getByRole("cell",{name:"已识别，已固定 1 首曲目",exact:true}).nth(1).waitFor();
     await result.getByRole("cell",{name:"已识别，已固定 10 首曲目",exact:true}).waitFor();
-    const partialRow=result.getByRole("row").filter({hasText:"Coverage B"});
+    const partialRow=result.getByRole("table").filter({has:rp.getByRole("columnheader",{name:"实际结果",exact:true})}).getByRole("row").filter({hasText:"Coverage B"});
     assert.equal(await partialRow.count(),1,await result.innerText());
     console.log("R10 actual receipt row: "+await partialRow.innerText());
     await partialRow.getByText("已固定 10 / 10 首本地审核来源",{exact:true}).waitFor();
@@ -5212,7 +5212,7 @@ async function run() {
     await button(workspace,"审核并确认所选").click();
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
     await result.getByRole("cell",{name:"已登记原始资源，待识别",exact:true}).waitFor();
-    const previous=result.getByRole("row").filter({hasText:"Coverage B"});
+    const previous=result.getByRole("table").filter({has:rp.getByRole("columnheader",{name:"实际结果",exact:true})}).getByRole("row").filter({hasText:"Coverage B"});
     await previous.getByText("已登记，仍待继续识别",{exact:true}).waitFor();
     await previous.getByText("此前关联 10 / 24 个登记曲位",{exact:true}).waitFor();
     assert.equal((await api("/archives?limit=500")).length,after.length+1);
@@ -5617,9 +5617,9 @@ async function run() {
     const last=entries[2];
     await write("PUT","/release-tracks/"+last.track.id,{...last.track,title:"Track changed after review"},204);
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 3 项").click();
-    await result.getByRole("row").filter({hasText:entries[0].name}).getByText("已识别，已固定 1 首曲目",{exact:true}).waitFor();
-    await result.getByRole("row").filter({hasText:entries[1].name}).getByText("已识别，已固定 1 首曲目",{exact:true}).waitFor();
-    await result.getByRole("row").filter({hasText:last.name}).getByText(/^明确拒绝：/).waitFor();
+    await result.getByRole("table").filter({has:rp.getByRole("columnheader",{name:"实际结果",exact:true})}).getByRole("row").filter({hasText:entries[0].name}).getByText("已识别，已固定 1 首曲目",{exact:true}).waitFor();
+    await result.getByRole("table").filter({has:rp.getByRole("columnheader",{name:"实际结果",exact:true})}).getByRole("row").filter({hasText:entries[1].name}).getByText("已识别，已固定 1 首曲目",{exact:true}).waitFor();
+    await result.getByRole("table").filter({has:rp.getByRole("columnheader",{name:"实际结果",exact:true})}).getByRole("row").filter({hasText:last.name}).getByText(/^明确拒绝：/).waitFor();
     assert.equal((await api("/archives?limit=500")).length,before.length+2);
     for(const entry of entries.slice(0,2))assert.equal((await api("/release-tracks/"+entry.track.id+"/asset-links")).length,1);
     assert.equal((await api("/release-tracks/"+last.track.id+"/asset-links")).length,0);
@@ -5642,7 +5642,7 @@ async function run() {
     assert.equal(await rejection.count(),0);
     await confirmCurrentSelection(workspace);
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
-    await result.getByRole("row").filter({hasText:last.name}).getByText("已识别，已固定 1 首曲目",{exact:true}).waitFor();
+    await result.getByRole("table").filter({has:rp.getByRole("columnheader",{name:"实际结果",exact:true})}).getByRole("row").filter({hasText:last.name}).getByText("已识别，已固定 1 首曲目",{exact:true}).waitFor();
     assert.equal((await api("/archives?limit=500")).length,before.length+3);
     assert.deepEqual(snapshot(),originals);
     console.log("V070_REJECTED_DRAFT_BROWSER_PASS real_409=true historical_review=true refresh=true explicit_reconfirm=true no_duplicate=true originals_unchanged=true");

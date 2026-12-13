@@ -32,8 +32,8 @@ export function mergeCUEBlocks(...groups:(CUEBlockedFiles[]|undefined)[]):CUEBlo
     const byIndex=new Map(prior.bindings.map(v=>[v.index,v]));
     for(const binding of block.bindings){
       const old=byIndex.get(binding.index);
-      if(old&&cueBlockKey(old.source)!==cueBlockKey(binding.source))throw Error("同一 CUE 的待核查 FILE 绑定不一致，请分别重新核查");
-      byIndex.set(binding.index,binding);
+      if(old&&old.source&&binding.source&&cueBlockKey(old.source)!==cueBlockKey(binding.source))throw Error("同一 CUE 的待核查 FILE 绑定不一致，请分别重新核查");
+      byIndex.set(binding.index,old&&(!old.source||!binding.source)?{index:binding.index}:binding);
     }
     byCue.set(key,{...prior,bindings:[...byIndex.values()].sort((a,b)=>a.index-b.index)});
   }
@@ -42,7 +42,7 @@ export function mergeCUEBlocks(...groups:(CUEBlockedFiles[]|undefined)[]):CUEBlo
 export function replaceCUEBlock(blocks:CUEBlockedFiles[],cue:CUEBlockedFiles["cue"],next:CUEBlockedFiles|undefined):CUEBlockedFiles[]{
   const key=cueBlockKey(cue);
   if(next&&cueBlockKey(next.cue)!==key)throw Error("不能跨 CUE 解除来源阻断");
-  return [...blocks.filter(b=>cueBlockKey(b.cue)!==key),...(next?[next]:[])];
+  return [...blocks.filter(b=>b.cue.original_file_id!==cue.original_file_id),...(next?[next]:[])];
 }
 
 export function validImportCoverSelection(v:ImportCoverSelection,members:FileEntry[]):boolean {
@@ -192,6 +192,9 @@ export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:Reviewed
     }
     if(seen.size>5000)throw Error("单次最多确认 5000 个成员");
     const payload:ReviewedArchive={request_key:crypto.randomUUID(),name:r.name.trim(),sources:r.members.map(({location_id,original_file_id,version_id})=>({location_id,original_file_id,version_id})),...(r.status==="ready"?r.choice:{})};
+    const blocks=(r.cueSourceBlocks??[]).filter(b=>r.members.some(f=>f.original_file_id===b.cue.original_file_id));
+    if(blocks.some(b=>!r.members.some(f=>sourceKey(f)===cueBlockKey(b.cue))))throw Error("CUE 固定身份已变化，请重新核查 FILE 后登记");
+    if(blocks.length)payload.cue_rebind_requirements=blocks.map(b=>({cue:b.cue,cue_sha256:b.cueSHA256,files:b.bindings.map(v=>v.index).sort((a,b)=>a-b)}));
     const display=r.status==="ready"&&r.choice?reviewedDisplay(r):undefined;
     return {rowID:r.id,payload,paths:r.members.map(f=>"#"+f.storage_id+"/"+f.relative_path),targetLabel:r.targetLabel,...(display?{display:structuredClone(display)}:{})};
   });
