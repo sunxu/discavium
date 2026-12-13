@@ -2,7 +2,7 @@ import {test} from "node:test";
 import {externalStrongMappings,externalStrongSelection} from "../src/cue-external-suggestions.ts";
 import {cueQueryDefaults,resolveCUEQuery} from "../src/cue-external-query.ts";
 import assert from "node:assert/strict";
-import {createReviewRows,memberDirectories,locationSummary,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,freezeCurrentSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview} from "../src/import-review-state.ts";
+import {createReviewRows,memberDirectories,locationSummary,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,freezeCurrentSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview,mergeCUEBlocks,replaceCUEBlock} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -467,9 +467,33 @@ test("CUE draft without explicit ACK cannot freeze a new submission",()=>{
 
 test("CUE FILE source block survives editor reset, resource-only and member changes",()=>{
   const row=rows()[0],cue={location_id:1,original_file_id:1,version_id:1},block={cue,cueSHA256:"a".repeat(64),bindings:[{index:0,source:{location_id:2,original_file_id:2,version_id:2}}]};
-  const blocked={...row,cueSourceBlock:block};
+  const blocked={...row,cueSourceBlocks:[block]};
   const draft=approveChoice(blocked,undefined);
-  assert.deepEqual(draft.cueSourceBlock,block);
-  assert.deepEqual(changeMembers(blocked,row.members).cueSourceBlock,block);
-  assert.deepEqual(toggleDeferred(toggleDeferred(blocked)).cueSourceBlock,block);
+  assert.deepEqual(draft.cueSourceBlocks,[block]);
+  assert.deepEqual(changeMembers(blocked,row.members).cueSourceBlocks,[block]);
+  assert.deepEqual(toggleDeferred(toggleDeferred(blocked)).cueSourceBlocks,[block]);
+});
+
+
+test("merging candidates retains both CUE blocks; splitting and moving the CUE transfer its block",()=>{
+  const [a,b]=rows();
+  const block=(n,index)=>({cue:{location_id:n,original_file_id:n,version_id:n},cueSHA256:"a".repeat(64),bindings:[{index,source:{location_id:n+10,original_file_id:n+10,version_id:n+10}}]});
+  const x=block(1,0),y=block(2,1);
+  const input=[{...a,cueSourceBlocks:[x]},{...b,cueSourceBlocks:[y]}];
+  const merged=mergeRows(input,a.id,b.id);
+  assert.deepEqual(merged[0].cueSourceBlocks,[x,y]);
+  const separated=splitRow(merged,a.id,new Set([2]),"new","Separate");
+  assert.deepEqual(separated.map(r=>r.cueSourceBlocks),[[x],[y]]);
+  const moved=addReviewedMember(input,a.id,a.revision,file(2));
+  assert.equal(moved.length,1);assert.deepEqual(moved[0].cueSourceBlocks,[x,y]);
+  assert.deepEqual(replaceCUEBlock([x,y],x.cue,undefined),[y]);
+  assert.throws(()=>replaceCUEBlock([x,y],x.cue,y));
+});
+
+test("same CUE merge preserves both blocked FILE indexes and rejects conflicting evidence",()=>{
+  const cue={location_id:1,original_file_id:1,version_id:1},source=n=>({location_id:n,original_file_id:n,version_id:n});
+  const a={cue,cueSHA256:"a".repeat(64),bindings:[{index:0,source:source(2)}]},b={...a,bindings:[{index:1,source:source(3)}]};
+  assert.deepEqual(mergeCUEBlocks([a],[b],[a]),[{...a,bindings:[...a.bindings,...b.bindings]}]);
+  assert.throws(()=>mergeCUEBlocks([a],[{...a,cueSHA256:"b".repeat(64)}]));
+  assert.throws(()=>mergeCUEBlocks([a],[{...a,bindings:[{index:0,source:source(4)}]}]));
 });

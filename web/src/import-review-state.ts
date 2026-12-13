@@ -12,7 +12,7 @@ export type ReviewTab="basic"|"members"|"edition"|"tracks";
 export type ReviewStatus="review"|"ready"|"resource"|"deferred"|"done";
 export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"musicbrainz"|"cue"|"cover">;
 export type ReviewDisplay={fields:[string,string][];tracks:{source:string;target:string;selected:boolean;evidence?:string;operation?:string;targetSummary?:string;reasonSummary?:string}[]};
-export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:NonNullable<ReviewChoice["local_match"]>;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;newForm?:NewEditionForm;cueForm?:CUEEditForm;cueSourceBlock?:CUEBlockedFiles;display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;rejection?:{reason:string;targetLabel?:string;display?:ReviewDisplay};revision:number};
+export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:NonNullable<ReviewChoice["local_match"]>;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;newForm?:NewEditionForm;cueForm?:CUEEditForm;cueSourceBlocks?:CUEBlockedFiles[];display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;rejection?:{reason:string;targetLabel?:string;display?:ReviewDisplay};revision:number};
 // 登记目录根的相对路径为 "." 的业务语义不变；仅转换面向用户的摘要。
 export const memberDirectories=(r:Pick<ReviewRow,"members">)=>[...new Set(r.members.map(f=>f.relative_path.includes("/")?f.relative_path.slice(0,f.relative_path.lastIndexOf("/")):"."))].sort();
 export const locationSummary=(r:Pick<ReviewRow,"members"|"directory">)=>{
@@ -21,6 +21,30 @@ export const locationSummary=(r:Pick<ReviewRow,"members"|"directory">)=>{
 };
 export const sourceKey=(f:FileEntry)=>[f.location_id,f.original_file_id,f.version_id].join(":");
 export const memberKey=(files:FileEntry[])=>JSON.stringify(files.map(sourceKey));
+// 阻断按 CUE 的固定来源身份保存。合并候选不能覆盖另一份 CUE 的待核查记录。
+export const cueBlockKey=(source:CUEBlockedFiles["cue"])=>[source.location_id,source.original_file_id,source.version_id].join(":");
+export function mergeCUEBlocks(...groups:(CUEBlockedFiles[]|undefined)[]):CUEBlockedFiles[]{
+  const byCue=new Map<string,CUEBlockedFiles>();
+  for(const block of groups.flatMap(v=>v??[])){
+    const key=cueBlockKey(block.cue),prior=byCue.get(key);
+    if(!prior){byCue.set(key,block);continue;}
+    if(prior.cueSHA256!==block.cueSHA256)throw Error("同一 CUE 的待核查内容版本不一致，请分别重新核查");
+    const byIndex=new Map(prior.bindings.map(v=>[v.index,v]));
+    for(const binding of block.bindings){
+      const old=byIndex.get(binding.index);
+      if(old&&cueBlockKey(old.source)!==cueBlockKey(binding.source))throw Error("同一 CUE 的待核查 FILE 绑定不一致，请分别重新核查");
+      byIndex.set(binding.index,binding);
+    }
+    byCue.set(key,{...prior,bindings:[...byIndex.values()].sort((a,b)=>a.index-b.index)});
+  }
+  return [...byCue.values()];
+}
+export function replaceCUEBlock(blocks:CUEBlockedFiles[],cue:CUEBlockedFiles["cue"],next:CUEBlockedFiles|undefined):CUEBlockedFiles[]{
+  const key=cueBlockKey(cue);
+  if(next&&cueBlockKey(next.cue)!==key)throw Error("不能跨 CUE 解除来源阻断");
+  return [...blocks.filter(b=>cueBlockKey(b.cue)!==key),...(next?[next]:[])];
+}
+
 export function validImportCoverSelection(v:ImportCoverSelection,members:FileEntry[]):boolean {
   return /^[0-9a-f]{64}$/.test(v.expected_sha256)&&members.some(s=>s.location_id===v.source.location_id&&s.original_file_id===v.source.original_file_id&&s.version_id===v.source.version_id)&&((v.kind==="directory"&&v.picture_index===undefined)||(v.kind==="embedded"&&Number.isSafeInteger(v.picture_index)&&v.picture_index!>=0));
 }
@@ -169,7 +193,7 @@ export function freezeCurrentSelection(rows:ReviewRow[],id:string):ReturnType<ty
 export function mergeRows(rows:ReviewRow[],targetID:string,sourceID:string):ReviewRow[]{
   const target=rows.find(r=>r.id===targetID),source=rows.find(r=>r.id===sourceID);
   if(!target||!source||target===source||target.status==="done"||source.status==="done")throw Error("请选择两个未登记候选");
-  const merged=changeMembers({...target,cueSourceBlock:target.cueSourceBlock??source.cueSourceBlock},[...target.members,...source.members],[...target.excluded,...source.excluded]);
+  const merged=changeMembers({...target,cueSourceBlocks:mergeCUEBlocks(target.cueSourceBlocks,source.cueSourceBlocks)},[...target.members,...source.members],[...target.excluded,...source.excluded]);
   return rows.filter(r=>r.id!==sourceID).map(r=>r.id===targetID?merged:r);
 }
 // 明确补充 FILE 来源，只移动一项实际登记版本；涉及的旧审核全部失效。
@@ -180,12 +204,14 @@ export function addReviewedMember(rows:ReviewRow[],targetID:string,revision:numb
   if(rows.some(r=>r.excluded.some(v=>v.location_id===file.location_id)))throw Error("该成员已明确排除，请先恢复");
   const owners=rows.filter(r=>r.members.some(v=>v.location_id===file.location_id));
   if(owners.length>1||owners.some(r=>r.status==="done"||r.status==="deferred"||!r.members.some(v=>sourceKey(v)===sourceKey(file))))throw Error("该文件的候选归属或登记版本需重新核查");
-  const next=changeMembers(target,[...target.members,file]);
+  // 被移走的是 CUE 本身时，随固定身份迁移阻断；仅移动音源不解除 CUE 的阻断。
+  const moved=owners.flatMap(r=>(r.cueSourceBlocks??[]).filter(b=>cueBlockKey(b.cue)===sourceKey(file)));
+  const next=changeMembers({...target,cueSourceBlocks:mergeCUEBlocks(target.cueSourceBlocks,moved)},[...target.members,file]);
   return rows.flatMap(r=>{
     if(r.id===targetID)return [next];
     if(!owners.includes(r))return [r];
     const remaining=r.members.filter(v=>v.location_id!==file.location_id);
-    return remaining.length||r.excluded.length?[changeMembers(r,remaining)]:[];
+    return remaining.length||r.excluded.length?[changeMembers({...r,cueSourceBlocks:r.cueSourceBlocks?.filter(b=>cueBlockKey(b.cue)!==sourceKey(file))},remaining)]:[];
   });
 }
 export function splitRow(rows:ReviewRow[],id:string,ids:Set<number>,newID:string,name:string):ReviewRow[]{
@@ -193,7 +219,8 @@ export function splitRow(rows:ReviewRow[],id:string,ids:Set<number>,newID:string
   if(!row||row.status==="done"||!name.trim()||rows.some(r=>r.id===newID))throw Error("不能拆分当前候选");
   const selected=row.members.filter(f=>ids.has(f.location_id));
   if(!selected.length||selected.length>=row.members.length||selected.length!==ids.size)throw Error("请选择当前候选的一部分成员");
-  const original=changeMembers(row,row.members.filter(f=>!ids.has(f.location_id)));
-  const split=changeMembers({...row,id:newID,name:name.trim(),nameEdited:true,excluded:[],reasons:["manual_members"]},selected,[]);
+  const movedKeys=new Set(selected.map(sourceKey));
+  const original=changeMembers({...row,cueSourceBlocks:row.cueSourceBlocks?.filter(b=>!movedKeys.has(cueBlockKey(b.cue)))},row.members.filter(f=>!ids.has(f.location_id)));
+  const split=changeMembers({...row,id:newID,name:name.trim(),nameEdited:true,excluded:[],reasons:["manual_members"],cueSourceBlocks:row.cueSourceBlocks?.filter(b=>movedKeys.has(cueBlockKey(b.cue)))},selected,[]);
   return rows.flatMap(r=>r.id===id?[original,split]:[r]);
 }

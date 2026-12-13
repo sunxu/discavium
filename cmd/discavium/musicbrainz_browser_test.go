@@ -564,8 +564,16 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(thirdLinks, err)
 	}
 	groups, err := s.Groups(ctx, 0, 10)
-	if err != nil || len(groups) != 5 || groups[4].CollectionState != "held" || groups[3].CollectionState != "held" || groups[0].CollectionState != "held" || groups[1].CollectionState != "held" || groups[2].CollectionState != "held" {
+	if err != nil || len(groups) != 6 {
 		t.Fatal(groups, err)
+	}
+	for _, group := range groups[:5] {
+		if group.CollectionState != "held" {
+			t.Fatal("既有档案的明确持有事实被改变", group)
+		}
+	}
+	if groups[5].Name != partialTitle || groups[5].CollectionState != "unknown" {
+		t.Fatal("局部确认不得根据已建立的关系推断持有事实", groups[5])
 	}
 	body, err := os.ReadFile(output)
 	if err != nil || string(body) != string(original) {
@@ -687,6 +695,10 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		if err != nil || len(links) != want {
 			t.Fatal(track, links, err)
 		}
+	}
+	partialLinks, err := s.ArchiveReleaseLinks(ctx, releases[7].ID, 0, 10)
+	if err != nil || len(partialLinks) != 1 || partialLinks[0].ArchiveID != groups[5].ID || partialLinks[0].Coverage != "unknown" {
+		t.Fatal("局部确认的档案身份及未知归属范围不一致", partialLinks, err)
 	}
 	for name, expected := range partialOriginals {
 		body, err := os.ReadFile(name)
