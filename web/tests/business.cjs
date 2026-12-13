@@ -4835,7 +4835,7 @@ async function run() {
 
     // 无须先建档：审核新发行资料和碟轨，固定范围独立选择，最终原子提交。
     const newRoot=path.join(tmp,"atomic-new-edition-flow");fs.mkdirSync(newRoot,{recursive:true});
-    for(const n of ["01","02"]) fixture(n,["ALBUM=New local album","TITLE=Track "+n,"DISCNUMBER=1","TRACKNUMBER="+Number(n)],17,undefined,newRoot);
+    for(const n of ["01","02"]) fixture(n,["ALBUM=New local album","ALBUMARTIST=PTF01 New artist","TITLE=Track "+n,"DISCNUMBER=1","TRACKNUMBER="+Number(n)],17,undefined,newRoot);
     const newSnapshot=()=>["01","02"].map(n=>createHash("sha256").update(fs.readFileSync(path.join(newRoot,n+".flac"))).digest("hex"));
     const newBefore=newSnapshot();
     await button(result,"继续选择并分析目录").click();
@@ -4844,7 +4844,7 @@ async function run() {
     rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
     await productStorage.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
     const newStorage=(await api("/storages?limit=500")).find(v=>v.root_path===newRoot).id;
-    const oldArchives=await api("/archives?limit=500"),oldReleases=await api("/releases?limit=500");
+    const oldArchives=await api("/archives?limit=500"),oldReleases=await api("/releases?limit=500"),oldArtists=await api("/artists?limit=500");
     await button(rp,"导入音乐").click();
     await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(newStorage));
     await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
@@ -4853,6 +4853,9 @@ async function run() {
     await button(workspace,"审核新发行资料").click();
     const newReview=workspace.getByRole("region",{name:"未登记新发行审核"});
     await newReview.getByLabel("发行版标题",{exact:true}).fill("Reviewed new local album");
+    await button(newReview,"采用署名：PTF01 New artist").click();
+    await button(newReview,"确认新艺术家：PTF01 New artist").click();
+    assert.deepEqual(await api("/artists?limit=500"),oldArtists);
     await button(newReview,"审核新发行碟轨与对应").click();await button(workspace,"继续曲目审核").click();
     assert.equal(await newReview.getByRole("checkbox",{name:"固定音源 01.flac",exact:true}).isChecked(),false);
     assert.equal(await newReview.getByRole("checkbox",{name:"固定音源 02.flac",exact:true}).isChecked(),false);
@@ -4893,6 +4896,7 @@ async function run() {
     assert.equal(await ack.isChecked(),false);
     await button(newReview,"返回发行资料").click();
     assert.equal(await newReview.getByLabel("发行版标题",{exact:true}).inputValue(),"Reviewed new local album");
+    await newReview.getByText(/待新建艺术家：PTF01 New artist/).waitFor();
     await newReview.getByLabel("发行版标题",{exact:true}).fill("Latest edited album");
     await button(newReview,"审核新发行碟轨与对应").click();await button(workspace,"继续曲目审核").click();
     await newReview.getByRole("checkbox",{name:"固定音源 01.flac",exact:true}).uncheck();
@@ -4925,6 +4929,7 @@ async function run() {
     rp.once("dialog",d=>d.dismiss());await button(confirmation,"确认导入 1 项").click();
     assert.deepEqual(await api("/archives?limit=500"),oldArchives);
     assert.deepEqual(await api("/releases?limit=500"),oldReleases);
+    assert.deepEqual(await api("/artists?limit=500"),oldArtists);
     const newResponse=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-confirm")&&res.request().method()==="POST");
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
     const response=await newResponse;assert.equal(response.status(),200);
@@ -4934,6 +4939,11 @@ async function run() {
     const newReleases=await api("/releases?limit=500");assert.equal(newReleases.length,oldReleases.length+1);
     const createdRelease=newReleases.find(v=>v.id===actual.new_release.release_id);
     assert.equal(createdRelease.title,"Reviewed new local album");
+    assert.equal(actual.new_artists.length,1);assert.equal(actual.new_artists[0].name,"PTF01 New artist");
+    const createdCredits=await api("/releases/"+createdRelease.id+"/credits");
+    assert.equal(createdCredits.length,1);assert.equal(createdCredits[0].artist_id,actual.new_artists[0].artist_id);assert.equal(createdCredits[0].credited_name,"PTF01 New artist");
+    assert.equal((await api("/artists?limit=500")).length,oldArtists.length+1);
+    console.log("PTF01_NEW_ARTIST_BROWSER_PASS draft_no_write=true cancel_no_write=true refresh=true atomic_identity=true credit_preserved=true");
     const recorded=await api("/releases/"+createdRelease.id+"/tag-import");
     assert.deepEqual(recorded,actual.new_release);assert.equal(recorded.sources.length,2);
     assert.equal(actual.local_match.mappings.length,1);
@@ -4948,7 +4958,7 @@ async function run() {
     // 真实整轨 FLAC：在未建档阶段绑定 FILE、预览实际采样、登记新发行并集中确认。
     const cueImportRoot=path.join(tmp,"atomic-cue-import-flow");fs.mkdirSync(cueImportRoot);
     fixture("import-whole",[],47,undefined,cueImportRoot);
-    fs.writeFileSync(path.join(cueImportRoot,"import-whole.cue"),'TITLE "Continuous CUE é"\nFILE "import-whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "First"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE "Second"\nINDEX 01 00:00:03\n');
+    fs.writeFileSync(path.join(cueImportRoot,"import-whole.cue"),'TITLE "Continuous CUE é"\nPERFORMER "PTF02 New artist"\nFILE "import-whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "First"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE "Second"\nINDEX 01 00:00:03\n');
     const cueSnapshot=()=>["import-whole.flac","import-whole.cue"].map(v=>createHash("sha256").update(fs.readFileSync(path.join(cueImportRoot,v))).digest("hex"));
     const originals=cueSnapshot();
     await button(result,"继续选择并分析目录").click();
@@ -4957,7 +4967,7 @@ async function run() {
     rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
     await productStorage.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
     const cueStorage=(await api("/storages?limit=500")).find(v=>v.root_path===cueImportRoot).id;
-    const beforeArchives=await api("/archives?limit=500"),beforeReleases=await api("/releases?limit=500");
+    const beforeArchives=await api("/archives?limit=500"),beforeReleases=await api("/releases?limit=500"),beforeArtists=await api("/artists?limit=500");
     await button(rp,"导入音乐").click();
     await card(rp,"选择要整理的音乐目录").getByLabel("音乐目录",{exact:true}).selectOption(String(cueStorage));
     await button(card(rp,"选择要整理的音乐目录"),"分析目录").click();
@@ -4991,7 +5001,11 @@ async function run() {
     await button(review,"继续发行识别").click();
     await button(review,"审核 CUE 新发行资料").click();
     const planned=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-cue-plan")&&res.request().method()==="POST");
-    await button(review,"预览固定采样与曲目对应").click();await button(workspace,"继续曲目审核").click();
+    await button(review,"预览固定采样与曲目对应").click();
+    await review.getByText("明确采用原始署名",{exact:true}).click();
+    await button(review,"确认新艺术家：PTF02 New artist").click();
+    assert.deepEqual(await api("/artists?limit=500"),beforeArtists);
+    await button(workspace,"继续曲目审核").click();
     const planResponse=await planned;assert.equal(planResponse.status(),200);
     const plan=await planResponse.json();
     assert.equal(plan.samples[0].samples,1764);assert.equal(plan.samples[1].samples,2646);
@@ -5026,10 +5040,17 @@ async function run() {
     assert.deepEqual(await api("/releases?limit=500"),beforeReleases);
     rp.once("dialog",d=>d.dismiss());await button(confirmation,"确认导入 1 项").click();
     assert.deepEqual(await api("/archives?limit=500"),beforeArchives);assert.deepEqual(await api("/releases?limit=500"),beforeReleases);
+    assert.deepEqual(await api("/artists?limit=500"),beforeArtists);
     const confirmed=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-confirm")&&res.request().method()==="POST");
     rp.once("dialog",d=>d.accept());await button(confirmation,"确认导入 1 项").click();
     const response=await confirmed;assert.equal(response.status(),200);
     const receipt=await response.json();
+    const createdCredit=receipt.cue.registration.initial_credits.find(c=>c.track_number===0);
+    assert.equal(createdCredit.new_artist.name,"PTF02 New artist");
+    assert.equal(createdCredit.value,"PTF02 New artist");assert.ok(createdCredit.artist_id>0);
+    assert.equal((await api("/artists?limit=500")).length,beforeArtists.length+1);
+    assert.equal((await api("/releases/"+receipt.cue.registration.target.release.id+"/credits"))[0].artist_id,createdCredit.artist_id);
+    console.log("PTF02_NEW_ARTIST_BROWSER_PASS draft_no_write=true cancel_no_write=true refresh=true atomic_identity=true credit_preserved=true");
     assert.equal(receipt.cue_review_token,plan.token);assert.equal(receipt.cue.coverage,"whole");
     assert.equal(receipt.cue.preview.request.archive_id,receipt.archive.id);
     assert.equal(receipt.cue.mappings.length,2);
