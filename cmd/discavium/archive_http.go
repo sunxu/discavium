@@ -97,7 +97,7 @@ func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
 		// unchanged: the local confirmation digest still uses the original contract.
 		type previewRow struct {
 			archive.UngroupedEvidence
-			SampleRate uint32 `json:"sample_rate,omitempty"`
+			SampleRate   uint32 `json:"sample_rate,omitempty"`
 			TotalSamples uint64 `json:"total_samples,omitempty"`
 		}
 		out := make([]previewRow, 0, len(rows))

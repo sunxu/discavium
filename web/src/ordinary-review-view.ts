@@ -13,8 +13,10 @@ export type OrdinaryFilter="all"|"pending"|"difference";
 export function trackVisible(query:string,filter:OrdinaryFilter,terms:(string|number|null|undefined)[],pending:boolean,difference:boolean):boolean{
   if(filter==="pending"&&!pending||filter==="difference"&&!difference)return false;
   const norm=(s:string)=>s.normalize("NFC").toLowerCase().trim();
-  const hay=norm(terms.filter(v=>v!=null).join(" "));
-  return norm(query).split(/\s+/).every(q=>hay.includes(q));
+  const needle=norm(query);
+  // Keep title phrases together; a different disc with the same track number
+  // must not be selected by a title search. Search across the displayed fields.
+  return !needle||terms.some(v=>v!=null&&norm(String(v)).includes(needle))||norm(terms.filter(v=>v!=null).join(" ")).includes(needle);
 }
 export function selectVisibleNewFixed<T extends {include:boolean;fixed:boolean;fixedExcluded?:boolean}>(rows:T[],visible:ReadonlySet<number>):T[]{
   return rows.map((v,i)=>visible.has(i)&&v.include&&!v.fixedExcluded?{...v,fixed:true}:v);

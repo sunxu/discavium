@@ -120,7 +120,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
     const classified=target.tracks.map(v=>{
       const selectedID=mappings[v.source.location_id],opt=options.find(o=>o.track.id===selectedID);
       const pending=selectedID===undefined;
-      const difference=v.state!=="position_equal"||v.title_state!=="equal"||v.observation_state!=="observed_unverified"||!v.track_id||!available(v.track_id)||selectedID===0||!!selectedID&&selectedID!==v.track_id;
+      const difference=v.state!=="position_equal"||v.title_state!=="equal"||v.observation_state!=="observed_unverified"||!v.track_id||!available(v.track_id)||selectedID===0||!!selectedID&&selectedID!==v.track_id||durationBySource.get(v.source.location_id)==null;
       // A missing target duration is a separate evidence status, not a known difference.
       return {v,pending,difference,visible:trackVisible(trackQuery,trackFilter,[v.disc,v.track,value(v.source_title),v.target_title,opt?.track.title,files.get(v.source.location_id)],pending,difference)};
     });

@@ -13,6 +13,8 @@ test("search and review filters are pure and distinguish pending and difference"
  assert.equal(trackVisible("曲目","pending",terms,false,true),false);
  assert.equal(trackVisible("曲目","difference",terms,false,true),true);
  assert.equal(trackVisible("absent","all",terms,true,true),false);
+ assert.equal(trackVisible("Large track 03","all",[3,"Large track 23","23.flac"],true,false),false);
+ assert.equal(trackVisible("Large track 03","all",[3,"Large track 03","03.flac"],true,false),true);
 });
 test("new batch only acts on visible included rows and never restores explicit exclusions",()=>{
  const rows=[{include:true,fixed:false},{include:true,fixed:false,fixedExcluded:true},{include:true,fixed:false},{include:false,fixed:false},{include:true,fixed:true}];

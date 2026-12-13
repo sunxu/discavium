@@ -78,7 +78,8 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
   const classified=rows.map((v,i)=>{
     const d=discs.find(d=>d.key===v.discKey);
     const duration=durationBySource.get(sourceKey(v.source))??null;
-    const conflict=v.duplicate||!v.number||!d?.number||!v.title.trim()||duration===null||v.include&&rows.some((other,j)=>i!==j&&other.include&&other.discKey===v.discKey&&!!v.number&&Number(other.number)===Number(v.number))||!!d?.number&&discs.some(other=>other.key!==d.key&&Number(other.number)===Number(d.number));
+    const knownPositive=(s:string|undefined)=>!!s&&/^\d+$/.test(s.trim())&&Number.isSafeInteger(Number(s))&&Number(s)>0;
+    const conflict=v.duplicate||!knownPositive(v.number)||!knownPositive(d?.number)||!v.title.trim()||duration===null||v.include&&rows.some((other,j)=>i!==j&&other.include&&other.discKey===v.discKey&&!!v.number&&Number(other.number)===Number(v.number))||!!d?.number&&discs.some(other=>other.key!==d.key&&Number(other.number)===Number(d.number));
     const pending=v.include&&!v.fixed&&!v.fixedExcluded;
     return {v,i,duration,conflict,pending,visible:trackVisible(trackQuery,trackFilter,[d?.number,v.number,v.raw,v.title,single(v.fields.TITLE),v.path],pending,conflict)};
   });
