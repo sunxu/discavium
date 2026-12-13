@@ -39,6 +39,7 @@ type ArchiveCreationReceipt struct {
 	Sources               []ArchiveCreationSource   `json:"sources"`
 	LocalMatch            *LocalMatchReceipt        `json:"local_match,omitempty"`
 	NewRelease            *TagImportReceipt         `json:"new_release,omitempty"`
+	NewArtists            []UngroupedArtistIdentity `json:"new_artists,omitempty"`
 	MusicBrainz           *MusicBrainzImportReceipt `json:"musicbrainz,omitempty"`
 	CUE                   *CUEConfirmationReceipt   `json:"cue,omitempty"`
 	Cover                 *CoverView                `json:"cover,omitempty"`
@@ -289,7 +290,7 @@ func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input Revie
 		out.LocalMatch = &v
 	}
 	if newEdition != nil {
-		tag, local, err := confirmUngroupedNewReleaseTx(ctx, tx, out, *newEdition, *input.NewRelease)
+		tag, local, err := confirmUngroupedNewReleaseTx(ctx, tx, &out, *newEdition, *input.NewRelease)
 		if err != nil {
 			return ArchiveCreationReceipt{}, err
 		}

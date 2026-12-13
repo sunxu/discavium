@@ -5,10 +5,24 @@ import (
 	"database/sql"
 )
 
+// New identity references are local to one explicit archive confirmation.
+type UngroupedArtistCredit struct {
+	Position int    `json:"position"`
+	Key      int    `json:"key"`
+	Name     string `json:"name"`
+}
+
+type UngroupedArtistIdentity struct {
+	Key      int    `json:"key"`
+	Name     string `json:"name"`
+	ArtistID int64  `json:"artist_id"`
+}
+
 type ReviewedUngroupedNewTrack struct {
 	Track   ReleaseTrack    `json:"track"`
 	Source  UngroupedSource `json:"source"`
-	Credits []ArtistCredit  `json:"credits"`
+	Credits          []ArtistCredit          `json:"credits"`
+	NewArtistCredits []UngroupedArtistCredit `json:"new_artist_credits,omitempty"`
 }
 
 type ReviewedUngroupedNewDisc struct {
@@ -19,7 +33,8 @@ type ReviewedUngroupedNewDisc struct {
 // 新建发行资料与固定音源分别由用户明确选择；不能由查询无结果推断。
 type ReviewedUngroupedRelease struct {
 	Release      Release                    `json:"release"`
-	Credits      []ArtistCredit             `json:"credits"`
+	Credits          []ArtistCredit          `json:"credits"`
+	NewArtistCredits []UngroupedArtistCredit `json:"new_artist_credits,omitempty"`
 	Discs        []ReviewedUngroupedNewDisc `json:"discs"`
 	Coverage     string                     `json:"coverage"`
 	FixedSources []UngroupedSource          `json:"fixed_sources"`
@@ -88,14 +103,63 @@ func validateUngroupedNewRelease(ctx context.Context, tx *sql.Tx, sources []Ungr
 	return input, nil
 }
 
-func confirmUngroupedNewReleaseTx(ctx context.Context, tx *sql.Tx, created ArchiveCreationReceipt, input ungroupedLocalInput, draft ReviewedUngroupedRelease) (TagImportReceipt, LocalMatchReceipt, error) {
+// Resolve only explicitly referenced new identities. A zero ID is accepted here
+// only with an exact positional draft reference, never by the normal credit API.
+// Creation and all later release/source writes are part of the outer transaction.
+func resolveUngroupedArtistCredits(ctx context.Context, tx *sql.Tx, credits []ArtistCredit, refs []UngroupedArtistCredit, drafts map[int]Artist, receipt *[]UngroupedArtistIdentity) ([]ArtistCredit, error) {
+	if len(credits) > 100 || len(refs) > len(credits) {
+		return nil, ErrInvalidReleaseData
+	}
+	out := append([]ArtistCredit(nil), credits...)
+	byPosition := make(map[int]UngroupedArtistCredit)
+	for _, ref := range refs {
+		if ref.Position <= 0 || ref.Position > len(credits) || ref.Key <= 0 || ref.Key > 10000 || !validReleaseText(ref.Name) || credits[ref.Position-1].ArtistID != 0 || byPosition[ref.Position].Key != 0 {
+			return nil, ErrInvalidReleaseData
+		}
+		byPosition[ref.Position] = ref
+	}
+	for i, c := range out {
+		ref, ok := byPosition[i+1]
+		if !ok {
+			if c.ArtistID <= 0 {
+				return nil, ErrInvalidReleaseData
+			}
+			continue
+		}
+		artist, exists := drafts[ref.Key]
+		if exists && artist.Name != ref.Name {
+			return nil, ErrReleaseConflict
+		}
+		if !exists {
+			if len(drafts) >= 100 {
+				return nil, ErrInvalidReleaseData
+			}
+			var err error
+			artist, err = createArtist(ctx, tx, Artist{Name: ref.Name})
+			if err != nil {
+				return nil, err
+			}
+			drafts[ref.Key] = artist
+			*receipt = append(*receipt, UngroupedArtistIdentity{Key: ref.Key, Name: ref.Name, ArtistID: artist.ID})
+		}
+		out[i].ArtistID = artist.ID
+	}
+	return out, nil
+}
+
+func confirmUngroupedNewReleaseTx(ctx context.Context, tx *sql.Tx, created *ArchiveCreationReceipt, input ungroupedLocalInput, draft ReviewedUngroupedRelease) (TagImportReceipt, LocalMatchReceipt, error) {
 	var tag TagImportReceipt
 	var local LocalMatchReceipt
 	members := make(map[UngroupedSource]TagSource)
 	for _, source := range created.Sources {
 		members[source.UngroupedSource] = TagSource{MemberID: source.MemberID, VersionID: source.VersionID}
 	}
-	reviewed := ReviewedTagRelease{RequestKey: created.RequestKey, Release: draft.Release, Credits: draft.Credits}
+	drafts := make(map[int]Artist)
+	credits, err := resolveUngroupedArtistCredits(ctx, tx, draft.Credits, draft.NewArtistCredits, drafts, &created.NewArtists)
+	if err != nil {
+		return tag, local, err
+	}
+	reviewed := ReviewedTagRelease{RequestKey: created.RequestKey, Release: draft.Release, Credits: credits}
 	for _, disc := range draft.Discs {
 		d := ReviewedTagDisc{Disc: disc.Disc}
 		for _, track := range disc.Tracks {
@@ -103,7 +167,11 @@ func confirmUngroupedNewReleaseTx(ctx context.Context, tx *sql.Tx, created Archi
 			if !ok {
 				return tag, local, ErrReleaseConflict
 			}
-			d.Tracks = append(d.Tracks, ReviewedTagTrack{Track: track.Track, Source: member, Credits: track.Credits})
+			credits, err := resolveUngroupedArtistCredits(ctx, tx, track.Credits, track.NewArtistCredits, drafts, &created.NewArtists)
+			if err != nil {
+				return tag, local, err
+			}
+			d.Tracks = append(d.Tracks, ReviewedTagTrack{Track: track.Track, Source: member, Credits: credits})
 		}
 		reviewed.Discs = append(reviewed.Discs, d)
 	}
@@ -128,6 +196,6 @@ func confirmUngroupedNewReleaseTx(ctx context.Context, tx *sql.Tx, created Archi
 		}
 		choice.Mappings = append(choice.Mappings, ReviewedUngroupedTrack{UngroupedSource: source, TrackID: trackID})
 	}
-	local, err = confirmUngroupedMatchTx(ctx, tx, created, input, choice)
+	local, err = confirmUngroupedMatchTx(ctx, tx, *created, input, choice)
 	return tag, local, err
 }
