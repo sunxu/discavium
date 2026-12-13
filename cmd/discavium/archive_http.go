@@ -93,7 +93,18 @@ func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
 			managementError(w, err)
 			return
 		}
-		writeJSON(w, rows)
+		// Display-only duration evidence. Keep UngroupedEvidence's canonical JSON
+		// unchanged: the local confirmation digest still uses the original contract.
+		type previewRow struct {
+			archive.UngroupedEvidence
+			SampleRate uint32 `json:"sample_rate,omitempty"`
+			TotalSamples uint64 `json:"total_samples,omitempty"`
+		}
+		out := make([]previewRow, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, previewRow{UngroupedEvidence: row, SampleRate: row.SampleRate, TotalSamples: row.TotalSamples})
+		}
+		writeJSON(w, out)
 	})
 	mux.HandleFunc("POST /api/archives/ungrouped-local-candidates", func(w http.ResponseWriter, r *http.Request) {
 		var req *struct {

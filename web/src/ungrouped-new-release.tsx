@@ -6,12 +6,13 @@ import { Button, Input } from "./ui";
 import { CreditFields, creditPayload } from "./release-operations";
 import type { CreditDraft } from "./release-operations";
 import { TrackReviewWorkspace } from "./track-review-workspace";
+import { sourceDurationMS, durationLabel, trackVisible, selectVisibleNewFixed, type OrdinaryFilter, type OrdinaryDurationEvidence } from "./ordinary-review-view";
 
-type Evidence={file:FileEntry;fields:Record<string,TagField>|null;tag_state:string;disc:TagNumber;track:TagNumber;duplicate_position:boolean};
-type Row={source:ArchiveSource;path:string;fields:Record<string,TagField>;discKey:number;number:string;raw:string;title:string;include:boolean;fixed:boolean;credits:CreditDraft[];duplicate:boolean};
+type Evidence=OrdinaryDurationEvidence & {file:FileEntry;fields:Record<string,TagField>|null;tag_state:string;disc:TagNumber;track:TagNumber;duplicate_position:boolean};
+type Row={source:ArchiveSource;path:string;fields:Record<string,TagField>;discKey:number;number:string;raw:string;title:string;include:boolean;fixed:boolean;fixedExcluded?:boolean;credits:CreditDraft[];duplicate:boolean};
 type DiscDraft={key:number;number:string;raw:string};
 // 未确认表单允许保留不完整或临时冲突的字段；不将其冒充已审核请求。
-export type NewEditionForm={title:string;date:string;label:string;catalog:string;edition:string;credits:CreditDraft[];discs:DiscDraft[];rows:Pick<Row,"source"|"discKey"|"number"|"raw"|"title"|"include"|"fixed"|"credits">[];coverage:string};
+export type NewEditionForm={title:string;date:string;label:string;catalog:string;edition:string;credits:CreditDraft[];discs:DiscDraft[];rows:Pick<Row,"source"|"discKey"|"number"|"raw"|"title"|"include"|"fixed"|"fixedExcluded"|"credits">[];coverage:string};
 const single=(v?:TagField)=>v?.state==="single"?v.values[0]:"";
 const known=(n:number|null)=>n!==null&&Number.isSafeInteger(n)&&n>0?String(n):"";
 
@@ -40,7 +41,7 @@ function restoreNew(initial:ReturnType<typeof prepare>,resume?:ReviewedNewReleas
   if(!discs.length||!included.length||bySource.size!==included.length||included.some(t=>!sources.has(sourceKey(t.source)))||[...fixed].some(k=>!bySource.has(k)))return undefined;
   return {discs,rows:initial.rows.map(r=>{
     const k=sourceKey(r.source),t=bySource.get(k);
-    return t?{...r,discKey:t.discKey,number:known(t.track.number),raw:t.track.raw_number??"",title:t.track.title??"",include:true,fixed:fixed.has(k),credits:creditDraft(t.credits)}:{...r,discKey:discs.find(d=>d.number===initial.discs.find(x=>x.key===r.discKey)?.number)?.key??discs[0].key,include:false,fixed:false};
+    return t?{...r,discKey:t.discKey,number:known(t.track.number),raw:t.track.raw_number??"",title:t.track.title??"",include:true,fixed:fixed.has(k),fixedExcluded:!fixed.has(k),credits:creditDraft(t.credits)}:{...r,discKey:discs.find(d=>d.number===initial.discs.find(x=>x.key===r.discKey)?.number)?.key??discs[0].key,include:false,fixed:false,fixedExcluded:true};
   })};
 }
 export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,resume,form,onEdit,section,onShowTracks,onShowEdition,onDraft}:{evidence:Evidence[];resume?:ReviewedNewRelease;form?:NewEditionForm;onEdit:(value:NewEditionForm)=>void;allowCUEAttachment?:boolean;disabled:boolean;section:"basic"|"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(draft:ReviewedNewRelease|undefined)=>void}){
@@ -60,17 +61,29 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
   const [discs,setDiscs]=useState(latest?.discs??(form?undefined:restored?.discs)??initial.discs);
   const [rows,setRows]=useState(latest?initial.rows.map((r,i)=>({...r,...latest.rows[i]})):(form?undefined:restored?.rows)??initial.rows);
   const [approved,setApproved]=useState(false);
+  const [trackQuery,setTrackQuery]=useState("");
+  const [trackFilter,setTrackFilter]=useState<OrdinaryFilter>("all");
   const [ack,setAck]=useState(false);
   const [error,setError]=useState("");
   const [dirty,setDirty]=useState(false);
   useLayoutEffect(()=>{
     if(!dirty||approved||disabled)return;
-    onEdit({title,date,label,catalog,edition,credits,discs,rows:rows.map(({source,discKey,number,raw,title,include,fixed,credits})=>({source,discKey,number,raw,title,include,fixed,credits})),coverage});
+    onEdit({title,date,label,catalog,edition,credits,discs,rows:rows.map(({source,discKey,number,raw,title,include,fixed,fixedExcluded,credits})=>({source,discKey,number,raw,title,include,fixed,fixedExcluded,credits})),coverage});
   },[dirty,approved,disabled,title,date,label,catalog,edition,credits,discs,rows,coverage]);
   function changed(){setDirty(true);setApproved(false);setAck(false);setError("");onDraft(undefined);}
   function row(i:number,change:Partial<Row>){setRows(old=>old.map((v,j)=>j===i?{...v,...change}:v));changed();}
   function disc(key:number,change:Partial<DiscDraft>){setDiscs(old=>old.map(v=>v.key===key?{...v,...change}:v));changed();}
   const included=rows.filter(v=>v.include),fixed=included.filter(v=>v.fixed);
+  const durationBySource=new Map(evidence.map(e=>[sourceKey({location_id:e.file.location_id,original_file_id:e.file.original_file_id,version_id:e.file.version_id}),sourceDurationMS(e)]));
+  const classified=rows.map((v,i)=>{
+    const d=discs.find(d=>d.key===v.discKey);
+    const duration=durationBySource.get(sourceKey(v.source))??null;
+    const conflict=v.duplicate||!v.number||!d?.number||!v.title.trim()||duration===null||v.include&&rows.some((other,j)=>i!==j&&other.include&&other.discKey===v.discKey&&!!v.number&&Number(other.number)===Number(v.number))||!!d?.number&&discs.some(other=>other.key!==d.key&&Number(other.number)===Number(d.number));
+    const pending=v.include&&!v.fixed&&!v.fixedExcluded;
+    return {v,i,duration,conflict,pending,visible:trackVisible(trackQuery,trackFilter,[d?.number,v.number,v.raw,v.title,single(v.fields.TITLE),v.path],pending,conflict)};
+  });
+  const visible=classified.filter(v=>v.visible),visibleIDs=new Set(visible.map(v=>v.i));
+  const batchable=visible.filter(({v})=>v.include&&!v.fixed&&!v.fixedExcluded);
   function review(){
     if(disabled||!ack||approved)return;
     try{
@@ -112,7 +125,7 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
         <Field label="版本说明"><Input value={edition} onChange={e=>setEdition(e.target.value)}/></Field>
       </fieldset>
       <CreditFields rows={credits} setRows={v=>{setCredits(v);changed();}} busy={disabled} initialNames={albumValues("ALBUMARTIST")} label="发行版署名（选择独立艺术家）"/>
-      <Button disabled={disabled||!title.trim()} onClick={()=>{onEdit({title,date,label,catalog,edition,credits,discs,rows:rows.map(({source,discKey,number,raw,title,include,fixed,credits})=>({source,discKey,number,raw,title,include,fixed,credits})),coverage});onShowTracks();}}>审核新发行碟轨与对应</Button>
+      <Button disabled={disabled||!title.trim()} onClick={()=>{onEdit({title,date,label,catalog,edition,credits,discs,rows:rows.map(({source,discKey,number,raw,title,include,fixed,fixedExcluded,credits})=>({source,discKey,number,raw,title,include,fixed,fixedExcluded,credits})),coverage});onShowTracks();}}>审核新发行碟轨与对应</Button>
     </>:<>
       <h3 className="font-medium">新发行碟轨与对应 · {title||"未填写标题"}</h3>
       <p className="text-sm text-muted-foreground">未知碟轨号不补造；每条录入曲目源自明确音频，录入资料与固定音源分开选择。默认不固定音源。</p>
@@ -121,12 +134,13 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
         <h4 className="font-medium">碟片分组</h4>
         <Table headers={["分组","规范碟号","原始编号"]} rows={discs.map(d=>[d.key,<Input value={d.number} onChange={e=>disc(d.key,{number:e.target.value})}/>,<Input value={d.raw} onChange={e=>disc(d.key,{raw:e.target.value})}/>])}/>
         <Button variant="outline" disabled={discs.length>=50} onClick={()=>{setDiscs(old=>[...old,{key:old.length+1,number:"",raw:""}]);changed();}}>新增审核分组</Button>
-        <TrackReviewWorkspace label="普通分轨曲目审核" summary={<><strong>录入 {included.length} 首 · 固定 {fixed.length} 首 · {rows.length-fixed.length} 首未固定</strong><p>录入目标与建立音源对应是独立操作。</p></>}
-          actions={<><Button disabled={!included.length} onClick={()=>{setRows(old=>old.map(v=>({...v,fixed:v.include})));changed();}}>选择固定全部已录入音源</Button><Button variant="outline" disabled={!fixed.length} onClick={()=>{setRows(old=>old.map(v=>({...v,fixed:false})));changed();}}>清空固定选择</Button></>}
-          rows={rows.map((v,i)=>({id:v.source.location_id,position:<strong>{discs.find(d=>d.key===v.discKey)?.number||"未知"} / {v.number||"未知"}</strong>,
-            source:<><strong>{single(v.fields.TITLE)||"标题未知"}</strong>{v.duplicate&&<p className="text-xs text-amber-800">原始位置重复，需审核</p>}<details><summary>来源与目标证据</summary><p>{v.path}</p><p className="text-xs">{Object.entries(v.fields).map(([k,f])=>k+": "+(f.values.join("；")||"未知")).join(" · ")}</p></details></>,
-            target:<><strong>{v.include?(v.title||"标题未知"):"不录入曲目"}</strong><details><summary>编辑目标碟轨及署名</summary><div className="space-y-1"><select aria-label={"碟片分组 "+v.path} value={v.discKey} disabled={!v.include} onChange={e=>row(i,{discKey:Number(e.target.value)})}>{discs.map(d=><option key={d.key} value={d.key}>{d.key} · {d.number||"未知"}</option>)}</select><Input aria-label={"规范轨号 "+v.path} value={v.number} disabled={!v.include} onChange={e=>row(i,{number:e.target.value})}/><Input aria-label={"原始轨号 "+v.path} value={v.raw} disabled={!v.include} onChange={e=>row(i,{raw:e.target.value})}/><Input aria-label={"曲目标题 "+v.path} value={v.title} disabled={!v.include} onChange={e=>row(i,{title:e.target.value})}/><CreditFields rows={v.credits} setRows={x=>row(i,{credits:x})} busy={disabled||!v.include} initialNames={v.fields.ARTIST?.values} label="曲目署名"/></div></details></>,
-            state:<><strong>{v.include?(v.fixed?"拟新增并关联":"新增曲目，未固定"):"不录入"}</strong><div className="flex flex-col gap-1 text-sm"><label><input type="checkbox" aria-label={"录入曲目 "+v.path} checked={v.include} onChange={e=>row(i,{include:e.target.checked,fixed:false})}/> 录入曲目</label><label><input type="checkbox" aria-label={"固定音源 "+v.path} checked={v.fixed&&v.include} disabled={!v.include} onChange={e=>row(i,{fixed:e.target.checked})}/> 固定音源</label></div></>
+        <TrackReviewWorkspace label="普通分轨曲目审核" summary={<><strong>录入 {included.length} 首 · 固定 {fixed.length} 首 · {rows.length-fixed.length} 首未固定 · 当前显示 {visible.length} 首</strong><p>录入目标与建立音源对应是独立操作。</p></>}
+          actions={<><Button disabled={!batchable.length} onClick={()=>{setRows(old=>selectVisibleNewFixed(old,visibleIDs));changed();}}>{trackFilter==="all"&&!trackQuery.trim()?"选择固定全部已录入音源":"选择固定当前显示的已录入音源"}</Button><Button variant="outline" disabled={!visible.some(({v})=>v.fixed)} onClick={()=>{setRows(old=>old.map((v,i)=>visibleIDs.has(i)&&v.include?{...v,fixed:false,fixedExcluded:true}:v));changed();}}>清空固定选择</Button></>}
+          tools={<><div role="group" aria-label="曲目筛选" className="flex flex-wrap gap-1">{([["all","全部"],["pending","待处理"],["difference","异常"]] as const).map(([key,label])=><Button key={key} variant={trackFilter===key?"default":"outline"} aria-pressed={trackFilter===key} onClick={()=>setTrackFilter(key)}>{label}</Button>)}</div><Input aria-label="搜索曲目" type="search" placeholder="搜索曲号或曲目标题" value={trackQuery} onChange={e=>setTrackQuery(e.target.value)}/><span className="text-xs text-muted-foreground">批量操作仅作用于当前显示的已录入音源，明确排除不会自动恢复。</span></>}
+          rows={visible.map(({v,i,duration,conflict})=>({id:v.source.location_id,position:<strong>{discs.find(d=>d.key===v.discKey)?.number||"未知"} / {v.number||"未知"}</strong>,
+            source:<><strong>{single(v.fields.TITLE)||"标题未知"}</strong><p className="text-xs text-muted-foreground">来源时长 {durationLabel(duration)}</p>{v.duplicate&&<p className="text-xs text-amber-800">原始位置重复，需审核</p>}<details><summary>来源与目标证据</summary><p>{v.path}</p><p className="text-xs">{Object.entries(v.fields).map(([k,f])=>k+": "+(f.values.join("；")||"未知")).join(" · ")}</p></details></>,
+            target:<><strong>{v.include?(v.title||"标题未知"):"不录入曲目"}</strong><p className="text-xs text-muted-foreground">目标时长 尚无独立目标证据 / 未比对</p><details><summary>编辑目标碟轨及署名</summary><div className="space-y-1"><select aria-label={"碟片分组 "+v.path} value={v.discKey} disabled={!v.include} onChange={e=>row(i,{discKey:Number(e.target.value)})}>{discs.map(d=><option key={d.key} value={d.key}>{d.key} · {d.number||"未知"}</option>)}</select><Input aria-label={"规范轨号 "+v.path} value={v.number} disabled={!v.include} onChange={e=>row(i,{number:e.target.value})}/><Input aria-label={"原始轨号 "+v.path} value={v.raw} disabled={!v.include} onChange={e=>row(i,{raw:e.target.value})}/><Input aria-label={"曲目标题 "+v.path} value={v.title} disabled={!v.include} onChange={e=>row(i,{title:e.target.value})}/><CreditFields rows={v.credits} setRows={x=>row(i,{credits:x})} busy={disabled||!v.include} initialNames={v.fields.ARTIST?.values} label="曲目署名"/></div></details></>,
+            state:<><strong>{v.include?(v.fixed?"拟新增并关联":v.fixedExcluded?"明确保持未关联":"新增曲目，未固定"):"不录入"}</strong>{conflict&&<p className="text-xs text-amber-800">存在缺失或冲突证据，需核查</p>}<div className="flex flex-col gap-1 text-sm"><label><input type="checkbox" aria-label={"录入曲目 "+v.path} checked={v.include} onChange={e=>row(i,{include:e.target.checked,fixed:false,fixedExcluded:!e.target.checked||v.fixedExcluded})}/> 录入曲目</label><label><input type="checkbox" aria-label={"固定音源 "+v.path} checked={v.fixed&&v.include} disabled={!v.include} onChange={e=>row(i,{fixed:e.target.checked,fixedExcluded:!e.target.checked})}/> 固定音源</label></div></>
           }))}/>
         <p role="status">录入 {included.length} / {rows.length} 首，固定 {fixed.length} 首；未纳入音频或未知成员不推定完整发行。</p>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={ack} onChange={e=>{setAck(e.target.checked);if(!e.target.checked){setApproved(false);onDraft(undefined);}}}/>我已审核发行资料、碟轨分组、来源、署名及所选固定范围，确认仅录入所列资料。</label>
