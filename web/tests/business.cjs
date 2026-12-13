@@ -4662,14 +4662,14 @@ async function run() {
     console.log("V070_UNGROUPED_LOCAL_BROWSER_PASS pre_registration=true two_editions=true no_write=true");
     await button(localReview,"使用发行版 #"+productEditions[0].id).click();await button(workspace,"继续曲目审核").click();
     const conflictMapping=workspace.getByRole("region",{name:"未登记曲目对应"});
-    await conflictMapping.getByRole("combobox").selectOption(String(sharedTrack.id));
+    await conflictMapping.getByText("改选目标",{exact:true}).click();await conflictMapping.getByRole("combobox").selectOption(String(sharedTrack.id));
     await button(conflictMapping,"确认版本与曲目对应").click();
     await selectCurrentCandidate(workspace);
     await focusCandidate(workspace,1);await button(workspace,"发行识别").click();
     await localReview.getByLabel("本地候选搜索").fill("Alpha");await button(localReview,"比较本地发行").click();
     await localReview.getByRole("checkbox",{name:"比较发行版 #"+productEditions[0].id}).check();
     await button(localReview,"比较所选版本（1）").click();await button(localReview,"使用发行版 #"+productEditions[0].id).click();await button(workspace,"继续曲目审核").click();
-    await conflictMapping.getByRole("combobox").selectOption(String(sharedTrack.id));
+    await conflictMapping.getByText("改选目标",{exact:true}).click();await conflictMapping.getByRole("combobox").selectOption(String(sharedTrack.id));
     await button(conflictMapping,"确认版本与曲目对应").click();await selectCurrentCandidate(workspace);
     await workspace.getByRole("alert").filter({hasText:"批次目标竞争"}).waitFor();
     assert.equal(await button(workspace,"审核并确认所选").isDisabled(),true);
@@ -4769,7 +4769,7 @@ async function run() {
     await mapping.getByText("已恢复原目标及逐项选择；修改完成后须重新确认。",{exact:true}).waitFor();
     assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
     assert.equal(await candidateList(workspace).locator('tr[data-current="true"]').getByRole("checkbox").isDisabled(),true);
-    await mapping.getByRole("combobox").selectOption(String(manualTrack.id));
+    await mapping.getByText("改选目标",{exact:true}).click();await mapping.getByRole("combobox").selectOption(String(manualTrack.id));
     await rp.reload();await button(rp,"导入音乐").click();
     await mapping.getByText("已恢复原目标及逐项选择；修改完成后须重新确认。",{exact:true}).waitFor();
     assert.equal(await mapping.getByRole("combobox").inputValue(),String(manualTrack.id));
@@ -4777,7 +4777,7 @@ async function run() {
     await reviewed.getByText("人工改选目标；原位置及标题比较不适用于此对应",{exact:true}).waitFor();
     rp.once("dialog",d=>d.accept());await button(reviewed,"修改本地曲目对应").click();
     await mapping.getByText("已恢复原目标及逐项选择；修改完成后须重新确认。",{exact:true}).waitFor();
-    await mapping.getByRole("combobox").selectOption(String(adoptedTrack.id));
+    await mapping.getByText("改选目标",{exact:true}).click();await mapping.getByRole("combobox").selectOption(String(adoptedTrack.id));
     await button(mapping,"确认版本与曲目对应").click();
     await reviewed.waitFor();
     console.log("V070_LOCAL_EDIT_LATEST_PASS changed_target=true refresh=true manual_evidence=true");
@@ -5632,7 +5632,7 @@ async function run() {
       await localReview.getByRole("checkbox",{name:"比较发行版 #"+entry.release.id}).check();
       await button(localReview,"比较所选版本（1）").click();
       await button(localReview,"使用发行版 #"+entry.release.id).click();await button(workspace,"继续曲目审核").click();
-      await mapping.getByRole("combobox").selectOption(String(entry.track.id));
+      await mapping.getByText("改选目标",{exact:true}).click();await mapping.getByRole("combobox").selectOption(String(entry.track.id));
       await button(mapping,"确认版本与曲目对应").click();await selectCurrentCandidate(workspace);
     }
     await button(workspace,"审核并确认所选").click();
@@ -5660,7 +5660,7 @@ async function run() {
     await rejection.waitFor();
     await mapping.getByText(/原审核证据已变化/).waitFor();
     assert.equal(await mapping.getByRole("combobox").inputValue(),"");
-    await mapping.getByRole("combobox").selectOption(String(last.track.id));
+    await mapping.getByText("改选目标",{exact:true}).click();await mapping.getByRole("combobox").selectOption(String(last.track.id));
     await button(mapping,"确认版本与曲目对应").click();
     assert.equal(await rejection.count(),0);
     await confirmCurrentSelection(workspace);

@@ -196,3 +196,31 @@
   .cue-reviewed-list tr { gap:8px; }
   .cue-reviewed-list td { min-width:0; }
 }
+
+/* Normal track review: the candidate and technical context stay subordinate to the task. */
+.tf-focused-review {gap:10px;}
+.tf-focused-review .product-review-picker {padding:8px 12px;}
+.tf-focused-review .product-review-detail {padding:12px;gap:8px;}
+.tf-focused-review .product-review-object {display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 10px;}
+.tf-focused-review .product-review-object-heading {flex-basis:100%;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px;}
+.tf-focused-review .product-review-object-title {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;}
+.tf-focused-review .product-review-object h2,.tf-focused-review .product-review-object p {margin:0;}
+.tf-focused-review .product-review-technical-path {font-size:12px;color:var(--color-muted-foreground);}
+.tf-focused-review .product-review-tabs {gap:6px;padding-bottom:6px;}
+.tf-focused-review .product-review-tabs button {min-height:30px;padding:4px 9px;font-size:13px;}
+.tf-focused-review .cue-workspace-summary {gap:8px;}
+.tf-focused-review .cue-workspace-summary > div {padding:8px;background:#f3f6f8;border-color:transparent;}
+.tf-focused-review .cue-workspace-summary h3 {font-size:13px;}
+.tf-focused-review .cue-workspace-summary p {font-size:12px;line-height:1.4;}
+.tf-focused-review .cue-workspace-summary .cue-summary-actions {gap:6px;}
+.tf-task-context {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:12px;min-width:0;}
+.tf-task-context-actions {display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;}
+.tf-task-context-actions > label {display:flex;align-items:center;gap:4px;font-size:12px;}
+.tf-task-context-actions select {min-height:30px;max-width:100%;}
+.tf-task-context-actions button {min-height:30px;padding:4px 8px;font-size:12px;white-space:normal;}
+@media(max-width:760px){
+  .tf-focused-review .product-review-object-title {display:block;}
+  .tf-focused-review .product-review-tabs {gap:4px;}
+  .tf-focused-review .product-review-tabs button {padding:4px 2px;font-size:12px;}
+  .tf-task-context-actions {width:100%;}
+}

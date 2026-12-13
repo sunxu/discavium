@@ -32,3 +32,15 @@
   .tf-track-actions,.tf-track-tools {width:100%;}
   .tf-track-table select {width:100%;}
 }
+
+.tf-track-workspace {gap:7px;}
+.tf-track-toolbar {gap:5px;}
+.tf-track-actions,.tf-track-tools {gap:4px;}
+.tf-track-actions button,.tf-track-tools button {min-height:30px;padding:4px 8px;font-size:12px;}
+.tf-track-tools input[type=search] {height:32px;}
+.tf-track-overview {font-size:12px;}
+.tf-track-overview p {margin:0;}
+@media(min-width:761px){
+  .tf-track-toolbar {align-items:center;}
+  .tf-track-table th,.tf-track-table td {padding:8px;}
+}

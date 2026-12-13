@@ -239,18 +239,19 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
   const currentTracks=current?.cueSummary?.declared_tracks??(current?.evidence?.some(v=>v.tag_state==="parsed")?current.evidence.filter(v=>v.tag_state==="parsed").length:undefined);
   const reasons:Record<string,string>={members_need_evidence:"成员已调整，待重新读取证据",grouping_requires_review:"同目录存在独立收藏或曲位歧义，需核查成员",optional_tags_require_review:"发行资料存在差异或缺失，在发行识别中核查",core_tags_require_review:"原始标签存在差异、缺失或未知曲位，不代表独立收藏",duplicate_position:"存在重复碟轨位置",duplicate_identity:"存在重复原始身份",observation_requires_review:"来源观察需复核",attachment_unresolved:"附属资料归属待审核",unresolved_metadata:"原始资料不足",position_unknown:"存在未知曲位",member_budget_requires_review:"成员超出单次审核范围"};
   const cueFocused=!!current&&hasCUE(current)&&current.tab==="tracks"&&!!(current.cueForm||current.editCUE||current.choice?.cue);
+  const trackFocused=!!current&&current.tab==="tracks";
   const stats=<ImportStatistics label="候选统计" items={[["发现的资源候选",rows.length],["可集中确认",rows.filter(confirmable).length],["需要人工处理",pending]]}/>;
-  return <section aria-label="集中审核" className={"product-review"+(cueFocused?" cue-focused-review":"")}>
-    {!cueFocused&&stats}
+  return <section aria-label="集中审核" className={"product-review"+(trackFocused?" tf-focused-review":"")+(cueFocused?" cue-focused-review":"")}>
+    {!trackFocused&&stats}
     <section aria-label="收藏候选" className="product-review-picker">
       <header className="product-review-toolbar">
         <h2>收藏候选 <span>{visible.length}/{rows.length} 项 · 已选 {selected.length} 项</span></h2>
-        {cueFocused&&<div className="cue-candidate-navigation">{stats}<div className="product-review-actions"><span>当前 {index+1} / {visible.length}</span><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div></div>}
-        {cueFocused&&!collapsed&&<Button variant="outline" aria-expanded={candidateTools||!!query||filter!=="all"} onClick={()=>setCandidateTools(v=>!v)}>候选筛选与批量选择</Button>}
+        {trackFocused&&<div className="cue-candidate-navigation">{stats}<div className="product-review-actions"><span>当前 {index+1} / {visible.length}</span><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div></div>}
+        {trackFocused&&!collapsed&&<Button variant="outline" aria-expanded={candidateTools||!!query||filter!=="all"} onClick={()=>setCandidateTools(v=>!v)}>候选筛选与批量选择</Button>}
         <Button variant="outline" aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?"展开候选":"收起候选"}</Button>
       </header>
       <div hidden={collapsed}>
-        <div hidden={cueFocused&&!candidateTools&&!query&&filter==="all"}>
+        <div hidden={trackFocused&&!candidateTools&&!query&&filter==="all"}>
         <div className="product-review-controls">
           <Input aria-label="搜索候选" placeholder="搜索专辑、艺术家" value={query} onChange={e=>setQuery(e.target.value)}/>
           <select aria-label="候选状态" value={filter} onChange={e=>setFilter(e.target.value as ReviewStatus|"all")}><option value="all">全部</option>{Object.entries(statusLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
@@ -260,7 +261,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
           <Button variant="outline" disabled={locked||!selected.length} onClick={()=>onRows(old=>selectRows(old,new Set(old.map(r=>r.id)),false))}>清除全部选择</Button>
         </div>
         </div>
-        <div ref={list} className={"product-review-scroll"+(cueFocused?" cue-candidate-strip":"")}>
+        <div ref={list} className={"product-review-scroll"+(trackFocused?" cue-candidate-strip":"")}>
           <table role="table"><thead role="rowgroup"><tr role="row">{["选中","专辑 / 艺术家","来源","状态"].map(v=><th role="columnheader" scope="col" key={v}>{v}</th>)}</tr></thead>
           <tbody role="rowgroup">{visible.map(r=><tr role="row" key={r.id} data-current={r.id===id}>
             <td role="cell"><input type="checkbox" aria-label={"选择 "+r.name+" "+r.id} checked={r.selected} disabled={locked||!confirmable(r)} onChange={e=>select(r,e.target.checked)}/></td>
@@ -273,17 +274,18 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       </div>
     </section>
     <section aria-label="候选审核工作区" className="product-review-detail">
-      {current?<>{!cueFocused&&<header className="product-review-toolbar">
+      {current?<>{!trackFocused&&<header className="product-review-toolbar">
         <span>候选审核 · {index+1} / {visible.length}</span>
         <div className="product-review-actions"><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div>
       </header>}
       <div className="product-review-object">
         <div className="product-review-object-heading"><div className="product-review-object-title"><h2>{current.name}</h2><p>{artist(current)||"署名未知"}</p></div><div className="product-review-toolbar"><span className={effectiveReviewStatus(current)==="review"?"product-review-warning":confirmable(current)&&current.status==="ready"||current.status==="done"?"product-review-success":""}>{reviewStatusText(current)}</span><span>{sourceType(current)}</span></div></div>
         <p className="product-review-muted">{current.members.length} 个成员 · {currentTracks===undefined?"曲目数未知":current.cueSummary?.declared_tracks!==undefined?"声明 "+currentTracks+" 轨":"已读取 "+currentTracks+" 个 FLAC 标签"}</p>
-        {cueFocused?<details className="product-review-technical-path"><summary>查看档案目录</summary><p className="product-review-path">{locationSummary(current)}</p></details>:<p className="product-review-path">{locationSummary(current)}</p>}
-        {current.reasons.filter(v=>reasons[v]).length>0&&effectiveReviewStatus(current)==="review"&&(cueFocused?<details className="product-review-technical-path"><summary className="product-review-warning">档案资料待核查</summary><p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p></details>:<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>)}
+        {trackFocused?<details className="product-review-technical-path"><summary>查看档案目录</summary><p className="product-review-path">{locationSummary(current)}</p></details>:<p className="product-review-path">{locationSummary(current)}</p>}
+        {current.reasons.filter(v=>reasons[v]).length>0&&effectiveReviewStatus(current)==="review"&&(trackFocused?<details className="product-review-technical-path"><summary className="product-review-warning">档案资料待核查</summary><p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p></details>:<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>)}
         {cueSummaryText(current)&&<p className="product-review-muted">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}
       </div>
+      <div role="group" aria-label="候选审核内容" className="product-review-tabs">{tabs.map(([k,label])=><Button key={k} aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
       <div ref={setCUESummaryHost} className="cue-summary-host">
         {current.choice?.cue&&["ready","done"].includes(current.status)&&<section className="cue-workspace-summary" aria-label="CUE 来源与目标摘要">
           <div className="min-w-0 space-y-1 rounded-md border border-border p-3"><h3 className="font-medium">已审核 CUE 来源</h3>
@@ -297,7 +299,6 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
           </div>
         </section>}
       </div>
-      <div role="group" aria-label="候选审核内容" className="product-review-tabs">{tabs.map(([k,label])=><Button key={k} aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
         {current.status==="done"?<section aria-label="已登记候选资料" className="space-y-3">
           <p role="status" className="product-review-success">已登记 · 不重复导入。以下为本次审核留存资料，不代表当前发行或音源状态。</p>
           {current.tab==="basic"&&<dl className="product-review-basic"><div><dt>档案名称</dt><dd>{current.name}</dd></div><div><dt>原始署名</dt><dd>{artist(current)||"未知"}</dd></div></dl>}

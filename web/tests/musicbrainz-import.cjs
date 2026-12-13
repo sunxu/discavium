@@ -874,7 +874,7 @@ async function run() {
     const mapping=cueReview.getByRole("region",{name:"CUE 外部发行曲目对应"});
     await mapping.getByLabel("MusicBrainz 目标碟").waitFor();
     assert.equal(await mapping.getByLabel("MusicBrainz 目标碟").inputValue(),"1");
-    await mapping.getByText(/FIX-CD · 1111111111111/).waitFor();
+    await workspace.getByRole("region",{name:"CUE 来源与目标摘要",exact:true}).getByText(/FIX-CD · 1111111111111/).waitFor();
     assert.equal(await workspace.evaluate(el=>el.classList.contains("cue-focused-review")),true);
     const compactCandidates=workspace.getByRole("region",{name:"收藏候选",exact:true});
     const cueIdentity=workspace.getByRole("region",{name:"CUE 来源与目标摘要",exact:true});
@@ -923,10 +923,11 @@ async function run() {
     await evidence.capture(page,"implementation","cue-external-manual-correspondence",{width:320,height:900},true);
     const previousSize=page.viewportSize();
     try {
-      for(const width of [1440,390,320]){
+      for(const width of [1440,1280,390,320]){
         await page.setViewportSize({width,height:900});
-        const geometry=await workspace.evaluate(el=>{const top=selector=>Math.round(el.querySelector(selector).getBoundingClientRect().top+scrollY);return {width:innerWidth,documentWidth:document.documentElement.scrollWidth,source:top(".cue-workspace-summary"),tabs:top(".product-review-tabs"),tracks:top(".tf-track-workspace"),table:top(".tf-track-scroll")};});
-        assert.ok(geometry.source<geometry.tabs&&geometry.tabs<geometry.tracks&&geometry.tracks<geometry.table,JSON.stringify(geometry));
+        const geometry=await workspace.evaluate(el=>{const top=selector=>Math.round(el.querySelector(selector).getBoundingClientRect().top+scrollY);return {width:innerWidth,height:innerHeight,documentWidth:document.documentElement.scrollWidth,source:top(".cue-workspace-summary"),tabs:top(".product-review-tabs"),tracks:top(".tf-track-workspace"),table:top(".tf-track-scroll"),firstRow:top(".tf-track-table tbody tr")};});
+        assert.ok(geometry.tabs<geometry.source&&geometry.source<geometry.tracks&&geometry.tracks<geometry.table,JSON.stringify(geometry));
+        if(width>=1280)assert.ok(geometry.firstRow+24<=geometry.height,"桌面首屏未显示主要曲目："+JSON.stringify(geometry));
         assert.equal(geometry.documentWidth,geometry.width,JSON.stringify(geometry));
         console.log("V070_CUE_WORKSPACE_GEOMETRY "+JSON.stringify(geometry));
       }
