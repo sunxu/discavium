@@ -638,7 +638,13 @@ async function run() {
     assert.deepEqual(await get("/archives"),beforeArchives);
     assert.deepEqual(await get("/releases"),beforeReleases);
     await button(externalReview,"审核此外部发行及对应").click();
+    const fields=workspace.getByRole("group",{name:"发行资料采用"});
+    await fields.waitFor();
+    assert.equal(await fields.getByRole("checkbox",{name:"采用日期",exact:true}).isChecked(),false);
+    await fields.getByRole("checkbox",{name:"采用日期",exact:true}).check();
+    await button(workspace,"继续曲目审核").click();
     const mapping=review.getByRole("region",{name:"外部发行曲目对应"});
+    assert.equal(await mapping.getByRole("group",{name:"发行资料采用"}).count(),0);
     await mapping.getByText("改选目标",{exact:true}).click();
     await mapping.getByRole("combobox").waitFor();
     assert.equal(await mapping.getByRole("combobox").inputValue(),"");
@@ -646,9 +652,6 @@ async function run() {
     await zeroAction.waitFor({state:"visible"});assert.equal(await zeroAction.isEnabled(),false);
     assert.equal(await mapping.getByRole("checkbox",{name:/我已审核所列对应及未关联项/}).isDisabled(),true);
     await button(mapping,"保持未关联").click();
-    const fields=mapping.getByRole("group",{name:"发行资料采用"});
-    assert.equal(await fields.getByRole("checkbox",{name:"采用日期",exact:true}).isChecked(),false);
-    await fields.getByRole("checkbox",{name:"采用日期",exact:true}).check();
     await mapping.getByRole("checkbox",{name:/我已审核所列对应及未关联项/}).check();
     assert.equal(await zeroAction.isEnabled(),true);
     await zeroAction.click();
@@ -657,7 +660,7 @@ async function run() {
     page.once("dialog",d=>d.accept());await button(workspace,"修改外部曲目对应").click();
     await button(mapping,"核查并恢复原外部对应").click();
     await mapping.getByText("原目标及逐项选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
-    assert.equal(await mapping.getByRole("checkbox",{name:"采用日期",exact:true}).isChecked(),true);
+    await button(mapping,"修改资料采用").click();assert.equal(await fields.getByRole("checkbox",{name:"采用日期",exact:true}).isChecked(),true);await button(workspace,"继续曲目审核").click();
     await mapping.getByText("改选目标",{exact:true}).click();
     assert.equal(await mapping.getByRole("combobox").inputValue(),"");
     await mapping.getByRole("combobox").selectOption("88888888-8888-4888-8888-888888888888");
@@ -854,6 +857,20 @@ async function run() {
     assert.equal(externalPreviewResult.status(),200,await externalPreviewResult.text());
     const externalPreview=await externalPreviewResult.json();
     assert.equal(externalPreview.import.source.media[0].tracks.length,2);
+    const adoption=workspace.getByRole("group",{name:"发行资料采用",exact:true});
+    await adoption.waitFor({state:"visible"});
+    const catalogChoice=adoption.getByLabel("采用目录号",{exact:true});
+    const editionChoices=adoption.getByRole("checkbox");
+    assert.equal(await editionChoices.count(),6);
+    assert.equal(await adoption.locator('input[type="checkbox"]:checked').count(),0);
+    assert.match(await catalogChoice.locator("xpath=ancestor::label").innerText(),/MusicBrainz：FIX-CD/);
+    assert.equal(await catalogChoice.isEnabled(),true);
+    await catalogChoice.check();
+    assert.equal(await catalogChoice.isChecked(),true);
+    assert.equal(await adoption.getByLabel("采用条码",{exact:true}).isChecked(),false);
+    assert.deepEqual(await get("/archives"),beforeArchives);
+    assert.deepEqual(await get("/releases"),beforeReleases);
+    await button(workspace,"继续曲目审核").click();
     const mapping=cueReview.getByRole("region",{name:"CUE 外部发行曲目对应"});
     await mapping.getByLabel("MusicBrainz 目标碟").waitFor();
     assert.equal(await mapping.getByLabel("MusicBrainz 目标碟").inputValue(),"1");
@@ -869,19 +886,6 @@ async function run() {
     await candidateTools.click();await compactCandidates.getByLabel("搜索候选").waitFor({state:"visible"});
     await candidateTools.click();assert.equal(await compactCandidates.getByLabel("搜索候选").isVisible(),false);
     assert.equal(await compactCandidates.locator('tr[data-current="true"]').getByRole("checkbox").isDisabled(),true);
-    const adoption=mapping.getByRole("group",{name:"发行资料采用",exact:true});
-    await adoption.waitFor({state:"visible"});
-    const catalogChoice=adoption.getByLabel("采用目录号",{exact:true});
-    const editionChoices=adoption.getByRole("checkbox");
-    assert.equal(await editionChoices.count(),6);
-    assert.equal(await adoption.locator('input[type="checkbox"]:checked').count(),0);
-    assert.match(await catalogChoice.locator("xpath=ancestor::label").innerText(),/MusicBrainz：FIX-CD/);
-    assert.equal(await catalogChoice.isEnabled(),true);
-    await catalogChoice.check();
-    assert.equal(await catalogChoice.isChecked(),true);
-    assert.equal(await adoption.getByLabel("采用条码",{exact:true}).isChecked(),false);
-    assert.deepEqual(await get("/archives"),beforeArchives);
-    assert.deepEqual(await get("/releases"),beforeReleases);
     console.log("V070_CUE_MEDIUM_HANDOFF_PASS validated_suggestion=true explicit_mapping_required=true");
     const openExternalTrack=async()=>{await mapping.getByRole("button",{name:"查看 CUE 曲目 1 证据",exact:true}).click();};
     await openExternalTrack();
@@ -899,8 +903,8 @@ async function run() {
     assert.ok(options.some(v=>v.value===manualTarget&&!v.disabled),"正式目标碟的人工对应选项缺失："+JSON.stringify(options));
     await externalTarget.selectOption(manualTarget);
     await externalInspector.getByText(/人工跨曲位：/).waitFor();
-    await cueIdentity.getByText("旧预览已失效，需重新预览",{exact:true}).waitFor();
-    await cueIdentity.getByText("旧预览标识（不可提交）",{exact:true}).waitFor();
+    await cueIdentity.getByText("当前对应有变更，提交计划待重验",{exact:true}).waitFor();
+    await cueIdentity.getByText("当前证据标识（提交待重验）",{exact:true}).waitFor();
     const externalAck=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
     const confirmExternalTrack=button(externalInspector,"确认此外部曲目对应");
     assert.equal(await externalAck.isDisabled(),true);
@@ -921,7 +925,7 @@ async function run() {
     try {
       for(const width of [1440,390,320]){
         await page.setViewportSize({width,height:900});
-        const geometry=await workspace.evaluate(el=>{const top=selector=>Math.round(el.querySelector(selector).getBoundingClientRect().top+scrollY);return {width:innerWidth,documentWidth:document.documentElement.scrollWidth,source:top(".cue-workspace-summary"),tabs:top(".product-review-tabs"),tracks:top(".cue-mapping-section"),table:top(".cue-track-list")};});
+        const geometry=await workspace.evaluate(el=>{const top=selector=>Math.round(el.querySelector(selector).getBoundingClientRect().top+scrollY);return {width:innerWidth,documentWidth:document.documentElement.scrollWidth,source:top(".cue-workspace-summary"),tabs:top(".product-review-tabs"),tracks:top(".tf-track-workspace"),table:top(".tf-track-scroll")};});
         assert.ok(geometry.source<geometry.tabs&&geometry.tabs<geometry.tracks&&geometry.tracks<geometry.table,JSON.stringify(geometry));
         assert.equal(geometry.documentWidth,geometry.width,JSON.stringify(geometry));
         console.log("V070_CUE_WORKSPACE_GEOMETRY "+JSON.stringify(geometry));
@@ -937,15 +941,15 @@ async function run() {
     await button(workspace,"核查并恢复原 CUE 对应").click();
     await workspace.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor().catch(async e=>{console.error("CUE restoration failure:",await workspace.innerText());throw e;});
     assert.equal(await mapping.getByLabel("MusicBrainz 目标碟").inputValue(),"1");
-    assert.equal(await catalogChoice.isChecked(),true,"刷新恢复须保留明确采用的目录号");
-    assert.equal(await adoption.getByLabel("采用条码",{exact:true}).isChecked(),false);
+    await button(mapping,"修改资料采用").click();assert.equal(await catalogChoice.isChecked(),true,"刷新恢复须保留明确采用的目录号");
+    assert.equal(await adoption.getByLabel("采用条码",{exact:true}).isChecked(),false);await button(workspace,"继续曲目审核").click();
     await openExternalTrack();assert.equal(await selected.isChecked(),true);
     assert.equal(await externalTarget.inputValue(),manualTarget);
     await selected.uncheck();
     await page.reload();await button(page,"导入音乐").click();
     await button(workspace,"核查并恢复原 CUE 对应").click();
     await workspace.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor();
-    assert.equal(await catalogChoice.isChecked(),true,"重新审核曲目不得清除有效资料选择");
+    await button(mapping,"修改资料采用").click();assert.equal(await catalogChoice.isChecked(),true,"重新审核曲目不得清除有效资料选择");await button(workspace,"继续曲目审核").click();
     await openExternalTrack();assert.equal(await selected.isChecked(),false);assert.equal(await externalTarget.inputValue(),"");
     await externalTarget.selectOption(manualTarget);
     assert.equal(await externalAck.isDisabled(),true);
@@ -1040,7 +1044,7 @@ async function run() {
     await button(externalReview,"填入原始标签查询条件（不发送）").click();
     await button(externalReview,"搜索 MusicBrainz").click();
     await button(externalReview,"查看外部详情：Large external browser album").click();
-    await button(externalReview,"审核此外部发行及对应").click();
+    await button(externalReview,"审核此外部发行及对应").click();await button(workspace,"继续曲目审核").click();
     const mapping=review.getByRole("region",{name:"外部发行曲目对应"});
     const selects=mapping.locator('select[aria-label^="外部目标曲目"]');
     await button(mapping,"审核可靠对应 60 首").waitFor();
@@ -1102,7 +1106,7 @@ async function run() {
     const external=card(page,"MusicBrainz CUE 外部候选比较");
     await button(external,"填入原始标签查询条件（不发送）").click();await button(external,"搜索 MusicBrainz").click();
     await button(external,"查看外部详情：External CUE dependency fixture").click();
-    await button(external,"审核此外部发行及对应").click();
+    await button(external,"审核此外部发行及对应").click();await button(workspace,"继续曲目审核").click();
     const mapping=review.getByRole("region",{name:"CUE 外部发行曲目对应"});
     await mapping.getByLabel("MusicBrainz 目标碟").waitFor();
     if(await mapping.getByLabel("MusicBrainz 目标碟").inputValue()!=="1")await mapping.getByLabel("MusicBrainz 目标碟").selectOption("1");
@@ -1112,7 +1116,7 @@ async function run() {
     const mbid=n=>"13131313-1313-4131-8131-"+String(n).padStart(12,"0");
     const preview=mapping.getByRole("region",{name:"CUE 外部最终操作预览"});
     const ack=mapping.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/});
-    const choose=async(n,id)=>{await open(n);await target(n).selectOption(id);await button(mapping,"重新预览外部 CUE 对应").click();await button(mapping.getByRole("region",{name:"当前 CUE 曲目详情"}),"确认此外部曲目对应").click();await row(n).getByText("已明确审核",{exact:true}).waitFor();};
+    const choose=async(n,id)=>{await open(n);await target(n).selectOption(id);await button(mapping.getByRole("region",{name:"当前 CUE 曲目详情"}),"确认此外部曲目对应").click();await row(n).getByText("已明确审核",{exact:true}).waitFor();};
     await button(mapping,"审核全部已预选强匹配（3 首）").click();
     for(const n of [1,2,3])await row(n).getByText("已明确审核",{exact:true}).waitFor();
     assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
@@ -1125,7 +1129,7 @@ async function run() {
     assert.match(await op.innerText(),/碟 1 \/ 轨 2 · Same title/);assert.match(await op.innerText(),new RegExp(mbid(2)));
     await choose(1,mbid(3));assert.match(await op.innerText(),/碟 1 \/ 轨 3 · Same title/);assert.match(await op.innerText(),new RegExp(mbid(3)));
     await choose(1,mbid(2));await choose(3,mbid(3));await ack.check();
-    assert.match(await row(1).innerText(),/FILE A\.flac/);assert.match(await row(3).innerText(),/FILE B\.flac/);
+    for(const [n,name] of [[1,"A"],[3,"B"]]){await row(n).getByText("物理区间",{exact:true}).click();assert.match(await row(n).innerText(),new RegExp("FILE "+name+"\\.flac"));await row(n).getByText("物理区间",{exact:true}).click();}
     await evidence.capture(page,"implementation","cue-repair-external-before-rebind",{width:1440,height:900},true);
     await button(workspace,"档案成员").click();await fileA.selectOption("");await fileA.selectOption(a);assert.equal(await fileB.inputValue(),b);
     await button(review,"继续发行识别").click();const replan=waitPlan();
@@ -1223,7 +1227,7 @@ async function run() {
     // 先用同一真实采样的差异版本检验局部降级、混合批选与零映射预览，不提交。
     await external.getByLabel("外部专辑标题",{exact:true}).fill("连续导入差异版本");
     await button(external,"搜索 MusicBrainz").click();await button(external,"查看外部详情：连续导入差异版本").click();
-    await button(external,"审核此外部发行及对应").click();
+    await button(external,"审核此外部发行及对应").click();await button(workspace,"继续曲目审核").click();
     const mixed=review.getByRole("region",{name:"CUE 外部发行曲目对应"});
     await mixed.getByLabel("MusicBrainz 目标碟").waitFor();
     if(await mixed.getByLabel("MusicBrainz 目标碟").inputValue()!=="1")await mixed.getByLabel("MusicBrainz 目标碟").selectOption("1");
@@ -1256,7 +1260,7 @@ async function run() {
     await button(workspace,"返回 CUE 发行识别").click();
     await external.getByLabel("外部专辑标题",{exact:true}).fill("连续导入合成专辑");
     await button(external,"搜索 MusicBrainz").click();await button(external,"查看外部详情：连续导入合成专辑").click();
-    await button(external,"审核此外部发行及对应").click();
+    await button(external,"审核此外部发行及对应").click();await button(workspace,"继续曲目审核").click();
     const mapping=review.getByRole("region",{name:"CUE 外部发行曲目对应"});
     await mapping.getByLabel("MusicBrainz 目标碟").waitFor();
     if(await mapping.getByLabel("MusicBrainz 目标碟").inputValue()!=="1")await mapping.getByLabel("MusicBrainz 目标碟").selectOption("1");
@@ -1319,7 +1323,7 @@ async function run() {
       await button(review,"预览 CUE 固定采样").click();
       const external=card(page,"MusicBrainz CUE 外部候选比较");
       await button(external,"填入原始标签查询条件（不发送）").click();await button(external,"搜索 MusicBrainz").click();
-      await button(external,"查看外部详情：External CUE partial fixture").click();await button(external,"审核此外部发行及对应").click();
+      await button(external,"查看外部详情：External CUE partial fixture").click();await button(external,"审核此外部发行及对应").click();await button(workspace,"继续曲目审核").click();
       const mapping=review.getByRole("region",{name:"CUE 外部发行曲目对应"});
       await mapping.getByLabel("MusicBrainz 目标碟").waitFor();
       if(await mapping.getByLabel("MusicBrainz 目标碟").inputValue()!=="1")await mapping.getByLabel("MusicBrainz 目标碟").selectOption("1");

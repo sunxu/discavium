@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {importCoverReceiptMatches,sameCoverSelection} from "../src/import-cover-selection.ts";
-import {validImportCoverSelection,createReviewRows,acceptEvidence,approveChoice,freezeSelection,changeMembers} from "../src/import-review-state.ts";
+import {validImportCoverSelection,createReviewRows,acceptEvidence,approveChoice,freezeSelection,changeMembers,reviewCoverScope,chooseReviewCover,reconcileReviewCover} from "../src/import-review-state.ts";
 const digest="a".repeat(64),source={location_id:1,original_file_id:2,version_id:3},member={...source,archive_member_id:4};
 const file={...source,relative_path:"cover.png",storage_id:1,size:100,format:"png",parse_state:"not_applicable",observation_state:"observed_unverified"};
 const selection={kind:"directory",source,expected_sha256:digest};
@@ -38,4 +38,22 @@ test("freeze preserves explicit cover; member edit revokes cover selection",()=>
  assert.deepEqual(freezeSelection([row])[0].payload.cover,selection);
  assert.throws(()=>freezeSelection([{...row,choice:{...row.choice,cover:{...selection,source:{...source,version_id:9}}}}]),/封面来源已失效/);
  assert.equal(changeMembers(row,[{...file,original_file_id:9}]).choice,undefined);
+});
+
+test("pre-review cover is frozen only for the exact reviewed target and members",()=>{
+ let [row]=createReviewRows([{name:"Album",storage_id:1,directory:".",members:[file],reasons:[]}]);
+ row=acceptEvidence(row,row.revision,[{file,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"not_applicable"}]);
+ const match={release_id:7,review_key:"r",coverage:"unknown",mappings:[]};
+ row={...row,editLocal:match};
+ const scope=reviewCoverScope(row);
+ row=chooseReviewCover(row,scope,selection);
+ assert.equal(row.choice,undefined);
+ assert.deepEqual(approveChoice(row,{local_match:match},"Album").choice.cover,selection);
+ assert.equal(approveChoice(row,{local_match:{...match,release_id:8}},"Album").choice.cover,undefined);
+ assert.equal(approveChoice(row,{local_match:{...match,review_key:"changed"}},"Album").choice.cover,undefined);
+ const changed=reconcileReviewCover({...row,editLocal:{...match,release_id:8}});
+ assert.equal(changed.coverDraft,undefined);
+ assert.equal(chooseReviewCover(changed,scope,selection),changed);
+ assert.equal(reconcileReviewCover({...changed,editLocal:match}).coverDraft,undefined);
+ assert.equal(changeMembers(row,[{...file,original_file_id:9}]).coverDraft,undefined);
 });

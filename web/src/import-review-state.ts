@@ -101,8 +101,11 @@ export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvid
 // Cover choice is a draft scoped to actual target evidence and exact members.
 export function reviewCoverScope(row:ReviewRow,choice?:ReviewChoice):string|undefined{
   const c=choice??row.choice??{local_match:row.editLocal,musicbrainz:row.editMusicBrainz,cue:row.editCUE,new_release:row.editNew};
-  const target=c.cue?(c.cue.external?["cue-external",c.cue.token,c.cue.external.release_mbid,c.cue.external.evidence_key,c.cue.external.review_key,c.cue.external.medium_position]:["cue",c.cue.token,c.cue.plan.target_disc_id??0]):c.musicbrainz?["external",c.musicbrainz.release_mbid,c.musicbrainz.evidence_key,c.musicbrainz.review_key]:c.local_match?["local",c.local_match.release_id,c.local_match.review_key]:c.new_release?["new",c.new_release.release.title.trim()]:!choice&&row.newForm?.title.trim()?["new",row.newForm.title.trim()]:undefined;
+  const target=c.cue?(c.cue.external?["cue-external",c.cue.token,c.cue.external.release_mbid,c.cue.external.evidence_key,c.cue.external.review_key,c.cue.external.medium_position]:["cue",c.cue.token,c.cue.plan.target_disc_id??0]):c.musicbrainz?["external",c.musicbrainz.release_mbid,c.musicbrainz.evidence_key,c.musicbrainz.review_key]:c.local_match?["local",c.local_match.release_id,c.local_match.review_key]:!choice&&!row.choice&&row.newForm?.title.trim()?["new",row.newForm.title.trim()]:c.new_release?["new",c.new_release.release.title.trim()]:undefined;
   return target?JSON.stringify([row.id,row.revision,memberKey(row.members),target]):undefined;
+}
+export function reconcileReviewCover(row:ReviewRow):ReviewRow{
+  return row.coverDraft&&row.coverDraft.scope!==reviewCoverScope(row)?{...row,coverDraft:undefined}:row;
 }
 export function chooseReviewCover(row:ReviewRow,scope:string,selection:ImportCoverSelection|undefined):ReviewRow{
   if(row.status==="done"||row.status==="resource"||row.status==="deferred"||reviewCoverScope(row)!==scope||selection&&!validImportCoverSelection(selection,row.members))return row;
@@ -127,7 +130,7 @@ export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?
   const count=choice?[choice.local_match,choice.new_release,choice.musicbrainz,choice.cue].filter(Boolean).length:0;
   if(count>1)throw Error("同一候选只能采用一种发行确认方式");
   const ready=!!row.evidence?.length&&memberKey(row.evidence.map(v=>v.file))===memberKey(row.members)&&count===1&&(!choice?.cue||choice.cue.ack===true);
-  const cover=ready&&choice&&row.coverDraft?.scope===reviewCoverScope(row,choice)&&validImportCoverSelection(row.coverDraft.selection,row.members)?row.coverDraft.selection:undefined;
+  const cover=ready&&choice&&row.coverDraft&&row.coverDraft.scope===reviewCoverScope(row,choice)&&validImportCoverSelection(row.coverDraft.selection,row.members)?row.coverDraft.selection:undefined;
   if(ready&&choice&&cover)choice={...choice,cover};
   return {...row,rejection:ready?undefined:row.rejection,choice:ready?choice:undefined,editLocal:ready?undefined:row.editLocal,editMusicBrainz:ready?undefined:row.editMusicBrainz,editCUE:ready?undefined:row.editCUE,editNew:ready?undefined:row.editNew,newForm:ready?undefined:row.newForm,cueForm:ready?undefined:row.cueForm,display:ready?display:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready&&confirmable({...row,status:"ready",choice})?row.selected:false};
 }

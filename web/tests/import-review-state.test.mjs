@@ -2,7 +2,7 @@ import {test} from "node:test";
 import {externalStrongMappings,externalStrongSelection} from "../src/cue-external-suggestions.ts";
 import {cueQueryDefaults,resolveCUEQuery} from "../src/cue-external-query.ts";
 import assert from "node:assert/strict";
-import {createReviewRows,memberDirectories,locationSummary,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,freezeCurrentSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview,mergeCUEBlocks,replaceCUEBlock,reviewedDisplay} from "../src/import-review-state.ts";
+import {createReviewRows,memberDirectories,locationSummary,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,freezeCurrentSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview,mergeCUEBlocks,replaceCUEBlock,reviewedDisplay,acceptCUEInspection} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -537,4 +537,20 @@ test("resource-only registration freezes pending FILE scopes without any release
   assert.equal(frozen.payload.cue,undefined);assert.equal(frozen.payload.local_match,undefined);assert.equal(frozen.payload.musicbrainz,undefined);
   const merged=mergeCUEBlocks([scope],[{...scope,bindings:[{index:0,source:{location_id:2,original_file_id:2,version_id:2}}]}]);
   assert.deepEqual(merged,[scope]);
+});
+
+test("current inspected single CUE title is a candidate suggestion, not an adopted identity",()=>{
+ const cue={...file(2),format:"cue",relative_path:"album.cue"};
+ const audio=file(1);
+ let [r]=createReviewRows([{name:"Forum tag",directory:".",storage_id:1,members:[audio,cue],reasons:["directory_and_tags"]}]);
+ r=acceptEvidence(r,r.revision,[{...evidence(audio),fields:{ALBUM:{state:"single",values:["Forum tag"]}}},evidence(cue)]);
+ const summary={state:"parsed",source:{location_id:2,original_file_id:2,version_id:2},title:"CUE album",declared_tracks:8};
+ const next=acceptCUEInspection(r,r.revision,summary);
+ assert.equal(next.name,"CUE album");assert.equal(next.cueSummary.state,"title_conflict");
+ assert.equal(next.choice,undefined);assert.equal(next.evidence[0].fields.ALBUM.values[0],"Forum tag");
+ assert.equal(acceptCUEInspection({...r,nameEdited:true},r.revision,summary).name,"Forum tag");
+ assert.equal(acceptCUEInspection(r,r.revision+1,summary),r);
+ assert.equal(acceptCUEInspection(r,r.revision,{...summary,source:{...summary.source,version_id:99}}),r);
+ const independent={...r,members:[audio,file(3),cue],evidence:[audio,file(3)].map((f,i)=>({...evidence(f),disc:{number:1},track:{number:i+1}}))};
+ assert.equal(acceptCUEInspection(independent,r.revision,summary).name,"Forum tag");
 });

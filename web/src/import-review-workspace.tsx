@@ -11,7 +11,7 @@ import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
 import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
-import { acceptCUEInspection, chooseReviewCover, reviewCoverScope, acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, freezeCurrentSelection, batchTargetConflicts, hasReviewWork, memberKey, memberDirectories, locationSummary, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, toggleDeferred, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, reviewedDisplay, visibleFocus, visibleRows } from "./import-review-state";
+import { acceptCUEInspection, chooseReviewCover, reviewCoverScope, reconcileReviewCover, acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, freezeCurrentSelection, batchTargetConflicts, hasReviewWork, memberKey, memberDirectories, locationSummary, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, toggleDeferred, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, reviewedDisplay, visibleFocus, visibleRows } from "./import-review-state";
 import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
@@ -203,7 +203,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
   const outside=selected.filter(r=>!visibleIDs.has(r.id)).length;
   useEffect(()=>{if(id){setVisited(v=>v.includes(id)?v:[...v,id]);setFocus(id);}else setFocus(undefined);},[id]);
   useEffect(()=>{const box=list.current,row=box?.querySelector<HTMLElement>('tr[data-current="true"]');if(collapsed||!box||!row)return;const a=row.getBoundingClientRect(),b=box.getBoundingClientRect();if(a.top<b.top)box.scrollTop-=b.top-a.top;else if(a.bottom>b.bottom)box.scrollTop+=a.bottom-b.bottom;if(a.left<b.left)box.scrollLeft-=b.left-a.left;else if(a.right>b.right)box.scrollLeft+=a.right-b.right;},[id,collapsed,current?.tab]);
-  function update(rowID:string,fn:(r:ReviewRow)=>ReviewRow){if(busyAdding.current)return;onRows(old=>old.map(r=>r.id===rowID?fn(r):r));}
+  function update(rowID:string,fn:(r:ReviewRow)=>ReviewRow){if(busyAdding.current)return;onRows(old=>old.map(r=>r.id===rowID?reconcileReviewCover(fn(r)):r));}
   function select(row:ReviewRow,value:boolean){if(busyAdding.current)return;onRows(old=>selectRows(old,new Set([row.id]),value));}
   function confirm(){
     if(locked||busyAdding.current||!selected.length)return;
@@ -319,7 +319,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       </>:<p className="product-review-empty">没有可操作的候选详情。</p>}
       {/* 隐藏保留各候选的证据及草稿，成员修订变化才销毁对应编辑器。 */}
       {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||(r.tab==="members"&&!hasCUE(r))}><EditionEditor row={r} active={r.id===id} summaryHost={cueSummaryHost} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,current=>current.revision===r.revision?fn(current):current)} onAddMember={source=>void addMember(r,source)}/></div>)}
-      {current&&coverScope&&["review","ready"].includes(current.status)&&current.tab==="basic"&&<ImportCoverPanel key={coverScope} members={current.members} selection={current.choice?.cover??(current.coverDraft?.scope===coverScope?current.coverDraft.selection:undefined)} disabled={locked} onSelect={cover=>update(current.id,r=>chooseReviewCover(r,coverScope,cover))}/>}
+      {current&&coverScope&&["review","ready"].includes(current.status)&&current.tab==="basic"&&<ImportCoverPanel key={coverScope} members={current.members} selection={current.choice?.cover??(current.coverDraft&&current.coverDraft.scope===coverScope?current.coverDraft.selection:undefined)} disabled={locked} onSelect={cover=>update(current.id,r=>chooseReviewCover(r,coverScope,cover))}/>}
       {current&&coverScope&&current.status==="review"&&current.tab==="basic"&&<Button disabled={locked} onClick={()=>update(current.id,r=>({...r,tab:"tracks"}))}>继续曲目审核</Button>}
       {current&&coverScope&&current.tab==="tracks"&&["review","ready"].includes(current.status)&&<div className="flex flex-wrap items-center gap-2 text-sm"><span>{current.choice?.cover||current.coverDraft?.scope===coverScope?"已选待采用封面":"本次不采用封面"}</span><Button variant="outline" disabled={locked} onClick={()=>update(current.id,r=>({...r,tab:"basic"}))}>核对基本资料与封面</Button></div>}
       {cueFocused&&current?.evidence&&current.status!=="done"&&<details><summary>原始碟轨证据</summary><EvidenceTable rows={current.evidence} tracks/></details>}

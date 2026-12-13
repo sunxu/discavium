@@ -4857,6 +4857,7 @@ async function run() {
     assert.equal(await newReview.getByRole("checkbox",{name:"固定音源 01.flac",exact:true}).isChecked(),false);
     assert.equal(await newReview.getByRole("checkbox",{name:"固定音源 02.flac",exact:true}).isChecked(),false);
     await newReview.getByRole("checkbox",{name:"固定音源 01.flac",exact:true}).check();
+    await newReview.getByRole("row").filter({has:rp.getByLabel("固定音源 02.flac",{exact:true})}).getByText("编辑目标碟轨及署名",{exact:true}).click();
     await newReview.getByLabel("规范轨号 02.flac",{exact:true}).fill("1");
     const ack=newReview.getByRole("checkbox",{name:/我已审核发行资料、碟轨分组/});
     await ack.check();await button(newReview,"确认新发行与曲目对应").click();
@@ -5384,6 +5385,7 @@ async function run() {
     await review.getByLabel("绑定 FILE B.flac",{exact:true}).waitFor();
     const cueIdentity=workspace.getByRole("region",{name:"CUE 来源与目标摘要"});
     await cueIdentity.getByText(/2 个 FILE · 2 个 AUDIO 声明/).waitFor();
+    await cueIdentity.getByText("FILE 来源证据",{exact:true}).click();
     assert.match(await cueIdentity.innerText(),/FILE A\.flac →.*原始资源 #\d+.*位置 #\d+.*版本 #\d+/);
     assert.match(await cueIdentity.innerText(),/FILE B\.flac →.*原始资源 #\d+.*位置 #\d+.*版本 #\d+/);
     await button(review,"继续发行识别").click();
@@ -5479,12 +5481,13 @@ async function run() {
     assert.match(await sourceOperation.innerText(),/碟 1.*轨 1 · First/);
     assert.match(await sourceOperation.innerText(),new RegExp("曲目 #"+first.id+"(?:\\s|$)"));
     await identityPreview.getByText("展开逐曲目操作预览",{exact:true}).click();
-    assert.match(await trackList.getByRole("row").filter({has:rp.getByLabel("选择批量审核 CUE 曲目 1",{exact:true})}).innerText(),/FILE A\.flac.*FILE B\.flac/s);
+    const physicalRow=trackList.getByRole("row").filter({has:rp.getByLabel("选择批量审核 CUE 曲目 1",{exact:true})});await physicalRow.getByText("物理区间",{exact:true}).click();
+    assert.match(await physicalRow.innerText(),/FILE A\.flac.*FILE B\.flac/s);await physicalRow.getByText("物理区间",{exact:true}).click();
     // 人工改为明确跨曲位对应，必须重新预览且不能直接取得审核资格。
     await firstSelect.selectOption("");
     await firstSelect.selectOption(String(third.id));
     await review.getByText(/跨曲位人工对应：CUE 1 → 目标碟曲目 3/).waitFor();
-    await cueIdentity.getByText("旧预览已失效，需重新预览",{exact:true}).waitFor();
+    await cueIdentity.getByText("来源或目标证据需重新预览",{exact:true}).waitFor();
     await cueIdentity.getByText("旧预览标识（不可提交）",{exact:true}).waitFor();
     assert.equal(await review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/}).isDisabled(),true);
     await button(review,"重新预览当前 CUE 对应").click();
