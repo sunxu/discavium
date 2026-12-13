@@ -58,6 +58,13 @@ func TestUngroupedNewReleaseAtomicImport(t *testing.T) {
 		t.Fatal("无效署名未拒绝")
 	}
 	assertEmpty()
+	// ID 1 would be allocated by the first new artist, but it was not an
+	// existing identity at the start of this request.
+	draft.Discs[0].Tracks[1].Credits = []ArtistCredit{{ArtistID: 1, CreditedName: "Guessed ID"}}
+	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("不存在的已有身份被新建身份冒充", err)
+	}
+	assertEmpty()
 	draft.Discs[0].Tracks[1].Credits = []ArtistCredit{{CreditedName: "Track alias"}}
 	draft.Discs[0].Tracks[1].NewArtistCredits = []UngroupedArtistCredit{{Position: 1, Key: 1, Name: "Conflicting name"}}
 	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrReleaseConflict) {
@@ -88,6 +95,11 @@ func TestUngroupedNewReleaseAtomicImport(t *testing.T) {
 	check(t, err)
 	if len(artists) != 2 || len(receipt.NewArtists) != 2 || receipt.NewArtists[0].ArtistID == receipt.NewArtists[1].ArtistID || artists[0].Name != artists[1].Name {
 		t.Fatal("同名身份必须独立，显式共享草案必须复用", artists, receipt.NewArtists)
+	}
+	actualCredits, err := s.ReleaseCredits(ctx, receipt.NewRelease.ReleaseID)
+	check(t, err)
+	if len(actualCredits) != 2 || actualCredits[0].ArtistID != receipt.NewArtists[0].ArtistID || actualCredits[0].CreditedName != "Artist alias" || actualCredits[0].JoinPhrase != " & " || actualCredits[1].ArtistID != receipt.NewArtists[1].ArtistID || actualCredits[1].CreditedName != "Same name second identity" {
+		t.Fatal("署名顺序、文字和身份不一致", actualCredits)
 	}
 	var gotID int64
 	check(t, s.db.QueryRowContext(ctx, "SELECT artist_id FROM track_artist_credit WHERE track_id=? AND ended_at IS NULL", receipt.NewRelease.Sources[1].TrackID).Scan(&gotID))

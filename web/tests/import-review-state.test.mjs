@@ -519,7 +519,7 @@ test("new local release freezes the same reviewed fields and source-specific new
   const [frozen]=freezeSelection([r]);
   assert.deepEqual(frozen.display,reviewedDisplay(r));
   assert.deepEqual(frozen.display.fields.find(([k])=>k==="目录号"),["目录号","001"]);
-  assert.deepEqual(frozen.display.fields.find(([k])=>k==="发行署名"),["发行署名","明确署名"]);
+  assert.deepEqual(frozen.display.fields.find(([k])=>k==="发行署名"),["发行署名","明确署名（已有身份 #10）"]);
   assert.deepEqual(frozen.display.tracks.map(t=>[t.source,t.selected,t.operation]),[["1.flac",true,"明确新增并关联"],["2.flac",false,"新增曲目，保持未关联"]]);
   assert.equal(frozen.payload.display,undefined);
   r.choice.new_release.fixed_sources.push(tracks[1].source);r.choice.new_release.release.catalog_number="002";

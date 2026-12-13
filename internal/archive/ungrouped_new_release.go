@@ -110,7 +110,10 @@ func resolveUngroupedArtistCredits(ctx context.Context, tx *sql.Tx, credits []Ar
 	if len(credits) > 100 || len(refs) > len(credits) {
 		return nil, ErrInvalidReleaseData
 	}
-	out := append([]ArtistCredit(nil), credits...)
+	if credits == nil {
+		return nil, nil
+	}
+	out := append([]ArtistCredit{}, credits...)
 	byPosition := make(map[int]UngroupedArtistCredit)
 	for _, ref := range refs {
 		if ref.Position <= 0 || ref.Position > len(credits) || ref.Key <= 0 || ref.Key > 10000 || !validReleaseText(ref.Name) || credits[ref.Position-1].ArtistID != 0 || byPosition[ref.Position].Key != 0 {
@@ -153,6 +156,25 @@ func confirmUngroupedNewReleaseTx(ctx context.Context, tx *sql.Tx, created *Arch
 	members := make(map[UngroupedSource]TagSource)
 	for _, source := range created.Sources {
 		members[source.UngroupedSource] = TagSource{MemberID: source.MemberID, VersionID: source.VersionID}
+	}
+	// Validate all existing IDs before creating any new artist: a missing ID
+	// must never become eligible because a new row happens to receive that ID.
+	existing := make([]ArtistCredit, 0)
+	collect := func(values []ArtistCredit) {
+		for _, v := range values {
+			if v.ArtistID > 0 {
+				existing = append(existing, v)
+			}
+		}
+	}
+	collect(draft.Credits)
+	for _, disc := range draft.Discs {
+		for _, track := range disc.Tracks {
+			collect(track.Credits)
+		}
+	}
+	if err := validateBatchArtists(ctx, tx, existing); err != nil {
+		return tag, local, err
 	}
 	drafts := make(map[int]Artist)
 	credits, err := resolveUngroupedArtistCredits(ctx, tx, draft.Credits, draft.NewArtistCredits, drafts, &created.NewArtists)
