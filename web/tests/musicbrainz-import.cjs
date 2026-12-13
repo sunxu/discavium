@@ -1279,6 +1279,10 @@ async function run() {
     page.on("request",count);
     await batch.click();for(let n=1;n<=8;n++)await row(n).getByText("已明确审核",{exact:true}).waitFor();
     page.off("request",count);assert.equal(planRequests,1);assert.equal(externalPreviews,1);
+    const task=mapping.getByRole("region",{name:"曲目对应概况",exact:true});
+    await task.getByText(/8 首 · 0 可靠建议 · 8 已审核/).waitFor();
+    assert.equal(await batch.count(),0);
+    assert.equal(await task.getByRole("button",{name:"取消批量选择",exact:true}).count(),0);
     assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
     await evidence.capture(page,"implementation","cf05-continuous-eight-reviewed",evidence.desktop,true);
     await evidence.capture(page,"implementation","cf05-continuous-eight-reviewed",{width:1440,height:900},true);

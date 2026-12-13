@@ -4749,10 +4749,10 @@ async function run() {
     await button(localReview,"比较所选版本（1）").click();
     await button(localReview,"使用发行版 #"+adoptedRelease.id).click();await button(workspace,"继续曲目审核").click();
     const mapping=workspace.getByRole("region",{name:"未登记曲目对应"});
-    assert.equal(await mapping.getByRole("combobox").inputValue(),"");
+    assert.equal(await mapping.getByRole("combobox",{includeHidden:true}).inputValue(),"");
     await shot(rp,"ordinary-track-review",true);
     await button(mapping,"批量选择明确对应").click();
-    assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
+    assert.equal(await mapping.getByRole("combobox",{includeHidden:true}).inputValue(),String(adoptedTrack.id));
     await button(mapping,"确认版本与曲目对应").click();
     const reviewed=workspace.getByRole("region",{name:"已审核发行与曲目"});
     await reviewed.waitFor();
@@ -4767,12 +4767,12 @@ async function run() {
     console.log("V070_REVIEW_READONLY_MAPPING_PASS exact_target=true retained_selection=true");
     rp.once("dialog",d=>d.accept());await button(reviewed,"修改本地曲目对应").click();
     await mapping.getByText("已恢复原目标及逐项选择；修改完成后须重新确认。",{exact:true}).waitFor();
-    assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
+    assert.equal(await mapping.getByRole("combobox",{includeHidden:true}).inputValue(),String(adoptedTrack.id));
     assert.equal(await candidateList(workspace).locator('tr[data-current="true"]').getByRole("checkbox").isDisabled(),true);
     await mapping.getByText("改选目标",{exact:true}).click();await mapping.getByRole("combobox").selectOption(String(manualTrack.id));
     await rp.reload();await button(rp,"导入音乐").click();
     await mapping.getByText("已恢复原目标及逐项选择；修改完成后须重新确认。",{exact:true}).waitFor();
-    assert.equal(await mapping.getByRole("combobox").inputValue(),String(manualTrack.id));
+    assert.equal(await mapping.getByRole("combobox",{includeHidden:true}).inputValue(),String(manualTrack.id));
     await button(mapping,"确认版本与曲目对应").click();
     await reviewed.getByText("人工改选目标；原位置及标题比较不适用于此对应",{exact:true}).waitFor();
     rp.once("dialog",d=>d.accept());await button(reviewed,"修改本地曲目对应").click();
@@ -4788,7 +4788,7 @@ async function run() {
     assert.equal(await workspace.getByRole("region",{name:"已审核发行与曲目"}).count(),0);
     assert.equal(await candidateList(workspace).locator('tr[data-current="true"]').getByRole("checkbox").isDisabled(),true);
     await mapping.getByText("已恢复原目标及逐项选择；修改完成后须重新确认。",{exact:true}).waitFor();
-    assert.equal(await mapping.getByRole("combobox").inputValue(),String(adoptedTrack.id));
+    assert.equal(await mapping.getByRole("combobox",{includeHidden:true}).inputValue(),String(adoptedTrack.id));
     console.log("V070_DEFER_REVIEW_RESUME_PASS prior_mapping=true explicit_reconfirmation=true");
     await button(mapping,"确认版本与曲目对应").click();
     await button(rp,"退出导入").click();
@@ -5277,7 +5277,7 @@ async function run() {
     await localReview.getByRole("checkbox",{name:"比较发行版 #"+release.id}).check();
     await button(localReview,"比较所选版本（1）").click();
     await button(localReview,"使用发行版 #"+release.id).click();await button(workspace,"继续曲目审核").click();
-    assert.equal(await mapping.getByRole("combobox").count(),60);
+    assert.equal(await mapping.getByRole("combobox",{includeHidden:true}).count(),60);
     await button(mapping,"批量选择明确对应").click();
     await mapping.getByRole("status").filter({hasText:"明确选择 60 / 60 首来源"}).waitFor();
     await button(mapping,"确认版本与曲目对应").click();
@@ -5659,7 +5659,7 @@ async function run() {
     await button(candidateList(workspace),last.name).click();
     await rejection.waitFor();
     await mapping.getByText(/原审核证据已变化/).waitFor();
-    assert.equal(await mapping.getByRole("combobox").inputValue(),"");
+    assert.equal(await mapping.getByRole("combobox",{includeHidden:true}).inputValue(),"");
     await mapping.getByText("改选目标",{exact:true}).click();await mapping.getByRole("combobox").selectOption(String(last.track.id));
     await button(mapping,"确认版本与曲目对应").click();
     assert.equal(await rejection.count(),0);

@@ -44,3 +44,5 @@
   .tf-track-toolbar {align-items:center;}
   .tf-track-table th,.tf-track-table td {padding:8px;}
 }
+
+.tf-track-table .cue-track-state[data-category="reviewed"],.tf-track-table .cue-track-state[data-category="selected"] {color:#166534;}
