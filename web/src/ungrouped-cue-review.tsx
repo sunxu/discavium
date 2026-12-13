@@ -195,8 +195,6 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
     setFileReport(undefined);
     try{
       Object.assign(request,retainBlockedFiles(sourceBlock,request,inspection.cue_sha256));
-      const carried=retainBlockedFiles(sourceBlocks.find(b=>equal(b.cue,request.cue)),request,inspected.cue_sha256);
-      if(JSON.stringify(carried.excluded_audio??[])!==JSON.stringify(request.excluded_audio??[]))throw Error("原 FILE 待核查范围已变化，请明确重新审核");
       const v=await api<Plan>("/archives/ungrouped-cue-plan","POST",request);
       const q=v.request;
       if(!equal(q.cue,request.cue)||!equal(q.audio,request.audio)||(q.additional_audio??[]).length!==audio.length-1||(q.additional_audio??[]).some((a,i)=>!equal(a,audio[i+1]))||(q.target_disc_id??0)!==request.target_disc_id||q.mode!==mode||(q.encoding??"")!==encoding||q.show_short_htoa!==false||JSON.stringify(q.excluded_audio??[])!==JSON.stringify(request.excluded_audio??[])||(q.expected_cue_sha256??"")!==(request.expected_cue_sha256??"")||v.cue_sha256!==inspection.cue_sha256||!(/^[0-9a-f]{64}$/.test(v.token))||(v.target?.disc.id??0)!==request.target_disc_id)throw Error("固定 CUE 计划与所选来源或目标不一致");

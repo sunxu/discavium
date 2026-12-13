@@ -277,6 +277,33 @@ func TestUngroupedCUEPartialConfirmAndVirtualRead(t *testing.T) {
 	if !reflect.DeepEqual(inspection.RebindRequired, []int{0}) || len(inspection.Files) != 2 {
 		t.Fatal("partial receipt lost its pending FILE", inspection)
 	}
+	// A completed missing-file scan followed by reappearance creates a new
+	// original/version. The registered archive must not silently claim it by path.
+	if inspection.Files[0].State != "missing" || len(inspection.Files[0].Candidates) != 0 {
+		t.Fatal("unregistered reappearance was implicitly authorized", inspection.Files[0])
+	}
+	current, err := s.ListUngrouped(ctx, 0, "", 0, 100)
+	check(t, err)
+	var replacement Entry
+	for _, f := range current {
+		if f.Path == "A.flac" {
+			if replacement.ID != 0 {
+				t.Fatal("ambiguous replacement fixture", current)
+			}
+			replacement = f
+		}
+	}
+	if replacement.ID != req.Audio.LocationID || replacement.OriginalFileID == req.Audio.OriginalFileID || replacement.VersionID == req.Audio.VersionID || replacement.ObservationState != "observed_unverified" {
+		t.Fatal("expected a new observed identity at the original location", replacement)
+	}
+	// Use the existing explicit archive-member operation before selecting FILE.
+	// No old member or active track relation is deleted or transferred.
+	check(t, s.AddMember(ctx, registered.ArchiveID, replacement.OriginalFileID))
+	inspection, err = s.InspectCUE(ctx, inspectionReq)
+	check(t, err)
+	if !reflect.DeepEqual(inspection.RebindRequired, []int{0}) {
+		t.Fatal("adding a member bypassed explicit FILE rebind", inspection)
+	}
 	var bindings []CUEBinding
 	for _, f := range inspection.Files {
 		if f.State != "exact" || len(f.Candidates) != 1 || f.Candidates[0].State != "candidate" || f.Candidates[0].Match != "exact" {
