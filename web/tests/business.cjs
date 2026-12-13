@@ -4280,11 +4280,15 @@ async function run() {
     assert.equal(await artistDetail.getByLabel("艺术家收藏筛选").inputValue(),"not_held");
     await eventually(async()=>button(artistDetail,"打开发行版 #"+editionA.id).evaluate(el=>document.activeElement===el),"艺术家发行入口焦点恢复");
     await button(artistDetail, "返回艺术家列表").click();
+    await eventually(async()=>button(artists,"打开艺术家 #"+artistA.id).evaluate(el=>document.activeElement===el),"艺术家列表入口焦点恢复");
     assert.equal(await artists.getByLabel("搜索艺术家").inputValue(), "ＣＡＦＥ\u0301");
     await artists.getByLabel("艺术家排序").selectOption("count");
     await eventually(async () => (await artists.getByRole("listitem").first().getByRole("button").getAttribute("aria-label")) === "打开艺术家 #" + artistB.id, "按全库发行数量排序");
     await button(artists, "打开艺术家 #" + artistB.id).click();
     const secondArtist = rp.getByRole("region",{name:"艺术家 #"+artistB.id,exact:true});
+    await secondArtist.locator('[aria-label="艺术家主体"]').getByRole("heading",{name:artistB.name,exact:true}).waitFor();
+    await secondArtist.getByRole("region",{name:"专辑与独立发行",exact:true}).getByLabel("艺术家收藏筛选").waitFor();
+    await shot(rp,"artist-detail-structured",true);
     const artistStats = secondArtist.locator('[aria-label="艺术家登记及持有统计"] strong');
     await eventually(async () => JSON.stringify(await artistStats.allTextContents()) === JSON.stringify(["1","2","1"]), "艺术家登记和持有统计");
     await secondArtist.getByText("登记 2 个专辑 · 2 个发行版",{exact:true}).waitFor();
@@ -4349,6 +4353,8 @@ async function run() {
     await rp.locator('[aria-label="发行详情头部"][data-release-id="'+standaloneA.id+'"]').waitFor();
     await button(rp,"返回收藏浏览").click();
     await eventually(async()=>button(singleDetail,"打开发行版 #"+standaloneA.id).evaluate(el=>document.activeElement===el),"独立专辑发行入口焦点恢复");
+    await singleDetail.locator('[aria-label="专辑主体"]').getByRole("heading",{name:standaloneA.title,exact:true}).waitFor();
+    await shot(rp,"album-independent-structured",true);
     await button(singleDetail,"返回专辑列表").click();
     assert.equal(await albums.getByLabel("搜索专辑").inputValue(),"Same Album");
     await eventually(async()=>singleEntry.evaluate(el=>document.activeElement===el),"独立专辑列表入口焦点恢复");
@@ -4361,6 +4367,20 @@ async function run() {
     await button(groupDetail, "打开发行版 #" + editionB.id).waitFor();
     await groupDetail.getByText("代表封面来自发行版 #" + editionA.id + "，不改变各版本封面。", {exact:true}).waitFor();
     await groupDetail.getByText(/登记 2 版，已声明持有 1 版，关联 1 份独立原始资源/).waitFor();
+    const heroElement=groupDetail.locator('[aria-label="专辑主体"]');
+    await heroElement.getByRole("heading",{name:group.title,exact:true}).waitFor();
+    const cover=heroElement.getByRole("img",{name:"发行版 #"+editionA.id+" 本地封面"});
+    await cover.waitFor();
+    const versionsPanel=groupDetail.getByRole("region",{name:"发行版本",exact:true});
+    await versionsPanel.getByLabel("专辑收藏筛选").waitFor();
+    assert.equal(await button(versionsPanel,"打开发行版 #"+editionA.id).innerText(),"查看发行");
+    assert.equal(await rp.getByRole("tablist",{name:"收藏浏览维度"}).count(),0);
+    for(const size of [{width:1440,height:900},evidence.desktop,evidence.narrow,{width:320,height:900}]){
+      const old=rp.viewportSize();await rp.setViewportSize(size);
+      const geometry=await heroElement.evaluate(el=>{const r=el.getBoundingClientRect(),h=el.querySelector("h2").getBoundingClientRect(),c=el.querySelector("img").getBoundingClientRect();return {hero:r.width,title:h.width,cover:c.width,doc:document.documentElement.scrollWidth,viewport:innerWidth};});
+      assert.ok(geometry.title>=90&&geometry.cover>=70&&geometry.doc<=geometry.viewport+1,JSON.stringify(geometry));
+      await shot(rp,"album-detail-structured",true,size);if(old)await rp.setViewportSize(old);
+    }
     await shot(rp,"album-detail",true);
     assert.equal(await button(groupDetail, "打开发行版 #" + standaloneA.id).count(), 0);
     await button(groupDetail, "打开发行版 #" + editionB.id).click();
