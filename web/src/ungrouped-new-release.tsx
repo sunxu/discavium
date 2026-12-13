@@ -48,6 +48,8 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
   const [restored]=useState(()=>restoreNew(initial,resume));
   const prior=restored&&!form?resume:undefined;
   const [latest]=useState(()=>form&&form.rows.length===initial.rows.length&&form.rows.every((r,i)=>sourceKey(r.source)===sourceKey(initial.rows[i].source))&&form.discs.length>0&&form.rows.every(r=>form.discs.some(d=>d.key===r.discKey))?form:undefined);
+  // 只在挂载时判定是否从旧草稿恢复。当前编辑回传的 form 不是新的恢复请求。
+  const [recoveryNotice]=useState(()=>latest?"最新新发行编辑草稿已恢复，仍需明确重新确认。":restored&&!form?"原新发行资料及选择已恢复，仍需明确重新确认。":resume||form?"原录入来源证据已变化，旧选择未恢复，请重新审核。":undefined);
   const albumValues=(key:string)=>[...new Set(initial.rows.flatMap(v=>v.fields[key]?.values??[]))];
   const album=(key:string)=>{const v=albumValues(key);return v.length===1?v[0]:"";};
   const [title,setTitle]=useState(()=>latest?latest.title:prior?prior.release.title:album("ALBUM"));
@@ -110,7 +112,7 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
   }
   if(!rows.length||rows.length>100||(!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path))))return <p className="text-sm text-muted-foreground">当前普通分轨证据不足、超出单次审核范围或含 CUE，不能直接录入新发行。</p>;
   return <section aria-label="未登记新发行审核" className="space-y-3 border-t border-border pt-3">
-    {(resume||form)&&<p role="status">{latest?"最新新发行编辑草稿已恢复，仍需明确重新确认。":restored&&!form?"原新发行资料及选择已恢复，仍需明确重新确认。":"原录入来源证据已变化，旧选择未恢复，请重新审核。"}</p>}
+    {recoveryNotice&&<p role="status">{recoveryNotice}</p>}
     {section==="basic"?<section aria-label="新发行资料工作区" className="space-y-2">
       <h3 className="font-medium">{title||"尚未填写发行标题"}</h3>
       <p>{[date,label,catalog,edition].filter(Boolean).join(" · ")||"可选发行资料未填写"}</p>
