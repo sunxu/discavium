@@ -15,7 +15,7 @@ import { TrackReviewWorkspace } from "./track-review-workspace";
 type Evidence={file:FileEntry;fields:Record<string,TagField>|null;tag_state:string;disc:TagNumber;track:TagNumber;duplicate_position:boolean};
 const sourceOf=(v:Evidence):ArchiveSource=>({location_id:v.file.location_id,original_file_id:v.file.original_file_id,version_id:v.file.version_id});
 
-export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment=false,resume,onEdit,section,onShowTracks,onShowEdition,onDraft}:{evidence:Evidence[];resume?:ReviewedUngroupedMusicBrainz;onEdit:(v:ReviewedUngroupedMusicBrainz|undefined)=>void;allowCUEAttachment?:boolean;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedMusicBrainz|undefined,label?:string,display?:ReviewDisplay)=>void}){
+export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment=false,resume,onEdit,section,onShowTracks,onShowBasic,onShowEdition,onDraft}:{evidence:Evidence[];resume?:ReviewedUngroupedMusicBrainz;onEdit:(v:ReviewedUngroupedMusicBrainz|undefined)=>void;allowCUEAttachment?:boolean;disabled:boolean;section:"basic"|"edition"|"tracks";onShowTracks:()=>void;onShowBasic:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedMusicBrainz|undefined,label?:string,display?:ReviewDisplay)=>void}){
   const [preview,setPreview]=useState<UngroupedMBPreview>();
   const [editionFields,setEditionFields]=useState<string[]>([]);
   const [mappings,setMappings]=useState<Record<number,string>>({});
@@ -50,7 +50,7 @@ export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment
   const single=(k:string)=>{const values=[...new Set(parsed.flatMap(v=>v.fields?.[k]?.values??[]))];return values.length===1?values[0]:undefined;};
   function invalidate(){onEdit(undefined);setPreview(undefined);setEditionFields([]);setMappings({});setCoverage("unknown");setResumeNotice("");setApproved(false);resetTrackReview();onDraft(undefined);}
   if(!parsed.length||parsed.length>100||(!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path))))return <p className="text-sm text-muted-foreground">当前不适用于普通分轨外部发行确认；CUE 需要独立采样审核。</p>;
-  const context={sources:evidence.map(sourceOf),local:{title:single("ALBUM"),release_date:single("DATE"),label:single("LABEL"),catalog_number:single("CATALOGNUMBER")},localArtist:single("ALBUMARTIST"),localTracks:parsed.map(v=>({key:String(v.file.location_id),disc:v.disc.number,track:v.track.number,position:(v.disc.number??"未知")+" / "+(v.track.number??"未知"),title:v.fields?.TITLE?.state==="single"?v.fields.TITLE.values[0]:undefined})),disabled:disabled||resumeBusy,onInvalidate:invalidate,onReview:(v:UngroupedMBPreview)=>{setEditionFields([]);setPreview(v);setMappings({});setCoverage("unknown");setResumeNotice("");setApproved(false);resetTrackReview();onDraft(undefined);if(!v.existing_release_id){onEdit({release_mbid:v.import.source.id,evidence_key:v.import.evidence_key,review_key:v.review_key,coverage:"unknown",edition_fields:[],mappings:[]});onShowTracks();}}};
+  const context={sources:evidence.map(sourceOf),local:{title:single("ALBUM"),release_date:single("DATE"),label:single("LABEL"),catalog_number:single("CATALOGNUMBER")},localArtist:single("ALBUMARTIST"),localTracks:parsed.map(v=>({key:String(v.file.location_id),disc:v.disc.number,track:v.track.number,position:(v.disc.number??"未知")+" / "+(v.track.number??"未知"),title:v.fields?.TITLE?.state==="single"?v.fields.TITLE.values[0]:undefined})),disabled:disabled||resumeBusy,onInvalidate:invalidate,onReview:(v:UngroupedMBPreview)=>{setEditionFields([]);setPreview(v);setMappings({});setCoverage("unknown");setResumeNotice("");setApproved(false);resetTrackReview();onDraft(undefined);if(!v.existing_release_id){onEdit({release_mbid:v.import.source.id,evidence_key:v.import.evidence_key,review_key:v.review_key,coverage:"unknown",edition_fields:[],mappings:[]});onShowBasic();}}};
   const options=preview?.import.source.media?.flatMap(m=>(m.tracks??[]).map(t=>({disc:m.position,track:t})))??[];
   const {current,suggestions,displayed,batchable,unreviewedSuggestions,pendingCount,selected,unresolved,undecided,ready}=ordinaryReviewState(preview,mappings,pendingManual,ack);
   const duration=(ms:number|null)=>ms===null?"未提供 / 未比对":`${Math.floor(ms/60000)}:${String(Math.floor(ms/1000)%60).padStart(2,"0")} · ${ms} ms`;
@@ -78,6 +78,11 @@ export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment
   return <section aria-label="未登记 MusicBrainz 审核" className="space-y-3">
     <div hidden={section!=="edition"}><MusicBrainzQuery selectedReleaseID={null} openRelease={()=>{}} selectBinding={()=>{}} ungroupedContext={context}/>
     {preview?.existing_release_id&&<p role="status">已有本地发行版 #{preview.existing_release_id} 绑定此外部身份。请使用“采用已有发行”审核目标；不能重复新建。</p>}</div>
+    {section==="basic"&&<section aria-label="外部发行资料工作区" className="space-y-2">
+      {!preview||preview.existing_release_id?<><p>请先取得明确的外部发行资料。</p>{resume&&<Button disabled={disabled||resumeBusy} onClick={()=>void restore()}>核查并恢复原外部对应</Button>}<Button variant="outline" onClick={onShowEdition}>返回外部版本比较</Button></>:<>
+      <EditionSelectionPanel title={preview.import.release.title} options={preview.edition_options??[]} selected={editionFields} local={{release_date:single("DATE"),label:single("LABEL"),catalog_number:single("CATALOGNUMBER"),region:single("RELEASECOUNTRY"),barcode:single("BARCODE"),medium:single("MEDIA")}} disabled={disabled||!current||resumeBusy} onChange={fields=>edit(mappings,pendingManual,fields)}/>
+      </>}
+    </section>}
     {section==="tracks"&&<section aria-label="外部发行曲目对应" className="space-y-2">
       <Button variant="outline" disabled={disabled||resumeBusy} onClick={onShowEdition}>返回外部版本比较</Button>
       {resumeNotice&&<p role="status">{resumeNotice}</p>}
@@ -86,7 +91,7 @@ export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment
       <h3 className="font-medium">{externalEditionLabel(preview.import.source)}</h3>
       <div className="grid gap-2 sm:grid-cols-2"><div className="rounded-md bg-muted p-3"><strong>原始来源 · 普通分轨</strong><p>{single("ALBUM")??"名称未知"} · {preview.sources.length} 首</p></div><div className="rounded-md bg-muted p-3"><strong>目标 · 外部发行</strong><p>{preview.import.source.title} · {options.length} 轨</p><p className="text-xs text-muted-foreground">{current?"已取得当前预览；提交时服务端重验":"预览证据不足"}</p></div></div>
       <p className="text-sm text-muted-foreground">可靠建议仅供审核，不代表相同录音或正式关系。目标时长未知不以来源填充；未审核或未选择的音源不会关联。</p>
-      <EditionSelectionPanel title={preview.import.release.title} options={preview.edition_options??[]} selected={editionFields} local={{release_date:single("DATE"),label:single("LABEL"),catalog_number:single("CATALOGNUMBER"),region:single("RELEASECOUNTRY"),barcode:single("BARCODE"),medium:single("MEDIA")}} disabled={disabled||!current||resumeBusy} onChange={fields=>edit(mappings,pendingManual,fields)}/>
+      <p className="text-sm">发行资料：采用 {editionFields.length} 项可选资料。<Button variant="outline" disabled={disabled||resumeBusy} onClick={onShowBasic}>修改资料采用</Button></p>
       {preview.import.warnings.slice(1).map((v,i)=><p className="text-sm" key={i}>{v}</p>)}
       <details><summary>完整外部来源证据</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(preview.import.source,null,2)}</pre></details>
       <TrackReviewWorkspace label="普通分轨曲目审核" summary={<><strong>{unreviewedSuggestions} 建议 · {selected.length-pendingCount} 已审核 · {preview.sources.length-unreviewedSuggestions-selected.length+pendingCount} 待处理 / 未选</strong><p>成组审核只影响当前可靠且未被占用的建议。</p></>}

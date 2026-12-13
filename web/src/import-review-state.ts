@@ -12,7 +12,7 @@ export type ReviewTab="basic"|"members"|"edition"|"tracks";
 export type ReviewStatus="review"|"ready"|"resource"|"deferred"|"done";
 export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"musicbrainz"|"cue"|"cover">;
 export type ReviewDisplay={fields:[string,string][];tracks:{source:string;target:string;selected:boolean;evidence?:string;operation?:string;targetSummary?:string;reasonSummary?:string}[]};
-export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:NonNullable<ReviewChoice["local_match"]>;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;newForm?:NewEditionForm;cueForm?:CUEEditForm;cueSourceBlocks?:CUEBlockedFiles[];display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;rejection?:{reason:string;targetLabel?:string;display?:ReviewDisplay};revision:number};
+export type ReviewRow={id:string;name:string;nameEdited?:boolean;coverDraft?:{scope:string;selection:ImportCoverSelection};directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:NonNullable<ReviewChoice["local_match"]>;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;newForm?:NewEditionForm;cueForm?:CUEEditForm;cueSourceBlocks?:CUEBlockedFiles[];display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;rejection?:{reason:string;targetLabel?:string;display?:ReviewDisplay};revision:number};
 // 登记目录根的相对路径为 "." 的业务语义不变；仅转换面向用户的摘要。
 export const memberDirectories=(r:Pick<ReviewRow,"members">)=>[...new Set(r.members.map(f=>f.relative_path.includes("/")?f.relative_path.slice(0,f.relative_path.lastIndexOf("/")):"."))].sort();
 export const locationSummary=(r:Pick<ReviewRow,"members"|"directory">)=>{
@@ -68,7 +68,7 @@ export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.exc
   if(members.length>5000||(members.length>200&&members.length>=row.members.length)||new Set(all.map(v=>v.location_id)).size!==all.length)throw Error("候选成员重复或超限；超限草稿只能继续缩小");
   const fallback=row.directory==="."?"未命名档案":row.directory.split("/").pop()??"未命名档案";
   const name=row.nameEdited?row.name:fallback;
-  return {...row,rejection:undefined,name,members,excluded,reasons:["manual_members","members_need_evidence"],revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,display:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
+  return {...row,coverDraft:undefined,rejection:undefined,name,members,excluded,reasons:["manual_members","members_need_evidence"],revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,display:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
 }
 export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvidence[]):ReviewRow{
   if(row.revision!==revision||row.status==="done")return row;
@@ -96,19 +96,45 @@ export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvid
   }
   const suggested=albums.length===1?albums[0]:row.cueSummary?.title;
   if(albums.length===1)add("directory_and_tags");
-  return {...row,evidence,name:!row.nameEdited&&albums.length===1?albums[0]:!row.nameEdited&&manual&&suggested?suggested:row.name,candidateArtist:artists.length?artists.join("；"):manual?undefined:row.candidateArtist,reasons};
+  return {...row,evidence,name:!row.nameEdited&&row.cueSummary?.title&&row.cueSummary.state==="title_conflict"&&row.members.filter(f=>f.format==="flac").length===1?row.cueSummary.title:!row.nameEdited&&albums.length===1?albums[0]:!row.nameEdited&&manual&&suggested?suggested:row.name,candidateArtist:artists.length?artists.join("；"):manual?undefined:row.candidateArtist,reasons};
+}
+// Cover choice is a draft scoped to actual target evidence and exact members.
+export function reviewCoverScope(row:ReviewRow,choice?:ReviewChoice):string|undefined{
+  const c=choice??row.choice??{local_match:row.editLocal,musicbrainz:row.editMusicBrainz,cue:row.editCUE,new_release:row.editNew};
+  const target=c.cue?(c.cue.external?["cue-external",c.cue.token,c.cue.external.release_mbid,c.cue.external.evidence_key,c.cue.external.review_key,c.cue.external.medium_position]:["cue",c.cue.token,c.cue.plan.target_disc_id??0]):c.musicbrainz?["external",c.musicbrainz.release_mbid,c.musicbrainz.evidence_key,c.musicbrainz.review_key]:c.local_match?["local",c.local_match.release_id,c.local_match.review_key]:c.new_release?["new",c.new_release.release.title.trim()]:!choice&&row.newForm?.title.trim()?["new",row.newForm.title.trim()]:undefined;
+  return target?JSON.stringify([row.id,row.revision,memberKey(row.members),target]):undefined;
+}
+export function chooseReviewCover(row:ReviewRow,scope:string,selection:ImportCoverSelection|undefined):ReviewRow{
+  if(row.status==="done"||row.status==="resource"||row.status==="deferred"||reviewCoverScope(row)!==scope||selection&&!validImportCoverSelection(selection,row.members))return row;
+  return {...row,coverDraft:selection?{scope,selection}:undefined,...(row.status==="ready"&&row.choice?{choice:{...row.choice,cover:selection}}:{})};
+}
+export function acceptCUEInspection(row:ReviewRow,revision:number,value:CandidateCUESummary|undefined):ReviewRow{
+  if(row.revision!==revision||row.status==="done"||value&&!row.members.some(f=>f.location_id===value.source.location_id&&f.original_file_id===value.source.original_file_id&&f.version_id===value.source.version_id))return row;
+  const fallback=row.directory==="."?"未命名档案":row.directory.split("/").pop()??"未命名档案";
+  const audio=(row.evidence??[]).filter(v=>v.file.format==="flac");
+  const standalone=audio.length>=2&&audio.every(v=>v.tag_state==="parsed"&&v.disc.number!=null&&v.track.number!=null&&!v.duplicate_position&&v.file.observation_state==="observed_unverified");
+  const albums=[...new Set(audio.flatMap(v=>v.fields?.ALBUM?.values??[]).map(v=>v.trim().normalize("NFC")).filter(Boolean))];
+  const title=value?.title?.trim();
+  const uniqueCUE=row.members.filter(f=>/\.cue$/i.test(f.relative_path)).length===1;
+  const canSuggest=!!title&&uniqueCUE&&!standalone&&(value?.state==="parsed"||value?.state==="title_conflict");
+  const conflict=!!title&&albums.some(a=>a!==title.normalize("NFC"));
+  const cueSummary=value?{...value,state:conflict&&value.state==="parsed"?"title_conflict":value.state}:undefined;
+  const priorName=row.cueSummary?.title===row.name;
+  return {...row,cueSummary,name:row.nameEdited?row.name:canSuggest?title!:priorName?(albums.length===1?albums[0]:fallback):row.name};
 }
 export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?:string,display?:ReviewDisplay):ReviewRow{
   if(row.status==="done"||row.status==="deferred")return row;
   const count=choice?[choice.local_match,choice.new_release,choice.musicbrainz,choice.cue].filter(Boolean).length:0;
   if(count>1)throw Error("同一候选只能采用一种发行确认方式");
   const ready=!!row.evidence?.length&&memberKey(row.evidence.map(v=>v.file))===memberKey(row.members)&&count===1&&(!choice?.cue||choice.cue.ack===true);
+  const cover=ready&&choice&&row.coverDraft?.scope===reviewCoverScope(row,choice)&&validImportCoverSelection(row.coverDraft.selection,row.members)?row.coverDraft.selection:undefined;
+  if(ready&&choice&&cover)choice={...choice,cover};
   return {...row,rejection:ready?undefined:row.rejection,choice:ready?choice:undefined,editLocal:ready?undefined:row.editLocal,editMusicBrainz:ready?undefined:row.editMusicBrainz,editCUE:ready?undefined:row.editCUE,editNew:ready?undefined:row.editNew,newForm:ready?undefined:row.newForm,cueForm:ready?undefined:row.cueForm,display:ready?display:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready&&confirmable({...row,status:"ready",choice})?row.selected:false};
 }
 // 外部取消审核必须使旧编辑器及异步回调失效，但不丢弃同一固定成员的只读证据。
 export function resetReview(row:ReviewRow,status:"review"|"resource"|"deferred"):ReviewRow{
   if(row.status==="done")return row;
-  return {...row,rejection:undefined,status,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,display:undefined,targetLabel:undefined,selected:false,revision:row.revision+1,tab:status==="review"?defaultTab(row.reasons):row.tab};
+  return {...row,coverDraft:undefined,rejection:undefined,status,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,display:undefined,targetLabel:undefined,selected:false,revision:row.revision+1,tab:status==="review"?defaultTab(row.reasons):row.tab};
 }
 // 明确进入本地修改模式：保留旧目标及逐项选择作为待复核草稿，不能直接提交。
 export function reopenLocalReview(row:ReviewRow):ReviewRow{

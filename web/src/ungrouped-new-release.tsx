@@ -107,7 +107,7 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
         <Field label="版本说明"><Input value={edition} onChange={e=>setEdition(e.target.value)}/></Field>
       </fieldset>
       <CreditFields rows={credits} setRows={v=>{setCredits(v);changed();}} busy={disabled} initialNames={albumValues("ALBUMARTIST")} label="发行版署名（选择独立艺术家）"/>
-      <Button disabled={disabled||!title.trim()} onClick={onShowTracks}>审核新发行碟轨与对应</Button>
+      <Button disabled={disabled||!title.trim()} onClick={()=>{onEdit({title,date,label,catalog,edition,credits,discs,rows:rows.map(({source,discKey,number,raw,title,include,fixed,credits})=>({source,discKey,number,raw,title,include,fixed,credits})),coverage});onShowTracks();}}>审核新发行碟轨与对应</Button>
     </>:<>
       <h3 className="font-medium">新发行碟轨与对应 · {title||"未填写标题"}</h3>
       <p className="text-sm text-muted-foreground">未知碟轨号不补造；每条录入曲目源自明确音频，录入资料与固定音源分开选择。默认不固定音源。</p>
