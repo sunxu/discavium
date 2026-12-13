@@ -43,7 +43,7 @@ function externalTargetRow(rows:UngroupedCUEMBRow[],samples:PreviewTrack[],numbe
 const externalManual=(number:number,row:UngroupedCUEMBRow)=>row.cue_number!==number||row.position_state!=="position_equal";
 const externalMapping=(number:number,row:UngroupedCUEMBRow)=>({number,track_mbid:row.external_track_id!,...(externalManual(number,row)?{manual_correspondence:true}:{})});
 // 只保存可编辑输入及待核查计划身份，不保存可直接提交的采样证据。
-export type CUEEditForm={cueID:string;encoding:string;mode:number;kind:"existing"|"new"|"musicbrainz";query:string;bindings:Record<number,string>;release?:Release;disc?:Disc;token?:string;title:string;date:string;discNumber:string;titles:Record<number,string>;initial:Record<string,boolean>;credits:Record<number,string>;trackChoices?:CUETrackChoices;choiceScope?:string;coverage?:string;externalChoices?:Record<number,string>;externalReviewed?:Record<number,string>;externalRefreshRequired?:boolean;externalQuery?:CUEQueryDraft;partialOmitted?:number[];blockedFileScopes?:CUEBlockedFiles[]};
+export type CUEEditForm={cueID:string;encoding:string;mode:number;kind:"existing"|"new"|"musicbrainz";query:string;bindings:Record<number,string>;release?:Release;disc?:Disc;token?:string;title:string;date:string;discNumber:string;titles:Record<number,string>;initial:Record<string,boolean>;credits:Record<number,string>;newArtists?:Record<number,{key:number;name:string}>;trackChoices?:CUETrackChoices;choiceScope?:string;coverage?:string;externalChoices?:Record<number,string>;externalReviewed?:Record<number,string>;externalRefreshRequired?:boolean;externalQuery?:CUEQueryDraft;partialOmitted?:number[];blockedFileScopes?:CUEBlockedFiles[]};
 
 export function UngroupedCUEReview({files,disabled,section,resume,form,savedSourceBlocks,onEdit,separateMembers=false,onAddMember,onShowTracks,onShowBasic,onShowEdition,onDraft,onInspection,summaryHost,summaryInHostOnly=false}:{files:FileEntry[];disabled:boolean;summaryHost?:HTMLElement|null;summaryInHostOnly?:boolean;resume?:ReviewedUngroupedCUE;form?:CUEEditForm;savedSourceBlocks?:CUEBlockedFiles[];onEdit:(v:ReviewedUngroupedCUE|undefined,form:CUEEditForm)=>void;section:"basic"|"members"|"edition"|"tracks";separateMembers?:boolean;onAddMember?:(source:ArchiveSource)=>void;onShowTracks:()=>void;onShowBasic?:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string,display?:ReviewDisplay)=>void;onInspection?:(v:CandidateCUESummary|undefined)=>void}){
   const cues=files.filter(v=>/\.cue$/i.test(v.relative_path));
@@ -82,6 +82,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
   const [discNumber,setDiscNumber]=useState("");
   const [initial,setInitial]=useState<Record<string,boolean>>({});
   const [credits,setCredits]=useState<Record<number,string>>({});
+  const [newArtists,setNewArtists]=useState<Record<number,{key:number;name:string}>>({});
   const [ack,setAck]=useState(false);
   const [approved,setApproved]=useState(false);
   const [filter,setFilter]=useState("all");
@@ -132,7 +133,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
   }
   function changed(){setDirty(true);setAck(false);setApproved(false);onDraft(undefined);}
   function invalidateExternal(){setEditionFields([]);changed();setExternal(undefined);setMedium(0);setExternalMappings({});setExternalReviewed({});setExternalRefreshRequired(false);}
-  function invalidate(resetTarget=true,file?:number,revoke=true){setFileReport(undefined);setCoverage("unknown");setResumeNotice("");if(!resetTarget&&kind==="musicbrainz"&&external){changed();setExternalRefreshRequired(true);if(revoke)setExternalReviewed(old=>revokeExternalFileReviews(old,plan??lastVerifiedPlan.current,file));}else invalidateExternal();setPlan(undefined);setPreviewRequired(false);if(resetTarget){setTrackChoices({});setChoiceScope("");}else if(revoke){const prior=plan??lastVerifiedPlan.current;setTrackChoices(old=>revokeCUEChoices(old,n=>file===undefined||!prior||sourceDependencies(prior,n).includes(file)));}setAdditions({});setTitles({});setInitial({});setCredits({});setFilter("all");setDetailTrack(undefined);setBatchTracks([]);setError("");}
+  function invalidate(resetTarget=true,file?:number,revoke=true){setFileReport(undefined);setCoverage("unknown");setResumeNotice("");if(!resetTarget&&kind==="musicbrainz"&&external){changed();setExternalRefreshRequired(true);if(revoke)setExternalReviewed(old=>revokeExternalFileReviews(old,plan??lastVerifiedPlan.current,file));}else invalidateExternal();setPlan(undefined);setPreviewRequired(false);if(resetTarget){setTrackChoices({});setChoiceScope("");}else if(revoke){const prior=plan??lastVerifiedPlan.current;setTrackChoices(old=>revokeCUEChoices(old,n=>file===undefined||!prior||sourceDependencies(prior,n).includes(file)));}setAdditions({});setTitles({});setInitial({});setCredits({});setNewArtists({});setFilter("all");setDetailTrack(undefined);setBatchTracks([]);setError("");}
   function scopeOf(v:Plan){return v.target?v.target.release.id+":"+v.target.disc.id:"";}
   function trackEvidence(v:Plan,suggestions:Record<number,number>={}):CUETrackEvidence[]{
     return v.tracks.filter(t=>t.number>0).map(t=>{
@@ -203,7 +204,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
       lastVerifiedPlan.current=v;
       const samePlan=kind==="existing"&&plan?.token===v.token;
       if(!samePlan){
-        setAdditions({});setInitial({});setCredits({});
+        setAdditions({});setInitial({});setCredits({});setNewArtists({});
         setTitle(v.draft_release?.title??"");setDate(v.draft_release?.release_date??"");setDiscNumber(v.draft_disc?.number==null?"":String(v.draft_disc.number));
         setTitles(Object.fromEntries(v.tracks.filter(t=>t.draft).map(t=>[t.number,t.draft?.title??""])));
       }
@@ -267,7 +268,8 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
       setTitle(reg?.new_release?reg.new_release.title:v.draft_release?.title??"");setDate(reg?.new_release?reg.new_release.release_date??"":v.draft_release?.release_date??"");
       const n=reg?.new_disc?reg.new_disc.number:v.draft_disc?.number;setDiscNumber(n==null?"":String(n));
       setInitial(Object.fromEntries((reg?.adopted_fields??[]).map(f=>[f.track_number+":"+f.field,true])));
-      setCredits(Object.fromEntries((reg?.adopted_credits??[]).map(f=>[f.track_number,String(f.artist_id)])));
+      setCredits(Object.fromEntries((reg?.adopted_credits??[]).filter(f=>!f.new_artist).map(f=>[f.track_number,String(f.artist_id)])));
+      setNewArtists(Object.fromEntries((reg?.adopted_credits??[]).flatMap(f=>f.new_artist?[[f.track_number,f.new_artist] as const]:[])));
       if(ext&&resume.external){
         setEditionFields(reviewedEditionFields(ext.edition_options,resume.external.edition_fields??[]));
         setExternal(ext);setMedium(resume.external.medium_position);lastVerifiedPlan.current=v;
@@ -281,7 +283,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
         setExternalRefreshRequired(!!form?.externalRefreshRequired||Object.entries(choices).some(([n,id])=>!!id&&!reviewed[Number(n)]));
       }
       if(form?.token===resume.token){
-        setTitle(form.title);setDate(form.date);setDiscNumber(form.discNumber);setTitles(form.titles);setInitial(form.initial);setCredits(form.credits);
+        setTitle(form.title);setDate(form.date);setDiscNumber(form.discNumber);setTitles(form.titles);setInitial(form.initial);setCredits(form.credits);setNewArtists(form.newArtists??{});
       }
       setCoverage(resume.coverage);setAck(false);setApproved(false);setDirty(false);setResumeNotice("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。");
     }catch(e){setError(String(e)+"；旧选择未恢复，请重新核查。");}
@@ -295,6 +297,26 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
   const activeAdditions=plan?.tracks.filter(t=>additions[t.number]&&t.draft&&(!partial||plan.samples.some(s=>s.number===t.number&&s.confirmable))).map(t=>({...t.draft!,title:(initial[t.number+":title"]?titles[t.number]:titles[t.number]?.trim())||null}))??[];
   const activeFields=(plan?.initial_fields??[]).filter(v=>!v.track_number?kind==="new":activeAdditions.some(t=>t.number===v.track_number))??[];
   const activeCredits=(plan?.initial_credits??[]).filter(v=>!v.track_number?kind==="new":activeAdditions.some(t=>t.number===v.track_number))??[];
+  const selectedCredits:NonNullable<RegistrationInput["adopted_credits"]>=activeCredits.flatMap<NonNullable<RegistrationInput["adopted_credits"]>[number]>(v=>{
+    const draft=newArtists[v.track_number],id=Number(credits[v.track_number]);
+    return draft?[{...v,artist_id:0,new_artist:draft}]:Number.isSafeInteger(id)&&id>0?[{...v,artist_id:id}]:[];
+  });
+  const sharedArtists=[...new Map(activeCredits.flatMap(v=>newArtists[v.track_number]?[[newArtists[v.track_number].key,newArtists[v.track_number]] as const]:[])).values()];
+  function chooseCUEArtist(number:number,id:string,draft?:{key:number;name:string}){
+    setCredits(old=>({...old,[number]:id}));setNewArtists(old=>{const next={...old};if(draft)next[number]=draft;else delete next[number];return next;});changed();
+  }
+  function cueArtistChoice(v:CUEPerformerCandidate){
+    const draft=newArtists[v.track_number];
+    const freeKey=Array.from({length:100},(_,i)=>i+1).find(k=>!Object.values(newArtists).some(a=>a.key===k));
+    return <div key={v.track_number} className="space-y-1">
+      <p>{v.track_number?"曲目 "+v.track_number:"发行"} · {v.value}</p>
+      {draft?<><p role="status">待新建艺术家：{draft.name}（本次身份 {draft.key}）</p><Button variant="outline" disabled={locked} onClick={()=>chooseCUEArtist(v.track_number,"")}>改选 CUE 署名身份</Button></>:<>
+        <NamedPicker path="/artists" kind="艺术家" label={"CUE 署名 "+v.track_number} value={credits[v.track_number]??""} disabled={locked} clearable onChange={id=>chooseCUEArtist(v.track_number,id)}/>
+        <Button variant="outline" disabled={locked||!freeKey} onClick={()=>{if(freeKey)chooseCUEArtist(v.track_number,"",{key:freeKey,name:v.value});}}>确认新艺术家：{v.value}</Button>
+        {!!sharedArtists.length&&<Field label={"共用本次新艺术家（CUE "+v.track_number+"）"}><select disabled={locked} value="" onChange={e=>{const selected=sharedArtists.find(a=>String(a.key)===e.target.value);if(selected)chooseCUEArtist(v.track_number,"",selected);}}><option value="">明确选择已有草案</option>{sharedArtists.map(a=><option key={a.key} value={a.key}>{a.name}（本次身份 {a.key}）</option>)}</select></Field>}
+      </>}
+    </div>;
+  }
   // 同一输入提交周期保存最新草稿，防止用户立即刷新时恢复上一次选择。
   useLayoutEffect(()=>{
     if(!dirty||busy||approved||disabled)return;
@@ -303,7 +325,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
       const registration=kind!=="musicbrainz"&&(activeAdditions.length||kind==="new")?{
         additions:activeAdditions,
         adopted_fields:activeFields.filter(v=>initial[fieldKey(v)]).map(({track_number,field,lines,values})=>({track_number,field,lines,...(values?{values}:{})})),
-        adopted_credits:activeCredits.filter(v=>Number(credits[v.track_number])>0).map(v=>({...v,artist_id:Number(credits[v.track_number])})),
+        adopted_credits:selectedCredits,
         ...(kind==="new"?{new_release:plan.draft_release,new_disc:plan.draft_disc}:{})
       }:undefined;
       draft={plan:plan.request,token:plan.token,coverage,mappings:activeMappings,registration,...(partial?{unassociated:partialOmitted}: {})};
@@ -312,9 +334,9 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
         draft.external={release_mbid:ext.source.id,evidence_key:ext.evidence_key,review_key:currentExternal.review_key,edition_fields:editionFields,medium_position:medium,mappings:plan.samples.filter(t=>t.number>0).flatMap(t=>{const row=externalRow(t.number);return row&&externalMappings[t.number]===row.external_track_id&&isExternalReviewed(t.number,row)?[externalMapping(t.number,row)]:[];})};
       }
     }
-    onEdit(draft,{cueID,encoding,mode,kind,query,bindings,release,disc,token:previewRequired?undefined:plan?.token,title,date,discNumber,titles,initial,credits,trackChoices,choiceScope,coverage,externalChoices:externalMappings,externalReviewed,externalRefreshRequired,externalQuery,partialOmitted,blockedFileScopes:sourceBlocks});
+    onEdit(draft,{cueID,encoding,mode,kind,query,bindings,release,disc,token:previewRequired?undefined:plan?.token,title,date,discNumber,titles,initial,credits,newArtists,trackChoices,choiceScope,coverage,externalChoices:externalMappings,externalReviewed,externalRefreshRequired,externalQuery,partialOmitted,blockedFileScopes:sourceBlocks});
     // 仅依赖用户输入与证据身份，不因父级持久化重渲染重复保存。
-  },[dirty,busy,approved,disabled,cueID,encoding,mode,kind,query,bindings,release,disc,plan,trackChoices,choiceScope,previewRequired,additions,titles,title,date,discNumber,initial,credits,external,medium,externalMappings,externalReviewed,externalRefreshRequired,coverage,externalQuery,editionFields,partialOmitted,partial,sourceBlocks]);
+  },[dirty,busy,approved,disabled,cueID,encoding,mode,kind,query,bindings,release,disc,plan,trackChoices,choiceScope,previewRequired,additions,titles,title,date,discNumber,initial,credits,newArtists,external,medium,externalMappings,externalReviewed,externalRefreshRequired,coverage,externalQuery,editionFields,partialOmitted,partial,sourceBlocks]);
   function fileEvidence(span:Span){
     if(span.Source===-1)return "声明静音（非原件）";
     const bound=[plan?.request.audio,...(plan?.request.additional_audio??[])][span.Source];
@@ -528,14 +550,14 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
     if(kind==="new"&&(!activeAdditions.length||!title.trim()||!plan.draft_release||!plan.draft_disc||discNumber&&!/^[1-9]\d*$/.test(discNumber)||date&&!/^\d{4}(-\d{2}){0,2}$/.test(date))){setError("请审核发行标题、日期、碟号与明确录入曲目");return;}
     let registration:RegistrationInput|undefined;
     if(activeAdditions.length){
-      registration={additions:activeAdditions,adopted_fields:activeFields.filter(v=>initial[fieldKey(v)]).map(({track_number,field,lines,values})=>({track_number,field,lines,...(values?{values}:{})})),adopted_credits:activeCredits.filter(v=>Number(credits[v.track_number])>0).map(v=>({...v,artist_id:Number(credits[v.track_number])}))};
+      registration={additions:activeAdditions,adopted_fields:activeFields.filter(v=>initial[fieldKey(v)]).map(({track_number,field,lines,values})=>({track_number,field,lines,...(values?{values}:{})})),adopted_credits:selectedCredits};
       if(kind==="new"){
         registration.new_release={...plan.draft_release!,title:initial["0:title"]?title:title.trim(),release_date:date.trim()||null};
         registration.new_disc={...plan.draft_disc!,number:discNumber?Number(discNumber):null,raw_number:discNumber||null};
       }
     }
     const label=(plan.target?.release.title??title)+" · CUE · 碟 "+(plan.target?.disc.number??(discNumber||"未知"));
-    onDraft({ack:true,plan:plan.request,token:plan.token,coverage,mappings:activeMappings,registration,...(partial?{unassociated:disposition}:{})},label,{fields:[["发行名称",registration?.new_release?.title??plan.target?.release.title??title],["日期",registration?.new_release?.release_date??plan.target?.release.release_date??"未知"],["目标碟",String(plan.target?.disc.number??(discNumber||"未知"))],["编码",plan.decoded_encoding],["CUE 来源",files.find(f=>f.location_id===plan.request.cue.location_id)?.relative_path??"未知"],["音频来源",plan.audio_evidence.map(v=>v.path).join("；")]],tracks:localOperationFacts});
+    onDraft({ack:true,plan:plan.request,token:plan.token,coverage,mappings:activeMappings,registration,...(partial?{unassociated:disposition}:{})},label,{fields:[["发行名称",registration?.new_release?.title??plan.target?.release.title??title],["日期",registration?.new_release?.release_date??plan.target?.release.release_date??"未知"],["目标碟",String(plan.target?.disc.number??(discNumber||"未知"))],["编码",plan.decoded_encoding],["本次署名",selectedCredits.map(c=>(c.track_number?"曲目 "+c.track_number:"发行")+"："+c.value+(c.new_artist?"（待新建 "+c.new_artist.name+" · 本次身份 "+c.new_artist.key+"）":"（已有身份 #"+c.artist_id+"）")).join("；")||"未采用"],["CUE 来源",files.find(f=>f.location_id===plan.request.cue.location_id)?.relative_path??"未知"],["音频来源",plan.audio_evidence.map(v=>v.path).join("；")]],tracks:localOperationFacts});
     setApproved(true);
   }
   const summary=<section aria-label="CUE 来源与目标摘要" className="cue-workspace-summary">
@@ -591,7 +613,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
     {section==="basic"&&kind==="new"&&plan&&<section aria-label="CUE 新发行资料工作区" className="space-y-2">
         {kind==="new"&&<fieldset disabled={locked} className="grid gap-2 sm:grid-cols-2"><Field label="CUE 新发行标题"><Input value={title} onChange={e=>{setTitle(e.target.value);setInitial(old=>({...old,"0:title":false}));changed();}}/></Field><Field label="CUE 新发行日期"><Input value={date} onChange={e=>{setDate(e.target.value);setInitial(old=>({...old,"0:release_date":false}));changed();}}/></Field><Field label="CUE 新碟编号"><Input value={discNumber} onChange={e=>{setDiscNumber(e.target.value);changed();}} placeholder="未知则留空"/></Field></fieldset>}
         {activeFields.some(v=>v.track_number===0)&&<details><summary>采用原始字段与来源凭据</summary><Table headers={["来源字段","原始值","采用"]} rows={activeFields.filter(v=>v.track_number===0).map(v=>[(v.track_number?"曲目 "+v.track_number:"发行")+" · "+v.field,v.value||v.values?.join("；")||"未知",<input type="checkbox" aria-label={"采用 CUE 字段 "+fieldKey(v)} checked={!!initial[fieldKey(v)]} disabled={locked} onChange={e=>{setInitial(old=>({...old,[fieldKey(v)]:e.target.checked}));if(e.target.checked){if(v.field==="title"){if(v.track_number)setTitles(old=>({...old,[v.track_number]:v.value}));else setTitle(v.value);}if(v.field==="release_date")setDate(v.value);}changed();}}/>])}/></details>}
-        {activeCredits.some(v=>v.track_number===0)&&<details><summary>明确采用原始署名</summary>{activeCredits.filter(v=>v.track_number===0).map(v=><div key={v.track_number} className="space-y-1"><p>{v.track_number?"曲目 "+v.track_number:"发行"} · {v.value}</p><NamedPicker path="/artists" kind="艺术家" label={"CUE 署名 "+v.track_number} value={credits[v.track_number]??""} disabled={locked} clearable onChange={id=>{setCredits(old=>({...old,[v.track_number]:id}));changed();}}/></div>)}</details>}
+        {activeCredits.some(v=>v.track_number===0)&&<details><summary>明确采用原始署名</summary><p className="text-sm text-muted-foreground">原始署名仅证明文字。选择已有身份或明确新建；同名不自动合并，最终导入前不写入。</p>{activeCredits.filter(v=>v.track_number===0).map(cueArtistChoice)}</details>
     </section>}
     {section==="tracks"&&<>
       {resume&&!plan&&<Button variant="outline" disabled={locked} onClick={()=>void restore()}>核查并恢复原 CUE 对应</Button>}
@@ -658,7 +680,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
         })()}
         {!!plan.hidden?.length&&<details><summary>独立 HTOA / 隐藏区间</summary><Table headers={["FILE / 实际来源","采样边界","时长"]} rows={plan.hidden.map(span=>[fileEvidence(span),"["+span.Start+", "+span.End+") · "+plan.rate+" Hz",sampleDuration(span.End-span.Start,plan.rate)])}/><p>不计入正式曲目，不自动登记。</p></details>}
         {activeFields.some(v=>v.track_number>0)&&<details><summary>采用原始字段与来源凭据</summary><Table headers={["来源字段","原始值","采用"]} rows={activeFields.filter(v=>v.track_number>0).map(v=>[(v.track_number?"曲目 "+v.track_number:"发行")+" · "+v.field,v.value||v.values?.join("；")||"未知",<input type="checkbox" aria-label={"采用 CUE 字段 "+fieldKey(v)} checked={!!initial[fieldKey(v)]} disabled={locked} onChange={e=>{setInitial(old=>({...old,[fieldKey(v)]:e.target.checked}));if(e.target.checked){if(v.field==="title"){if(v.track_number)setTitles(old=>({...old,[v.track_number]:v.value}));else setTitle(v.value);}if(v.field==="release_date")setDate(v.value);}changed();}}/>])}/></details>}
-        {activeCredits.some(v=>v.track_number>0)&&<details><summary>明确采用原始署名</summary>{activeCredits.filter(v=>v.track_number>0).map(v=><div key={v.track_number} className="space-y-1"><p>{v.track_number?"曲目 "+v.track_number:"发行"} · {v.value}</p><NamedPicker path="/artists" kind="艺术家" label={"CUE 署名 "+v.track_number} value={credits[v.track_number]??""} disabled={locked} clearable onChange={id=>{setCredits(old=>({...old,[v.track_number]:id}));changed();}}/></div>)}</details>}
+        {activeCredits.some(v=>v.track_number>0)&&<details><summary>明确采用原始署名</summary><p className="text-sm text-muted-foreground">原始署名仅证明文字。选择已有身份或明确新建；同名不自动合并，最终导入前不写入。</p>{activeCredits.filter(v=>v.track_number>0).map(cueArtistChoice)}</details>
         <section className="cue-track-inspector" aria-label="CUE 最终操作预览">
           <h3 className="font-medium">本次审核结果</h3>
           <p>拟建立对应 {proposedCount} 首 · 保持未关联 {Math.max(0,plan.tracks.length-proposedCount-(unresolvedSelections.length-missingSelections.length))} 首 · 已选待审核 {unresolvedSelections.length} 首 · 需人工处理 {pendingCount} 首</p>
