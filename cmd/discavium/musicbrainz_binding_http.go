@@ -123,10 +123,17 @@ func registerMusicBrainzBindingRoutes(mux *http.ServeMux, source cachedMusicBrai
 			return
 		}
 		out := struct {
-			Imported bool                               `json:"imported"`
-			Active   *archive.MusicBrainzBindingReceipt `json:"active"`
+			Imported bool                                      `json:"imported"`
+			Active   *archive.MusicBrainzBindingReceipt        `json:"active"`
+			Identity archive.MusicBrainzReleaseIdentitySummary `json:"identity"`
 		}{}
-		_, err := s.MusicBrainzImportReceipt(r.Context(), id)
+		identity, err := s.MusicBrainzReleaseIdentity(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		out.Identity = identity
+		_, err = s.MusicBrainzImportReceipt(r.Context(), id)
 		if err == nil {
 			out.Imported = true
 		} else if !errors.Is(err, sql.ErrNoRows) {

@@ -24,9 +24,10 @@ type MusicBrainzImportPreview struct {
 }
 
 type ReviewedMusicBrainzImport struct {
-	RequestKey  string `json:"request_key"`
-	ReleaseMBID string `json:"release_mbid"`
-	EvidenceKey string `json:"evidence_key"`
+	RequestKey    string    `json:"request_key"`
+	ReleaseMBID   string    `json:"release_mbid"`
+	EvidenceKey   string    `json:"evidence_key"`
+	EditionFields *[]string `json:"edition_fields,omitempty"`
 }
 
 type ImportedMusicBrainzIdentity struct {
@@ -42,14 +43,17 @@ type ImportedMusicBrainzDisc struct {
 }
 
 type MusicBrainzImportReceipt struct {
-	RequestKey  string                        `json:"request_key"`
-	Namespace   string                        `json:"namespace"`
-	License     string                        `json:"license"`
-	ConfirmedAt string                        `json:"confirmed_at"`
-	Preview     MusicBrainzImportPreview      `json:"preview"`
-	Release     Release                       `json:"release"`
-	Discs       []ImportedMusicBrainzDisc     `json:"discs"`
-	Identities  []ImportedMusicBrainzIdentity `json:"identities"`
+	RequestKey     string                        `json:"request_key"`
+	Namespace      string                        `json:"namespace"`
+	License        string                        `json:"license"`
+	ConfirmedAt    string                        `json:"confirmed_at"`
+	Preview        MusicBrainzImportPreview      `json:"preview"`
+	Release        Release                       `json:"release"`
+	Discs          []ImportedMusicBrainzDisc     `json:"discs"`
+	Identities     []ImportedMusicBrainzIdentity `json:"identities"`
+	EditionFields  *[]string                     `json:"edition_fields,omitempty"`
+	EditionDetails *ReleaseEditionDetails        `json:"edition_details,omitempty"`
+	EditionOptions []MusicBrainzEditionOption    `json:"edition_options,omitempty"`
 }
 
 func importText(v *string) *string {
@@ -300,6 +304,15 @@ func confirmMusicBrainzImportTx(ctx context.Context, tx *sql.Tx, input ReviewedM
 		return out, err
 	}
 	r := preview.Release
+	var details *ReleaseEditionDetails
+	if input.EditionFields != nil {
+		var d ReleaseEditionDetails
+		r, d, err = selectedMusicBrainzEdition(preview, *input.EditionFields)
+		if err != nil {
+			return out, err
+		}
+		details = &d
+	}
 	if group := preview.Source.ReleaseGroup; group != nil {
 		id, err := b.named(ctx, "release_group", group.ID, group.Title)
 		if err != nil {
@@ -311,13 +324,26 @@ func confirmMusicBrainzImportTx(ctx context.Context, tx *sql.Tx, input ReviewedM
 	if err != nil {
 		return out, err
 	}
+	// 新对象的初始资料与身份凭据在同一事务内写入，不伪造事后修改历史。
+	if details != nil {
+		res, err := tx.ExecContext(ctx, "UPDATE release SET region=?,barcode=?,medium=? WHERE id=?", details.Region, details.Barcode, details.Medium, r.ID)
+		if err != nil {
+			return out, err
+		}
+		if err = releaseUpdateResult(res); err != nil {
+			return out, err
+		}
+	}
 	b.remember("release", preview.Source.ID, r.ID, true)
 	if err := b.credits(ctx, preview.Source.ArtistCredit, r.ID, false); err != nil {
 		return out, err
 	}
 	out = MusicBrainzImportReceipt{
 		RequestKey: input.RequestKey, Namespace: "musicbrainz", License: "CC0-1.0", ConfirmedAt: associationStamp(), Preview: preview,
-		Release: r, Discs: []ImportedMusicBrainzDisc{},
+		Release: r, Discs: []ImportedMusicBrainzDisc{}, EditionFields: input.EditionFields, EditionDetails: details,
+	}
+	if details != nil {
+		out.EditionOptions = musicBrainzEditionOptions(preview)
 	}
 	for _, medium := range preview.Source.Media {
 		position := int64(*medium.Position)

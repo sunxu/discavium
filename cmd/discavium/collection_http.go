@@ -33,8 +33,20 @@ func registerCollectionRoutes(mux *http.ServeMux, s *archive.Store) {
 	mux.HandleFunc("GET /api/collections/albums", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.CollectionAlbum, error) {
-			return s.CollectionAlbums(ctx, q.Get("q"), q.Get("after_kind"), after, limit)
+			return s.CollectionAlbumsFiltered(ctx, q.Get("q"), q.Get("holding"), q.Get("after_kind"), after, limit)
 		}, func(err error) { managementError(w, err) })
+	})
+	mux.HandleFunc("GET /api/collections/albums/{kind}/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		v, err := s.CollectionAlbumDetail(r.Context(), r.PathValue("kind"), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, v)
 	})
 	mux.HandleFunc("GET /api/releases", func(w http.ResponseWriter, r *http.Request) {
 		servePage(w, r, func(ctx context.Context, after int64, limit int) ([]archive.Release, error) {

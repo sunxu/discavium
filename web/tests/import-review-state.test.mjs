@@ -2,7 +2,7 @@ import {test} from "node:test";
 import {externalStrongMappings,externalStrongSelection} from "../src/cue-external-suggestions.ts";
 import {cueQueryDefaults,resolveCUEQuery} from "../src/cue-external-query.ts";
 import assert from "node:assert/strict";
-import {createReviewRows,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,freezeCurrentSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview} from "../src/import-review-state.ts";
+import {createReviewRows,memberDirectories,locationSummary,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,freezeCurrentSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview} from "../src/import-review-state.ts";
 const file=(id)=>({location_id:id,original_file_id:id,version_id:id,relative_path:id+".flac",storage_id:1,size:10,format:"flac",parse_state:"metadata_parsed",observation_state:"observed_unverified"});
 const evidence=(f)=>({file:f,fields:null,disc:{raw:{values:[],state:"missing"},number:null,total:null},track:{raw:{values:[],state:"missing"},number:null,total:null},duplicate_position:false,tag_state:"parsed"});
 const rows=()=>createReviewRows([1,2,3].map(i=>({name:"Album "+i,storage_id:1,directory:"dir",members:[file(i)],reasons:[]})));
@@ -378,4 +378,73 @@ test("mixed strong batch preserves cleared mapping and excludes occupied or manu
   assert.deepEqual(externalStrongSelection(suggestions,mappings,[1,2,3,4,5,7,1]),{available:[1,2],selected:[1],excluded:[2,3,4,5,7]});
   assert.deepEqual(mappings,{1:"a",2:"",3:"d",6:"e"});
   assert.deepEqual(externalStrongSelection(suggestions,{...mappings,2:"b"},[1,2]),{available:[1,2],selected:[1,2],excluded:[]});
+});
+
+// TF-A1: root paths remain real source evidence; only the user-facing summary changes.
+test("registered root summary does not expose an isolated dot or rewrite paths",()=>{
+  const row={...rows()[0],directory:".",members:[file(1),file(2)]};
+  const before=JSON.stringify(row);
+  assert.deepEqual(memberDirectories(row),["."]);
+  assert.equal(locationSummary(row),"登记目录根");
+  assert.equal(JSON.stringify(row),before);
+});
+test("directory summaries preserve mixed root and nested membership",()=>{
+  const row={...rows()[0],directory:".",members:[file(1),{...file(2),relative_path:"CD 1/02.flac"},{...file(3),relative_path:"CD 1/03.flac"}]};
+  assert.deepEqual(memberDirectories(row),[".","CD 1"]);
+  assert.equal(locationSummary(row),"登记目录根；CD 1");
+  assert.equal(locationSummary({...row,members:[]}),"登记目录根");
+  assert.equal(locationSummary({...row,directory:"Other",members:[]}),"Other");
+  assert.equal(locationSummary({...row,members:row.members.slice(1)}),"CD 1");
+});
+
+test("CUE explicit unmatched action persists for a row with no selected target",()=>{
+  const row={number:1,eligible:[10],suggestion:10,fingerprint:id=>"fresh:"+id};
+  const choice=selectCUETrack({},1,0);
+  assert.deepEqual(choice,{1:{target:0,status:"unmatched"}});
+  assert.deepEqual(reconcileCUEChoices(choice,[]),choice);
+  assert.deepEqual(reconcileCUEChoices(reconcileCUEChoices(choice,[]),[row]),choice);
+  assert.deepEqual(cueApprovedMappings(choice,[row],true),[]);
+});
+
+import {revokeCUEChoices} from "../src/cue-track-review-state.ts";
+test("TF-A physical spans determine FILE dependency, not unrelated declaration indexes",()=>{
+  const plan=repairPlan();
+  plan.document.tracks[2].indexes=[{file:0}];
+  assert.deepEqual(sourceDependencies(plan,3),[1]);
+  plan.samples[2].spans.unshift({Source:-1,Start:0,End:588});
+  plan.samples[2].samples+=588;
+  assert.deepEqual(sourceDependencies(plan,3),[1]);
+  const malformed=structuredClone(plan);malformed.samples[2].spans[1].Source=9;
+  assert.deepEqual(sourceDependencies(malformed,3),[0,1]);
+  const missing=structuredClone(plan);missing.samples=missing.samples.filter(x=>x.number!==3);
+  assert.deepEqual(sourceDependencies(missing,3),[0,1]);
+  const duplicate=structuredClone(plan);duplicate.samples.push(duplicate.samples[2]);
+  assert.deepEqual(sourceDependencies(duplicate,3),[0,1]);
+});
+test("TF-A local FILE rebind revokes only dependent choices and cannot silently revive",()=>{
+  const plan=repairPlan();
+  const rows=[1,2,3].map(number=>({number,eligible:[number+10],suggestion:number+10,fingerprint:()=>sourceFingerprint(plan,number)}));
+  let choices=reconcileCUEChoices({},rows);
+  for(const row of rows)choices=reviewCUETrack(choices,row);
+  choices=selectCUETrack(choices,2,0);
+  const revoked=revokeCUEChoices(choices,n=>sourceDependencies(plan,n).includes(0));
+  assert.equal(revoked[1].status,"stale");
+  assert.equal(revoked[2].status,"unmatched");
+  assert.equal(revoked[3].status,"reviewed");
+  const fresh=reconcileCUEChoices(revoked,rows);
+  assert.deepEqual(cueApprovedMappings(fresh,rows,true),[{number:3,track_id:13}]);
+  assert.deepEqual(cueApprovedMappings(fresh,rows,false),[]);
+  assert.deepEqual(cueApprovedMappings(reviewCUETrack(fresh,rows[0]),rows,true),[{number:1,track_id:11},{number:3,track_id:13}]);
+});
+
+import {reconcileCUEFileBinding} from "../src/cue-review-operation.ts";
+test("TF-A reinspection never silently substitutes a lost FILE binding",()=>{
+  const old=repairSource(1),other=repairSource(2),changed={...old,version_id:8};
+  assert.equal(reconcileCUEFileBinding(undefined,undefined,"exact",[old]),"1");
+  assert.equal(reconcileCUEFileBinding(undefined,undefined,"ambiguous",[old,other]),"");
+  assert.equal(reconcileCUEFileBinding("1",old,"exact",[old]),"1");
+  assert.equal(reconcileCUEFileBinding("1",old,"exact",[changed]),"");
+  assert.equal(reconcileCUEFileBinding("1",old,"exact",[other]),"");
+  assert.equal(reconcileCUEFileBinding("",old,"exact",[old]),"");
+  assert.equal(reconcileCUEFileBinding("1",undefined,"exact",[old]),"");
 });

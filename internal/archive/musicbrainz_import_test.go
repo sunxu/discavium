@@ -69,6 +69,11 @@ func TestReviewedMusicBrainzImport(t *testing.T) {
 	if r.Release.ID == manualRelease.ID || len(r.Discs) != 1 || len(r.Discs[0].Tracks) != 1 || *r.Discs[0].Tracks[0].RawNumber != "A1" || r.Namespace != "musicbrainz" || r.License != "CC0-1.0" {
 		t.Fatal(r)
 	}
+	identity, err := s.MusicBrainzReleaseIdentity(ctx, r.Release.ID)
+	check(t, err)
+	if identity.State != "imported" || identity.MBID != source.ID || identity.HistoryCount != 0 {
+		t.Fatal(identity)
+	}
 	evidence, err := s.DiscTrackEvidencePage(ctx, r.Discs[0].Disc.ID, 0, 1)
 	check(t, err)
 	if len(evidence) != 1 || evidence[0].MusicBrainzDuration == nil || evidence[0].MusicBrainzDuration.Milliseconds != nil || evidence[0].Samples != nil {

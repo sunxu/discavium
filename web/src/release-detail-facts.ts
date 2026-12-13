@@ -18,3 +18,15 @@ export function metadataText(field?: Pick<EffectiveField, "state" | "mode" | "va
   if (Array.isArray(field.value)) return field.value.length ? field.value.join("、") : "空列表";
   return typeof field.value === "string" || typeof field.value === "number" ? String(field.value) : "未知";
 }
+
+export type ExternalIdentitySummary={state:"imported"|"bound"|"ended"|"unregistered"|"conflict";mbid?:string;history_count:number};
+export function externalIdentityText(identity?:ExternalIdentitySummary):string {
+  switch(identity?.state){
+    case "imported":return "MusicBrainz 导入身份";
+    case "bound":return "MusicBrainz 已绑定";
+    case "ended":return "MusicBrainz 历史绑定已解除";
+    case "unregistered":return "未登记 MusicBrainz 身份";
+    case "conflict":return "外部身份凭据冲突，需核查";
+    default:return "身份待读取";
+  }
+}

@@ -284,6 +284,70 @@ func (s *Store) MusicBrainzActiveBinding(ctx context.Context, releaseID int64) (
 	return out, err
 }
 
+// MusicBrainzReleaseIdentitySummary 只投影发行身份账本，不据导入回执推断活动身份。
+// 历史解除与当前身份分别表达；同一读事务中核对确认凭据，不加载大体积外部快照。
+type MusicBrainzReleaseIdentitySummary struct {
+	State        string `json:"state"`
+	MBID         string `json:"mbid,omitempty"`
+	HistoryCount int    `json:"history_count"`
+}
+
+func (s *Store) MusicBrainzReleaseIdentity(ctx context.Context, releaseID int64) (MusicBrainzReleaseIdentitySummary, error) {
+	out := MusicBrainzReleaseIdentitySummary{State: "unregistered"}
+	if releaseID <= 0 {
+		return out, ErrInvalidReleaseData
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	var exists bool
+	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM release WHERE id=?)", releaseID).Scan(&exists); err != nil {
+		return out, err
+	}
+	if !exists {
+		return out, sql.ErrNoRows
+	}
+	var activeCount, mismatch int
+	var operation, mbid string
+	err = tx.QueryRowContext(ctx, `SELECT
+		count(CASE WHEN i.ended_at IS NULL THEN 1 END),
+		count(CASE WHEN i.ended_at IS NOT NULL THEN 1 END),
+		count(CASE WHEN c.id IS NULL THEN 1 END),
+		coalesce(max(CASE WHEN i.ended_at IS NULL THEN i.operation END),''),
+		coalesce(max(CASE WHEN i.ended_at IS NULL THEN i.external_id END),'')
+		FROM external_identity i LEFT JOIN external_confirmation c ON c.request_key=i.request_key
+		AND c.namespace=i.namespace AND c.operation=i.operation AND c.release_id=i.release_id AND c.external_release_id=i.external_id
+		WHERE i.namespace='musicbrainz' AND i.object_type='release' AND i.release_id=?`, releaseID).Scan(&activeCount, &out.HistoryCount, &mismatch, &operation, &mbid)
+	if err != nil {
+		return out, err
+	}
+	// 反向核对确认凭据缺少身份的异常；不能误报未登记。
+	var missing int
+	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM external_confirmation c
+		WHERE c.namespace='musicbrainz' AND c.operation IN ('import','bind') AND c.release_id=?
+		AND NOT EXISTS(SELECT 1 FROM external_identity i WHERE i.request_key=c.request_key AND i.namespace=c.namespace AND i.object_type='release' AND i.release_id=c.release_id AND i.external_id=c.external_release_id AND i.operation=c.operation)`, releaseID).Scan(&missing)
+	if err != nil {
+		return out, err
+	}
+	switch {
+	case mismatch > 0 || missing > 0 || activeCount > 1:
+		out.State = "conflict"
+	case activeCount == 1 && operation == "import":
+		out.State = "imported"
+		out.MBID = mbid
+	case activeCount == 1 && operation == "bind":
+		out.State = "bound"
+		out.MBID = mbid
+	case activeCount != 0:
+		out.State = "conflict"
+	case out.HistoryCount > 0:
+		out.State = "ended"
+	}
+	return out, tx.Commit()
+}
+
 // 历史按明确 ID 读取，不在普通发行查询中展开大体积来源。
 type MusicBrainzBindingHistoryItem struct {
 	ID          int64   `json:"id"`

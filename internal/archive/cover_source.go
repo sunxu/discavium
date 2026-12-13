@@ -80,45 +80,9 @@ func (s *Store) withCoverSource(ctx context.Context, kind string, id int64, inpu
 	if err != nil {
 		return err
 	}
-	var offset, length int64
-	var expectedMIME string
-	if input.Kind == "embedded" {
-		pictures, err := readObservedPictures(ctx, v, detail)
-		if err != nil {
-			return ErrReleaseConflict
-		}
-		if *source.PictureIndex >= len(pictures.Pictures) {
-			return ErrInvalidReleaseData
-		}
-		p := pictures.Pictures[*source.PictureIndex]
-		if p.Type != 3 || (p.MIME != "image/jpeg" && p.MIME != "image/png") {
-			return ErrInvalidReleaseData
-		}
-		offset, length, expectedMIME = p.DataOffset, p.DataLength, p.MIME
-	} else {
-		switch detail.Format {
-		case "png":
-			expectedMIME = "image/png"
-		case "jpg", "jpeg":
-			expectedMIME = "image/jpeg"
-		default:
-			return ErrInvalidReleaseData
-		}
-		length = v.source.size
-	}
-	if length <= 0 || length > MaxCoverBytes || offset < 0 || offset > v.source.size || length > v.source.size-offset {
-		return ErrInvalidReleaseData
-	}
-	body := make([]byte, int(length))
-	if _, err = io.ReadFull(io.NewSectionReader(v.file, offset, length), body); err != nil {
-		return ErrReleaseConflict
-	}
-	image, err := validateCover(ctx, body)
+	body, image, err := readCoverBody(ctx, v, detail, input.Kind, source.PictureIndex)
 	if err != nil {
 		return err
-	}
-	if image.MIME != expectedMIME {
-		return ErrInvalidReleaseData
 	}
 	if input.ExpectedSHA256 != "" && input.ExpectedSHA256 != image.SHA256 {
 		return ErrReleaseConflict
@@ -167,4 +131,51 @@ func (s *Store) AdoptCover(ctx context.Context, kind string, id int64, input Cov
 		return err
 	})
 	return out, err
+}
+
+// 共享图片读取内核：调用方负责业务范围及观察身份的前后复核。
+func readCoverBody(ctx context.Context, v *verifiedObservation, detail VersionDetail, kind string, index *int) ([]byte, CoverImage, error) {
+	var offset, length int64
+	var expectedMIME string
+	if kind == "embedded" {
+		pictures, err := readObservedPictures(ctx, v, detail)
+		if err != nil {
+			return nil, CoverImage{}, ErrReleaseConflict
+		}
+		if index == nil || *index < 0 || *index >= len(pictures.Pictures) {
+			return nil, CoverImage{}, ErrInvalidReleaseData
+		}
+		p := pictures.Pictures[*index]
+		if p.Type != 3 || (p.MIME != "image/jpeg" && p.MIME != "image/png") {
+			return nil, CoverImage{}, ErrInvalidReleaseData
+		}
+		offset, length, expectedMIME = p.DataOffset, p.DataLength, p.MIME
+	} else if kind == "directory" && index == nil {
+		switch detail.Format {
+		case "png":
+			expectedMIME = "image/png"
+		case "jpg", "jpeg":
+			expectedMIME = "image/jpeg"
+		default:
+			return nil, CoverImage{}, ErrInvalidReleaseData
+		}
+		length = v.source.size
+	} else {
+		return nil, CoverImage{}, ErrInvalidReleaseData
+	}
+	if length <= 0 || length > MaxCoverBytes || offset < 0 || offset > v.source.size || length > v.source.size-offset {
+		return nil, CoverImage{}, ErrInvalidReleaseData
+	}
+	body := make([]byte, int(length))
+	if _, err := io.ReadFull(io.NewSectionReader(v.file, offset, length), body); err != nil {
+		return nil, CoverImage{}, ErrReleaseConflict
+	}
+	image, err := validateCover(ctx, body)
+	if err != nil {
+		return nil, CoverImage{}, err
+	}
+	if image.MIME != expectedMIME {
+		return nil, CoverImage{}, ErrInvalidReleaseData
+	}
+	return body, image, nil
 }

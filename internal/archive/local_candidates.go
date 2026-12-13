@@ -344,10 +344,12 @@ func localEvidenceCounts(c LocalReleaseCandidate) (equal, different int) {
 }
 
 type localPositionSource struct {
-	Disc, Track *int64
-	Duplicate   bool
-	Title       TagField
-	Observation string
+	SampleRate   uint32
+	TotalSamples uint64
+	Disc, Track  *int64
+	Duplicate    bool
+	Title        TagField
+	Observation  string
 }
 
 func compareLocalStructure(ctx context.Context, db metadataQuerier, preview ArchiveTagPreview, candidate *LocalReleaseCandidate) ([]localDiscEvidence, error) {

@@ -57,6 +57,17 @@ func initialMusicBrainzScalar(receipt *MusicBrainzImportReceipt, kind string, id
 			value = receipt.Release.Label
 		case "catalog_number":
 			value = receipt.Release.CatalogNumber
+		case "region", "barcode", "medium":
+			if d := receipt.EditionDetails; d != nil {
+				switch field {
+				case "region":
+					value = d.Region
+				case "barcode":
+					value = d.Barcode
+				case "medium":
+					value = d.Medium
+				}
+			}
 		}
 	} else {
 		for _, disc := range receipt.Discs {

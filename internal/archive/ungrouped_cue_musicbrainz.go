@@ -13,11 +13,12 @@ import (
 
 // 外部候选仍是资料证据。选定碟号、CUE 采样及 Track MBID 都参与确认。
 type UngroupedCUEMusicBrainzPreview struct {
-	Import            MusicBrainzImportPreview `json:"import"`
-	PlanToken         string                   `json:"plan_token"`
-	ReviewKey         string                   `json:"review_key"`
-	Comparisons       []CUEExternalComparison  `json:"comparisons"`
-	ExistingReleaseID *int64                   `json:"existing_release_id,omitempty"`
+	Import            MusicBrainzImportPreview   `json:"import"`
+	PlanToken         string                     `json:"plan_token"`
+	ReviewKey         string                     `json:"review_key"`
+	Comparisons       []CUEExternalComparison    `json:"comparisons"`
+	EditionOptions    []MusicBrainzEditionOption `json:"edition_options"`
+	ExistingReleaseID *int64                     `json:"existing_release_id,omitempty"`
 }
 
 type ReviewedCUEMusicBrainzTrack struct {
@@ -30,6 +31,7 @@ type ReviewedCUEMusicBrainz struct {
 	ReleaseMBID    string                        `json:"release_mbid"`
 	EvidenceKey    string                        `json:"evidence_key"`
 	ReviewKey      string                        `json:"review_key"`
+	EditionFields  []string                      `json:"edition_fields,omitempty"`
 	MediumPosition int                           `json:"medium_position"`
 	Mappings       []ReviewedCUEMusicBrainzTrack `json:"mappings"`
 }
@@ -58,6 +60,7 @@ func readUngroupedCUEMusicBrainzPreview(ctx context.Context, tx *sql.Tx, plan Un
 		return out, err
 	}
 	out.Import, out.PlanToken = p, plan.Token
+	out.EditionOptions = musicBrainzEditionOptions(p)
 	var existing int64
 	err = tx.QueryRowContext(ctx, "SELECT release_id FROM external_identity WHERE namespace='musicbrainz' AND object_type='release' AND external_id=? AND ended_at IS NULL", p.Source.ID).Scan(&existing)
 	if err == nil {
@@ -166,7 +169,7 @@ func (s *Store) adoptCUEMusicBrainzTx(ctx context.Context, tx *sql.Tx, created A
 	if !errors.Is(err, sql.ErrNoRows) {
 		return mb, receipt, err
 	}
-	mb, err = confirmMusicBrainzImportTx(ctx, tx, ReviewedMusicBrainzImport{RequestKey: created.RequestKey, ReleaseMBID: external.ReleaseMBID, EvidenceKey: external.EvidenceKey}, snapshot)
+	mb, err = confirmMusicBrainzImportTx(ctx, tx, ReviewedMusicBrainzImport{RequestKey: created.RequestKey, ReleaseMBID: external.ReleaseMBID, EvidenceKey: external.EvidenceKey, EditionFields: explicitEditionFields(external.EditionFields)}, snapshot)
 	if err != nil {
 		return mb, receipt, err
 	}

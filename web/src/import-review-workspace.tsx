@@ -1,3 +1,4 @@
+import {ImportCoverPanel} from "./import-cover-panel";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { FileEntry, TagField } from "./api";
@@ -10,7 +11,7 @@ import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
 import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
-import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, freezeCurrentSelection, batchTargetConflicts, hasReviewWork, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, toggleDeferred, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
+import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, freezeCurrentSelection, batchTargetConflicts, hasReviewWork, memberKey, memberDirectories, locationSummary, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, toggleDeferred, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
 import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
@@ -37,8 +38,6 @@ function rawField(field:TagField|undefined){
 function EvidenceTable({rows,tracks=false}:{rows:ReviewEvidence[];tracks?:boolean}){
   return <Table scrollClassName="max-h-[340px] overflow-auto" headers={tracks?["成员","原始碟号","原始轨号","标题","位置状态"]:["成员","专辑","专辑艺术家","标题","提示"]} rows={rows.map(v=>tracks?[v.file.relative_path,rawField(v.fields?.DISCNUMBER),rawField(v.fields?.TRACKNUMBER),rawField(v.fields?.TITLE),v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"]:[v.file.relative_path,rawField(v.fields?.ALBUM),rawField(v.fields?.ALBUMARTIST),rawField(v.fields?.TITLE),v.tag_state!=="parsed"?"无可用 FLAC 标签":v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"])}/>;
 }
-const memberDirectories=(r:ReviewRow)=>[...new Set(r.members.map(f=>f.relative_path.includes("/")?f.relative_path.slice(0,f.relative_path.lastIndexOf("/")):"."))].sort();
-const locationSummary=(r:ReviewRow)=>memberDirectories(r).join("；")||r.directory;
 // 只展示原始资料的实际差异及各自来源，不把冲突标签直接推定为独立发行。
 function EditionDifferences({row}:{row:ReviewRow}){
   const audio=row.evidence?.filter(v=>v.file.format==="flac"&&v.tag_state==="parsed")??[];
@@ -323,6 +322,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       </>:<p className="product-review-empty">没有可操作的候选详情。</p>}
       {/* 隐藏保留各候选的证据及草稿，成员修订变化才销毁对应编辑器。 */}
       {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&!hasCUE(r))}><EditionEditor row={r} active={r.id===id} summaryHost={cueSummaryHost} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,current=>current.revision===r.revision?fn(current):current)} onAddMember={source=>void addMember(r,source)}/></div>)}
+      {current?.status==="ready"&&current.choice&&<ImportCoverPanel key={current.id+":"+current.revision+":"+current.targetLabel} members={current.members} selection={current.choice.cover} disabled={locked} onSelect={cover=>update(current.id,r=>r.status==="ready"&&r.choice===current.choice?{...r,choice:{...r.choice,cover}}:r)}/>}
       {cueFocused&&current?.evidence&&current.status!=="done"&&<details><summary>原始碟轨证据</summary><EvidenceTable rows={current.evidence} tracks/></details>}
       {current?.status==="ready"&&current.choice?.cue&&<div className="product-review-object-actions">
         <Button disabled={locked||!confirmable(current)} onClick={confirmCurrent}>继续确认当前候选</Button>

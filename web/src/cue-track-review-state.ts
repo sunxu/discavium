@@ -18,11 +18,11 @@ export function reconcileCUEChoices(prior:CUETrackChoices,rows:CUETrackEvidence[
     result[row.number]={target:old.target,evidence,status:old.status==="manual-pending"?"manual-pending":old.evidence===evidence&&(old.status!=="suggested"||row.suggestion===old.target)?old.status:"stale"};
   }
   // 原曲位消失不能使已选目标静默变成未关联；保留失效选择，等待明确放弃。
-  for(const [number,choice] of Object.entries(prior))if(choice.target>0&&!rows.some(row=>row.number===Number(number)))result[Number(number)]={target:choice.target,status:"stale"};
+  for(const [number,choice] of Object.entries(prior))if(!rows.some(row=>row.number===Number(number)))result[Number(number)]=choice.target>0?{target:choice.target,status:"stale"}:{target:0,status:"unmatched"};
   return result;
 }
 export function selectCUETrack(choices:CUETrackChoices,number:number,target:number):CUETrackChoices{
-  if((choices[number]?.target??0)===target)return choices;
+  if(choices[number]?.target===target&&(target!==0||choices[number]?.status==="unmatched"))return choices;
   return {...choices,[number]:{target,status:target?"manual-pending":"unmatched"}};
 }
 export function reviewCUETrack(choices:CUETrackChoices,row:CUETrackEvidence):CUETrackChoices{
@@ -53,4 +53,9 @@ export function restoreCUEChoices(mappings:{number:number;track_id:number}[],row
 // 明确选中的目标不能在最终确认时静默降为未关联。
 export function unresolvedCUESelections(choices:CUETrackChoices,approved:{number:number;track_id:number}[]):number[]{
   return Object.entries(choices).filter(([number,choice])=>choice.target>0&&!approved.some(v=>v.number===Number(number)&&v.track_id===choice.target)).map(([number])=>Number(number));
+}
+
+// 明确变更来源时立即撤销受影响选择；重新取得相同证据也不能自动恢复审核。
+export function revokeCUEChoices(choices:CUETrackChoices,affected:(number:number)=>boolean):CUETrackChoices{
+  return Object.fromEntries(Object.entries(choices).map(([number,choice])=>[number,choice.target>0&&affected(Number(number))?{target:choice.target,status:"stale" as const}:choice]));
 }

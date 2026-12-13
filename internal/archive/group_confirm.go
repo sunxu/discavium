@@ -20,6 +20,7 @@ type ReviewedArchive struct {
 	LocalMatch  *ReviewedUngroupedMatch       `json:"local_match,omitempty"`
 	NewRelease  *ReviewedUngroupedRelease     `json:"new_release,omitempty"`
 	MusicBrainz *ReviewedUngroupedMusicBrainz `json:"musicbrainz,omitempty"`
+	Cover       *UngroupedCoverSelection      `json:"cover,omitempty"`
 	CUE         *ReviewedUngroupedCUE         `json:"cue,omitempty"`
 }
 
@@ -37,6 +38,7 @@ type ArchiveCreationReceipt struct {
 	NewRelease     *TagImportReceipt         `json:"new_release,omitempty"`
 	MusicBrainz    *MusicBrainzImportReceipt `json:"musicbrainz,omitempty"`
 	CUE            *CUEConfirmationReceipt   `json:"cue,omitempty"`
+	Cover          *CoverView                `json:"cover,omitempty"`
 	CUEReviewToken string                    `json:"cue_review_token,omitempty"`
 }
 
@@ -95,12 +97,33 @@ func (s *Store) confirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 	}
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
-	if input.CUE == nil {
-		return s.confirmUngroupedArchivePrepared(ctx, input, snapshot, digest, nil)
-	}
-	// 已提交的历史先于采样和成员现状核对；无原件或后续解除仍可重放。
+	// 已提交历史先于现场 I/O；原件离线或后续维护不改变回执。
 	if old, found, err := readArchiveCreationReceipt(ctx, s.db, input.RequestKey, digest); found || err != nil {
 		return old, err
+	}
+	var cover *ungroupedCoverWork
+	if input.Cover != nil {
+		if choices != 1 || !validUngroupedCoverSelection(*input.Cover, true) {
+			return out, ErrInvalidReleaseData
+		}
+		selected := false
+		for _, source := range input.Sources {
+			if source == input.Cover.Source {
+				selected = true
+				break
+			}
+		}
+		if !selected {
+			return out, ErrReleaseConflict
+		}
+		cover, err = s.prepareUngroupedCover(ctx, *input.Cover, true)
+		if err != nil {
+			return out, err
+		}
+		defer cover.observation.close()
+	}
+	if input.CUE == nil {
+		return s.confirmUngroupedArchivePrepared(ctx, input, snapshot, digest, nil, cover)
 	}
 	if input.CUE.External != nil && use == nil {
 		return out, ErrReleaseConflict
@@ -109,12 +132,12 @@ func (s *Store) confirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 		if external := input.CUE.External; external != nil {
 			return use(ctx, external.ReleaseMBID, func(detail musicbrainz.SourceResult[musicbrainz.Release]) error {
 				var err error
-				out, err = s.confirmUngroupedArchivePrepared(ctx, input, &detail, digest, &work)
+				out, err = s.confirmUngroupedArchivePrepared(ctx, input, &detail, digest, &work, cover)
 				return err
 			})
 		}
 		var err error
-		out, err = s.confirmUngroupedArchivePrepared(ctx, input, snapshot, digest, &work)
+		out, err = s.confirmUngroupedArchivePrepared(ctx, input, snapshot, digest, &work, cover)
 		return err
 	})
 	if err != nil {
@@ -142,7 +165,7 @@ func readArchiveCreationReceipt(ctx context.Context, db metadataReader, key, dig
 	return out, true, nil
 }
 
-func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input ReviewedArchive, snapshot *musicbrainz.SourceResult[musicbrainz.Release], digest string, work *ungroupedCUEWork) (ArchiveCreationReceipt, error) {
+func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input ReviewedArchive, snapshot *musicbrainz.SourceResult[musicbrainz.Release], digest string, work *ungroupedCUEWork, cover *ungroupedCoverWork) (ArchiveCreationReceipt, error) {
 	var out ArchiveCreationReceipt
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -153,6 +176,11 @@ func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input Revie
 		return out, err
 	} else if found {
 		return old, tx.Commit()
+	}
+	if cover != nil {
+		if err := cover.recheck(ctx, s, tx); err != nil {
+			return out, err
+		}
 	}
 	if input.CUE != nil {
 		if work == nil {
@@ -265,6 +293,13 @@ func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input Revie
 			out.CUE = &v
 		}
 		out.CUEReviewToken = input.CUE.Token
+	}
+	if cover != nil {
+		v, err := cover.adopt(ctx, tx, out)
+		if err != nil {
+			return ArchiveCreationReceipt{}, err
+		}
+		out.Cover = &v
 	}
 	raw, err := json.Marshal(out)
 	if err != nil {
