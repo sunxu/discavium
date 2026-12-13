@@ -6012,6 +6012,65 @@ async function run() {
       assert.equal(createHash("sha256").update(fs.readFileSync(path.join(extraRoot,"01.flac"))).digest("hex"),extraOriginal);
       console.log("P301_DETAIL_SCENARIOS_BROWSER_PASS normal=true multi=true empty=true risk_actual_root=true originals_unchanged=true four_viewports=true");
     }
+    // 仅登记回执保留 FILE 阻断；已登记发行详情必须明确重新绑定。
+    // 独立夹具，不替换此前 P301 正常 CUE 路径或其验收断言。
+    {
+      const root=path.join(tmp,"tf-registered-cue-rebind");fs.mkdirSync(root);
+      fixture("whole",["ALBUM=TF registered CUE rebind"],29,undefined,root);
+      const cueBytes=Buffer.from('TITLE "TF registered CUE rebind"\nFILE "whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "First"\nINDEX 01 00:00:00\n');
+      fs.writeFileSync(path.join(root,"whole.cue"),cueBytes);
+      const snapshot=()=>fs.readdirSync(root).sort().map(n=>[n,createHash("sha256").update(fs.readFileSync(path.join(root,n))).digest("hex")]);
+      const originals=snapshot();
+      await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+      await productStorage.getByLabel("授权根绝对路径").fill(root);rp.once("dialog",d=>d.accept());await button(productStorage,"授权登记并扫描").click();
+      await productStorage.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+      const storage=(await api("/storages?limit=500")).find(v=>v.root_path===root);
+      const files=await api("/files?storage_id="+storage.id+"&dir=.");
+      const cueFile=files.find(f=>f.relative_path==="whole.cue"),audioFile=files.find(f=>f.relative_path==="whole.flac");
+      const source=f=>({location_id:f.location_id,original_file_id:f.original_file_id,version_id:f.version_id});
+      const req={request_key:"tf-registered-browser-rebind-0001",name:"TF registered CUE resource",sources:files.map(source),cue_rebind_requirements:[{cue:source(cueFile),cue_sha256:createHash("sha256").update(cueBytes).digest("hex"),files:[0]}]};
+      const beforeReleases=await api("/releases?limit=500");
+      const registered=await write("POST","/archives/ungrouped-confirm",req,200),archive=registered.archive;
+      assert.deepEqual(registered.cue_rebind_requirements,req.cue_rebind_requirements);assert.equal(registered.cue,undefined);
+      assert.deepEqual(await api("/releases?limit=500"),beforeReleases);
+      const members=await api("/archives/"+archive.id+"/members");
+      const target=await write("POST","/releases",{title:"TF registered CUE rebind"});
+      const disc=await write("POST","/discs",{release_id:target.id,number:1});
+      const track=await write("POST","/release-tracks",{disc_id:disc.id,number:1,title:"First"});
+      const link=await write("POST","/releases/"+target.id+"/archive-links",{archive_id:archive.id,coverage:"unknown"},200);
+      const assetPath="/release-tracks/"+track.id+"/asset-links";
+      // Fresh page: no in-memory candidate draft is available to explain the block.
+      await rp.reload({waitUntil:"domcontentloaded"});await button(rp,"音乐收藏").click();await tab("发行版").click();
+      const list=card(rp,"发行版");await list.getByLabel("搜索发行版").fill(target.title);await button(list,"搜索").click();await button(list,target.title).click();
+      await button(rp,"继续整理档案 #"+archive.id).click();await button(rp.getByRole("region",{name:"发行详情来源整理"}),"改用 CUE 整轨分轨审核").click();
+      const panel=card(rp,"CUE 整轨分轨审核");
+      async function selectMember(file){
+        await button(panel,"审核 CUE 来源成员 #"+members.find(v=>v.original_file_id===file.original_file_id).id).click();
+        await button(panel,"选择 CUE 固定来源 #"+file.location_id).click();
+      }
+      await selectMember(cueFile);await panel.getByLabel("CUE 编码",{exact:true}).selectOption("UTF-8");await button(panel,"读取 CUE 原始资料").click();
+      await panel.getByText(/继承待核查状态，须明确重新绑定/).waitFor();
+      await button(panel,"选择 CUE 目标碟 #"+disc.id).click();
+      const preview=button(panel,"预览 CUE 采样区间");assert.equal(await preview.isEnabled(),false);
+      await selectMember(audioFile);assert.equal(await preview.isEnabled(),false);
+      await button(panel,"选择候选来源 #"+audioFile.location_id).click();assert.equal(await preview.isEnabled(),true);
+      await button(panel,"移除 FLAC 来源 #"+audioFile.location_id).click();await selectMember(audioFile);
+      assert.equal(await preview.isEnabled(),false,"generic member selection must not restore removed FILE approval");
+      await button(panel,"选择候选来源 #"+audioFile.location_id).click();
+      const previewResponse=rp.waitForResponse(r=>r.url().endsWith("/archives/"+archive.id+"/cue-preview")&&r.request().method()==="POST");
+      await preview.click();const response=await previewResponse;assert.equal(response.status(),200);assert.deepEqual(response.request().postDataJSON().rebound_files,[0]);
+      const choice=panel.getByLabel("CUE 轨 1 目标曲目",{exact:true});await choice.selectOption(String(track.id));
+      await panel.getByText("我已审核采样区间、编码和目标曲目，仅确认所选固定关系。",{exact:true}).click();
+      await button(panel,"返回发行详情并重新预览").click();const op=rp.getByRole("region",{name:"发行详情 CUE 最终操作预览"});await op.waitFor();
+      assert.deepEqual(await api(assetPath),[]);await op.getByRole("checkbox").check();
+      const confirmed=rp.waitForResponse(r=>r.url().endsWith("/archives/"+archive.id+"/cue-confirm")&&r.request().method()==="POST");
+      await button(op,"确认本次 CUE 来源整理").click();const actual=await confirmed;assert.equal(actual.status(),200);const receipt=await actual.json();
+      assert.equal(receipt.archive_release_link_id,link.id);assert.equal(receipt.mappings.length,1);assert.deepEqual(receipt.preview.request.rebound_files,[0]);
+      await rp.getByRole("region",{name:"发行详情 CUE 实际确认回执"}).getByText(/新增固定 1 首/).waitFor();assert.equal((await api(assetPath)).length,1);
+      assert.deepEqual(snapshot(),originals);
+      await button(rp.getByRole("region",{name:"发行详情 CUE 来源整理"}),"返回发行详情").click();
+      console.log("TF_CUE_REGISTERED_REBIND_BROWSER_PASS resource_receipt=true reload=true manual_only=true clear_requires_rebind=true actual_receipt=true originals_unchanged=true");
+    }
     // 大型登记结构：真实 121 首、多碟、非 ID 排序及分页编辑连续性。
     {
       const target=await write("POST","/releases",{title:"P301 Large detail"});

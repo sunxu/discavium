@@ -1,7 +1,7 @@
 // Partial source review is distinct from a successful complete FILE check.
 // Server evidence never silently restores a previously excluded FILE or mapping.
 import type { UngroupedCUEPlanRequest } from "./archive-batch";
-import type { PreviewTrack } from "./cue-review";
+import type { Binding, PreviewTrack } from "./cue-review";
 
 export type PartialPlanEvidence = {request:UngroupedCUEPlanRequest;token:string;cue_sha256:string;decoded_encoding:string;rate:number;bits:number;samples:PreviewTrack[];audio_evidence:{path:string;frame_evidence_sha256:string}[]};
 export type CUEAvailability = {global_blocked:boolean;files:{index:number;path:string;state:string}[];tracks:{number:number;dependencies:number[];blocked:boolean}[]};
@@ -65,4 +65,11 @@ export function inspectedCUEBlock(prior:CUEBlockedFiles|undefined,cue:UngroupedC
     return changed||!v?[{index}]:old?[old]:[];
   });
   return current.length?{cue,cueSHA256,bindings:current}:undefined;
+}
+
+// Removing or replacing a registered member revokes that member's explicit
+// FILE rebind marker; merely selecting it again as a generic audio member is
+// not a new FILE-specific choice. Independent markers stay intact.
+export function revokeRegisteredRebind(rebound:Record<number,Binding>,memberID:number):Record<number,Binding>{
+  return Object.fromEntries(Object.entries(rebound).filter(([,binding])=>binding.member_id!==memberID));
 }

@@ -1,4 +1,5 @@
 import { reviewStorage } from "./recovery-storage";
+import { revokeRegisteredRebind } from "./cue-partial-review";
 import { useId, useRef, useState } from "react";
 import { api, APIError } from "./api";
 import type { Disc, FileEntry, Member, MemberEvidence, Release, Track } from "./api";
@@ -183,6 +184,7 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
     if (kind === "cue") { setCUE(s); setInspection(undefined); setRebound({}); invalidate(); } else addAudio(s);
   }
   function addAudio(s: Selected) {
+    setRebound(old=>revokeRegisteredRebind(old,s.binding.member_id));
     setAudio(old => {
       const i = old.findIndex(v => v.binding.member_id === s.binding.member_id);
       if (i >= 0) return old.map((v,j) => j === i ? s : v);
@@ -199,8 +201,9 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
     if (inFlight.current || !cue || !inspection || v.match !== "exact" || v.state !== "candidate") return;
     if(inspection.rebind_required?.includes(index)){
       setAudio(old=>orderReboundAudio([...old.filter(a=>!inspection.files[index].candidates.some(c=>bindingEqual(c.binding,a.binding))),{binding:v.binding,path:v.path,storageID:cue.storageID}],inspection));
-      setRebound(old=>({...old,[index]:v.binding}));invalidate();
+      setRebound(old=>({...revokeRegisteredRebind(old,v.binding.member_id),[index]:v.binding}));invalidate();
     }else if(inspection.rebind_required?.length){
+      setRebound(old=>revokeRegisteredRebind(old,v.binding.member_id));
       setAudio(old=>orderReboundAudio([...old.filter(a=>a.binding.member_id!==v.binding.member_id),{binding:v.binding,path:v.path,storageID:cue.storageID}],inspection));invalidate();
     }else addAudio({ binding: v.binding, path: v.path, storageID: cue.storageID });
   }
@@ -383,7 +386,7 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
       <h3 className="font-medium">固定来源与原始资料</h3>
       <Paged<MemberEvidence> path={"/archives/" + archiveID + "/member-evidence"} id={v => v.id} headers={[...memberEvidenceHeaders, "选择"]} cells={v => [...memberEvidenceCells(v),<Button variant="outline" disabled={busy || !!v.ended_at} onClick={() => setMember(v)}>审核 CUE 来源成员 #{v.id}</Button>]}/>
       {member && <Paged<FileEntry> key={member.id} path={"/files?original_file_id=" + member.original_file_id} id={v => v.location_id} headers={["路径","格式 / 观察状态","字节","技术标识","选择"]} cells={v => [v.relative_path,(v.format || "其他") + " / " + v.observation_state,v.size,<details><summary>位置及版本</summary><span>{v.location_id} / {v.version_id}</span></details>,<Button variant="outline" disabled={busy || !eligible(v) || v.original_file_id !== member.original_file_id || !(v.relative_path.toLowerCase().endsWith(".cue") || (v.format === "flac" && v.parse_state === "metadata_parsed"))} onClick={() => choose(v,v.relative_path.toLowerCase().endsWith(".cue") ? "cue" : "audio")}>选择 CUE 固定来源 #{v.location_id}</Button>]}/>}
-      <Table headers={["来源","路径","操作"]} rows={[["CUE",cue?.path ?? "未选",null],...audio.map((v,i) => ["FLAC "+(i+1),v.path,<Button variant="outline" aria-label={"移除 FLAC 来源 #" + v.binding.location_id} disabled={busy} onClick={() => {setAudio(old => old.filter(x => x.binding.member_id !== v.binding.member_id));invalidate();}}>移除 {v.path}</Button>])]}/>
+      <Table headers={["来源","路径","操作"]} rows={[["CUE",cue?.path ?? "未选",null],...audio.map((v,i) => ["FLAC "+(i+1),v.path,<Button variant="outline" aria-label={"移除 FLAC 来源 #" + v.binding.location_id} disabled={busy} onClick={() => {setAudio(old => old.filter(x => x.binding.member_id !== v.binding.member_id));setRebound(old=>revokeRegisteredRebind(old,v.binding.member_id));invalidate();}}>移除 {v.path}</Button>])]}/>
       {(cue || audio.length > 0) && <details><summary className="cursor-pointer text-sm">固定来源技术标识</summary><Table headers={["路径","成员 / 位置 / 版本"]} rows={[...(cue ? [[cue.path,Object.values(cue.binding).join(" / ")]] : []),...audio.map(v => [v.path,Object.values(v.binding).join(" / ")])]}/></details>}
       <p role="status" className="text-sm">已选 {audio.length} 个 FLAC 来源。{inspection ? " CUE 声明 " + inspection.files.length + " 个 FILE；已绑定候选 " + matchedReferences + "；待绑定 " + (inspection.files.length - (matchedReferences ?? 0)) + "；无可用精确候选 " + unmatchedReferences + "；歧义引用 " + ambiguousReferences + "（可与待绑定重叠）。" : " FILE 引用及匹配数量：未知（尚未读取 CUE）。"}</p>
       <p className="text-sm text-muted-foreground">最多允许选择 99 个 FLAC 来源（技术上限，不是实际文件数或曲目数）。仅支持 FLAC 音频来源；CUE 的 WAVE 声明可指向 FLAC，并不表示支持 WAV 音频分轨。登记候选不证明当前文件可读或采样有效。</p>

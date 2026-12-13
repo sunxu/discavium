@@ -37,3 +37,14 @@ test("a changed fixed CUE version cannot silently release the same original's pe
   assert.throws(()=>retainBlockedFiles(lock,{...full.request,cue:changed},full.cue_sha256));
   assert.deepEqual(inspectedCUEBlock(lock,changed,full.cue_sha256,["2","3"]).bindings,[{index:0},{index:1}]);
 });
+
+import {revokeRegisteredRebind} from "../src/cue-partial-review.ts";
+test("removing or generically reselecting a registered member revokes only its FILE rebind marker",()=>{
+  const a={member_id:21,location_id:2,version_id:4},b={member_id:31,location_id:3,version_id:5};
+  const prior={0:a,1:b};
+  const removed=revokeRegisteredRebind(prior,a.member_id);
+  assert.deepEqual(removed,{1:b});
+  assert.deepEqual(revokeRegisteredRebind(removed,a.member_id),{1:b});
+  assert.deepEqual(revokeRegisteredRebind(prior,999),prior);
+  assert.deepEqual(prior,{0:a,1:b});
+});
