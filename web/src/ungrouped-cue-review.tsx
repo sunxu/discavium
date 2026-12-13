@@ -16,8 +16,8 @@ import { Field, Status, Table } from "./common";
 import { CUEEditionComparison } from "./cue-edition-comparison";
 import { Button, Input } from "./ui";
 import { NamedPicker } from "./named-picker";
-import { applyCUECreditBatch, cueCreditGroups, restoreCUECreditExclusions } from "./import-review-state";
-import type { CUECreditDraft, CUECreditExclusions, CUECreditIdentity } from "./import-review-state";
+import { applyCUECreditBatch, cueCreditGroups, restoreCUECreditExclusions, restoreCUEExternalExclusions } from "./import-review-state";
+import type { CUECreditDraft, CUECreditExclusions, CUECreditIdentity, CUEExternalExclusions } from "./import-review-state";
 import { MusicBrainzQuery, externalEditionLabel } from "./musicbrainz-query";
 import { cueQueryDefaults, resolveCUEQuery } from "./cue-external-query";
 import type { CUEQueryDraft } from "./cue-external-query";
@@ -66,7 +66,7 @@ function CUECreditBatch({group,drafts,releaseIdentity,locked,onApply}:{group:Ret
   </section>;
 }
 
-export function UngroupedCUEReview({files,disabled,section,resume,form,savedCreditExclusions,savedSourceBlocks,onEdit,separateMembers=false,onAddMember,onShowTracks,onShowBasic,onShowEdition,onDraft,onInspection,summaryHost,summaryInHostOnly=false}:{files:FileEntry[];disabled:boolean;summaryHost?:HTMLElement|null;summaryInHostOnly?:boolean;resume?:ReviewedUngroupedCUE;form?:CUEEditForm;savedCreditExclusions?:CUECreditExclusions;savedSourceBlocks?:CUEBlockedFiles[];onEdit:(v:ReviewedUngroupedCUE|undefined,form:CUEEditForm)=>void;section:"basic"|"members"|"edition"|"tracks";separateMembers?:boolean;onAddMember?:(source:ArchiveSource)=>void;onShowTracks:()=>void;onShowBasic?:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string,display?:ReviewDisplay)=>void;onInspection?:(v:CandidateCUESummary|undefined)=>void}){
+export function UngroupedCUEReview({files,disabled,section,resume,form,savedCreditExclusions,savedExternalExclusions,savedSourceBlocks,onEdit,separateMembers=false,onAddMember,onShowTracks,onShowBasic,onShowEdition,onDraft,onInspection,summaryHost,summaryInHostOnly=false}:{files:FileEntry[];disabled:boolean;summaryHost?:HTMLElement|null;summaryInHostOnly?:boolean;resume?:ReviewedUngroupedCUE;form?:CUEEditForm;savedCreditExclusions?:CUECreditExclusions;savedExternalExclusions?:CUEExternalExclusions;savedSourceBlocks?:CUEBlockedFiles[];onEdit:(v:ReviewedUngroupedCUE|undefined,form:CUEEditForm)=>void;section:"basic"|"members"|"edition"|"tracks";separateMembers?:boolean;onAddMember?:(source:ArchiveSource)=>void;onShowTracks:()=>void;onShowBasic?:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string,display?:ReviewDisplay,externalExclusions?:number[])=>void;onInspection?:(v:CandidateCUESummary|undefined)=>void}){
   const cues=files.filter(v=>/\.cue$/i.test(v.relative_path));
   const [cueID,setCueID]=useState(form?.cueID??(resume?String(resume.plan.cue.location_id):cues.length===1?String(cues[0].location_id):""));
   const [encoding,setEncoding]=useState(form?.encoding??resume?.plan.encoding??"");
@@ -307,7 +307,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
         const saved=form?.token===resume.token?form.externalChoices:undefined;
         const rows=ext.comparisons.find(c=>c.medium_position===resume.external!.medium_position)?.rows??[];
         const valid=(n:string,id:string)=>!!externalTargetRow(rows,v.samples,Number(n),id);
-        const choices=saved?{...saved}:{...restored,...Object.fromEntries((resume.unassociated??[]).map(n=>[n,""]))};
+        const choices=saved?{...saved}:restoreCUEExternalExclusions(resume,{...restored,...Object.fromEntries((resume.unassociated??[]).map(n=>[n,""]))},v.samples.map(t=>t.number),savedExternalExclusions);
         const reviewed=Object.fromEntries(Object.entries(restored).filter(([n,id])=>choices[Number(n)]===id&&valid(n,id)).map(([n,id])=>[n,externalFingerprint(v,ext!,resume.external!.medium_position,Number(n),externalTargetRow(rows,v.samples,Number(n),id)!)]));
         setExternalMappings(choices);setExternalReviewed(reviewed);
         setExternalRefreshRequired(!!form?.externalRefreshRequired||Object.entries(choices).some(([n,id])=>!!id&&!reviewed[Number(n)]));
@@ -316,7 +316,10 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
         setTitle(form.title);setDate(form.date);setDiscNumber(form.discNumber);setTitles(form.titles);setInitial(form.initial);setCredits(form.credits);setNewArtists(form.newArtists??{});
       }
       setCoverage(resume.coverage);setAck(false);setApproved(false);setDirty(false);setResumeNotice("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。");
-    }catch(e){setError(String(e)+"；旧选择未恢复，请重新核查。");}
+    }catch(e){
+      // 只读恢复失败不是放弃草稿；保留原待核查输入，不能被本次空编辑状态覆盖。
+      setPlan(undefined);setExternal(undefined);setDirty(false);setError(String(e)+"；旧选择未恢复，请重新核查。");
+    }
     finally{running.current=false;setBusy(false);}
   }
   const activeMappings=plan?cueApprovedMappings(trackChoices,trackEvidence(plan),!previewRequired).map(m=>plan.target?.tracks.find(t=>t.track.id===m.track_id)?.track.number!==m.number?{...m,manual_correspondence:true}:m):[];
@@ -602,7 +605,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
       if(!currentExternal||currentExternal.existing_release_id||!currentExternal.review_key||!compared||externalRefreshRequired||unresolvedExternal.length){setError("请先审核明确的外部发行与目标碟");return;}
       const selected=externalOperations.flatMap(({sample,row})=>row?[externalMapping(sample.number,row)]:[]);
       const ext=currentExternal.import;
-      onDraft({ack:true,plan:plan.request,token:plan.token,coverage,mappings:[],...(partial?{unassociated:disposition}:{}),external:{release_mbid:ext.source.id,evidence_key:ext.evidence_key,review_key:currentExternal.review_key,edition_fields:editionFields,medium_position:medium,mappings:selected}},externalEditionLabel(ext.source)+" · 碟 "+medium,{fields:[["发行名称",ext.source.title],...editionSummary(currentExternal.edition_options??[],editionFields),["目标碟",String(medium)],["编码",plan.decoded_encoding]],tracks:externalOperationFacts});
+      onDraft({ack:true,plan:plan.request,token:plan.token,coverage,mappings:[],...(partial?{unassociated:disposition}:{}),external:{release_mbid:ext.source.id,evidence_key:ext.evidence_key,review_key:currentExternal.review_key,edition_fields:editionFields,medium_position:medium,mappings:selected}},externalEditionLabel(ext.source)+" · 碟 "+medium,{fields:[["发行名称",ext.source.title],...editionSummary(currentExternal.edition_options??[],editionFields),["目标碟",String(medium)],["编码",plan.decoded_encoding]],tracks:externalOperationFacts},plan.samples.filter(t=>t.number>0&&externalMappings[t.number]==="").map(t=>t.number));
       setApproved(true);return;
     }
     if(kind==="new"&&(!activeAdditions.length||!title.trim()||!plan.draft_release||!plan.draft_disc||discNumber&&!/^[1-9]\d*$/.test(discNumber)||date&&!/^\d{4}(-\d{2}){0,2}$/.test(date))){setError("请审核发行标题、日期、碟号与明确录入曲目");return;}

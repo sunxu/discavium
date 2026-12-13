@@ -14,7 +14,7 @@ export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"music
 // Local-only draft exclusions are never serialized into the production request.
 export type LocalReviewDraft=NonNullable<ReviewChoice["local_match"]>&{unassociated?:ReviewedArchive["sources"]};
 export type ReviewDisplay={fields:[string,string][];tracks:{source:string;target:string;selected:boolean;evidence?:string;operation?:string;targetSummary?:string;reasonSummary?:string}[]};
-export type ReviewRow={id:string;name:string;nameEdited?:boolean;coverDraft?:{scope:string;selection:ImportCoverSelection};directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:LocalReviewDraft;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;newForm?:NewEditionForm;cueForm?:CUEEditForm;cueCreditExclusions?:CUECreditExclusions;cueSourceBlocks?:CUEBlockedFiles[];display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;rejection?:{reason:string;targetLabel?:string;display?:ReviewDisplay};revision:number};
+export type ReviewRow={id:string;name:string;nameEdited?:boolean;coverDraft?:{scope:string;selection:ImportCoverSelection};directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:LocalReviewDraft;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;newForm?:NewEditionForm;cueForm?:CUEEditForm;cueCreditExclusions?:CUECreditExclusions;cueExternalExclusions?:CUEExternalExclusions;cueSourceBlocks?:CUEBlockedFiles[];display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;rejection?:{reason:string;targetLabel?:string;display?:ReviewDisplay};revision:number};
 // 登记目录根的相对路径为 "." 的业务语义不变；仅转换面向用户的摘要。
 export const memberDirectories=(r:Pick<ReviewRow,"members">)=>[...new Set(r.members.map(f=>f.relative_path.includes("/")?f.relative_path.slice(0,f.relative_path.lastIndexOf("/")):"."))].sort();
 export const locationSummary=(r:Pick<ReviewRow,"members"|"directory">)=>{
@@ -70,7 +70,7 @@ export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.exc
   if(members.length>5000||(members.length>200&&members.length>=row.members.length)||new Set(all.map(v=>v.location_id)).size!==all.length)throw Error("候选成员重复或超限；超限草稿只能继续缩小");
   const fallback=row.directory==="."?"未命名档案":row.directory.split("/").pop()??"未命名档案";
   const name=row.nameEdited?row.name:fallback;
-  return {...row,coverDraft:undefined,rejection:undefined,name,members,excluded,reasons:["manual_members","members_need_evidence"],revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,cueCreditExclusions:undefined,display:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
+  return {...row,coverDraft:undefined,rejection:undefined,name,members,excluded,reasons:["manual_members","members_need_evidence"],revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,cueCreditExclusions:undefined,cueExternalExclusions:undefined,display:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
 }
 export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvidence[]):ReviewRow{
   if(row.revision!==revision||row.status==="done")return row;
@@ -127,19 +127,19 @@ export function acceptCUEInspection(row:ReviewRow,revision:number,value:Candidat
   const priorName=row.cueSummary?.title===row.name;
   return {...row,cueSummary,name:row.nameEdited?row.name:canSuggest?title!:priorName?(albums.length===1?albums[0]:fallback):row.name};
 }
-export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?:string,display?:ReviewDisplay):ReviewRow{
+export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?:string,display?:ReviewDisplay,externalExclusions?:number[]):ReviewRow{
   if(row.status==="done"||row.status==="deferred")return row;
   const count=choice?[choice.local_match,choice.new_release,choice.musicbrainz,choice.cue].filter(Boolean).length:0;
   if(count>1)throw Error("同一候选只能采用一种发行确认方式");
   const ready=!!row.evidence?.length&&memberKey(row.evidence.map(v=>v.file))===memberKey(row.members)&&count===1&&(!choice?.cue||choice.cue.ack===true);
   const cover=ready&&choice&&row.coverDraft&&row.coverDraft.scope===reviewCoverScope(row,choice)&&validImportCoverSelection(row.coverDraft.selection,row.members)?row.coverDraft.selection:undefined;
   if(ready&&choice&&cover)choice={...choice,cover};
-  return {...row,rejection:ready?undefined:row.rejection,choice:ready?choice:undefined,editLocal:ready?undefined:row.editLocal,editMusicBrainz:ready?undefined:row.editMusicBrainz,editCUE:ready?undefined:row.editCUE,editNew:ready?undefined:row.editNew,newForm:ready?undefined:row.newForm,cueForm:ready?undefined:row.cueForm,cueCreditExclusions:ready?(choice?.cue&&row.cueForm?.token===choice.cue.token?cueCreditExclusions(choice.cue.token,row.cueForm.credits,row.cueForm.newArtists??{}):choice?.cue&&row.cueCreditExclusions?.token===choice.cue.token?row.cueCreditExclusions:undefined):row.cueCreditExclusions,display:ready?display:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready&&confirmable({...row,status:"ready",choice})?row.selected:false};
+  return {...row,rejection:ready?undefined:row.rejection,choice:ready?choice:undefined,editLocal:ready?undefined:row.editLocal,editMusicBrainz:ready?undefined:row.editMusicBrainz,editCUE:ready?undefined:row.editCUE,editNew:ready?undefined:row.editNew,newForm:ready?undefined:row.newForm,cueForm:ready?undefined:row.cueForm,cueCreditExclusions:ready?(choice?.cue&&row.cueForm?.token===choice.cue.token?cueCreditExclusions(choice.cue.token,row.cueForm.credits,row.cueForm.newArtists??{}):choice?.cue&&row.cueCreditExclusions?.token===choice.cue.token?row.cueCreditExclusions:undefined):row.cueCreditExclusions,cueExternalExclusions:ready?captureCUEExternalExclusions(choice?.cue,externalExclusions??[]):row.cueExternalExclusions,display:ready?display:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready&&confirmable({...row,status:"ready",choice})?row.selected:false};
 }
 // 外部取消审核必须使旧编辑器及异步回调失效，但不丢弃同一固定成员的只读证据。
 export function resetReview(row:ReviewRow,status:"review"|"resource"|"deferred"):ReviewRow{
   if(row.status==="done")return row;
-  return {...row,coverDraft:undefined,rejection:undefined,status,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,cueCreditExclusions:undefined,display:undefined,targetLabel:undefined,selected:false,revision:row.revision+1,tab:status==="review"?defaultTab(row.reasons):row.tab};
+  return {...row,coverDraft:undefined,rejection:undefined,status,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,cueCreditExclusions:undefined,cueExternalExclusions:undefined,display:undefined,targetLabel:undefined,selected:false,revision:row.revision+1,tab:status==="review"?defaultTab(row.reasons):row.tab};
 }
 // 明确进入本地修改模式：保留旧目标及逐项选择作为待复核草稿，不能直接提交。
 export function reopenLocalReview(row:ReviewRow):ReviewRow{
@@ -153,7 +153,7 @@ export function reopenMusicBrainzReview(row:ReviewRow):ReviewRow{
 }
 export function reopenCUEReview(row:ReviewRow):ReviewRow{
   if(row.status!=="ready"||!row.choice?.cue)return row;
-  return {...resetReview(row,"review"),editCUE:row.choice.cue,cueCreditExclusions:row.cueCreditExclusions?.token===row.choice.cue.token?row.cueCreditExclusions:undefined,tab:"tracks"};
+  return {...resetReview(row,"review"),editCUE:row.choice.cue,cueCreditExclusions:row.cueCreditExclusions?.token===row.choice.cue.token?row.cueCreditExclusions:undefined,cueExternalExclusions:row.cueExternalExclusions?.scope===cueExternalExclusionScope(row.choice.cue)?row.cueExternalExclusions:undefined,tab:"tracks"};
 }
 // 新发行没有外部身份；重读当前原始证据，保留明确录入及固定范围供重新审核。
 export function reopenNewReview(row:ReviewRow):ReviewRow{
@@ -308,5 +308,26 @@ export function restoreCUECreditExclusions(candidates:CUECreditCandidate[],credi
   if(saved?.token!==token)return credits;
   const next={...credits};
   for(const n of saved.numbers)if(n>0&&candidates.some(c=>c.track_number===n)&&!decided(n,credits,drafts))next[n]="";
+  return next;
+}
+
+// 完整采样的主动排除只是工作区意图，不能借用局部 FILE 专属 unassociated 请求字段。
+// 仅在同一采样、发行、资料、外部预览及目标碟均重验成功后恢复，不恢复任何提交资格。
+export type CUEExternalExclusions={scope:string;numbers:number[]};
+function cueExternalExclusionScope(cue:ReviewChoice["cue"]):string|undefined{
+  const ext=cue?.external;
+  return cue?.token&&ext?.release_mbid&&ext.evidence_key&&ext.review_key&&ext.medium_position>0?JSON.stringify([cue.token,ext.release_mbid,ext.evidence_key,ext.review_key,ext.medium_position]):undefined;
+}
+export function captureCUEExternalExclusions(cue:ReviewChoice["cue"],numbers:number[]):CUEExternalExclusions|undefined{
+  const scope=cueExternalExclusionScope(cue);
+  if(!scope)return undefined;
+  const selected=new Set(cue!.external!.mappings.map(m=>m.number));
+  const excluded=[...new Set(numbers)].filter(n=>Number.isSafeInteger(n)&&n>0&&!selected.has(n)).sort((a,b)=>a-b);
+  return excluded.length?{scope,numbers:excluded}:undefined;
+}
+export function restoreCUEExternalExclusions(cue:ReviewChoice["cue"],choices:Record<number,string>,numbers:number[],saved?:CUEExternalExclusions){
+  if(!saved||!Array.isArray(saved.numbers)||saved.scope!==cueExternalExclusionScope(cue))return choices;
+  const next={...choices},selected=new Set(cue?.external?.mappings.map(m=>m.number));
+  for(const n of saved.numbers)if(Number.isSafeInteger(n)&&n>0&&numbers.filter(v=>v===n).length===1&&!selected.has(n)&&!Object.hasOwn(next,n))next[n]="";
   return next;
 }

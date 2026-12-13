@@ -1,5 +1,5 @@
 import {test} from "node:test";
-import {cueCreditGroups,applyCUECreditBatch,cueCreditExclusions,restoreCUECreditExclusions} from "../src/import-review-state.ts";
+import {cueCreditGroups,applyCUECreditBatch,cueCreditExclusions,restoreCUECreditExclusions,captureCUEExternalExclusions,restoreCUEExternalExclusions} from "../src/import-review-state.ts";
 import {externalStrongMappings,externalStrongSelection,externalManualCandidates} from "../src/cue-external-suggestions.ts";
 import {cueQueryDefaults,resolveCUEQuery} from "../src/cue-external-query.ts";
 import assert from "node:assert/strict";
@@ -598,4 +598,28 @@ test("manual CUE scope allows title and duration differences without changing st
   assert.deepEqual(externalManualCandidates(plan,preview,0,{},strong,[1],()=>false).choices,{});
   plan.samples[0].confirmable=false;rows[1].position_state="ambiguous";targets[3].id=targets[2].id;
   assert.deepEqual(externalManualCandidates(plan,preview,1,{},strong,[1,2,3,4,5],()=>false).choices,{5:"target-5"});
+});
+
+test("external CUE exclusions survive ready reopen defer rejection and JSON recovery, not production payload",()=>{
+  const r=rows()[0],ev=acceptEvidence(r,r.revision,[evidence(r.members[0])]);
+  const cue={ack:true,token:"fixed-plan",coverage:"partial",plan:{},mappings:[],external:{release_mbid:"edition",evidence_key:"evidence",review_key:"preview",medium_position:1,mappings:[{number:1,track_mbid:"track-1"}]}};
+  const saved=captureCUEExternalExclusions(cue,[2,2,1,0,-1,3.5]);
+  assert.deepEqual(saved.numbers,[2]);
+  const ready=approveChoice(ev,{cue},"target",undefined,[2]);
+  assert.equal(ready.status,"ready");assert.deepEqual(ready.cueExternalExclusions,saved);assert.equal(ready.cueForm,undefined);
+  assert.equal(ready.choice.cue.unassociated,undefined);
+  const payload=freezeCurrentSelection([ready],ready.id)[0].payload;
+  assert.equal(payload.cue.unassociated,undefined);assert.equal(payload.cueExternalExclusions,undefined);assert.equal(payload.cue.cueExternalExclusions,undefined);
+  for(const r of [reopenCUEReview(JSON.parse(JSON.stringify(ready))),toggleDeferred(toggleDeferred(ready)),reopenRejectedReview(ready,{cue},"409")]){
+    assert.equal(r.status,"review");assert.equal(r.choice,undefined);assert.deepEqual(r.cueExternalExclusions,saved);
+    assert.deepEqual(restoreCUEExternalExclusions(r.editCUE,{1:"track-1"},[1,2,3],r.cueExternalExclusions),{1:"track-1",2:""});
+  }
+  assert.equal(changeMembers(ready,ready.members).cueExternalExclusions,undefined);
+  assert.equal(approveChoice(reopenCUEReview(ready),{cue},"target",undefined,[]).cueExternalExclusions,undefined);
+  for(const changed of [{...cue,token:"other"},{...cue,external:{...cue.external,release_mbid:"other"}},{...cue,external:{...cue.external,evidence_key:"other"}},{...cue,external:{...cue.external,review_key:"other"}},{...cue,external:{...cue.external,medium_position:2}}])assert.deepEqual(restoreCUEExternalExclusions(changed,{1:"track-1"},[1,2,3],saved),{1:"track-1"});
+  assert.deepEqual(restoreCUEExternalExclusions(cue,{1:"track-1",2:"manual"},[1,2,3],saved),{1:"track-1",2:"manual"});
+  assert.deepEqual(restoreCUEExternalExclusions(cue,{1:"track-1"},[1,3],saved),{1:"track-1"});
+  assert.deepEqual(restoreCUEExternalExclusions(cue,{1:"track-1"},[1,2,2,3],saved),{1:"track-1"});
+  const partial={...cue,plan:{excluded_audio:[0]},unassociated:[2,3]};
+  assert.deepEqual(restoreCUEExternalExclusions(partial,{1:"track-1",2:"",3:""},[1,2,3],captureCUEExternalExclusions(partial,[2,3])),{1:"track-1",2:"",3:""});
 });
