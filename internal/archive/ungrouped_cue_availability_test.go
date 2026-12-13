@@ -225,7 +225,7 @@ func TestUngroupedCUEPartialConfirmAndVirtualRead(t *testing.T) {
 	if len(selected) != 1 || selected[0].ID != receipt.CUE.Mappings[0].LinkID {
 		t.Fatal(selected)
 	}
-	assertVirtual := func() {
+	assertVirtual := func() []byte {
 		t.Helper()
 		snap, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
 		check(t, err)
@@ -242,8 +242,9 @@ func TestUngroupedCUEPartialConfirmAndVirtualRead(t *testing.T) {
 		if idx.TotalSamples() != prior.Samples[1].Samples {
 			t.Fatal("wrong output samples", idx.TotalSamples())
 		}
+		return got
 	}
-	assertVirtual()
+	retainedBytes := assertVirtual()
 	check(t, s.Close())
 	s, err = Open(ctx, data)
 	check(t, err)
@@ -265,6 +266,123 @@ func TestUngroupedCUEPartialConfirmAndVirtualRead(t *testing.T) {
 		t.Fatal("same-key changed disposition accepted", err)
 	}
 	check(t, os.Rename(away, aPath))
+	// A reappearing FILE needs a fresh registered observation, not the old
+	// excluded binding. Rebind exactly that FILE and only add the missing track.
+	_, err = s.Scan(ctx, root, false)
+	check(t, err)
+	registered := receipt.CUE.Preview.Request
+	inspectionReq := CUEInspectionRequest{ArchiveID: registered.ArchiveID, CUE: registered.CUE, Encoding: registered.Encoding}
+	inspection, err := s.InspectCUE(ctx, inspectionReq)
+	check(t, err)
+	if !reflect.DeepEqual(inspection.RebindRequired, []int{0}) || len(inspection.Files) != 2 {
+		t.Fatal("partial receipt lost its pending FILE", inspection)
+	}
+	var bindings []CUEBinding
+	for _, f := range inspection.Files {
+		if f.State != "exact" || len(f.Candidates) != 1 || f.Candidates[0].State != "candidate" || f.Candidates[0].Match != "exact" {
+			t.Fatal("expected a current explicitly selectable source", f)
+		}
+		bindings = append(bindings, f.Candidates[0].Binding)
+	}
+	if bindings[1] != registered.AdditionalAudio[0] {
+		t.Fatal("independent retained binding changed", bindings[1])
+	}
+	registered.Audio, registered.AdditionalAudio = bindings[0], bindings[1:]
+	registered.ExcludedAudio, registered.ExpectedCUESHA256 = nil, ""
+	if _, err := s.PreviewCUE(ctx, registered); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("reappearance must not clear explicit rebind requirement", err)
+	}
+	registered.ReboundFiles = []int{0}
+	full, err := s.PreviewCUE(ctx, registered)
+	check(t, err)
+	if full.Token == receipt.CUE.Preview.Token || len(full.Tracks) != 2 || !full.Tracks[0].Confirmable || !reflect.DeepEqual(full.Tracks[1], prior.Samples[1]) {
+		t.Fatal("fresh plan must preserve independent samples", full)
+	}
+	archiveLink := receipt.CUE.ArchiveReleaseLinkID
+	completion := ReviewedCUE{RequestKey: "partial-cue-completion-0001", Preview: registered, Token: full.Token, Coverage: "partial", ExpectedArchiveLinkID: &archiveLink, ExpectedReleaseID: r.ID, Mappings: targets[:1]}
+	// Even an explicit manual target must not replace an already occupied track.
+	wrong := completion
+	wrong.Mappings = []CUETrackMapping{{Number: 1, TrackID: targets[1].TrackID, ManualCorrespondence: true}}
+	if _, err := s.ConfirmCUE(ctx, wrong); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("completion overwrote existing relation", err)
+	}
+	stillEmpty, err := s.TrackAssetLinks(ctx, targets[0].TrackID, 0, 100)
+	check(t, err)
+	if len(stillEmpty) != 0 {
+		t.Fatal("failed completion wrote missing track", stillEmpty)
+	}
+	if got := assertVirtual(); !bytes.Equal(got, retainedBytes) {
+		t.Fatal("failed completion changed the independent virtual track")
+	}
+	completed, err := s.ConfirmCUE(ctx, completion)
+	check(t, err)
+	if completed.ArchiveReleaseLinkID != archiveLink || len(completed.Mappings) != 1 || completed.Mappings[0].TrackID != targets[0].TrackID || len(completed.Mappings[0].AdditionalLinkIDs) != 1 || completed.Coverage != "partial" {
+		t.Fatal("only the missing composite track may be added", completed)
+	}
+	retained, err := s.TrackAssetLinks(ctx, targets[1].TrackID, 0, 100)
+	check(t, err)
+	if !reflect.DeepEqual(retained, selected) {
+		t.Fatal("independent historical relation changed", retained, selected)
+	}
+	links, err := s.ArchiveReleaseLinks(ctx, r.ID, 0, 100)
+	check(t, err)
+	if len(links) != 1 || links[0].ID != archiveLink || links[0].Coverage != "partial" || links[0].EndedAt != nil {
+		t.Fatal("completion changed archive affiliation", links)
+	}
+	inspection, err = s.InspectCUE(ctx, inspectionReq)
+	check(t, err)
+	if len(inspection.RebindRequired) != 0 {
+		t.Fatal("actual rebind confirmation did not discharge requirement", inspection)
+	}
+	check(t, s.Close())
+	s, err = Open(ctx, data)
+	check(t, err)
+	for _, item := range []struct {
+		key   string
+		count int
+	}{{"cue_confirmation", 2}, {"archive_release_link", 1}, {"track_asset_link", 3}} {
+		var n int
+		check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM "+item.key).Scan(&n))
+		if n != item.count {
+			t.Fatal("unexpected persisted relation count", item.key, n)
+		}
+	}
+	completedAgain, err := s.ConfirmCUE(ctx, completion)
+	check(t, err)
+	if !reflect.DeepEqual(completedAgain, completed) {
+		t.Fatal("completion replay changed receipt")
+	}
+	initialAgain, err := s.ConfirmUngroupedArchive(ctx, input)
+	check(t, err)
+	if !reflect.DeepEqual(initialAgain, receipt) {
+		t.Fatal("completion rewrote partial receipt")
+	}
+	snap, err := s.PrepareVirtualSnapshot(ctx, []int64{r.ID})
+	check(t, err)
+	if snap.Stats().Ready != 2 || len(snap.Files()) != 2 {
+		t.Fatal(snap.Stats(), snap.Issues())
+	}
+	for _, file := range snap.Files() {
+		view, err := snap.Open(ctx, file.Path)
+		check(t, err)
+		body, err := io.ReadAll(io.NewSectionReader(view, 0, view.Size()))
+		check(t, view.Close())
+		check(t, err)
+		switch file.TrackID {
+		case targets[0].TrackID:
+			idx, err := flac.BuildFrameIndex(ctx, bytes.NewReader(body), int64(len(body)), 1<<20)
+			check(t, err)
+			if idx.TotalSamples() != prior.Samples[0].Samples {
+				t.Fatal("wrong completed track samples", idx.TotalSamples())
+			}
+		case targets[1].TrackID:
+			if !bytes.Equal(body, retainedBytes) {
+				t.Fatal("completion changed independent virtual bytes")
+			}
+		default:
+			t.Fatal("unexpected virtual track", file)
+		}
+	}
 	for name, want := range originals {
 		got, err := os.ReadFile(filepath.Join(root, name))
 		check(t, err)
@@ -273,4 +391,5 @@ func TestUngroupedCUEPartialConfirmAndVirtualRead(t *testing.T) {
 		}
 	}
 	t.Log("TF_CUE_PARTIAL_STORE_PASS exact_partition=true offline_primary=true independent_virtual_pcm=true rescan=true replay=true original_unchanged=true")
+	t.Log("TF_CUE_PARTIAL_COMPLETION_STORE_PASS explicit_rebind=true missing_only=true retained_relation=true retained_bytes=true restart=true both_receipts=true original_unchanged=true")
 }
