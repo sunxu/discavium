@@ -131,7 +131,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember,summaryHost}:{r
   const draft=(value:ReviewChoice|undefined,label?:string,display?:ReviewDisplay)=>onUpdate(r=>r.revision===revision?approveChoice(r,value,label,display):r);
   const go=(tab:ReviewTab)=>onUpdate(r=>({...r,tab}));
   const section=row.tab==="tracks"?"tracks":"edition";
-  const common={disabled,section:section as "edition"|"tracks",onShowTracks:()=>{setModeTouched(true);go("tracks");},onShowEdition:()=>go("edition")};
+  const common={disabled,section:section as "edition"|"tracks",onShowTracks:()=>{setModeTouched(true);go(row.tab==="edition"?"basic":"tracks");},onShowEdition:()=>go("edition")};
   const showBasic=()=>{setModeTouched(true);go("basic");};
   function selectMode(next:typeof mode){
     if(disabled||mode===next)return;
@@ -172,7 +172,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember,summaryHost}:{r
           <Button variant={mode==="musicbrainz"?"default":"outline"} disabled={disabled||mode==="musicbrainz"} aria-pressed={mode==="musicbrainz"} onClick={()=>selectMode("musicbrainz")}>MusicBrainz 发行识别</Button>
         </div>
       </section>}
-      <div hidden={row.tab==="basic"&&mode!=="musicbrainz"}>{mode==="existing"?<UngroupedLocalComparison {...common} active={active&&(row.tab==="edition"||!!row.editLocal&&row.tab==="tracks")} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editLocal} onEdit={v=>onUpdate(r=>r.revision===revision?{...r,editLocal:v}:r)} onAdopt={(v,label,display)=>draft(v?{local_match:v}:undefined,label,display)} />:mode==="new"?<UngroupedNewRelease {...common} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editNew} form={row.newForm} onEdit={v=>onUpdate(r=>r.revision===revision?{...r,newForm:v}:r)} onDraft={v=>draft(v?{new_release:v}:undefined)} />:<UngroupedMusicBrainzReview {...common} section={row.tab==="basic"?"basic":section} onShowBasic={showBasic} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editMusicBrainz} onEdit={v=>onUpdate(r=>r.revision===revision?{...r,editMusicBrainz:v}:r)} onDraft={(v,label,display)=>draft(v?{musicbrainz:v}:undefined,label,display)}/>}</div>
+      <div>{mode==="existing"?<UngroupedLocalComparison {...common} section={row.tab==="basic"?"basic":section} active={active&&(row.tab==="edition"||!!row.editLocal&&row.tab==="tracks")} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editLocal} onEdit={v=>onUpdate(r=>r.revision===revision?{...r,editLocal:v}:r)} onAdopt={(v,label,display)=>draft(v?{local_match:v}:undefined,label,display)} />:mode==="new"?<UngroupedNewRelease {...common} section={row.tab==="basic"?"basic":section} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editNew} form={row.newForm} onEdit={v=>onUpdate(r=>r.revision===revision?{...r,newForm:v}:r)} onDraft={v=>draft(v?{new_release:v}:undefined)} />:<UngroupedMusicBrainzReview {...common} section={row.tab==="basic"?"basic":section} onShowBasic={showBasic} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editMusicBrainz} onEdit={v=>onUpdate(r=>r.revision===revision?{...r,editMusicBrainz:v}:r)} onDraft={(v,label,display)=>draft(v?{musicbrainz:v}:undefined,label,display)}/>}</div>
 
       </>}
     </div></>}

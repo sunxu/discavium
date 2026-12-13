@@ -43,7 +43,7 @@ function restoreNew(initial:ReturnType<typeof prepare>,resume?:ReviewedNewReleas
     return t?{...r,discKey:t.discKey,number:known(t.track.number),raw:t.track.raw_number??"",title:t.track.title??"",include:true,fixed:fixed.has(k),credits:creditDraft(t.credits)}:{...r,discKey:discs.find(d=>d.number===initial.discs.find(x=>x.key===r.discKey)?.number)?.key??discs[0].key,include:false,fixed:false};
   })};
 }
-export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,resume,form,onEdit,section,onShowTracks,onShowEdition,onDraft}:{evidence:Evidence[];resume?:ReviewedNewRelease;form?:NewEditionForm;onEdit:(value:NewEditionForm)=>void;allowCUEAttachment?:boolean;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(draft:ReviewedNewRelease|undefined)=>void}){
+export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,resume,form,onEdit,section,onShowTracks,onShowEdition,onDraft}:{evidence:Evidence[];resume?:ReviewedNewRelease;form?:NewEditionForm;onEdit:(value:NewEditionForm)=>void;allowCUEAttachment?:boolean;disabled:boolean;section:"basic"|"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onDraft:(draft:ReviewedNewRelease|undefined)=>void}){
   const [initial]=useState(()=>prepare(evidence));
   const [restored]=useState(()=>restoreNew(initial,resume));
   const prior=restored&&!form?resume:undefined;
@@ -95,7 +95,12 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
   if(!rows.length||rows.length>100||(!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path))))return <p className="text-sm text-muted-foreground">当前普通分轨证据不足、超出单次审核范围或含 CUE，不能直接录入新发行。</p>;
   return <section aria-label="未登记新发行审核" className="space-y-3 border-t border-border pt-3">
     {(resume||form)&&<p role="status">{latest?"最新新发行编辑草稿已恢复，仍需明确重新确认。":restored&&!form?"原新发行资料及选择已恢复，仍需明确重新确认。":"原录入来源证据已变化，旧选择未恢复，请重新审核。"}</p>}
-    {section==="edition"?<>
+    {section==="basic"?<section aria-label="新发行资料工作区" className="space-y-2">
+      <h3 className="font-medium">{title||"尚未填写发行标题"}</h3>
+      <p>{[date,label,catalog,edition].filter(Boolean).join(" · ")||"可选发行资料未填写"}</p>
+      <p>{credits.map(c=>c.name).filter(Boolean).join("；")||"未明确署名"}</p>
+      <Button variant="outline" onClick={onShowEdition}>修改发行资料</Button>
+    </section>:section==="edition"?<>
       <h3 className="font-medium">审核新发行资料</h3>
       <p className="text-sm text-muted-foreground">这是独立新发行草案，不会自动合并同名资料。多值及缺失字段需人工审核，未明确署名不创建艺术家。</p>
       <Table headers={["原始资料","值"]} rows={["ALBUM","ALBUMARTIST","DATE","LABEL","CATALOGNUMBER"].map(k=>[k,albumValues(k).join("；")||"未知"])}/>

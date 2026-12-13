@@ -24,7 +24,7 @@ function compatibleDate(a:string,b:string){
 }
 const tone=(s:string)=>s==="equal"||s==="position_equal"?"text-emerald-700":s==="different"||s==="ambiguous"||s==="position_absent"?"text-amber-800":"text-muted-foreground";
 
-export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=false,active=false,resume,onEdit,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];allowCUEAttachment?:boolean;active?:boolean;resume?:ReviewedUngroupedMatch;onEdit:(v:ReviewedUngroupedMatch|undefined)=>void;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string,display?:ReviewDisplay)=>void}) {
+export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=false,active=false,resume,onEdit,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];allowCUEAttachment?:boolean;active?:boolean;resume?:ReviewedUngroupedMatch;onEdit:(v:ReviewedUngroupedMatch|undefined)=>void;disabled:boolean;section:"basic"|"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string,display?:ReviewDisplay)=>void}) {
   const titles=new Set(evidence.flatMap(v=>v.fields?.ALBUM?.state==="single"?v.fields.ALBUM.values.map(s=>s.trim().normalize("NFC")).filter(Boolean):[]));
   const multi=evidence.some(v=>v.fields?.ALBUM?.state==="multiple");
   const [query,setQuery]=useState(!multi&&titles.size===1?[...titles][0]:"");
@@ -98,6 +98,10 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   const trackRows=compared.find(c=>c.tracks.length>0)?.tracks??[];
   const column=(c:Candidate)=>[c.release.title,c.release.edition,c.release.release_date,c.release.catalog_number].filter(Boolean).join(" · ");
   const target=result?.candidates.find(c=>c.release.id===targetID);
+  if(section==="basic")return <section aria-label="已有发行资料工作区" className="space-y-2">
+    {target?<><h3 className="font-medium">{column(target)}</h3><p>采用已登记发行身份；现有发行资料保持不变。封面选择与音源关联仍需明确确认。</p></>:<p>请先在发行识别中选择并核查目标版本。</p>}
+    <Button variant="outline" onClick={onShowEdition}>返回版本比较</Button>
+  </section>;
   if(section==="tracks"){
     if(!target)return <section className="space-y-2"><Status error={error} loading={busy}/>{resumeNotice&&<p role="status">{resumeNotice}</p>}<p className="text-sm text-muted-foreground">先在发行识别中比较并明确选择目标版本。</p><Button variant="outline" onClick={onShowEdition}>返回发行识别</Button></section>;
     const available=(id:number)=>!target.active_track_ids.includes(id);

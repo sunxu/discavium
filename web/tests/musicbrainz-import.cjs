@@ -1109,7 +1109,7 @@ async function run() {
     await button(external,"审核此外部发行及对应").click();await button(workspace,"继续曲目审核").click();
     const mapping=review.getByRole("region",{name:"CUE 外部发行曲目对应"});
     await mapping.getByLabel("MusicBrainz 目标碟").waitFor();
-    if(await mapping.getByLabel("MusicBrainz 目标碟").inputValue()!=="1")await mapping.getByLabel("MusicBrainz 目标碟").selectOption("1");
+    if(await mapping.getByLabel("MusicBrainz 目标碟").inputValue()!=="1"){await mapping.getByLabel("MusicBrainz 目标碟").selectOption("1");await button(workspace,"继续曲目审核").click();}
     const row=n=>mapping.getByRole("row").filter({has:page.getByLabel("选择批量审核 CUE 曲目 "+n,{exact:true})});
     const open=async n=>{await mapping.getByRole("button",{name:"查看 CUE 曲目 "+n+" 证据",exact:true}).click();};
     const target=n=>mapping.getByLabel("外部 CUE 目标曲目 "+n,{exact:true});
@@ -1135,7 +1135,7 @@ async function run() {
     await button(review,"继续发行识别").click();const replan=waitPlan();
     const reexternal=page.waitForResponse(r=>r.url().endsWith("/musicbrainz/ungrouped-cue-preview")&&r.request().method()==="POST");
     await button(review,"预览 CUE 固定采样").click();const checked=await replan;assert.equal(checked.status(),200);assert.equal((await checked.json()).token,plan.token);
-    const checkedExternal=await reexternal;assert.equal(checkedExternal.status(),200);
+    const checkedExternal=await reexternal;assert.equal(checkedExternal.status(),200);await button(workspace,"继续曲目审核").click();
     await row(3).getByText("已明确审核",{exact:true}).waitFor();await row(1).getByText("证据已变化 · 待审核",{exact:true}).waitFor();
     assert.equal(await ack.isChecked(),false);assert.equal(await ack.isDisabled(),true);
     await open(1);assert.equal(await target(1).inputValue(),mbid(2));await button(mapping.getByRole("region",{name:"当前 CUE 曲目详情"}),"确认此外部曲目对应").click();
@@ -1230,7 +1230,7 @@ async function run() {
     await button(external,"审核此外部发行及对应").click();await button(workspace,"继续曲目审核").click();
     const mixed=review.getByRole("region",{name:"CUE 外部发行曲目对应"});
     await mixed.getByLabel("MusicBrainz 目标碟").waitFor();
-    if(await mixed.getByLabel("MusicBrainz 目标碟").inputValue()!=="1")await mixed.getByLabel("MusicBrainz 目标碟").selectOption("1");
+    if(await mixed.getByLabel("MusicBrainz 目标碟").inputValue()!=="1"){await mixed.getByLabel("MusicBrainz 目标碟").selectOption("1");await button(workspace,"继续曲目审核").click();}
     const mixedRow=n=>mixed.getByRole("row").filter({has:page.getByLabel("选择批量审核 CUE 曲目 "+n,{exact:true})});
     for(const n of [2,3,5,6,7,8])await mixedRow(n).getByText("强匹配建议 · 待审核",{exact:true}).waitFor();
     await mixedRow(1).getByText("待逐项审核",{exact:true}).waitFor();assert.match(await mixedRow(1).innerText(),/标题精确文本不同/);
@@ -1263,7 +1263,7 @@ async function run() {
     await button(external,"审核此外部发行及对应").click();await button(workspace,"继续曲目审核").click();
     const mapping=review.getByRole("region",{name:"CUE 外部发行曲目对应"});
     await mapping.getByLabel("MusicBrainz 目标碟").waitFor();
-    if(await mapping.getByLabel("MusicBrainz 目标碟").inputValue()!=="1")await mapping.getByLabel("MusicBrainz 目标碟").selectOption("1");
+    if(await mapping.getByLabel("MusicBrainz 目标碟").inputValue()!=="1"){await mapping.getByLabel("MusicBrainz 目标碟").selectOption("1");await button(workspace,"继续曲目审核").click();}
     const row=n=>mapping.getByRole("row").filter({has:page.getByLabel("选择批量审核 CUE 曲目 "+n,{exact:true})});
     for(let n=1;n<=8;n++)await row(n).getByText("强匹配建议 · 待审核",{exact:true}).waitFor();
     assert.match(await row(2).innerText(),/目标时长未提供/);
@@ -1326,7 +1326,7 @@ async function run() {
       await button(external,"查看外部详情：External CUE partial fixture").click();await button(external,"审核此外部发行及对应").click();await button(workspace,"继续曲目审核").click();
       const mapping=review.getByRole("region",{name:"CUE 外部发行曲目对应"});
       await mapping.getByLabel("MusicBrainz 目标碟").waitFor();
-      if(await mapping.getByLabel("MusicBrainz 目标碟").inputValue()!=="1")await mapping.getByLabel("MusicBrainz 目标碟").selectOption("1");
+      if(await mapping.getByLabel("MusicBrainz 目标碟").inputValue()!=="1"){await mapping.getByLabel("MusicBrainz 目标碟").selectOption("1");await button(workspace,"继续曲目审核").click();}
       const row=n=>mapping.getByRole("row").filter({has:page.getByLabel("选择批量审核 CUE 曲目 "+n,{exact:true})});
       await button(mapping,"审核全部已预选强匹配（3 首）").click();
       for(const n of [1,2,3])await row(n).getByText("已明确审核",{exact:true}).waitFor();

@@ -4660,7 +4660,7 @@ async function run() {
     assert.deepEqual(await api("/archives?limit=500"),archivesBefore);
     assert.deepEqual(await api("/releases?limit=500"),releasesBefore);
     console.log("V070_UNGROUPED_LOCAL_BROWSER_PASS pre_registration=true two_editions=true no_write=true");
-    await button(localReview,"使用发行版 #"+productEditions[0].id).click();
+    await button(localReview,"使用发行版 #"+productEditions[0].id).click();await button(workspace,"继续曲目审核").click();
     const conflictMapping=workspace.getByRole("region",{name:"未登记曲目对应"});
     await conflictMapping.getByRole("combobox").selectOption(String(sharedTrack.id));
     await button(conflictMapping,"确认版本与曲目对应").click();
@@ -4668,7 +4668,7 @@ async function run() {
     await focusCandidate(workspace,1);await button(workspace,"发行识别").click();
     await localReview.getByLabel("本地候选搜索").fill("Alpha");await button(localReview,"比较本地发行").click();
     await localReview.getByRole("checkbox",{name:"比较发行版 #"+productEditions[0].id}).check();
-    await button(localReview,"比较所选版本（1）").click();await button(localReview,"使用发行版 #"+productEditions[0].id).click();
+    await button(localReview,"比较所选版本（1）").click();await button(localReview,"使用发行版 #"+productEditions[0].id).click();await button(workspace,"继续曲目审核").click();
     await conflictMapping.getByRole("combobox").selectOption(String(sharedTrack.id));
     await button(conflictMapping,"确认版本与曲目对应").click();await selectCurrentCandidate(workspace);
     await workspace.getByRole("alert").filter({hasText:"批次目标竞争"}).waitFor();
@@ -4747,7 +4747,7 @@ async function run() {
     await button(localReview,"比较本地发行").click();
     await localReview.getByRole("checkbox",{name:"比较发行版 #"+adoptedRelease.id}).check();
     await button(localReview,"比较所选版本（1）").click();
-    await button(localReview,"使用发行版 #"+adoptedRelease.id).click();
+    await button(localReview,"使用发行版 #"+adoptedRelease.id).click();await button(workspace,"继续曲目审核").click();
     const mapping=workspace.getByRole("region",{name:"未登记曲目对应"});
     assert.equal(await mapping.getByRole("combobox").inputValue(),"");
     await shot(rp,"ordinary-track-review",true);
@@ -4853,7 +4853,7 @@ async function run() {
     await button(workspace,"审核新发行资料").click();
     const newReview=workspace.getByRole("region",{name:"未登记新发行审核"});
     await newReview.getByLabel("发行版标题",{exact:true}).fill("Reviewed new local album");
-    await button(newReview,"审核新发行碟轨与对应").click();
+    await button(newReview,"审核新发行碟轨与对应").click();await button(workspace,"继续曲目审核").click();
     assert.equal(await newReview.getByRole("checkbox",{name:"固定音源 01.flac",exact:true}).isChecked(),false);
     assert.equal(await newReview.getByRole("checkbox",{name:"固定音源 02.flac",exact:true}).isChecked(),false);
     await newReview.getByRole("checkbox",{name:"固定音源 01.flac",exact:true}).check();
@@ -4873,7 +4873,7 @@ async function run() {
     await button(newReview,"返回发行资料").click();
     assert.equal(await newReview.getByLabel("发行版标题",{exact:true}).inputValue(),"Reviewed new local album");
     await newReview.getByLabel("发行版标题",{exact:true}).fill("Latest edited album");
-    await button(newReview,"审核新发行碟轨与对应").click();
+    await button(newReview,"审核新发行碟轨与对应").click();await button(workspace,"继续曲目审核").click();
     await newReview.getByRole("checkbox",{name:"固定音源 01.flac",exact:true}).uncheck();
     await newReview.getByRole("checkbox",{name:"固定音源 02.flac",exact:true}).check();
     await rp.reload();await button(rp,"导入音乐").click();
@@ -4883,7 +4883,7 @@ async function run() {
     await button(newReview,"返回发行资料").click();
     assert.equal(await newReview.getByLabel("发行版标题",{exact:true}).inputValue(),"Latest edited album");
     await newReview.getByLabel("发行版标题",{exact:true}).fill("Reviewed new local album");
-    await button(newReview,"审核新发行碟轨与对应").click();
+    await button(newReview,"审核新发行碟轨与对应").click();await button(workspace,"继续曲目审核").click();
     await newReview.getByRole("checkbox",{name:"固定音源 02.flac",exact:true}).uncheck();
     await newReview.getByRole("checkbox",{name:"固定音源 01.flac",exact:true}).check();
     console.log("V070_NEW_EDIT_LATEST_PASS title=true fixed_subset=true refresh=true");
@@ -4970,7 +4970,7 @@ async function run() {
     await button(review,"继续发行识别").click();
     await button(review,"审核 CUE 新发行资料").click();
     const planned=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-cue-plan")&&res.request().method()==="POST");
-    await button(review,"预览固定采样与曲目对应").click();
+    await button(review,"预览固定采样与曲目对应").click();await button(workspace,"继续曲目审核").click();
     const planResponse=await planned;assert.equal(planResponse.status(),200);
     const plan=await planResponse.json();
     assert.equal(plan.samples[0].samples,1764);assert.equal(plan.samples[1].samples,2646);
@@ -5079,7 +5079,7 @@ async function run() {
     await button(candidateList(workspace),"匿名收藏").waitFor();
     await button(review,"继续发行识别").click();await button(review,"审核 CUE 新发行资料").click();
     const planned=rp.waitForResponse(res=>res.url().endsWith("/archives/ungrouped-cue-plan")&&res.request().method()==="POST");
-    await button(review,"预览固定采样与曲目对应").click();
+    await button(review,"预览固定采样与曲目对应").click();await button(workspace,"继续曲目审核").click();
     const response=await planned;assert.equal(response.status(),200,await response.text());
     const plan=await response.json();
     assert.deepEqual(plan.samples.map(v=>v.samples),boundaries.slice(1).map((f,i)=>(f-boundaries[i])*588));
@@ -5173,7 +5173,7 @@ async function run() {
       }
       await localReview.getByRole("checkbox",{name:"比较发行版 #"+entry.release.id}).check();
       await button(localReview,"比较所选版本（1）").click();
-      await button(localReview,"使用发行版 #"+entry.release.id).click();
+      await button(localReview,"使用发行版 #"+entry.release.id).click();await button(workspace,"继续曲目审核").click();
       await button(mapping,"批量选择明确对应").click();
       await button(mapping,"确认版本与曲目对应").click();
       await selectCurrentCandidate(workspace);
@@ -5276,7 +5276,7 @@ async function run() {
     await localReview.getByRole("status").filter({hasText:"比较 60 首"}).waitFor();
     await localReview.getByRole("checkbox",{name:"比较发行版 #"+release.id}).check();
     await button(localReview,"比较所选版本（1）").click();
-    await button(localReview,"使用发行版 #"+release.id).click();
+    await button(localReview,"使用发行版 #"+release.id).click();await button(workspace,"继续曲目审核").click();
     assert.equal(await mapping.getByRole("combobox").count(),60);
     await button(mapping,"批量选择明确对应").click();
     await mapping.getByRole("status").filter({hasText:"明确选择 60 / 60 首来源"}).waitFor();
@@ -5326,7 +5326,7 @@ async function run() {
     await focusCandidate(workspace,0);await button(workspace,"发行识别").click();
     await button(workspace,"审核新发行资料").click();
     const review=workspace.getByRole("region",{name:"未登记新发行审核"});
-    await button(review,"审核新发行碟轨与对应").click();
+    await button(review,"审核新发行碟轨与对应").click();await button(workspace,"继续曲目审核").click();
     assert.equal(await review.getByRole("checkbox",{name:/^固定音源 /}).count(),100);
     await button(review,"选择固定全部已录入音源").click();
     await review.getByRole("status").filter({hasText:"录入 100 / 100 首，固定 100 首"}).waitFor();
@@ -5445,7 +5445,7 @@ async function run() {
     await button(review,"使用 CUE 发行版 #"+release.id).click();
     assert.equal(await targetStatus.getByRole("status").first().innerText(),originalTarget);
     console.log("V070_CUE_TARGET_SCOPE_PASS comparison_only_preserves_target=true comparison_disc_preserves_target=true explicit_clear_and_reselection=true");
-    await button(review,"预览固定采样与曲目对应").click();
+    await button(review,"预览固定采样与曲目对应").click();await button(workspace,"继续曲目审核").click();
     const firstSelect=review.getByLabel("CUE 目标曲目 1",{exact:true}),secondSelect=review.getByLabel("CUE 目标曲目 2",{exact:true});
     const openCueTrack=async n=>{await review.getByRole("button",{name:"查看 CUE 曲目 "+n+" 证据",exact:true}).click();};
     await openCueTrack(1);await firstSelect.selectOption(String(first.id));await openCueTrack(2);await secondSelect.selectOption(String(second.id));await openCueTrack(1);
@@ -5581,7 +5581,7 @@ async function run() {
     await button(review,"继续发行识别").click();await button(review,"查询本地 CUE 发行").click();
     await review.getByRole("checkbox",{name:"比较 CUE 发行版 #"+release.id}).check();await button(review,"比较所选 CUE 版本（1）").click();
     await comparison.getByLabel("比较碟片 #"+release.id).selectOption(String(disc.id));await button(review,"使用 CUE 发行版 #"+release.id).click();
-    await button(review,"预览固定采样与曲目对应").click();await openCueTrack(2);await secondSelect.selectOption(String(second.id));
+    await button(review,"预览固定采样与曲目对应").click();await button(workspace,"继续曲目审核").click();await openCueTrack(2);await secondSelect.selectOption(String(second.id));
     if(await button(review,"重新预览当前 CUE 对应").count())await button(review,"重新预览当前 CUE 对应").click();
     await openCueTrack(2);const checkSecond=review.getByRole("button",{name:"审核 CUE 曲目 2",exact:true});if(await checkSecond.count()&&await checkSecond.isEnabled())await checkSecond.click();
     const conflictPreview=review.getByRole("region",{name:"CUE 最终操作预览"});await conflictPreview.getByText("展开逐曲目操作预览",{exact:true}).click();
@@ -5631,7 +5631,7 @@ async function run() {
       await button(localReview,"比较本地发行").click();
       await localReview.getByRole("checkbox",{name:"比较发行版 #"+entry.release.id}).check();
       await button(localReview,"比较所选版本（1）").click();
-      await button(localReview,"使用发行版 #"+entry.release.id).click();
+      await button(localReview,"使用发行版 #"+entry.release.id).click();await button(workspace,"继续曲目审核").click();
       await mapping.getByRole("combobox").selectOption(String(entry.track.id));
       await button(mapping,"确认版本与曲目对应").click();await selectCurrentCandidate(workspace);
     }
