@@ -1,4 +1,5 @@
-import type { ReviewDisplay } from "./import-review-state";
+import type { ReviewDisplay, LocalReviewDraft } from "./import-review-state";
+import { remainingLocalSuggestions, selectRemainingLocalSuggestions } from "./local-review-selection";
 import { useState, useRef, useEffect } from "react";
 import { api } from "./api";
 import type { Disc, FileEntry, Release, TagField, Track } from "./api";
@@ -24,7 +25,7 @@ function compatibleDate(a:string,b:string){
 }
 const tone=(s:string)=>s==="equal"||s==="position_equal"?"text-emerald-700":s==="different"||s==="ambiguous"||s==="position_absent"?"text-amber-800":"text-muted-foreground";
 
-export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=false,active=false,resume,onEdit,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];allowCUEAttachment?:boolean;active?:boolean;resume?:ReviewedUngroupedMatch;onEdit:(v:ReviewedUngroupedMatch|undefined)=>void;disabled:boolean;section:"basic"|"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string,display?:ReviewDisplay)=>void}) {
+export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=false,active=false,resume,onEdit,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];allowCUEAttachment?:boolean;active?:boolean;resume?:LocalReviewDraft;onEdit:(v:LocalReviewDraft|undefined)=>void;disabled:boolean;section:"basic"|"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string,display?:ReviewDisplay)=>void}) {
   const titles=new Set(evidence.flatMap(v=>v.fields?.ALBUM?.state==="single"?v.fields.ALBUM.values.map(s=>s.trim().normalize("NFC")).filter(Boolean):[]));
   const multi=evidence.some(v=>v.fields?.ALBUM?.state==="multiple");
   const [query,setQuery]=useState(!multi&&titles.size===1?[...titles][0]:"");
@@ -81,7 +82,8 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
         if(target.review_key!==resume.review_key){setCoverage("unknown");setResumeNotice("原审核证据已变化，旧对应未恢复；请重新核查当前版本及对应。");return;}
         const allowed=new Set((target.target_discs??[]).flatMap(d=>d.tracks.map(t=>t.id)).filter(id=>!target.active_track_ids.includes(id)));
         const retained=resume.mappings.filter(v=>allowed.has(v.track_id)&&target.tracks.some(t=>t.source.location_id===v.location_id&&t.source.original_file_id===v.original_file_id&&t.source.version_id===v.version_id));
-        setMappings(Object.fromEntries(retained.map(v=>[v.location_id,v.track_id])));
+        const omitted=(resume.unassociated??[]).filter(v=>target.tracks.some(t=>t.source.location_id===v.location_id&&t.source.original_file_id===v.original_file_id&&t.source.version_id===v.version_id));
+        setMappings({...Object.fromEntries(omitted.map(v=>[v.location_id,0])),...Object.fromEntries(retained.map(v=>[v.location_id,v.track_id]))});
         setResumeNotice(retained.length===resume.mappings.length?"已恢复原目标及逐项选择；修改完成后须重新确认。":"原目标部分曲目已占用或不可用；保留其余可核验选择，不能自动替换，须重新确认。");
       }).catch(e=>{setError(String(e));onShowEdition();}).finally(()=>{running.current=false;setBusy(false);});
       return;
@@ -107,23 +109,24 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
     const available=(id:number)=>!target.active_track_ids.includes(id);
     const options=(target.target_discs??[]).flatMap(({disc,tracks})=>tracks.map(track=>({disc,track})));
     const clear=target.tracks.filter(v=>v.state==="position_equal"&&v.title_state==="equal"&&v.track_id!==null&&v.observation_state==="observed_unverified"&&available(v.track_id));
-    const unique=clear.filter(v=>clear.filter(x=>x.track_id===v.track_id).length===1);
+    const reliable=clear.map(v=>({sourceID:v.source.location_id,targetID:v.track_id!}));
+    const remaining=remainingLocalSuggestions(reliable,mappings);
     const current=!!target.review_key&&target.tracks.length>0&&target.tracks.every(v=>v.observation_state==="observed_unverified");
     const chosen=target.tracks.filter(v=>mappings[v.source.location_id]).map(v=>({...v.source,track_id:mappings[v.source.location_id]}));
     function edit(next:Record<number,number>){
       setMappings(next);invalidate();
-      if(current)onEdit({release_id:target!.release.id,review_key:target!.review_key!,coverage,mappings:target!.tracks.filter(v=>next[v.source.location_id]).map(v=>({...v.source,track_id:next[v.source.location_id]}))});
+      if(current)onEdit({release_id:target!.release.id,review_key:target!.review_key!,coverage,mappings:target!.tracks.filter(v=>next[v.source.location_id]).map(v=>({...v.source,track_id:next[v.source.location_id]})),unassociated:target!.tracks.filter(v=>next[v.source.location_id]===0).map(v=>v.source)});
     }
     return <section aria-label="未登记曲目对应" className="space-y-3 border-t border-border pt-3">
       <h3 className="font-medium">曲目对应 · {target.release.title}</h3>{resumeNotice&&<p role="status">{resumeNotice}</p>}
       <p className="text-sm text-muted-foreground">目标 {column(target)}。默认不选音源；已有活动来源的曲目不可再次关联。可以只确认发行归属，保留附加来源待处理。</p>
-      <TrackReviewWorkspace label="普通分轨曲目审核" summary={<><strong>{unique.filter(v=>!mappings[v.source.location_id]).length} 明确建议 · {chosen.length} 已选择 · {target.tracks.length-chosen.length} 未选</strong><p>明确选择仅为草稿，确认前核对来源与目标。</p></>}
-        actions={<><Button variant="outline" disabled={disabled} onClick={onShowEdition}>返回版本比较</Button><Button disabled={disabled||!current||!unique.length||chosen.length>0} onClick={()=>{edit(Object.fromEntries(unique.map(v=>[v.source.location_id,v.track_id!])));}}>批量选择明确对应</Button><Button variant="outline" disabled={disabled||!chosen.length} onClick={()=>{edit({});}}>清空对应</Button></>}
+      <TrackReviewWorkspace label="普通分轨曲目审核" summary={<><strong>{remaining.length} 明确建议 · {chosen.length} 已选择 · {target.tracks.length-chosen.length} 未选</strong><p>明确选择仅为草稿，确认前核对来源与目标。</p></>}
+        actions={<><Button variant="outline" disabled={disabled} onClick={onShowEdition}>返回版本比较</Button><Button disabled={disabled||!current||!remaining.length} onClick={()=>edit(selectRemainingLocalSuggestions(reliable,mappings))}>批量选择明确对应</Button><Button variant="outline" disabled={disabled||!chosen.length} onClick={()=>edit(Object.fromEntries(target.tracks.map(v=>[v.source.location_id,0])))}>清空对应</Button></>}
         rows={target.tracks.map(v=>{
-          const selectedID=mappings[v.source.location_id],opt=options.find(o=>o.track.id===selectedID),suggestion=unique.find(t=>t.source.location_id===v.source.location_id);
+          const selectedID=mappings[v.source.location_id],opt=options.find(o=>o.track.id===selectedID),suggestion=remaining.find(t=>t.sourceID===v.source.location_id);
           return {id:v.source.location_id,position:<strong>{v.disc??"未知"} / {v.track??"未知"}</strong>,source:<><strong>{value(v.source_title)}</strong><details><summary>来源与目标证据</summary><p>{files.get(v.source.location_id)??"未知"}</p><p>{label(v.state)} / {label(v.title_state)}</p></details></>,
           target:<><strong>{opt?(opt.disc.number??"未知")+" / "+(opt.track.number??opt.track.raw_number??"未知")+" · "+(opt.track.title??"未知"):suggestion?"建议："+(v.target_title??"标题未知"):"未选择目标"}</strong><details><summary>改选目标</summary><select aria-label={"选择目标曲目，来源 #"+v.source.location_id} className="max-w-full rounded-md border border-border p-2" disabled={disabled||!current} value={mappings[v.source.location_id]||""} onChange={e=>{edit({...mappings,[v.source.location_id]:Number(e.target.value)});}}><option value="">不关联</option>{options.map(({disc,track})=><option key={track.id} value={track.id} disabled={!available(track.id)||Object.entries(mappings).some(([id,n])=>Number(id)!==v.source.location_id&&n===track.id)}>碟{disc.number??"未知"} / 轨{track.number??track.raw_number??"未知"} · {track.title??"未知"}{!available(track.id)?"（已有活动音源）":""}</option>)}</select></details></>,
-          state:<><strong>{selectedID?"已明确选择":suggestion?"可靠建议":"需审核 / 未选"}</strong><p className="text-xs text-muted-foreground">{selectedID&&selectedID!==v.track_id?"人工改选；须核对当前证据":label(v.state)+" / "+label(v.title_state)}</p></>};
+          state:<><strong>{selectedID?"已明确选择":selectedID===0?"保持未关联":suggestion?"可靠建议":"需审核 / 未选"}</strong><p className="text-xs text-muted-foreground">{selectedID&&selectedID!==v.track_id?"人工改选；须核对当前证据":label(v.state)+" / "+label(v.title_state)}</p></>};
         })}/>
       <p role="status">明确选择 {chosen.length} / {target.tracks.length} 首来源；未选择的音频不会启用。计数不证明完整发行。</p>
       {!current&&<p role="alert">来源或结构证据不足，暂不可采用该版本。</p>}
