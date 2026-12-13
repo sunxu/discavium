@@ -39,6 +39,10 @@ type CUEPreviewRequest struct {
 	Mode            cue.GapMode  `json:"mode"`
 	Encoding        cue.Encoding `json:"encoding,omitempty"`
 	ShowShortHTOA   bool         `json:"show_short_htoa"`
+	// Partial plans explicitly exclude FILE indexes. Their stored metadata is used
+	// for geometry only; no physical verification or frame digest is claimed.
+	ExcludedAudio     []int  `json:"excluded_audio,omitempty"`
+	ExpectedCUESHA256 string `json:"expected_cue_sha256,omitempty"`
 }
 
 type CUETrackPreview struct {
@@ -123,6 +127,7 @@ type cuePreviewSource struct {
 	cue, audio verifySource
 	detail     VersionDetail
 	additional []cueAudioSource
+	excluded   []int
 }
 
 type cueAudioSource struct {
@@ -138,8 +143,36 @@ func (f cuePreviewSource) audioSources() []cueAudioSource {
 	return append([]cueAudioSource{{f.audio, f.detail}}, f.additional...)
 }
 
+// Empty exclusions preserve the original full-source contract. A partial plan
+// must retain at least one source, use canonical unique indexes, and pin the
+// previously reviewed CUE bytes. Exclusion never authorizes a replacement FILE.
+func validCUEExclusions(excluded []int, sources int, expected string) bool {
+	if len(excluded) == 0 {
+		return expected == ""
+	}
+	if len(excluded) >= sources || !validCUEDigest(expected) {
+		return false
+	}
+	prior := -1
+	for _, i := range excluded {
+		if i <= prior || i >= sources {
+			return false
+		}
+		prior = i
+	}
+	return true
+}
+func cueExcluded(excluded []int, index int) bool {
+	for _, i := range excluded {
+		if i == index {
+			return true
+		}
+	}
+	return false
+}
+
 func cueSourceStable(f cuePreviewSource, c *verifiedObservation, audio []*verifiedObservation) bool {
-	if c.source != f.cue || !virtualObservationStable(c) {
+	if c == nil || c.source != f.cue || !virtualObservationStable(c) {
 		return false
 	}
 	sources := f.audioSources()
@@ -147,7 +180,13 @@ func cueSourceStable(f cuePreviewSource, c *verifiedObservation, audio []*verifi
 		return false
 	}
 	for i, a := range audio {
-		if a.source != sources[i].observed || !virtualObservationStable(a) {
+		if cueExcluded(f.excluded, i) {
+			if a != nil {
+				return false
+			}
+			continue
+		}
+		if a == nil || a.source != sources[i].observed || !virtualObservationStable(a) {
 			return false
 		}
 	}
@@ -176,16 +215,30 @@ func readCUEBoundSource(ctx context.Context, tx *sql.Tx, archiveID int64, b CUEB
 }
 
 func readCUEPreviewSource(ctx context.Context, tx *sql.Tx, req CUEPreviewRequest) (cuePreviewSource, error) {
+	return readCUEPreviewSourceMode(ctx, tx, req, false)
+}
+
+// Only virtual consumption of a persisted partial receipt may omit authorization
+// lookup of the excluded (non-output) sources. All preview and confirmation paths
+// still revalidate every declared binding. Indexes remain identical to the receipt.
+func readCUEPreviewSourceMode(ctx context.Context, tx *sql.Tx, req CUEPreviewRequest, virtual bool) (cuePreviewSource, error) {
 	var out cuePreviewSource
-	if req.ArchiveID <= 0 || len(req.AdditionalAudio) > 98 || req.Mode < cue.AppendGap || req.Mode > cue.OmitGap {
+	if req.ArchiveID <= 0 || len(req.AdditionalAudio) > 98 || req.Mode < cue.AppendGap || req.Mode > cue.OmitGap || !validCUEExclusions(req.ExcludedAudio, len(req.audioBindings()), req.ExpectedCUESHA256) {
 		return out, ErrInvalidReleaseData
 	}
+	out.excluded = append([]int(nil), req.ExcludedAudio...)
 	members, locations, versions := map[int64]bool{}, map[int64]bool{}, map[int64]bool{}
 	for i, b := range append([]CUEBinding{req.CUE}, req.audioBindings()...) {
 		if b.MemberID <= 0 || b.LocationID <= 0 || b.VersionID <= 0 || members[b.MemberID] || locations[b.LocationID] || versions[b.VersionID] {
 			return out, ErrInvalidReleaseData
 		}
 		members[b.MemberID], locations[b.LocationID], versions[b.VersionID] = true, true, true
+		if virtual && i > 0 && cueExcluded(req.ExcludedAudio, i-1) {
+			if i > 1 {
+				out.additional = append(out.additional, cueAudioSource{})
+			}
+			continue
+		}
 		observed, err := readCUEBoundSource(ctx, tx, req.ArchiveID, b)
 		if err != nil {
 			return out, err
@@ -247,6 +300,9 @@ func previewObservationToken(x verifySource) any {
 // PreviewCUE 只读已登记源与 CUE，返回可重新计算的证据令牌，不创建任何资产或关系。
 // 同目录明确绑定多 FILE；一个或多个有限物理区间及声明静音可确认。
 func (s *Store) PreviewCUE(ctx context.Context, req CUEPreviewRequest) (CUEPreview, error) {
+	if len(req.ExcludedAudio) > 0 || req.ExpectedCUESHA256 != "" {
+		return CUEPreview{}, ErrInvalidReleaseData
+	}
 	if err := ctx.Err(); err != nil {
 		return CUEPreview{}, err
 	}
@@ -280,10 +336,16 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 	audio := make([]*verifiedObservation, 0, 1+len(req.AdditionalAudio))
 	defer func() {
 		for _, a := range audio {
-			a.close()
+			if a != nil {
+				a.close()
+			}
 		}
 	}()
-	for _, binding := range req.audioBindings() {
+	for i, binding := range req.audioBindings() {
+		if cueExcluded(frozen.excluded, i) {
+			audio = append(audio, nil)
+			continue
+		}
 		a, err := s.openVerifiedObservation(ctx, binding.LocationID)
 		if err != nil {
 			return CUEPreview{}, ErrVirtualSourceUnavailable
@@ -306,15 +368,19 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 	observations := make([]any, 0, len(sources))
 	for i, a := range audio {
 		f := sources[i]
-		m, err := flac.Parse(a.file, f.observed.size)
-		if err != nil {
-			return CUEPreview{}, err
-		}
-		if !reflect.DeepEqual(m, *f.detail.Metadata) {
-			return CUEPreview{}, ErrReleaseConflict
+		m := *f.detail.Metadata
+		if a != nil {
+			actual, err := flac.Parse(a.file, f.observed.size)
+			if err != nil {
+				return CUEPreview{}, err
+			}
+			if !reflect.DeepEqual(actual, m) {
+				return CUEPreview{}, ErrReleaseConflict
+			}
+			m = actual
 		}
 		metadata = append(metadata, m)
-		observations = append(observations, previewObservationToken(a.source))
+		observations = append(observations, previewObservationToken(f.observed))
 		specs = append(specs, cue.Source{Name: path.Base(f.observed.path), Samples: int64(m.TotalSamples), Rate: int(m.SampleRate), Bits: int(m.BitsPerSample), Channels: int(m.Channels)})
 	}
 	plan, actualEncoding, err := cue.DecodePlan(data, req.Encoding, specs, req.Mode, req.ShowShortHTOA)
@@ -328,6 +394,10 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 	budget := int64(s.virtualConfig.HeaderMiB) << 20
 	evidence := make([]CUEAudioEvidence, 0, len(sources))
 	for i, a := range audio {
+		if a == nil {
+			evidence = append(evidence, CUEAudioEvidence{Path: sources[i].observed.path})
+			continue
+		}
 		idx, err := flac.BuildFrameIndex(ctx, a.file, sources[i].observed.size, budget)
 		if err != nil {
 			return CUEPreview{}, err
@@ -339,22 +409,40 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 		evidence = append(evidence, CUEAudioEvidence{sources[i].observed.path, hex.EncodeToString(digest[:])})
 	}
 	cDigest := sha256.Sum256(data)
+	if len(frozen.excluded) > 0 && hex.EncodeToString(cDigest[:]) != req.ExpectedCUESHA256 {
+		return CUEPreview{}, ErrReleaseConflict
+	}
 	out := CUEPreview{Target: frozen.target, Request: req, DecodedEncoding: actualEncoding, CUEPath: frozen.cue.path, AudioPath: evidence[0].Path, CUESHA256: hex.EncodeToString(cDigest[:]), FrameEvidenceSHA256: evidence[0].FrameEvidenceSHA256, Rate: specs[0].Rate, Bits: specs[0].Bits, Hidden: plan.Hidden, Indexes: plan.Indexes}
 	if len(evidence) > 1 {
 		out.AdditionalEvidence = evidence[1:]
 	}
+	usable := false
 	for _, track := range plan.Tracks {
 		p := CUETrackPreview{Number: track.Number, Spans: track.Spans, Samples: track.Samples}
 		_, physical := cuePhysicalSpans(p, len(sources), s.virtualConfig.MaxHandles)
+		blocked := false
+		if len(frozen.excluded) > 0 {
+			deps, valid := cue.PhysicalDependencies(track, len(sources))
+			blocked = !valid
+			for _, d := range deps {
+				blocked = blocked || cueExcluded(frozen.excluded, d)
+			}
+		}
 		switch {
 		case track.Number == 0:
 			p.Reason = "HTOA 保留为独立证据，暂不自动录入正式曲目"
 		case !physical:
 			p.Reason = "区间或来源数量超出当前确认范围"
+		case blocked:
+			p.Reason = "依赖待核查 FILE，保持未关联"
 		default:
 			p.Confirmable = true
+			usable = true
 		}
 		out.Tracks = append(out.Tracks, p)
+	}
+	if len(frozen.excluded) > 0 && !usable {
+		return CUEPreview{}, ErrReleaseConflict
 	}
 	if err := ctx.Err(); err != nil {
 		return CUEPreview{}, err

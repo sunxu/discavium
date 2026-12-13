@@ -49,7 +49,7 @@ func readVirtualCompositeEvidence(ctx context.Context, tx *sql.Tx, trackID, anch
 	q := receipt.Preview
 	req := q.Request
 	if receipt.ArchiveReleaseLinkID != archiveLink || req.CUE.VersionID != cueVersion || req.Audio.VersionID != audioVersion ||
-		q.DecodedEncoding == cue.EncodingAuto || !validCUEDigest(q.CUESHA256) {
+		q.DecodedEncoding == cue.EncodingAuto || !validPartialCUEReceipt(q) || !validCUEDigest(q.CUESHA256) {
 		return nil, ErrReleaseConflict
 	}
 	mapped := 0
@@ -142,7 +142,7 @@ func readVirtualCompositeEvidence(ctx context.Context, tx *sql.Tx, trackID, anch
 			e.Spans = append(e.Spans, span)
 			continue
 		}
-		if span.Source < 0 || span.Source >= len(bindings) || len(e.Parts) >= len(members) {
+		if span.Source < 0 || span.Source >= len(bindings) || cueExcluded(req.ExcludedAudio, span.Source) || len(e.Parts) >= len(members) {
 			return nil, ErrReleaseConflict
 		}
 		i := len(e.Parts)

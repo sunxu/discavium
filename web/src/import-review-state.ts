@@ -3,6 +3,7 @@ import type { FileEntry, TagField, TagNumber } from "./api";
 import type { ReviewedArchive } from "./archive-batch";
 import type { NewEditionForm } from "./ungrouped-new-release";
 import type { CUEEditForm } from "./ungrouped-cue-review";
+import type { CUEBlockedFiles } from "./cue-partial-review";
 
 export type CandidateCUESummary={state:string;source:{location_id:number;original_file_id:number;version_id:number};title?:string;artist?:string;declared_tracks?:number;encoding?:string;reference_states?:string[]};
 export type CandidateSuggestion={name:string;artist?:string;storage_id:number;directory:string;members:FileEntry[];reasons:string[];cue?:CandidateCUESummary};
@@ -11,7 +12,7 @@ export type ReviewTab="basic"|"members"|"edition"|"tracks";
 export type ReviewStatus="review"|"ready"|"resource"|"deferred"|"done";
 export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"musicbrainz"|"cue"|"cover">;
 export type ReviewDisplay={fields:[string,string][];tracks:{source:string;target:string;selected:boolean;evidence?:string;operation?:string;targetSummary?:string;reasonSummary?:string}[]};
-export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:NonNullable<ReviewChoice["local_match"]>;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;newForm?:NewEditionForm;cueForm?:CUEEditForm;display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;rejection?:{reason:string;targetLabel?:string;display?:ReviewDisplay};revision:number};
+export type ReviewRow={id:string;name:string;nameEdited?:boolean;directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:NonNullable<ReviewChoice["local_match"]>;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;newForm?:NewEditionForm;cueForm?:CUEEditForm;cueSourceBlock?:CUEBlockedFiles;display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;rejection?:{reason:string;targetLabel?:string;display?:ReviewDisplay};revision:number};
 // 登记目录根的相对路径为 "." 的业务语义不变；仅转换面向用户的摘要。
 export const memberDirectories=(r:Pick<ReviewRow,"members">)=>[...new Set(r.members.map(f=>f.relative_path.includes("/")?f.relative_path.slice(0,f.relative_path.lastIndexOf("/")):"."))].sort();
 export const locationSummary=(r:Pick<ReviewRow,"members"|"directory">)=>{
@@ -23,10 +24,10 @@ export const memberKey=(files:FileEntry[])=>JSON.stringify(files.map(sourceKey))
 export function validImportCoverSelection(v:ImportCoverSelection,members:FileEntry[]):boolean {
   return /^[0-9a-f]{64}$/.test(v.expected_sha256)&&members.some(s=>s.location_id===v.source.location_id&&s.original_file_id===v.source.original_file_id&&s.version_id===v.source.version_id)&&((v.kind==="directory"&&v.picture_index===undefined)||(v.kind==="embedded"&&Number.isSafeInteger(v.picture_index)&&v.picture_index!>=0));
 }
-export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&r.members.length<=200&&new Set(r.members.map(f=>f.original_file_id)).size===r.members.length&&memberKey(r.evidence.map(v=>v.file))===memberKey(r.members)&&(r.status==="ready"?!!r.choice:r.status==="resource"&&!r.choice);
+export const confirmable=(r:ReviewRow)=>!!r.evidence?.length&&!!r.name.trim()&&r.members.length<=200&&new Set(r.members.map(f=>f.original_file_id)).size===r.members.length&&memberKey(r.evidence.map(v=>v.file))===memberKey(r.members)&&(r.status==="ready"?!!r.choice&&(!r.choice.cue||r.choice.cue.ack===true):r.status==="resource"&&!r.choice);
 // 保留已审核选择，但列表、筛选、统计统一以实际提交资格表示当前状态。
 export const effectiveReviewStatus=(r:ReviewRow):ReviewStatus=>(r.status==="ready"||r.status==="resource")&&!confirmable(r)?"review":r.status;
-export const reviewStatusText=(r:ReviewRow)=>effectiveReviewStatus(r)==="review"&&r.status!=="review"?(new Set(r.members.map(f=>f.original_file_id)).size!==r.members.length?"需解决成员冲突":r.status==="ready"?"需重新核查成员":"需核查成员"):statusLabel[r.status];
+export const reviewStatusText=(r:ReviewRow)=>effectiveReviewStatus(r)==="review"&&r.status!=="review"?(new Set(r.members.map(f=>f.original_file_id)).size!==r.members.length?"需解决成员冲突":r.status==="ready"?(r.choice?.cue&&r.choice.cue.ack!==true?"需重新审核 CUE 确认":"需重新核查成员"):"需核查成员"):statusLabel[r.status];
 export const statusLabel:Record<ReviewStatus,string>={review:"需审核",ready:"可确认",resource:"仅登记资源",deferred:"稍后整理",done:"已登记"};
 export const defaultTab=(reasons:string[]):ReviewTab=>reasons.some(v=>["cue_review_required","manual_members","duplicate_position","grouping_requires_review","optional_tags_require_review","core_tags_require_review"].includes(v))?"members":"edition";
 export function createReviewRows(suggestions:CandidateSuggestion[]):ReviewRow[]{
@@ -77,7 +78,7 @@ export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?
   if(row.status==="done"||row.status==="deferred")return row;
   const count=choice?[choice.local_match,choice.new_release,choice.musicbrainz,choice.cue].filter(Boolean).length:0;
   if(count>1)throw Error("同一候选只能采用一种发行确认方式");
-  const ready=!!row.evidence?.length&&memberKey(row.evidence.map(v=>v.file))===memberKey(row.members)&&count===1;
+  const ready=!!row.evidence?.length&&memberKey(row.evidence.map(v=>v.file))===memberKey(row.members)&&count===1&&(!choice?.cue||choice.cue.ack===true);
   return {...row,rejection:ready?undefined:row.rejection,choice:ready?choice:undefined,editLocal:ready?undefined:row.editLocal,editMusicBrainz:ready?undefined:row.editMusicBrainz,editCUE:ready?undefined:row.editCUE,editNew:ready?undefined:row.editNew,newForm:ready?undefined:row.newForm,cueForm:ready?undefined:row.cueForm,display:ready?display:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready&&confirmable({...row,status:"ready",choice})?row.selected:false};
 }
 // 外部取消审核必须使旧编辑器及异步回调失效，但不丢弃同一固定成员的只读证据。
@@ -168,7 +169,7 @@ export function freezeCurrentSelection(rows:ReviewRow[],id:string):ReturnType<ty
 export function mergeRows(rows:ReviewRow[],targetID:string,sourceID:string):ReviewRow[]{
   const target=rows.find(r=>r.id===targetID),source=rows.find(r=>r.id===sourceID);
   if(!target||!source||target===source||target.status==="done"||source.status==="done")throw Error("请选择两个未登记候选");
-  const merged=changeMembers(target,[...target.members,...source.members],[...target.excluded,...source.excluded]);
+  const merged=changeMembers({...target,cueSourceBlock:target.cueSourceBlock??source.cueSourceBlock},[...target.members,...source.members],[...target.excluded,...source.excluded]);
   return rows.filter(r=>r.id!==sourceID).map(r=>r.id===targetID?merged:r);
 }
 // 明确补充 FILE 来源，只移动一项实际登记版本；涉及的旧审核全部失效。

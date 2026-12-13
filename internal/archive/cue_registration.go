@@ -113,6 +113,9 @@ func proposeCUERegistration(p CUEPreview, doc cue.Document) (CUERegistrationProp
 // 后续正式确认必须重新核验相同预览令牌、目标与全部明确选择。
 func (s *Store) PreviewCUERegistration(ctx context.Context, req CUEPreviewRequest) (CUERegistrationProposal, error) {
 	var out CUERegistrationProposal
+	if len(req.ExcludedAudio) > 0 || req.ExpectedCUESHA256 != "" {
+		return out, ErrInvalidReleaseData
+	}
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}

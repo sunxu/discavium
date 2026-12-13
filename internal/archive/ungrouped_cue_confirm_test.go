@@ -30,7 +30,7 @@ func TestUngroupedCUEAtomicImport(t *testing.T) {
 	p, err := s.PreviewUngroupedCUEPlan(ctx, req)
 	check(t, err)
 	draft := CUERegistrationInput{NewRelease: p.DraftRelease, NewDisc: p.DraftDisc, Additions: []ReleaseTrack{*p.Tracks[0].Draft, *p.Tracks[1].Draft}}
-	input := ReviewedArchive{RequestKey: "atomic-cue-import-0001", Name: "Reviewed CUE", Holding: "held", Sources: []UngroupedSource{req.CUE, req.Audio}, CUE: &ReviewedUngroupedCUE{Plan: req, Token: p.Token, Coverage: "whole", Registration: &draft}}
+	input := ReviewedArchive{RequestKey: "atomic-cue-import-0001", Name: "Reviewed CUE", Holding: "held", Sources: []UngroupedSource{req.CUE, req.Audio}, CUE: &ReviewedUngroupedCUE{Ack: true, Plan: req, Token: p.Token, Coverage: "whole", Registration: &draft}}
 	assertEmpty := func() {
 		t.Helper()
 		for _, table := range []string{"release", "audio_asset", "track_asset_link", "archive_creation", "cue_confirmation"} {
@@ -47,6 +47,12 @@ func TestUngroupedCUEAtomicImport(t *testing.T) {
 		}
 	}
 	assertEmpty()
+	input.CUE.Ack = false
+	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("缺少明确 ACK 未拒绝", err)
+	}
+	assertEmpty()
+	input.CUE.Ack = true
 	input.CUE.Token = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("过期令牌未拒绝", err)
@@ -156,7 +162,7 @@ func TestUngroupedCUEAdoptExistingEdition(t *testing.T) {
 	if plan.Target == nil || plan.Tracks[0].State != "occupied" || plan.Tracks[1].State != "existing" {
 		t.Fatal(plan)
 	}
-	input := ReviewedArchive{RequestKey: "existing-cue-second-01", Name: "Second copy", Sources: []UngroupedSource{req.CUE, req.Audio}, CUE: &ReviewedUngroupedCUE{Plan: req, Token: plan.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: first.ID}}}}
+	input := ReviewedArchive{RequestKey: "existing-cue-second-01", Name: "Second copy", Sources: []UngroupedSource{req.CUE, req.Audio}, CUE: &ReviewedUngroupedCUE{Ack: true, Plan: req, Token: plan.Token, Coverage: "partial", Mappings: []CUETrackMapping{{Number: 1, TrackID: first.ID}}}}
 	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("已有活动音源未保护", err)
 	}
@@ -185,7 +191,7 @@ func TestUngroupedCUEAdoptExistingEdition(t *testing.T) {
 	req = observe()
 	plan, err = s.PreviewUngroupedCUEPlan(ctx, req)
 	check(t, err)
-	input = ReviewedArchive{RequestKey: "existing-cue-third-01", Name: "Additional copy", Sources: []UngroupedSource{req.CUE, req.Audio}, CUE: &ReviewedUngroupedCUE{Plan: req, Token: plan.Token, Coverage: "unknown"}}
+	input = ReviewedArchive{RequestKey: "existing-cue-third-01", Name: "Additional copy", Sources: []UngroupedSource{req.CUE, req.Audio}, CUE: &ReviewedUngroupedCUE{Ack: true, Plan: req, Token: plan.Token, Coverage: "unknown"}}
 	receipt, err = s.ConfirmUngroupedArchive(ctx, input)
 	check(t, err)
 	if receipt.CUE == nil || len(receipt.CUE.Mappings) != 0 || receipt.CUE.Preview.Target.Release.ID != release.ID {

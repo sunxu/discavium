@@ -14,7 +14,7 @@ type Selected = { binding: Binding; path: string; storageID: number };
 type OriginalField = { key: string; value: string; raw: string; line: number };
 export type Inspection = { request: { archive_id: number; cue: Binding; encoding?: string }; decoded_encoding: string; cue_path: string; cue_sha256: string; document: { fields: OriginalField[]; tracks: { number: number; raw_number: string; kind: string; fields: OriginalField[]; file?:number; indexes?:{number:number;file:number;time:string;frames:number;line:number}[]; gaps?:{kind:string;time:string;frames:number;line:number}[] }[]; issues: { code: string; raw: string; line: number }[] }; files: { reference: string; state: string; candidates: { binding: Binding; path: string; format: string; parse_state: string; match: string; state: string }[] }[] };
 type SourceCandidate = Inspection["files"][number]["candidates"][number];
-export type Request = { archive_id: number; target_disc_id: number; cue: Binding; audio: Binding; additional_audio?: Binding[]; mode: number; encoding: string; show_short_htoa: boolean };
+export type Request = { archive_id: number; target_disc_id: number; cue: Binding; audio: Binding; additional_audio?: Binding[]; mode: number; encoding: string; show_short_htoa: boolean; excluded_audio?:number[]; expected_cue_sha256?:string };
 export type Span = { Source: number; Start: number; End: number };
 export type PreviewTrack = { number: number; spans: Span[]; samples: number; confirmable: boolean; reason?: string };
 export type Target = { release: Release; disc: Disc; tracks: { track: Track; active_links: number }[] };
@@ -31,8 +31,8 @@ type CUEPerformerSelection = CUEPerformerCandidate & { artist_id: number; new_ar
 const performerLabel = (v: CUEPerformerCandidate) => v.track_number ? "曲目 " + v.track_number + " 署名" : "发行署名";
 type RegistrationProposal = { preview: Preview; document: Inspection["document"]; draft_release?: Release; draft_disc?: Disc; tracks: RegistrationTrack[]; initial_fields: CUEInitialField[]; initial_credits: CUEPerformerCandidate[] };
 export type RegistrationInput = { new_release?: Release; new_disc?: Disc; additions: Track[]; adopted_fields?: CUEInitialSelection[]; adopted_credits?: CUEPerformerSelection[] };
-export type Reviewed = { request_key: string; preview: Request; token: string; coverage: string; mappings: Mapping[]; registration?: RegistrationInput; expected_archive_link_id?: number; expected_release_id?: number };
-export type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; registration?: { created_release: boolean; target: Target; added_track_ids: number[]; document: Inspection["document"]; initial_adoptions?: (CUEInitialField & {target_id: number})[]; initial_credits?: (CUEPerformerSelection & {target_id: number})[] }; mappings: (Mapping & { track_asset_link_id: number; additional_track_asset_link_ids?: number[] })[]; coverage: string; confirmed_at: string; release_track_count?: number };
+export type Reviewed = { request_key: string; preview: Request; token: string; coverage: string; mappings: Mapping[]; unassociated?:number[]; registration?: RegistrationInput; expected_archive_link_id?: number; expected_release_id?: number };
+export type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; registration?: { created_release: boolean; target: Target; added_track_ids: number[]; document: Inspection["document"]; initial_adoptions?: (CUEInitialField & {target_id: number})[]; initial_credits?: (CUEPerformerSelection & {target_id: number})[] }; unassociated?:number[]; mappings: (Mapping & { track_asset_link_id: number; additional_track_asset_link_ids?: number[] })[]; coverage: string; confirmed_at: string; release_track_count?: number };
 export const cueEncodings = ["UTF-8", "UTF-16LE", "UTF-16BE", "UTF-32LE", "UTF-32BE", "GB18030", "GBK", "Big5", "Shift_JIS", "EUC-JP", "EUC-KR", "Windows-1251", "Windows-1252"];
 export const cueStorageKey = (id: number) => "discavium:cue-confirm:" + id;
 const key = cueStorageKey;
@@ -42,7 +42,7 @@ export function readCUEPending(id: number): Reviewed | null {
 const validID = (id: number) => Number.isSafeInteger(id) && id > 0;
 const bindingEqual = (a: Binding, b: Binding) => a.member_id === b.member_id && a.location_id === b.location_id && a.version_id === b.version_id;
 const bindingsEqual = (a: Binding[] = [], b: Binding[] = []) => a.length === b.length && a.every((v,i) => bindingEqual(v,b[i]));
-export const requestEqual = (a: Request, b: Request) => a.archive_id === b.archive_id && (a.target_disc_id ?? 0) === (b.target_disc_id ?? 0) && bindingEqual(a.cue, b.cue) && bindingEqual(a.audio, b.audio) && bindingsEqual(a.additional_audio, b.additional_audio) && a.mode === b.mode && (a.encoding ?? "") === (b.encoding ?? "") && a.show_short_htoa === b.show_short_htoa;
+export const requestEqual = (a: Request, b: Request) => a.archive_id === b.archive_id && (a.target_disc_id ?? 0) === (b.target_disc_id ?? 0) && bindingEqual(a.cue, b.cue) && bindingEqual(a.audio, b.audio) && bindingsEqual(a.additional_audio, b.additional_audio) && a.mode === b.mode && (a.encoding ?? "") === (b.encoding ?? "") && a.show_short_htoa === b.show_short_htoa && JSON.stringify(a.excluded_audio??[])===JSON.stringify(b.excluded_audio??[]) && (a.expected_cue_sha256??"")===(b.expected_cue_sha256??"");
 const dir = (name: string) => name.slice(0, name.lastIndexOf("/") + 1);
 const eligible = (v: FileEntry) => v.observation_state === "observed_unverified" && validID(v.location_id) && validID(v.version_id);
 const sourceState = (s: string) => ({ exact: "精确候选", candidate: "可选择候选", ambiguous: "多个候选，需审核", name_mismatch: "名称不完全相同，不能绑定", missing: "未找到授权来源", unsupported: "格式或声明不支持", unavailable: "登记版本不可用或冲突", unsafe_or_outside_directory: "不安全或超出同目录范围" } as Record<string,string>)[s] ?? "未知状态（" + s + "）";
@@ -53,6 +53,13 @@ export function receiptMatches(value: Receipt, payload: Reviewed) {
   const target = receiptTarget(value);
   if (value.request_key !== payload.request_key || value.preview.token !== payload.token || !requestEqual(value.preview.request,payload.preview) || value.coverage !== payload.coverage || !validID(value.archive_release_link_id) || !target || !validID(target.release.id) || !validID(target.disc.id) || target.disc.release_id !== target.release.id) return false;
   if (payload.expected_archive_link_id !== undefined && (target.release.id !== payload.expected_release_id || (payload.expected_archive_link_id !== 0 && value.archive_release_link_id !== payload.expected_archive_link_id))) return false;
+  if(JSON.stringify(value.unassociated??[])!==JSON.stringify(payload.unassociated??[]))return false;
+  if(payload.preview.excluded_audio?.length){
+    const excluded=new Set(payload.preview.excluded_audio), evidence=[value.preview.frame_evidence_sha256,...(value.preview.additional_evidence??[]).map(v=>v.frame_evidence_sha256)];
+    if(value.preview.cue_sha256!==payload.preview.expected_cue_sha256||evidence.length!==1+(payload.preview.additional_audio??[]).length||evidence.some((v,i)=>excluded.has(i)?v!=="":!(/^[0-9a-f]{64}$/.test(v))))return false;
+    const selected=value.mappings??[], omitted=new Set(payload.unassociated??[]), ordinary=value.preview.tracks.filter(t=>t.number>0);
+    if(!selected.length||new Set(ordinary.map(t=>t.number)).size!==ordinary.length||omitted.size!==(payload.unassociated??[]).length||selected.length+omitted.size!==ordinary.length||ordinary.some(t=>{const mapped=selected.filter(m=>m.number===t.number);return mapped.length>1||((mapped.length===1)===omitted.has(t.number))||mapped.length===1&&(!t.confirmable||t.spans.some(sp=>excluded.has(sp.Source)));}))return false;
+  }
   const reg = payload.registration, result = value.registration;
   if (!!reg !== !!result || (payload.preview.target_disc_id > 0 && target.disc.id !== payload.preview.target_disc_id)) return false;
   const expected = [...payload.mappings];

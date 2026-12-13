@@ -172,7 +172,7 @@ test("external modification retains only a non-submittable exact review draft",(
 
 test("CUE modification retains the exact plan but revokes confirmation",()=>{
   const r=rows()[0],ev=acceptEvidence(r,r.revision,[evidence(r.members[0])]);
-  const cue={plan:{cue:file(1),audio:file(2),encoding:"GB18030",mode:0,target_disc_id:2,show_short_htoa:false},token:"fixed",coverage:"partial",mappings:[{number:1,track_id:3}]};
+  const cue={ack:true,plan:{cue:file(1),audio:file(2),encoding:"GB18030",mode:0,target_disc_id:2,show_short_htoa:false},token:"fixed",coverage:"partial",mappings:[{number:1,track_id:3}]};
   const ready=approveChoice(ev,{cue});
   const next=reopenCUEReview(ready);
   assert.equal(next.choice,undefined);assert.equal(next.editCUE,cue);
@@ -198,7 +198,7 @@ test("new edition modification preserves the draft and requires fresh member evi
 test("defer preserves review draft without submission eligibility",()=>{const r=rows()[0],ev=acceptEvidence(r,r.revision,[evidence(r.members[0])]);const choice={release_id:3,review_key:"fixed",coverage:"partial",mappings:[]};const ready=approveChoice(ev,{local_match:choice});const paused=toggleDeferred({...ready,selected:true});assert.equal(paused.status,"deferred");assert.equal(paused.editLocal,choice);assert.equal(confirmable(paused),false);assert.equal(paused.selected,false);const resumed=toggleDeferred(paused);assert.equal(resumed.status,"review");assert.equal(resumed.editLocal,choice);assert.equal(resumed.tab,"tracks");assert.equal(confirmable(resumed),false);});
 
 
-test("batch target conflicts span local and CUE, without changing either draft",()=>{const [a,b]=rows().slice(0,2).map(r=>({...r,evidence:r.members.map(evidence),status:"ready",selected:true}));a.choice={local_match:{release_id:1,review_key:"a",coverage:"unknown",mappings:[{...file(1),track_id:8}]}};b.choice={cue:{plan:{target_disc_id:2},mappings:[{number:1,track_id:8}]}};assert.equal(batchTargetConflicts([a,b]).length,1);assert.throws(()=>freezeSelection([a,b]),/批次目标竞争/);assert.equal(freezeSelection([a,{...b,selected:false}]).length,1);assert.equal(hasReviewWork(a),true);assert.equal(hasReviewWork({...b,choice:undefined,editCUE:b.choice.cue}),true);assert.equal(batchTargetConflicts([a,{...b,choice:{local_match:{...a.choice.local_match,mappings:[]}}}]).length,0);});
+test("batch target conflicts span local and CUE, without changing either draft",()=>{const [a,b]=rows().slice(0,2).map(r=>({...r,evidence:r.members.map(evidence),status:"ready",selected:true}));a.choice={local_match:{release_id:1,review_key:"a",coverage:"unknown",mappings:[{...file(1),track_id:8}]}};b.choice={cue:{ack:true,plan:{target_disc_id:2},mappings:[{number:1,track_id:8}]}};assert.equal(batchTargetConflicts([a,b]).length,1);assert.throws(()=>freezeSelection([a,b]),/批次目标竞争/);assert.equal(freezeSelection([a,{...b,selected:false}]).length,1);assert.equal(hasReviewWork(a),true);assert.equal(hasReviewWork({...b,choice:undefined,editCUE:b.choice.cue}),true);assert.equal(batchTargetConflicts([a,{...b,choice:{local_match:{...a.choice.local_match,mappings:[]}}}]).length,0);});
 test("FILE suggestion accepts another registered location but not duplicate original at freeze",()=>{const a=rows()[0],f={...file(2),original_file_id:1};const next=addReviewedMember([a],a.id,a.revision,f)[0];assert.equal(next.members.length,2);assert.equal(confirmable({...next,evidence:next.members.map(evidence),status:"resource"}),false);const corrected=changeMembers(next,[f],[a.members[0]]);assert.equal(confirmable({...corrected,evidence:corrected.members.map(evidence),status:"resource"}),true);});
 
 
@@ -313,7 +313,7 @@ test("P1-03 FILE A change revokes only dependent tracks, even on same plan token
   assert.notEqual(sourceFingerprint(plan,2),sourceFingerprint(changed,2));
 });
 test("P1-01/P1-02 freezing preserves readable operation snapshot outside server payload",()=>{
-  const r=rows()[0];r.evidence=r.members.map(evidence);r.status="ready";r.selected=true;r.choice={cue:{plan:{target_disc_id:7},mappings:[{number:1,track_id:21}],token:"current",coverage:"unknown"}};
+  const r=rows()[0];r.evidence=r.members.map(evidence);r.status="ready";r.selected=true;r.choice={cue:{ack:true,plan:{target_disc_id:7},mappings:[{number:1,track_id:21}],token:"current",coverage:"unknown"}};
   r.display={fields:[],tracks:[{source:"CUE 轨 1",target:"碟 1 / 轨 2 · 同名",selected:true,operation:"建立对应",evidence:"FILE A"},{source:"CUE 轨 2",target:"碟 1 / 轨 3 · 同名",selected:false,operation:"保持未关联",evidence:"已有音频关系，不覆盖"}]};
   const [frozen]=freezeSelection([r]);assert.deepEqual(frozen.display,r.display);assert.equal(frozen.payload.display,undefined);
   assert.deepEqual(frozen.payload.cue.mappings,[{number:1,track_id:21}]);r.display.tracks[1].evidence="changed";assert.match(frozen.display.tracks[1].evidence,/已有音频关系/);
@@ -321,7 +321,7 @@ test("P1-01/P1-02 freezing preserves readable operation snapshot outside server 
 
 test("current CUE confirmation freezes only current candidate without altering batch selection",()=>{
   const original=rows().map(r=>({...r,evidence:[evidence(r.members[0])],status:"resource",selected:true}));
-  const current={...original[1],status:"ready",selected:false,choice:{cue:{plan:{},token:"token",mappings:[]}}};
+  const current={...original[1],status:"ready",selected:false,choice:{cue:{ack:true,plan:{},token:"token",mappings:[]}}};
   const batch=[original[0],current,original[2]];
   const result=freezeCurrentSelection(batch,current.id);
   assert.equal(result.length,1);assert.equal(result[0].rowID,current.id);
@@ -447,4 +447,29 @@ test("TF-A reinspection never silently substitutes a lost FILE binding",()=>{
   assert.equal(reconcileCUEFileBinding("1",old,"exact",[other]),"");
   assert.equal(reconcileCUEFileBinding("",old,"exact",[old]),"");
   assert.equal(reconcileCUEFileBinding("1",undefined,"exact",[old]),"");
+});
+
+
+test("CUE draft without explicit ACK cannot freeze a new submission",()=>{
+  const r=rows()[0],ev=acceptEvidence(r,r.revision,r.members.map(evidence));
+  const cue={plan:{target_disc_id:7},token:"current",coverage:"unknown",mappings:[]};
+  assert.equal(approveChoice(ev,{cue}).status,"review");
+  const old={...ev,status:"ready",choice:{cue},selected:true};
+  assert.equal(confirmable(old),false);
+  assert.equal(effectiveReviewStatus(old),"review");
+  assert.equal(reviewStatusText(old),"需重新审核 CUE 确认");
+  assert.throws(()=>freezeCurrentSelection([old],old.id));
+  const reopened=reopenCUEReview(old);
+  assert.deepEqual(reopened.editCUE,cue);
+  const reviewed=approveChoice(reopened,{cue:{...cue,ack:true}});
+  assert.equal(freezeCurrentSelection([reviewed],reviewed.id)[0].payload.cue.ack,true);
+});
+
+test("CUE FILE source block survives editor reset, resource-only and member changes",()=>{
+  const row=rows()[0],cue={location_id:1,original_file_id:1,version_id:1},block={cue,cueSHA256:"a".repeat(64),bindings:[{index:0,source:{location_id:2,original_file_id:2,version_id:2}}]};
+  const blocked={...row,cueSourceBlock:block};
+  const draft=approveChoice(blocked,undefined);
+  assert.deepEqual(draft.cueSourceBlock,block);
+  assert.deepEqual(changeMembers(blocked,row.members).cueSourceBlock,block);
+  assert.deepEqual(toggleDeferred(toggleDeferred(blocked)).cueSourceBlock,block);
 });

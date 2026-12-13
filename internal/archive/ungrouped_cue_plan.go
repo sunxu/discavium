@@ -14,13 +14,15 @@ import (
 
 // 未登记采样计划只接受真实观察身份，不接受或构造正式档案成员 ID。
 type UngroupedCUEPlanRequest struct {
-	CUE             UngroupedSource   `json:"cue"`
-	Audio           UngroupedSource   `json:"audio"`
-	AdditionalAudio []UngroupedSource `json:"additional_audio,omitempty"`
-	TargetDiscID    int64             `json:"target_disc_id,omitempty"`
-	Mode            cue.GapMode       `json:"mode"`
-	Encoding        cue.Encoding      `json:"encoding,omitempty"`
-	ShowShortHTOA   bool              `json:"show_short_htoa"`
+	CUE               UngroupedSource   `json:"cue"`
+	Audio             UngroupedSource   `json:"audio"`
+	AdditionalAudio   []UngroupedSource `json:"additional_audio,omitempty"`
+	TargetDiscID      int64             `json:"target_disc_id,omitempty"`
+	Mode              cue.GapMode       `json:"mode"`
+	Encoding          cue.Encoding      `json:"encoding,omitempty"`
+	ShowShortHTOA     bool              `json:"show_short_htoa"`
+	ExcludedAudio     []int             `json:"excluded_audio,omitempty"`
+	ExpectedCUESHA256 string            `json:"expected_cue_sha256,omitempty"`
 }
 
 // 对外使用未登记专用请求及令牌，绝不暴露内部正式成员请求或混用令牌。
@@ -50,9 +52,10 @@ func (req UngroupedCUEPlanRequest) audioSources() []UngroupedSource {
 
 func readUngroupedCUEPlanSource(ctx context.Context, tx *sql.Tx, req UngroupedCUEPlanRequest) (cuePreviewSource, error) {
 	var out cuePreviewSource
-	if len(req.AdditionalAudio) > 98 || req.TargetDiscID < 0 || req.Mode < cue.AppendGap || req.Mode > cue.OmitGap {
+	if len(req.AdditionalAudio) > 98 || req.TargetDiscID < 0 || req.Mode < cue.AppendGap || req.Mode > cue.OmitGap || !validCUEExclusions(req.ExcludedAudio, len(req.audioSources()), req.ExpectedCUESHA256) {
 		return out, ErrInvalidReleaseData
 	}
+	out.excluded = append([]int(nil), req.ExcludedAudio...)
 	x, err := readUngroupedCUE(ctx, tx, UngroupedCUERequest{CUE: req.CUE, Encoding: req.Encoding})
 	if err != nil {
 		return out, err
@@ -133,7 +136,7 @@ func (s *Store) PreviewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPla
 func (s *Store) previewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPlanRequest, apply func(UngroupedCUEPlan, CUERegistrationProposal, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error) (UngroupedCUEPlan, error) {
 	var out UngroupedCUEPlan
 	// 共享内核仅消费位置与采样选项；不填入不存在的成员或档案身份。
-	options := CUEPreviewRequest{TargetDiscID: req.TargetDiscID, CUE: CUEBinding{LocationID: req.CUE.LocationID, VersionID: req.CUE.VersionID}, Audio: CUEBinding{LocationID: req.Audio.LocationID, VersionID: req.Audio.VersionID}, Mode: req.Mode, Encoding: req.Encoding, ShowShortHTOA: req.ShowShortHTOA}
+	options := CUEPreviewRequest{TargetDiscID: req.TargetDiscID, CUE: CUEBinding{LocationID: req.CUE.LocationID, VersionID: req.CUE.VersionID}, Audio: CUEBinding{LocationID: req.Audio.LocationID, VersionID: req.Audio.VersionID}, Mode: req.Mode, Encoding: req.Encoding, ShowShortHTOA: req.ShowShortHTOA, ExcludedAudio: req.ExcludedAudio, ExpectedCUESHA256: req.ExpectedCUESHA256}
 	for _, source := range req.AdditionalAudio {
 		options.AdditionalAudio = append(options.AdditionalAudio, CUEBinding{LocationID: source.LocationID, VersionID: source.VersionID})
 	}

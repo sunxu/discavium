@@ -74,6 +74,7 @@ type ReviewedCUE struct {
 	Token                 string                `json:"token"`
 	Coverage              string                `json:"coverage"`
 	Mappings              []CUETrackMapping     `json:"mappings"`
+	Unassociated          []int                 `json:"unassociated,omitempty"`
 	Registration          *CUERegistrationInput `json:"registration,omitempty"`
 	ExpectedArchiveLinkID *int64                `json:"expected_archive_link_id,omitempty"`
 	ExpectedReleaseID     int64                 `json:"expected_release_id,omitempty"`
@@ -88,6 +89,7 @@ type CUEConfirmationReceipt struct {
 	ArchiveReleaseLinkID int64                  `json:"archive_release_link_id"`
 	Preview              CUEPreview             `json:"preview"`
 	Mappings             []CUEConfirmedTrack    `json:"mappings"`
+	Unassociated         []int                  `json:"unassociated,omitempty"`
 	Coverage             string                 `json:"coverage"`
 	ConfirmedAt          string                 `json:"confirmed_at"`
 	Registration         *CUERegistrationResult `json:"registration,omitempty"`
@@ -136,6 +138,9 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 	hash := hex.EncodeToString(digest[:])
 	if old, ok, err := readCUEReceipt(ctx, s.db, input.RequestKey, hash); err != nil || ok {
 		return old, err
+	}
+	if len(input.Preview.ExcludedAudio) > 0 || input.Preview.ExpectedCUESHA256 != "" || len(input.Unassociated) > 0 {
+		return out, ErrInvalidReleaseData
 	}
 	if err := ctx.Err(); err != nil {
 		return out, err
@@ -241,7 +246,7 @@ func (s *Store) applyReviewedCUETx(ctx context.Context, tx *sql.Tx, input Review
 	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE d.release_id=?", work.Target.Release.ID).Scan(&releaseTrackCount); err != nil {
 		return CUEConfirmationReceipt{}, err
 	}
-	receipt := CUEConfirmationReceipt{RequestKey: input.RequestKey, ArchiveReleaseLinkID: link, Preview: p, Coverage: input.Coverage, ConfirmedAt: associationStamp(), Registration: registration, ReleaseTrackCount: &releaseTrackCount}
+	receipt := CUEConfirmationReceipt{RequestKey: input.RequestKey, ArchiveReleaseLinkID: link, Preview: p, Coverage: input.Coverage, ConfirmedAt: associationStamp(), Registration: registration, ReleaseTrackCount: &releaseTrackCount, Unassociated: append([]int(nil), input.Unassociated...)}
 	for _, mapping := range mappings {
 		var target *CUETargetTrack
 		for i := range work.Target.Tracks {

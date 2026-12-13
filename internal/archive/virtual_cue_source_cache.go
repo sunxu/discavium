@@ -21,6 +21,11 @@ func readVirtualCUESource(ctx context.Context, tx *sql.Tx, req CUEPreviewRequest
 	if err := ctx.Err(); err != nil {
 		return cuePreviewSource{}, err
 	}
+	// Partial receipts have intentionally unverified FILEs that never produce output.
+	// Do not use the full-source cache for this distinct authorization contract.
+	if len(req.ExcludedAudio) > 0 {
+		return readCUEPreviewSourceMode(ctx, tx, req, true)
+	}
 	if len(caches) == 0 || caches[0] == nil || req.TargetDiscID != 0 {
 		return readCUEPreviewSource(ctx, tx, req)
 	}

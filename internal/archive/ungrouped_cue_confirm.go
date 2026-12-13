@@ -12,10 +12,13 @@ import (
 )
 
 type ReviewedUngroupedCUE struct {
+	// Omit false to keep pre-TF historical receipt hashes replayable. New writes require explicit ACK.
+	Ack          bool                    `json:"ack,omitempty"`
 	Plan         UngroupedCUEPlanRequest `json:"plan"`
 	Token        string                  `json:"token"`
 	Coverage     string                  `json:"coverage"`
 	Mappings     []CUETrackMapping       `json:"mappings"`
+	Unassociated []int                   `json:"unassociated,omitempty"`
 	Registration *CUERegistrationInput   `json:"registration,omitempty"`
 	External     *ReviewedCUEMusicBrainz `json:"external,omitempty"`
 }
@@ -30,7 +33,7 @@ type ungroupedCUEWork struct {
 }
 
 func validateUngroupedCUEChoice(sources []UngroupedSource, choice ReviewedUngroupedCUE) error {
-	if len(choice.Token) != 64 || (choice.Coverage != "unknown" && choice.Coverage != "partial" && choice.Coverage != "whole") {
+	if !choice.Ack || len(choice.Token) != 64 || (choice.Coverage != "unknown" && choice.Coverage != "partial" && choice.Coverage != "whole") {
 		return ErrInvalidReleaseData
 	}
 	selected := make(map[UngroupedSource]bool)
@@ -41,6 +44,9 @@ func validateUngroupedCUEChoice(sources []UngroupedSource, choice ReviewedUngrou
 		if !selected[source] {
 			return ErrReleaseConflict
 		}
+	}
+	if len(choice.Plan.ExcludedAudio) == 0 && len(choice.Unassociated) != 0 {
+		return ErrInvalidReleaseData
 	}
 	if choice.External != nil {
 		if choice.Plan.TargetDiscID != 0 || choice.Registration != nil || len(choice.Mappings) != 0 || len(choice.External.ReleaseMBID) != 36 || len(choice.External.ReviewKey) != 64 || len(choice.External.EvidenceKey) != 64 || choice.External.MediumPosition <= 0 || len(choice.External.Mappings) > 99 {
@@ -82,6 +88,9 @@ func (s *Store) withUngroupedCUEWork(ctx context.Context, sources []UngroupedSou
 		if plan.Token != choice.Token || choice.External == nil && choice.Registration == nil && plan.Target == nil {
 			return ErrReleaseConflict
 		}
+		if err := validatePartialCUEChoice(plan, choice); err != nil {
+			return err
+		}
 		if choice.External == nil && choice.Registration == nil {
 			if err := s.preflightCUEConfirmation(ctx, proposal.Preview, choice.Mappings, audio); err != nil {
 				return err
@@ -116,7 +125,7 @@ func (s *Store) confirmUngroupedCUETx(ctx context.Context, tx *sql.Tx, created A
 	req := CUEPreviewRequest{
 		TargetDiscID: choice.Plan.TargetDiscID, ArchiveID: created.Archive.ID,
 		CUE: binding(choice.Plan.CUE), Audio: binding(choice.Plan.Audio), Mode: choice.Plan.Mode,
-		Encoding: choice.Plan.Encoding, ShowShortHTOA: choice.Plan.ShowShortHTOA,
+		Encoding: choice.Plan.Encoding, ShowShortHTOA: choice.Plan.ShowShortHTOA, ExcludedAudio: choice.Plan.ExcludedAudio, ExpectedCUESHA256: choice.Plan.ExpectedCUESHA256,
 	}
 	for _, source := range choice.Plan.AdditionalAudio {
 		req.AdditionalAudio = append(req.AdditionalAudio, binding(source))
@@ -140,7 +149,7 @@ func (s *Store) confirmUngroupedCUETx(ctx context.Context, tx *sql.Tx, created A
 	if err != nil {
 		return out, err
 	}
-	input := ReviewedCUE{RequestKey: created.RequestKey, Preview: req, Token: p.Token, Coverage: choice.Coverage, Mappings: choice.Mappings, Registration: choice.Registration}
+	input := ReviewedCUE{RequestKey: created.RequestKey, Preview: req, Token: p.Token, Coverage: choice.Coverage, Mappings: choice.Mappings, Registration: choice.Registration, Unassociated: choice.Unassociated}
 	raw, err := json.Marshal(input)
 	if err != nil {
 		return out, err
@@ -157,4 +166,64 @@ func (s *Store) confirmUngroupedCUETx(ctx context.Context, tx *sql.Tx, created A
 	proposal := work.proposal
 	proposal.Preview = p
 	return s.applyReviewedCUETx(ctx, tx, input, hash, p, proposal, work.frozen, work.cue, work.audio)
+}
+
+// Partial confirmation requires explicit disposition of every ordinary source
+// track, including all locally blocked tracks. Zero mappings cannot turn a
+// globally failed plan into a successful association. Normal plans retain their
+// existing contract, including explicit affiliation-only confirmation.
+func validatePartialCUEChoice(plan UngroupedCUEPlan, choice ReviewedUngroupedCUE) error {
+	if len(plan.Request.ExcludedAudio) == 0 {
+		return nil
+	}
+	eligible := map[int]bool{}
+	for _, t := range plan.Samples {
+		if t.Number <= 0 {
+			continue
+		}
+		if _, exists := eligible[t.Number]; exists {
+			return ErrReleaseConflict
+		}
+		eligible[t.Number] = t.Confirmable
+	}
+	selected := map[int]bool{}
+	add := func(n int) bool {
+		if !eligible[n] || selected[n] {
+			return false
+		}
+		selected[n] = true
+		return true
+	}
+	for _, m := range choice.Mappings {
+		if !add(m.Number) {
+			return ErrReleaseConflict
+		}
+	}
+	if choice.External != nil {
+		for _, m := range choice.External.Mappings {
+			if !add(m.Number) {
+				return ErrReleaseConflict
+			}
+		}
+	}
+	if choice.Registration != nil {
+		for _, a := range choice.Registration.Additions {
+			if a.Number == nil || *a.Number < 1 || *a.Number > 99 || !add(int(*a.Number)) {
+				return ErrReleaseConflict
+			}
+		}
+	}
+	if len(selected) == 0 {
+		return ErrInvalidReleaseData
+	}
+	for _, n := range choice.Unassociated {
+		if _, exists := eligible[n]; !exists || selected[n] {
+			return ErrInvalidReleaseData
+		}
+		selected[n] = true
+	}
+	if len(selected) != len(eligible) {
+		return ErrInvalidReleaseData
+	}
+	return nil
 }

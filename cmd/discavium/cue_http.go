@@ -29,6 +29,25 @@ func registerCUERoutes(mux *http.ServeMux, s *archive.Store) {
 		}
 		writeJSON(w, p)
 	})
+	mux.HandleFunc("POST /api/archives/ungrouped-cue-availability", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var input *archive.UngroupedCUEAvailabilityRequest
+		if !decodeManagementJSON(w, r, &input) {
+			return
+		}
+		if input == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		ctx, cancel := mountContext(w, r)
+		defer cancel()
+		result, err := s.InspectUngroupedCUEAvailability(ctx, *input)
+		if err != nil {
+			cueHTTPError(w, err)
+			return
+		}
+		writeJSON(w, result)
+	})
 	mux.HandleFunc("POST /api/archives/ungrouped-cue-plan", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var input *archive.UngroupedCUEPlanRequest

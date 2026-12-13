@@ -15,9 +15,9 @@ export type ArchiveSource = Pick<FileEntry, "location_id" | "original_file_id" |
 export type ReviewedUngroupedMatch = {release_id:number;review_key:string;coverage:string;mappings:(ArchiveSource & {track_id:number})[]};
 export type ReviewedNewRelease = {release:Omit<Release,"id">;credits:ArtistCredit[];discs:{disc:Omit<Disc,"id"|"release_id">;tracks:{track:Omit<Track,"id"|"disc_id">;source:ArchiveSource;credits:ArtistCredit[]}[]}[];coverage:string;fixed_sources:ArchiveSource[]};
 export type ReviewedUngroupedMusicBrainz={release_mbid:string;evidence_key:string;review_key:string;coverage:string;edition_fields?:string[];acknowledged?:boolean;unassociated?:ArchiveSource[];mappings:(ArchiveSource&{track_mbid:string})[]};
-export type UngroupedCUEPlanRequest={cue:ArchiveSource;audio:ArchiveSource;additional_audio?:ArchiveSource[];target_disc_id:number;mode:number;encoding:string;show_short_htoa:boolean};
+export type UngroupedCUEPlanRequest={cue:ArchiveSource;audio:ArchiveSource;additional_audio?:ArchiveSource[];target_disc_id:number;mode:number;encoding:string;show_short_htoa:boolean;excluded_audio?:number[];expected_cue_sha256?:string};
 export type ReviewedCUEMusicBrainz={release_mbid:string;evidence_key:string;review_key:string;edition_fields?:string[];medium_position:number;mappings:{number:number;track_mbid:string;manual_correspondence?:boolean}[]};
-export type ReviewedUngroupedCUE={plan:UngroupedCUEPlanRequest;token:string;coverage:string;mappings:CUEMapping[];registration?:CUERegistrationInput;external?:ReviewedCUEMusicBrainz};
+export type ReviewedUngroupedCUE={ack?:boolean;plan:UngroupedCUEPlanRequest;token:string;coverage:string;mappings:CUEMapping[];unassociated?:number[];registration?:CUERegistrationInput;external?:ReviewedCUEMusicBrainz};
 export const cueTrackCount=(v:ReviewedUngroupedCUE)=>v.external?v.external.mappings.length:v.mappings.length+(v.registration?.additions.length??0);
 export type ReviewedArchive = { request_key: string; name: string; sources: ArchiveSource[]; holding?:string; local_match?:ReviewedUngroupedMatch;new_release?:ReviewedNewRelease;musicbrainz?:ReviewedUngroupedMusicBrainz;cue?:ReviewedUngroupedCUE;cover?:ImportCoverSelection };
 type LocalImportReceipt = {request_key:string;archive_id:number;release_id:number;archive_release_link_id:number;coverage:string;evidence:{tracks:unknown[];known_tracks?:number;structure_state?:string};mappings:{archive_member_id:number;content_version_id:number;track_id:number;track_asset_link_id:number}[];added_tracks?:unknown[]};
@@ -70,8 +70,8 @@ export async function confirmArchive(payload: ReviewedArchive) {
       targetDiscID=discs[0].disc.id;
       mappings=ext.mappings.map(v=>{const ids=mb.identities.filter(i=>i.object_type==="track"&&i.external_id===v.track_mbid&&i.created);if(ids.length!==1||!validID(ids[0].local_id)||!discs[0].tracks.some(t=>t.id===ids[0].local_id&&t.number!=null&&(v.manual_correspondence||t.number===v.number)))throw new Error("CUE 外部轨位回执不匹配");return {number:v.number,track_id:ids[0].local_id,...(v.manual_correspondence?{manual_correspondence:true}:{})};});
     }
-    const request:CUERequest={archive_id:value.archive.id,target_disc_id:targetDiscID,cue:bind(plan.cue),audio:bind(plan.audio),additional_audio:(plan.additional_audio??[]).map(bind),mode:plan.mode,encoding:plan.encoding,show_short_htoa:plan.show_short_htoa};
-    if(!/^[0-9a-f]{64}$/.test(cr.preview.token)||!receiptMatches(cr,{request_key:payload.request_key,preview:request,token:cr.preview.token,coverage:cue.coverage,mappings,registration:cue.registration}))throw new Error("CUE 正式采样与曲目回执不匹配，保留原请求重试");
+    const request:CUERequest={archive_id:value.archive.id,target_disc_id:targetDiscID,cue:bind(plan.cue),audio:bind(plan.audio),additional_audio:(plan.additional_audio??[]).map(bind),mode:plan.mode,encoding:plan.encoding,show_short_htoa:plan.show_short_htoa,excluded_audio:plan.excluded_audio,expected_cue_sha256:plan.expected_cue_sha256};
+    if(!/^[0-9a-f]{64}$/.test(cr.preview.token)||!receiptMatches(cr,{request_key:payload.request_key,preview:request,token:cr.preview.token,coverage:cue.coverage,mappings,unassociated:cue.unassociated,registration:cue.registration}))throw new Error("CUE 正式采样与曲目回执不匹配，保留原请求重试");
   }
   const actual=value.local_match;
   if(!!requested !== !!actual) throw new Error("发行归属回执不匹配，保留原请求重试");

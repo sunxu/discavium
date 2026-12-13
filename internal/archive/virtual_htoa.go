@@ -35,6 +35,9 @@ func readVirtualHTOA(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, naming
 		return nil, ErrReleaseConflict
 	}
 	q, req := receipt.Preview, receipt.Preview.Request
+	if !validPartialCUEReceipt(q) {
+		return nil, ErrReleaseConflict
+	}
 	if req.Mode != cue.AppendGap {
 		return nil, nil
 	}
@@ -49,6 +52,12 @@ func readVirtualHTOA(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, naming
 	}
 	if selected == nil {
 		return nil, nil
+	}
+	// No derived output may use an explicitly unverified FILE.
+	for _, sp := range selected.Spans {
+		if cueExcluded(req.ExcludedAudio, sp.Source) {
+			return nil, nil
+		}
 	}
 	if q.Rate <= 0 || q.DecodedEncoding == cue.EncodingAuto || !validCUEDigest(q.CUESHA256) || !reflect.DeepEqual(selected.Spans, q.Hidden) {
 		return nil, ErrReleaseConflict

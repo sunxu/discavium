@@ -54,7 +54,7 @@ func TestUngroupedCUEMusicBrainzAtomicImport(t *testing.T) {
 		t.Fatal(p)
 	}
 	choice := ReviewedCUEMusicBrainz{ReleaseMBID: snapshot.Value.ID, EvidenceKey: p.Import.EvidenceKey, ReviewKey: p.ReviewKey, MediumPosition: 2, Mappings: []ReviewedCUEMusicBrainzTrack{{Number: 1, TrackMBID: secondID}}}
-	input := ReviewedArchive{RequestKey: "atomic-cue-mb-000001", Name: "External CUE archive", Holding: "held", Sources: []UngroupedSource{req.CUE, req.Audio}, CUE: &ReviewedUngroupedCUE{Plan: req, Token: plan.Token, Coverage: "partial", External: &choice}}
+	input := ReviewedArchive{RequestKey: "atomic-cue-mb-000001", Name: "External CUE archive", Holding: "held", Sources: []UngroupedSource{req.CUE, req.Audio}, CUE: &ReviewedUngroupedCUE{Ack: true, Plan: req, Token: plan.Token, Coverage: "partial", External: &choice}}
 	calls := 0
 	use := func(ctx context.Context, id string, fn func(musicbrainz.SourceResult[musicbrainz.Release]) error) error {
 		calls++
@@ -79,6 +79,15 @@ func TestUngroupedCUEMusicBrainzAtomicImport(t *testing.T) {
 		}
 	}
 	assertEmpty()
+	input.CUE.Ack = false
+	if _, err := s.ConfirmUngroupedArchiveWithCUEMusicBrainz(ctx, input, use); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("缺少明确外部 CUE ACK 未拒绝", err)
+	}
+	if calls != 0 {
+		t.Fatal("缺少 ACK 不应读取外部快照", calls)
+	}
+	assertEmpty()
+	input.CUE.Ack = true
 	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("无可信缓存未拒绝", err)
 	}
