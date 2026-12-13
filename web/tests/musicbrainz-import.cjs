@@ -867,7 +867,7 @@ async function run() {
     assert.equal(await editionChoices.count(),6);
     assert.equal(await adoption.locator('input[type="checkbox"]:checked').count(),0);
     // 先明确采用资料，再首次选择目标碟；同发行证据不得清除采用值。
-    const basicDisc=cueReview.getByLabel("MusicBrainz 目标碟",{exact:true});
+    const basicDisc=workspace.getByRole("region",{name:"CUE 发行资料工作区",exact:true}).getByLabel("MusicBrainz 目标碟");
     await basicDisc.selectOption("");
     await button(adoption,"采用全部可表达资料").click();
     const chosenFields=await adoption.locator('input[type="checkbox"]:checked').evaluateAll(items=>items.map(v=>v.getAttribute("aria-label")));
