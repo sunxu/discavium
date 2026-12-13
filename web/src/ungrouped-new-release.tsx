@@ -5,6 +5,7 @@ import { Field, Status, Table, optionalNumber, optionalText } from "./common";
 import { Button, Input } from "./ui";
 import { CreditFields, creditPayload } from "./release-operations";
 import type { CreditDraft } from "./release-operations";
+import { TrackReviewWorkspace } from "./track-review-workspace";
 
 type Evidence={file:FileEntry;fields:Record<string,TagField>|null;tag_state:string;disc:TagNumber;track:TagNumber;duplicate_position:boolean};
 type Row={source:ArchiveSource;path:string;fields:Record<string,TagField>;discKey:number;number:string;raw:string;title:string;include:boolean;fixed:boolean;credits:CreditDraft[];duplicate:boolean};
@@ -115,16 +116,13 @@ export function UngroupedNewRelease({evidence,disabled,allowCUEAttachment=false,
         <h4 className="font-medium">碟片分组</h4>
         <Table headers={["分组","规范碟号","原始编号"]} rows={discs.map(d=>[d.key,<Input value={d.number} onChange={e=>disc(d.key,{number:e.target.value})}/>,<Input value={d.raw} onChange={e=>disc(d.key,{raw:e.target.value})}/>])}/>
         <Button variant="outline" disabled={discs.length>=50} onClick={()=>{setDiscs(old=>[...old,{key:old.length+1,number:"",raw:""}]);changed();}}>新增审核分组</Button>
-        <div className="flex flex-wrap items-center gap-2"><Button variant="outline" disabled={!included.length} onClick={()=>{setRows(old=>old.map(v=>({...v,fixed:v.include})));changed();}}>选择固定全部已录入音源</Button><Button variant="outline" disabled={!fixed.length} onClick={()=>{setRows(old=>old.map(v=>({...v,fixed:false})));changed();}}>清空固定选择</Button></div>
-        <Table scrollClassName="max-h-[55vh] overflow-auto" headers={["录入","原始音频","目标碟","规范轨号","原始编号","曲目标题及署名","固定音源"]} rows={rows.map((v,i)=>[
-          <input type="checkbox" aria-label={"录入曲目 "+v.path} checked={v.include} onChange={e=>row(i,{include:e.target.checked,fixed:false})}/>,
-          <div className="min-w-32 break-all">{v.path}<div className="text-xs text-muted-foreground">{v.duplicate?"原始位置重复，需审核":single(v.fields.TITLE)||"标题未知"}</div></div>,
-          <select aria-label={"碟片分组 "+v.path} value={v.discKey} disabled={!v.include} onChange={e=>row(i,{discKey:Number(e.target.value)})}>{discs.map(d=><option key={d.key} value={d.key}>{d.key} · {d.number||"未知"}</option>)}</select>,
-          <Input aria-label={"规范轨号 "+v.path} value={v.number} disabled={!v.include} onChange={e=>row(i,{number:e.target.value})}/>,
-          <Input aria-label={"原始轨号 "+v.path} value={v.raw} disabled={!v.include} onChange={e=>row(i,{raw:e.target.value})}/>,
-          <div className="min-w-40 space-y-1"><Input aria-label={"曲目标题 "+v.path} value={v.title} disabled={!v.include} onChange={e=>row(i,{title:e.target.value})}/><details><summary className="text-xs">原始标签与曲目署名</summary><p className="text-xs">{Object.entries(v.fields).map(([k,f])=>k+": "+(f.values.join("；")||"未知")).join(" · ")}</p><CreditFields rows={v.credits} setRows={x=>row(i,{credits:x})} busy={disabled||!v.include} initialNames={v.fields.ARTIST?.values} label="曲目署名"/></details></div>,
-          <input type="checkbox" aria-label={"固定音源 "+v.path} checked={v.fixed&&v.include} disabled={!v.include} onChange={e=>row(i,{fixed:e.target.checked})}/>
-        ])}/>
+        <TrackReviewWorkspace label="普通分轨曲目审核" summary={<><strong>录入 {included.length} 首 · 固定 {fixed.length} 首 · {rows.length-fixed.length} 首未固定</strong><p>录入目标与建立音源对应是独立操作。</p></>}
+          actions={<><Button disabled={!included.length} onClick={()=>{setRows(old=>old.map(v=>({...v,fixed:v.include})));changed();}}>选择固定全部已录入音源</Button><Button variant="outline" disabled={!fixed.length} onClick={()=>{setRows(old=>old.map(v=>({...v,fixed:false})));changed();}}>清空固定选择</Button></>}
+          rows={rows.map((v,i)=>({id:v.source.location_id,position:<strong>{discs.find(d=>d.key===v.discKey)?.number||"未知"} / {v.number||"未知"}</strong>,
+            source:<><strong>{single(v.fields.TITLE)||"标题未知"}</strong>{v.duplicate&&<p className="text-xs text-amber-800">原始位置重复，需审核</p>}<details><summary>来源与目标证据</summary><p>{v.path}</p><p className="text-xs">{Object.entries(v.fields).map(([k,f])=>k+": "+(f.values.join("；")||"未知")).join(" · ")}</p></details></>,
+            target:<><strong>{v.include?(v.title||"标题未知"):"不录入曲目"}</strong><details><summary>编辑目标碟轨及署名</summary><div className="space-y-1"><select aria-label={"碟片分组 "+v.path} value={v.discKey} disabled={!v.include} onChange={e=>row(i,{discKey:Number(e.target.value)})}>{discs.map(d=><option key={d.key} value={d.key}>{d.key} · {d.number||"未知"}</option>)}</select><Input aria-label={"规范轨号 "+v.path} value={v.number} disabled={!v.include} onChange={e=>row(i,{number:e.target.value})}/><Input aria-label={"原始轨号 "+v.path} value={v.raw} disabled={!v.include} onChange={e=>row(i,{raw:e.target.value})}/><Input aria-label={"曲目标题 "+v.path} value={v.title} disabled={!v.include} onChange={e=>row(i,{title:e.target.value})}/><CreditFields rows={v.credits} setRows={x=>row(i,{credits:x})} busy={disabled||!v.include} initialNames={v.fields.ARTIST?.values} label="曲目署名"/></div></details></>,
+            state:<><strong>{v.include?(v.fixed?"拟新增并关联":"新增曲目，未固定"):"不录入"}</strong><div className="flex flex-col gap-1 text-sm"><label><input type="checkbox" aria-label={"录入曲目 "+v.path} checked={v.include} onChange={e=>row(i,{include:e.target.checked,fixed:false})}/> 录入曲目</label><label><input type="checkbox" aria-label={"固定音源 "+v.path} checked={v.fixed&&v.include} disabled={!v.include} onChange={e=>row(i,{fixed:e.target.checked})}/> 固定音源</label></div></>
+          }))}/>
         <p role="status">录入 {included.length} / {rows.length} 首，固定 {fixed.length} 首；未纳入音频或未知成员不推定完整发行。</p>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={ack} onChange={e=>{setAck(e.target.checked);if(!e.target.checked){setApproved(false);onDraft(undefined);}}}/>我已审核发行资料、碟轨分组、来源、署名及所选固定范围，确认仅录入所列资料。</label>
         <Status error={error} loading={false}/>
