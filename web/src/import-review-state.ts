@@ -14,7 +14,7 @@ export type ReviewChoice=Pick<ReviewedArchive,"local_match"|"new_release"|"music
 // Local-only draft exclusions are never serialized into the production request.
 export type LocalReviewDraft=NonNullable<ReviewChoice["local_match"]>&{unassociated?:ReviewedArchive["sources"]};
 export type ReviewDisplay={fields:[string,string][];tracks:{source:string;target:string;selected:boolean;evidence?:string;operation?:string;targetSummary?:string;reasonSummary?:string}[]};
-export type ReviewRow={id:string;name:string;nameEdited?:boolean;coverDraft?:{scope:string;selection:ImportCoverSelection};directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:LocalReviewDraft;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;newForm?:NewEditionForm;cueForm?:CUEEditForm;cueSourceBlocks?:CUEBlockedFiles[];display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;rejection?:{reason:string;targetLabel?:string;display?:ReviewDisplay};revision:number};
+export type ReviewRow={id:string;name:string;nameEdited?:boolean;coverDraft?:{scope:string;selection:ImportCoverSelection};directory:string;members:FileEntry[];excluded:FileEntry[];reasons:string[];candidateArtist?:string;cueSummary?:CandidateCUESummary;tab:ReviewTab;status:ReviewStatus;selected:boolean;evidence?:ReviewEvidence[];choice?:ReviewChoice;editLocal?:LocalReviewDraft;editMusicBrainz?:NonNullable<ReviewChoice["musicbrainz"]>;editCUE?:NonNullable<ReviewChoice["cue"]>;editNew?:NonNullable<ReviewChoice["new_release"]>;newForm?:NewEditionForm;cueForm?:CUEEditForm;cueCreditExclusions?:CUECreditExclusions;cueSourceBlocks?:CUEBlockedFiles[];display?:ReviewDisplay;completion?:{archiveID:number;releaseID?:number;coverage?:string;mappedTracks:number;reviewedTracks?:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;links:{source:string;trackID:number;linkID:number}[]};targetLabel?:string;rejection?:{reason:string;targetLabel?:string;display?:ReviewDisplay};revision:number};
 // 登记目录根的相对路径为 "." 的业务语义不变；仅转换面向用户的摘要。
 export const memberDirectories=(r:Pick<ReviewRow,"members">)=>[...new Set(r.members.map(f=>f.relative_path.includes("/")?f.relative_path.slice(0,f.relative_path.lastIndexOf("/")):"."))].sort();
 export const locationSummary=(r:Pick<ReviewRow,"members"|"directory">)=>{
@@ -70,7 +70,7 @@ export function changeMembers(row:ReviewRow,members:FileEntry[],excluded=row.exc
   if(members.length>5000||(members.length>200&&members.length>=row.members.length)||new Set(all.map(v=>v.location_id)).size!==all.length)throw Error("候选成员重复或超限；超限草稿只能继续缩小");
   const fallback=row.directory==="."?"未命名档案":row.directory.split("/").pop()??"未命名档案";
   const name=row.nameEdited?row.name:fallback;
-  return {...row,coverDraft:undefined,rejection:undefined,name,members,excluded,reasons:["manual_members","members_need_evidence"],revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,display:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
+  return {...row,coverDraft:undefined,rejection:undefined,name,members,excluded,reasons:["manual_members","members_need_evidence"],revision:row.revision+1,candidateArtist:undefined,cueSummary:undefined,evidence:undefined,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,cueCreditExclusions:undefined,display:undefined,targetLabel:undefined,status:"review",selected:false,tab:"members"};
 }
 export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvidence[]):ReviewRow{
   if(row.revision!==revision||row.status==="done")return row;
@@ -134,12 +134,12 @@ export function approveChoice(row:ReviewRow,choice:ReviewChoice|undefined,label?
   const ready=!!row.evidence?.length&&memberKey(row.evidence.map(v=>v.file))===memberKey(row.members)&&count===1&&(!choice?.cue||choice.cue.ack===true);
   const cover=ready&&choice&&row.coverDraft&&row.coverDraft.scope===reviewCoverScope(row,choice)&&validImportCoverSelection(row.coverDraft.selection,row.members)?row.coverDraft.selection:undefined;
   if(ready&&choice&&cover)choice={...choice,cover};
-  return {...row,rejection:ready?undefined:row.rejection,choice:ready?choice:undefined,editLocal:ready?undefined:row.editLocal,editMusicBrainz:ready?undefined:row.editMusicBrainz,editCUE:ready?undefined:row.editCUE,editNew:ready?undefined:row.editNew,newForm:ready?undefined:row.newForm,cueForm:ready?undefined:row.cueForm,display:ready?display:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready&&confirmable({...row,status:"ready",choice})?row.selected:false};
+  return {...row,rejection:ready?undefined:row.rejection,choice:ready?choice:undefined,editLocal:ready?undefined:row.editLocal,editMusicBrainz:ready?undefined:row.editMusicBrainz,editCUE:ready?undefined:row.editCUE,editNew:ready?undefined:row.editNew,newForm:ready?undefined:row.newForm,cueForm:ready?undefined:row.cueForm,cueCreditExclusions:ready?(choice?.cue&&row.cueForm?.token===choice.cue.token?cueCreditExclusions(choice.cue.token,row.cueForm.credits,row.cueForm.newArtists??{}):choice?.cue&&row.cueCreditExclusions?.token===choice.cue.token?row.cueCreditExclusions:undefined):row.cueCreditExclusions,display:ready?display:undefined,targetLabel:ready?label:undefined,status:ready?"ready":"review",selected:ready&&confirmable({...row,status:"ready",choice})?row.selected:false};
 }
 // 外部取消审核必须使旧编辑器及异步回调失效，但不丢弃同一固定成员的只读证据。
 export function resetReview(row:ReviewRow,status:"review"|"resource"|"deferred"):ReviewRow{
   if(row.status==="done")return row;
-  return {...row,coverDraft:undefined,rejection:undefined,status,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,display:undefined,targetLabel:undefined,selected:false,revision:row.revision+1,tab:status==="review"?defaultTab(row.reasons):row.tab};
+  return {...row,coverDraft:undefined,rejection:undefined,status,choice:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,editNew:undefined,newForm:undefined,cueForm:undefined,cueCreditExclusions:undefined,display:undefined,targetLabel:undefined,selected:false,revision:row.revision+1,tab:status==="review"?defaultTab(row.reasons):row.tab};
 }
 // 明确进入本地修改模式：保留旧目标及逐项选择作为待复核草稿，不能直接提交。
 export function reopenLocalReview(row:ReviewRow):ReviewRow{
@@ -153,7 +153,7 @@ export function reopenMusicBrainzReview(row:ReviewRow):ReviewRow{
 }
 export function reopenCUEReview(row:ReviewRow):ReviewRow{
   if(row.status!=="ready"||!row.choice?.cue)return row;
-  return {...resetReview(row,"review"),editCUE:row.choice.cue,tab:"tracks"};
+  return {...resetReview(row,"review"),editCUE:row.choice.cue,cueCreditExclusions:row.cueCreditExclusions?.token===row.choice.cue.token?row.cueCreditExclusions:undefined,tab:"tracks"};
 }
 // 新发行没有外部身份；重读当前原始证据，保留明确录入及固定范围供重新审核。
 export function reopenNewReview(row:ReviewRow):ReviewRow{
@@ -270,4 +270,43 @@ export function splitRow(rows:ReviewRow[],id:string,ids:Set<number>,newID:string
   const original=changeMembers({...row,cueSourceBlocks:row.cueSourceBlocks?.filter(b=>!movedKeys.has(cueBlockKey(b.cue)))},row.members.filter(f=>!ids.has(f.location_id)));
   const split=changeMembers({...row,id:newID,name:name.trim(),nameEdited:true,excluded:[],reasons:["manual_members"],cueSourceBlocks:row.cueSourceBlocks?.filter(b=>movedKeys.has(cueBlockKey(b.cue)))},selected,[]);
   return rows.flatMap(r=>r.id===id?[original,split]:[r]);
+}
+
+// 仅采用同一原始文字、当前有效且尚未明确决定的曲目。
+export type CUECreditCandidate={track_number:number;value:string};
+export type CUECreditDraft={key:number;name:string};
+export type CUECreditIdentity={id:string;draft?:never}|{id:"";draft:CUECreditDraft};
+export type CUECreditExclusions={token:string;numbers:number[]};
+const decided=(n:number,credits:Record<number,string>,drafts:Record<number,CUECreditDraft>)=>Object.prototype.hasOwnProperty.call(credits,n)||!!drafts[n];
+
+export function cueCreditGroups(candidates:CUECreditCandidate[],credits:Record<number,string>,drafts:Record<number,CUECreditDraft>){
+  const groups=new Map<string,number[]>();
+  for(const c of candidates)if(c.track_number>0){
+    const numbers=groups.get(c.value)??[];
+    if(!numbers.includes(c.track_number))numbers.push(c.track_number);
+    groups.set(c.value,numbers);
+  }
+  return [...groups].map(([value,numbers])=>({value,numbers,available:numbers.filter(n=>!decided(n,credits,drafts))}));
+}
+export function applyCUECreditBatch(candidates:CUECreditCandidate[],credits:Record<number,string>,drafts:Record<number,CUECreditDraft>,value:string,numbers:number[],identity:CUECreditIdentity){
+  if(identity.draft?(!Number.isSafeInteger(identity.draft.key)||identity.draft.key<=0||!identity.draft.name.trim()):(!Number.isSafeInteger(Number(identity.id))||Number(identity.id)<=0))return {credits,drafts,applied:[] as number[]};
+  const scope=new Set(numbers);
+  const applied=(cueCreditGroups(candidates,credits,drafts).find(g=>g.value===value)?.available??[]).filter(n=>scope.has(n));
+  if(!applied.length)return {credits,drafts,applied};
+  const nextCredits={...credits},nextDrafts={...drafts};
+  for(const n of applied){
+    nextCredits[n]=identity.id;
+    if(identity.draft)nextDrafts[n]=identity.draft;
+  }
+  return {credits:nextCredits,drafts:nextDrafts,applied};
+}
+// 空字符串是明确排除或撤销的标记；新身份另有草案。
+export function cueCreditExclusions(token:string,credits:Record<number,string>,drafts:Record<number,CUECreditDraft>){
+  return {token,numbers:Object.keys(credits).map(Number).filter(n=>Number.isSafeInteger(n)&&n>0&&credits[n]===""&&!drafts[n])};
+}
+export function restoreCUECreditExclusions(candidates:CUECreditCandidate[],credits:Record<number,string>,drafts:Record<number,CUECreditDraft>,token:string,saved?:CUECreditExclusions){
+  if(saved?.token!==token)return credits;
+  const next={...credits};
+  for(const n of saved.numbers)if(n>0&&candidates.some(c=>c.track_number===n)&&!decided(n,credits,drafts))next[n]="";
+  return next;
 }

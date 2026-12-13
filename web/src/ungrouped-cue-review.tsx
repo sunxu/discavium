@@ -16,6 +16,8 @@ import { Field, Status, Table } from "./common";
 import { CUEEditionComparison } from "./cue-edition-comparison";
 import { Button, Input } from "./ui";
 import { NamedPicker } from "./named-picker";
+import { applyCUECreditBatch, cueCreditGroups, restoreCUECreditExclusions } from "./import-review-state";
+import type { CUECreditDraft, CUECreditExclusions, CUECreditIdentity } from "./import-review-state";
 import { MusicBrainzQuery, externalEditionLabel } from "./musicbrainz-query";
 import { cueQueryDefaults, resolveCUEQuery } from "./cue-external-query";
 import type { CUEQueryDraft } from "./cue-external-query";
@@ -45,7 +47,26 @@ const externalMapping=(number:number,row:UngroupedCUEMBRow)=>({number,track_mbid
 // 只保存可编辑输入及待核查计划身份，不保存可直接提交的采样证据。
 export type CUEEditForm={cueID:string;encoding:string;mode:number;kind:"existing"|"new"|"musicbrainz";query:string;bindings:Record<number,string>;release?:Release;disc?:Disc;token?:string;title:string;date:string;discNumber:string;titles:Record<number,string>;initial:Record<string,boolean>;credits:Record<number,string>;newArtists?:Record<number,{key:number;name:string}>;trackChoices?:CUETrackChoices;choiceScope?:string;coverage?:string;externalChoices?:Record<number,string>;externalReviewed?:Record<number,string>;externalRefreshRequired?:boolean;externalQuery?:CUEQueryDraft;partialOmitted?:number[];blockedFileScopes?:CUEBlockedFiles[]};
 
-export function UngroupedCUEReview({files,disabled,section,resume,form,savedSourceBlocks,onEdit,separateMembers=false,onAddMember,onShowTracks,onShowBasic,onShowEdition,onDraft,onInspection,summaryHost,summaryInHostOnly=false}:{files:FileEntry[];disabled:boolean;summaryHost?:HTMLElement|null;summaryInHostOnly?:boolean;resume?:ReviewedUngroupedCUE;form?:CUEEditForm;savedSourceBlocks?:CUEBlockedFiles[];onEdit:(v:ReviewedUngroupedCUE|undefined,form:CUEEditForm)=>void;section:"basic"|"members"|"edition"|"tracks";separateMembers?:boolean;onAddMember?:(source:ArchiveSource)=>void;onShowTracks:()=>void;onShowBasic?:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string,display?:ReviewDisplay)=>void;onInspection?:(v:CandidateCUESummary|undefined)=>void}){
+function CUECreditBatch({group,drafts,releaseIdentity,locked,onApply}:{group:ReturnType<typeof cueCreditGroups>[number];drafts:CUECreditDraft[];releaseIdentity?:CUECreditIdentity;locked:boolean;onApply:(identity:CUECreditIdentity)=>void}){
+  const [id,setID]=useState("");
+  const [pickedDraft,setPickedDraft]=useState<CUECreditDraft>();
+  const chosen=drafts.find(d=>d===pickedDraft);
+  const identity:CUECreditIdentity|undefined=chosen?{id:"",draft:chosen}:id?{id}:undefined;
+  const available=group.available.length;
+  const identityLabel=(v:CUECreditIdentity)=>v.draft?v.draft.name+"（本次身份 "+v.draft.key+"）":"已有艺术家 #"+v.id;
+  return <section aria-label={"批量采用曲目署名："+group.value} className="rounded-md border border-border p-3 space-y-2">
+    <h4 className="font-medium">{group.value} · {group.numbers.length} 首原始曲目署名</h4>
+    <p className="text-sm">尚未选择：{available} 首{available?"（曲目 "+group.available.join("、")+"）":""}；已有独立选择或明确排除：{group.numbers.length-available} 首，不会覆盖。</p>
+    {releaseIdentity&&<Button type="button" variant="outline" disabled={locked||!available} onClick={()=>onApply(releaseIdentity)}>对 {available} 首采用发行署名身份：{identityLabel(releaseIdentity)}</Button>}
+    {available>0&&<details><summary>选择其他明确身份并批量采用</summary>
+      <NamedPicker path="/artists" kind="艺术家" label={"批量署名 "+group.value+" 的已有身份"} value={id} disabled={locked} clearable onChange={v=>{setID(v);setPickedDraft(undefined);}}/>
+      {!!drafts.length&&<Field label={"批量共用新艺术家："+group.value}><select disabled={locked} value={chosen?String(chosen.key):""} onChange={e=>{setPickedDraft(drafts.find(d=>String(d.key)===e.target.value));setID("");}}><option value="">明确选择已有草案</option>{drafts.map(d=><option key={d.key} value={d.key}>{d.name}（本次身份 {d.key}）</option>)}</select></Field>}
+      <Button type="button" disabled={locked||!identity||!available} onClick={()=>{if(identity)onApply(identity);}}>对 {available} 首明确采用此身份</Button>
+    </details>}
+  </section>;
+}
+
+export function UngroupedCUEReview({files,disabled,section,resume,form,savedCreditExclusions,savedSourceBlocks,onEdit,separateMembers=false,onAddMember,onShowTracks,onShowBasic,onShowEdition,onDraft,onInspection,summaryHost,summaryInHostOnly=false}:{files:FileEntry[];disabled:boolean;summaryHost?:HTMLElement|null;summaryInHostOnly?:boolean;resume?:ReviewedUngroupedCUE;form?:CUEEditForm;savedCreditExclusions?:CUECreditExclusions;savedSourceBlocks?:CUEBlockedFiles[];onEdit:(v:ReviewedUngroupedCUE|undefined,form:CUEEditForm)=>void;section:"basic"|"members"|"edition"|"tracks";separateMembers?:boolean;onAddMember?:(source:ArchiveSource)=>void;onShowTracks:()=>void;onShowBasic?:()=>void;onShowEdition:()=>void;onDraft:(v:ReviewedUngroupedCUE|undefined,label?:string,display?:ReviewDisplay)=>void;onInspection?:(v:CandidateCUESummary|undefined)=>void}){
   const cues=files.filter(v=>/\.cue$/i.test(v.relative_path));
   const [cueID,setCueID]=useState(form?.cueID??(resume?String(resume.plan.cue.location_id):cues.length===1?String(cues[0].location_id):""));
   const [encoding,setEncoding]=useState(form?.encoding??resume?.plan.encoding??"");
@@ -268,8 +289,10 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
       setTitle(reg?.new_release?reg.new_release.title:v.draft_release?.title??"");setDate(reg?.new_release?reg.new_release.release_date??"":v.draft_release?.release_date??"");
       const n=reg?.new_disc?reg.new_disc.number:v.draft_disc?.number;setDiscNumber(n==null?"":String(n));
       setInitial(Object.fromEntries((reg?.adopted_fields??[]).map(f=>[f.track_number+":"+f.field,true])));
-      setCredits(Object.fromEntries((reg?.adopted_credits??[]).filter(f=>!f.new_artist).map(f=>[f.track_number,String(f.artist_id)])));
-      setNewArtists(Object.fromEntries((reg?.adopted_credits??[]).flatMap(f=>f.new_artist?[[f.track_number,f.new_artist] as const]:[])));
+      const restoredCredits=Object.fromEntries((reg?.adopted_credits??[]).filter(f=>!f.new_artist).map(f=>[f.track_number,String(f.artist_id)]));
+      const restoredArtists=Object.fromEntries((reg?.adopted_credits??[]).flatMap(f=>f.new_artist?[[f.track_number,f.new_artist] as const]:[]));
+      setCredits(restoreCUECreditExclusions(v.initial_credits,restoredCredits,restoredArtists,v.token,savedCreditExclusions));
+      setNewArtists(restoredArtists);
       if(ext&&resume.external){
         setEditionFields(reviewedEditionFields(ext.edition_options,resume.external.edition_fields??[]));
         setExternal(ext);setMedium(resume.external.medium_position);lastVerifiedPlan.current=v;
@@ -303,13 +326,29 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
   });
   const sharedArtists=[...new Map(activeCredits.flatMap(v=>newArtists[v.track_number]?[[newArtists[v.track_number].key,newArtists[v.track_number]] as const]:[])).values()];
   function chooseCUEArtist(number:number,id:string,draft?:{key:number;name:string}){
+    if(locked||previewRequired||running.current)return;
     setCredits(old=>({...old,[number]:id}));setNewArtists(old=>{const next={...old};if(draft)next[number]=draft;else delete next[number];return next;});changed();
+  }
+  const creditGroups=cueCreditGroups(activeCredits,credits,newArtists);
+  const releaseCredit=activeCredits.find(v=>v.track_number===0);
+  const releaseArtist:CUECreditIdentity|undefined=newArtists[0]?{id:"",draft:newArtists[0]}:credits[0]?{id:credits[0]}:undefined;
+  function applyCreditGroup(group:typeof creditGroups[number],identity:CUECreditIdentity){
+    if(locked||previewRequired||running.current)return;
+    if(identity.draft&&!sharedArtists.some(d=>d.key===identity.draft?.key&&d.name===identity.draft?.name))return;
+    const next=applyCUECreditBatch(activeCredits,credits,newArtists,group.value,group.available,identity);
+    if(!next.applied.length)return;
+    setCredits(next.credits);setNewArtists(next.drafts);changed();
+  }
+  function restoreCreditChoice(number:number){
+    if(locked||previewRequired||running.current||credits[number]!==""||newArtists[number])return;
+    setCredits(old=>{const next={...old};delete next[number];return next;});changed();
   }
   function cueArtistChoice(v:CUEPerformerCandidate){
     const draft=newArtists[v.track_number];
     const freeKey=Array.from({length:100},(_,i)=>i+1).find(k=>!Object.values(newArtists).some(a=>a.key===k));
     return <div key={v.track_number} className="space-y-1">
       <p>{v.track_number?"曲目 "+v.track_number:"发行"} · {v.value}</p>
+      {v.track_number>0&&<div className="flex flex-wrap items-center gap-2">{credits[v.track_number]===""&&!draft?<><span className="text-sm text-muted-foreground">已明确排除，不参与批量采用</span><Button type="button" variant="outline" disabled={locked||previewRequired} onClick={()=>restoreCreditChoice(v.track_number)}>恢复曲目 {v.track_number} 为待选择</Button></>:<Button type="button" variant="outline" disabled={locked||previewRequired} onClick={()=>chooseCUEArtist(v.track_number,"")}>排除曲目 {v.track_number} 署名</Button>}</div>}
       {draft?<><p role="status">待新建艺术家：{draft.name}（本次身份 {draft.key}）</p><Button variant="outline" disabled={locked} onClick={()=>chooseCUEArtist(v.track_number,"")}>改选 CUE 署名身份</Button></>:<>
         <NamedPicker path="/artists" kind="艺术家" label={"CUE 署名 "+v.track_number} value={credits[v.track_number]??""} disabled={locked} clearable onChange={id=>chooseCUEArtist(v.track_number,id)}/>
         <Button variant="outline" disabled={locked||!freeKey} onClick={()=>{if(freeKey)chooseCUEArtist(v.track_number,"",{key:freeKey,name:v.value});}}>确认新艺术家：{v.value}</Button>
@@ -680,7 +719,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedSour
         })()}
         {!!plan.hidden?.length&&<details><summary>独立 HTOA / 隐藏区间</summary><Table headers={["FILE / 实际来源","采样边界","时长"]} rows={plan.hidden.map(span=>[fileEvidence(span),"["+span.Start+", "+span.End+") · "+plan.rate+" Hz",sampleDuration(span.End-span.Start,plan.rate)])}/><p>不计入正式曲目，不自动登记。</p></details>}
         {activeFields.some(v=>v.track_number>0)&&<details><summary>采用原始字段与来源凭据</summary><Table headers={["来源字段","原始值","采用"]} rows={activeFields.filter(v=>v.track_number>0).map(v=>[(v.track_number?"曲目 "+v.track_number:"发行")+" · "+v.field,v.value||v.values?.join("；")||"未知",<input type="checkbox" aria-label={"采用 CUE 字段 "+fieldKey(v)} checked={!!initial[fieldKey(v)]} disabled={locked} onChange={e=>{setInitial(old=>({...old,[fieldKey(v)]:e.target.checked}));if(e.target.checked){if(v.field==="title"){if(v.track_number)setTitles(old=>({...old,[v.track_number]:v.value}));else setTitle(v.value);}if(v.field==="release_date")setDate(v.value);}changed();}}/>])}/></details>}
-        {activeCredits.some(v=>v.track_number>0)&&<details><summary>明确采用原始署名</summary><p className="text-sm text-muted-foreground">原始署名仅证明文字。选择已有身份或明确新建；同名不自动合并，最终导入前不写入。</p>{activeCredits.filter(v=>v.track_number>0).map(cueArtistChoice)}</details>}
+        {!!creditGroups.length&&<details><summary>明确采用原始署名</summary><p className="text-sm text-muted-foreground">按原始文字显示范围，但不按姓名自动合并。明确选择身份才采用；最终导入前不写入。</p><div className="space-y-2">{creditGroups.map(group=><CUECreditBatch key={(plan?.token??"")+":"+group.value} group={group} drafts={sharedArtists} releaseIdentity={releaseCredit?.value===group.value?releaseArtist:undefined} locked={locked||previewRequired} onApply={identity=>applyCreditGroup(group,identity)}/>)}</div><details><summary>逐轨核查、排除与改选</summary>{activeCredits.filter(v=>v.track_number>0).map(cueArtistChoice)}</details></details>}
         <section className="cue-track-inspector" aria-label="CUE 最终操作预览">
           <h3 className="font-medium">本次审核结果</h3>
           <p>拟建立对应 {proposedCount} 首 · 保持未关联 {Math.max(0,plan.tracks.length-proposedCount-(unresolvedSelections.length-missingSelections.length))} 首 · 已选待审核 {unresolvedSelections.length} 首 · 需人工处理 {pendingCount} 首</p>

@@ -4958,7 +4958,7 @@ async function run() {
     // 真实整轨 FLAC：在未建档阶段绑定 FILE、预览实际采样、登记新发行并集中确认。
     const cueImportRoot=path.join(tmp,"atomic-cue-import-flow");fs.mkdirSync(cueImportRoot);
     fixture("import-whole",[],47,undefined,cueImportRoot);
-    fs.writeFileSync(path.join(cueImportRoot,"import-whole.cue"),'TITLE "Continuous CUE é"\nPERFORMER "PTF02 New artist"\nFILE "import-whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "First"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE "Second"\nINDEX 01 00:00:03\n');
+    fs.writeFileSync(path.join(cueImportRoot,"import-whole.cue"),'TITLE "Continuous CUE é"\nPERFORMER "PTF02 New artist"\nFILE "import-whole.flac" WAVE\nTRACK 01 AUDIO\nTITLE "First"\nPERFORMER "PTF02 New artist"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE "Second"\nPERFORMER "PTF02 New artist"\nINDEX 01 00:00:03\n');
     const cueSnapshot=()=>["import-whole.flac","import-whole.cue"].map(v=>createHash("sha256").update(fs.readFileSync(path.join(cueImportRoot,v))).digest("hex"));
     const originals=cueSnapshot();
     await button(result,"继续选择并分析目录").click();
@@ -5017,6 +5017,14 @@ async function run() {
     const first=review.getByRole("checkbox",{name:"登记并固定 CUE 曲目 1",exact:true});
     const second=review.getByRole("checkbox",{name:"登记并固定 CUE 曲目 2",exact:true});
     assert.equal(await first.isChecked(),false);await first.check();await openNewCueTrack(2);assert.equal(await second.isChecked(),false);await second.check();
+    const trackCredits=review.getByRole("region",{name:"批量采用曲目署名：PTF02 New artist"});
+    await review.getByText("明确采用原始署名",{exact:true}).click();
+    await button(trackCredits,"对 2 首采用发行署名身份：PTF02 New artist（本次身份 1）").click();
+    await trackCredits.getByText(/尚未选择：0 首/).waitFor();
+    await review.getByText("逐轨核查、排除与改选",{exact:true}).click();
+    await button(review,"排除曲目 2 署名").click();
+    await trackCredits.getByText(/尚未选择：0 首/).waitFor();
+    assert.equal(await button(trackCredits,"对 0 首采用发行署名身份：PTF02 New artist（本次身份 1）").isEnabled(),false);
     const ack=review.getByRole("checkbox",{name:/我已审核当前 CUE 来源/});
     await ack.check();await button(review,"确认 CUE 发行与曲目对应").click();
     rp.once("dialog",d=>d.accept());await button(workspace,"修改 CUE 曲目对应").click();
@@ -5024,6 +5032,11 @@ async function run() {
     await button(review,"核查并恢复原 CUE 对应").click();
     await review.getByText("原 CUE 采样、目标及选择已核验恢复，仍需明确重新确认。",{exact:true}).waitFor().catch(async e=>{console.error("CUE restoration failure:",await review.innerText());throw e;});
     await openNewCueTrack(1);assert.equal(await first.isChecked(),true);await openNewCueTrack(2);assert.equal(await second.isChecked(),true);assert.equal(await ack.isChecked(),false);
+    await review.getByText("明确采用原始署名",{exact:true}).click();
+    await review.getByText("逐轨核查、排除与改选",{exact:true}).click();
+    await trackCredits.getByText(/尚未选择：0 首/).waitFor();
+    await button(review,"恢复曲目 2 为待选择").click();
+    await button(trackCredits,"对 1 首采用发行署名身份：PTF02 New artist（本次身份 1）").click();
     await second.uncheck();await openNewCueTrack(1);await review.getByLabel("CUE 新曲目标题 1").fill("Latest CUE title");
     await rp.reload();await button(rp,"导入音乐").click();
     await button(review,"核查并恢复原 CUE 对应").click();
@@ -5048,6 +5061,9 @@ async function run() {
     const createdCredit=receipt.cue.registration.initial_credits.find(c=>c.track_number===0);
     assert.equal(createdCredit.new_artist.name,"PTF02 New artist");
     assert.equal(createdCredit.value,"PTF02 New artist");assert.ok(createdCredit.artist_id>0);
+    assert.equal(receipt.cue.registration.initial_credits.length,3);
+    assert.ok(receipt.cue.registration.initial_credits.every(c=>c.artist_id===createdCredit.artist_id&&c.value==="PTF02 New artist"));
+    console.log("PTF03_CUE_CREDIT_BATCH_BROWSER_PASS explicit_scope=true exclusion_preserved=true shared_identity=true");
     assert.equal((await api("/artists?limit=500")).length,beforeArtists.length+1);
     assert.equal((await api("/releases/"+receipt.cue.registration.target.release.id+"/credits"))[0].artist_id,createdCredit.artist_id);
     console.log("PTF02_NEW_ARTIST_BROWSER_PASS draft_no_write=true cancel_no_write=true refresh=true atomic_identity=true credit_preserved=true");

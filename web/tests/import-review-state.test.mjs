@@ -1,4 +1,5 @@
 import {test} from "node:test";
+import {cueCreditGroups,applyCUECreditBatch,cueCreditExclusions,restoreCUECreditExclusions} from "../src/import-review-state.ts";
 import {externalStrongMappings,externalStrongSelection} from "../src/cue-external-suggestions.ts";
 import {cueQueryDefaults,resolveCUEQuery} from "../src/cue-external-query.ts";
 import assert from "node:assert/strict";
@@ -553,4 +554,33 @@ test("current inspected single CUE title is a candidate suggestion, not an adopt
  assert.equal(acceptCUEInspection(r,r.revision,{...summary,source:{...summary.source,version_id:99}}),r);
  const independent={...r,members:[audio,file(3),cue],evidence:[audio,file(3)].map((f,i)=>({...evidence(f),disc:{number:1},track:{number:i+1}}))};
  assert.equal(acceptCUEInspection(independent,r.revision,summary).name,"Forum tag");
+});
+
+test("CUE credit batch is explicit, exact-scope and never overwrites a prior choice or exclusion",()=>{
+  const candidates=[{track_number:0,value:"李志"},...Array.from({length:8},(_,i)=>({track_number:i+1,value:"李志"})),{track_number:9,value:"其他"}];
+  const draft={key:1,name:"李志"},other={key:2,name:"李志"};
+  const credits={0:"",2:"",3:"71",4:""},drafts={0:draft,4:other};
+  assert.deepEqual(cueCreditGroups(candidates,credits,drafts)[0].available,[1,5,6,7,8]);
+  const result=applyCUECreditBatch(candidates,credits,drafts,"李志",[0,1,2,3,4,5,9,99],{id:"",draft});
+  assert.deepEqual(result.applied,[1,5]);assert.equal(result.credits[2],"");assert.equal(result.credits[3],"71");assert.deepEqual(result.drafts[4],other);
+  assert.equal(result.drafts[9],undefined);assert.equal(result.credits[99],undefined);
+  const remaining=applyCUECreditBatch(candidates,result.credits,result.drafts,"李志",[6,7,8,9],{id:"81"});
+  assert.deepEqual(remaining.applied,[6,7,8]);assert.equal(remaining.credits[8],"81");
+  assert.deepEqual(applyCUECreditBatch(candidates,remaining.credits,remaining.drafts,"李志",[1,2,3,4,5,6,7,8],{id:"99"}).applied,[]);
+  assert.deepEqual(applyCUECreditBatch(candidates,{},{},"李志",[1],{id:"0"}).applied,[]);
+  assert.deepEqual(credits,{0:"",2:"",3:"71",4:""});
+});
+test("CUE credit exclusions are bound to plan identity and survive ready/reopen without payload mutation",()=>{
+  const token="fixed",draft={key:1,name:"李志"};
+  const candidates=[{track_number:1,value:"李志"},{track_number:2,value:"李志"},{track_number:3,value:"李志"}];
+  const saved=cueCreditExclusions(token,{1:"",2:"",3:"42"},{1:draft});
+  assert.deepEqual(saved,{token,numbers:[2]});
+  assert.deepEqual(restoreCUECreditExclusions(candidates,{3:"42"},{1:draft},token,saved),{2:"",3:"42"});
+  assert.deepEqual(restoreCUECreditExclusions(candidates,{2:"43"},{1:draft},token,saved),{2:"43"});
+  assert.deepEqual(restoreCUECreditExclusions(candidates,{},{},"changed",saved),{});
+  const row=rows()[0];
+  const ready=approveChoice({...row,evidence:[evidence(row.members[0])],cueForm:{token,credits:{1:"",2:"",3:"42"},newArtists:{1:draft}}},{cue:{token,ack:true,plan:{cue:file(1),audio:file(2),mode:0,target_disc_id:2,show_short_htoa:false},coverage:"partial",mappings:[{number:1,track_id:3}]}});
+  assert.equal(ready.status,"ready");assert.equal(ready.cueForm,undefined);assert.deepEqual(ready.cueCreditExclusions,saved);
+  const reopened=reopenCUEReview(ready);assert.deepEqual(reopened.cueCreditExclusions,saved);assert.equal(reopened.editCUE.token,token);assert.equal(reopened.choice,undefined);
+  assert.equal(changeMembers(reopened,reopened.members).cueCreditExclusions,undefined);
 });
