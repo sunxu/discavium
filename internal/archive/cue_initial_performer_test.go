@@ -165,6 +165,7 @@ func TestCUEAtomicNewArtistDrafts(t *testing.T) {
 	both.ArtistID = existing.ID
 	for _, bad := range [][]CUEPerformerSelection{
 		{draft(0, 1, "Same"), draft(1, 1, "Different")},
+		{draft(0, 1, "Same"), {CUEPerformerCandidate: p.InitialCredits[1], ArtistID: existing.ID + 1}},
 		{draft(0, 1, "Same"), draft(1, 0, "Same")},
 		{draft(0, 1, "Same"), draft(1, 2, " ")},
 		{both},

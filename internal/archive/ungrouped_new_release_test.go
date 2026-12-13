@@ -72,6 +72,14 @@ func TestUngroupedNewReleaseAtomicImport(t *testing.T) {
 	}
 	assertEmpty()
 	draft.Discs[0].Tracks[1].NewArtistCredits[0].Name = "New artist"
+	for _, bad := range [][]UngroupedArtistCredit{nil, {{Position: 2, Key: 1, Name: "New artist"}}, {{Position: 1, Key: 1, Name: "New artist"}, {Position: 1, Key: 2, Name: "New artist"}}} {
+		draft.Discs[0].Tracks[1].NewArtistCredits = bad
+		if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrInvalidReleaseData) {
+			t.Fatal("无效草案位置未拒绝", bad, err)
+		}
+		assertEmpty()
+	}
+	draft.Discs[0].Tracks[1].NewArtistCredits = []UngroupedArtistCredit{{Position: 1, Key: 1, Name: "New artist"}}
 	draft.Discs[0].Tracks[1].Source.VersionID++
 	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("错误版本未拒绝", err)

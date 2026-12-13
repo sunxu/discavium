@@ -19,8 +19,8 @@ type UngroupedArtistIdentity struct {
 }
 
 type ReviewedUngroupedNewTrack struct {
-	Track   ReleaseTrack    `json:"track"`
-	Source  UngroupedSource `json:"source"`
+	Track            ReleaseTrack            `json:"track"`
+	Source           UngroupedSource         `json:"source"`
 	Credits          []ArtistCredit          `json:"credits"`
 	NewArtistCredits []UngroupedArtistCredit `json:"new_artist_credits,omitempty"`
 }
@@ -32,12 +32,12 @@ type ReviewedUngroupedNewDisc struct {
 
 // 新建发行资料与固定音源分别由用户明确选择；不能由查询无结果推断。
 type ReviewedUngroupedRelease struct {
-	Release      Release                    `json:"release"`
-	Credits          []ArtistCredit          `json:"credits"`
-	NewArtistCredits []UngroupedArtistCredit `json:"new_artist_credits,omitempty"`
-	Discs        []ReviewedUngroupedNewDisc `json:"discs"`
-	Coverage     string                     `json:"coverage"`
-	FixedSources []UngroupedSource          `json:"fixed_sources"`
+	Release          Release                    `json:"release"`
+	Credits          []ArtistCredit             `json:"credits"`
+	NewArtistCredits []UngroupedArtistCredit    `json:"new_artist_credits,omitempty"`
+	Discs            []ReviewedUngroupedNewDisc `json:"discs"`
+	Coverage         string                     `json:"coverage"`
+	FixedSources     []UngroupedSource          `json:"fixed_sources"`
 }
 
 func validateUngroupedNewRelease(ctx context.Context, tx *sql.Tx, sources []UngroupedSource, draft ReviewedUngroupedRelease) (ungroupedLocalInput, error) {
