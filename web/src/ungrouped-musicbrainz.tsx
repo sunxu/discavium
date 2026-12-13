@@ -1,5 +1,5 @@
 import type { ReviewDisplay } from "./import-review-state";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { FileEntry, TagField, TagNumber } from "./api";
 import type { ArchiveSource, ReviewedUngroupedMusicBrainz } from "./archive-batch";
@@ -8,7 +8,7 @@ import type { UngroupedMBPreview } from "./musicbrainz-query";
 import { Button, Input } from "./ui";
 import { EditionSelectionPanel } from "./musicbrainz-edition-selection-panel";
 import { editionSummary, reviewedEditionFields } from "./musicbrainz-edition-selection";
-import { ordinaryReviewState, ordinarySourceMS, ordinaryTargetMS, ordinaryReviewDraftChoices } from "./ordinary-external-suggestions";
+import { ordinaryReviewState, ordinarySourceMS, ordinaryTargetMS, ordinaryReviewDraftChoices, ordinaryManualCandidates } from "./ordinary-external-suggestions";
 import "./product-review-workspace.css";
 import { TrackReviewWorkspace } from "./track-review-workspace";
 
@@ -24,11 +24,17 @@ export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment
   const [ack,setAck]=useState(false);
   const [differences,setDifferences]=useState(false);
   const [query,setQuery]=useState("");
-  function resetTrackReview(){setPendingManual({});setAck(false);setDifferences(false);setQuery("");}
+  const [manualSelection,setManualSelection]=useState<number[]>([]);
+  const [manualNotice,setManualNotice]=useState("");
+  function resetTrackReview(){setPendingManual({});setAck(false);setDifferences(false);setQuery("");setManualSelection([]);setManualNotice("");}
   const [coverage,setCoverage]=useState("unknown");
   const [resumeBusy,setResumeBusy]=useState(false);
   const [resumeNotice,setResumeNotice]=useState("");
   const running=useRef(false);
+  const mounted=useRef(false);
+  useLayoutEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const latest=useRef({preview,mappings,pendingManual,disabled});
+  latest.current={preview,mappings,pendingManual,disabled};
   async function restore(){
     if(!resume||disabled||running.current)return;
     running.current=true;setResumeBusy(true);setResumeNotice("");
@@ -75,6 +81,27 @@ export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment
     const normal=!!suggestions[id]?.target&&displayed[id]===suggestions[id].target&&!pendingManual[id];
     return (!differences||!normal)&&(!query.trim()||((v.disc??"")+" "+(v.track??"")+" "+v.title.values.join("；")).normalize("NFC").toLowerCase().includes(query.trim().normalize("NFC").toLowerCase()));
   })??[];
+  const manualCandidates=ordinaryManualCandidates(preview,mappings,pendingManual,preview?.sources.map(v=>v.source.location_id)??[]);
+  const visibleManual=visible.filter(v=>manualCandidates[v.source.location_id]).map(v=>v.source.location_id);
+  const manualNumbers=visibleManual.filter(n=>manualSelection.includes(n));
+  async function reviewManualBatch(){
+    if(disabled||resumeBusy||running.current||!current||!preview||!manualNumbers.length)return;
+    const prior=preview,original=mappings,originalPending=pendingManual;
+    const proposed=Object.fromEntries(manualNumbers.map(n=>[n,manualCandidates[n]]));
+    const stillCurrent=()=>mounted.current&&!latest.current.disabled&&latest.current.preview===prior&&latest.current.mappings===original&&latest.current.pendingManual===originalPending;
+    running.current=true;setResumeBusy(true);setManualNotice("");setAck(false);setApproved(false);onDraft(undefined);
+    try{
+      const next=await api<UngroupedMBPreview>("/musicbrainz/ungrouped-preview","POST",{release_mbid:prior.import.source.id,sources:evidence.map(sourceOf)});
+      if(!stillCurrent())return;
+      const fresh=ordinaryManualCandidates(next,original,originalPending,manualNumbers);
+      if(next.import.source.id!==prior.import.source.id||next.import.evidence_key!==prior.import.evidence_key||next.review_key!==prior.review_key||manualNumbers.some(n=>fresh[n]!==proposed[n])){
+        invalidate();setManualNotice("外部或来源证据已变化，原审核不可继续，请重新核查。");return;
+      }
+      const pending={...originalPending};for(const n of manualNumbers)delete pending[n];
+      setPreview(next);edit({...original,...proposed},pending);setManualSelection(old=>old.filter(n=>!manualNumbers.includes(n)));
+    }catch(e){if(stillCurrent())setManualNotice(String(e)+"；本次人工批量审核未完成。");}
+    finally{running.current=false;if(mounted.current)setResumeBusy(false);}
+  }
   return <section aria-label="未登记 MusicBrainz 审核" className="space-y-3">
     <div hidden={section!=="edition"}><MusicBrainzQuery selectedReleaseID={null} openRelease={()=>{}} selectBinding={()=>{}} ungroupedContext={context}/>
     {preview?.existing_release_id&&<p role="status">已有本地发行版 #{preview.existing_release_id} 绑定此外部身份。请使用“采用已有发行”审核目标；不能重复新建。</p>}</div>
@@ -85,7 +112,7 @@ export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment
     </section>}
     {section==="tracks"&&<section aria-label="外部发行曲目对应" className="space-y-2">
       <Button variant="outline" disabled={disabled||resumeBusy} onClick={onShowEdition}>返回外部版本比较</Button>
-      {resumeNotice&&<p role="status">{resumeNotice}</p>}
+      {resumeNotice&&<p role="status">{resumeNotice}</p>}{manualNotice&&<p role="alert">{manualNotice}</p>}
       {resume&&!preview&&<Button variant="outline" disabled={disabled||resumeBusy} onClick={()=>void restore()}>核查并恢复原外部对应</Button>}
       {!preview||preview.existing_release_id?<p>先明确审核外部发行版本。</p>:<>
       <h3 className="font-medium">{externalEditionLabel(preview.import.source)}</h3>
@@ -94,12 +121,12 @@ export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment
       <p className="text-sm">发行资料：采用 {editionFields.length} 项可选资料。<Button variant="outline" disabled={disabled||resumeBusy} onClick={onShowBasic}>修改资料采用</Button></p>
       {preview.import.warnings.slice(1).map((v,i)=><p className="text-sm" key={i}>{v}</p>)}
       <details><summary>完整外部来源证据</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(preview.import.source,null,2)}</pre></details>
-      <TrackReviewWorkspace label="普通分轨曲目审核" summary={<><strong>{unreviewedSuggestions} 建议 · {selected.length-pendingCount} 已审核 · {preview.sources.length-unreviewedSuggestions-selected.length+pendingCount} 待处理 / 未选</strong><p>成组审核只影响当前可靠且未被占用的建议。</p></>}
-        actions={<><Button disabled={disabled||!current||resumeBusy||!batchable.length} onClick={reviewBatch}>审核可靠对应 {batchable.length} 首</Button><Button variant="outline" disabled={disabled||!current||resumeBusy} onClick={()=>edit(Object.fromEntries(preview.sources.map(v=>[v.source.location_id,""])),{})}>清空对应</Button><Button variant="outline" aria-pressed={differences} onClick={()=>setDifferences(v=>!v)}>{differences?"查看全部":"仅看差异"}</Button></>}
-        tools={<Input aria-label="搜索曲目" type="search" placeholder="搜索曲号或曲目标题" value={query} onChange={e=>setQuery(e.target.value)}/>}
+      <TrackReviewWorkspace label="普通分轨曲目审核" summary={<><strong>{unreviewedSuggestions} 建议 · {selected.length-pendingCount} 已审核 · {preview.sources.length-unreviewedSuggestions-selected.length+pendingCount} 待处理 / 未选</strong><p>可靠建议与人工确认独立；人工批量只作用于当前筛选内明确选择的唯一目标。</p></>}
+        actions={<><Button disabled={disabled||!current||resumeBusy||!batchable.length} onClick={reviewBatch}>审核可靠对应 {batchable.length} 首</Button><Button variant="outline" disabled={disabled||!current||resumeBusy||!manualNumbers.length} onClick={()=>void reviewManualBatch()}>人工确认所选可对应（{manualNumbers.length} 首）</Button><Button variant="outline" disabled={disabled||!current||resumeBusy} onClick={()=>edit(Object.fromEntries(preview.sources.map(v=>[v.source.location_id,""])),{})}>清空对应</Button><Button variant="outline" aria-pressed={differences} onClick={()=>setDifferences(v=>!v)}>{differences?"查看全部":"仅看差异"}</Button></>}
+        tools={<><Input aria-label="搜索曲目" type="search" placeholder="搜索曲号或曲目标题" value={query} onChange={e=>setQuery(e.target.value)}/><label className="text-sm"><input type="checkbox" aria-label="选择当前筛选的全部人工候选" disabled={disabled||resumeBusy||!visibleManual.length} checked={!!visibleManual.length&&visibleManual.every(n=>manualSelection.includes(n))} onChange={e=>setManualSelection(old=>e.target.checked?[...new Set([...old,...visibleManual])]:old.filter(n=>!visibleManual.includes(n)))}/> 选择当前筛选的全部人工候选</label><span className="text-xs">本次人工范围 {manualNumbers.length} 首；筛选外及排除项不处理。</span></>}
         rows={visible.map(v=>{
-        const id=v.source.location_id,target=displayed[id]??"",opt=options.find(o=>o.track.id===target),suggested=!!target&&!Object.hasOwn(mappings,id),pending=!!pendingManual[id],reviewed=!!target&&!suggested&&!pending;
-        return ({id,position:<>{v.disc??"未知"} / {v.track??"未知"}</>,source:<><strong>{v.title.values.join("；")||"未知标题"}</strong><p className="text-xs text-muted-foreground">来源 {duration(ordinarySourceMS(v))}</p><details><summary>来源与目标证据</summary><p className="break-all">{evidence.find(e=>e.file.location_id===id)?.file.relative_path??"未知"}</p><p>{v.total_samples??"未知"} 样本 · {v.sample_rate??"未知"} Hz</p><p>来源 #{id} · 版本 #{v.source.version_id}</p>{opt&&<p className="break-all">目标 Track MBID：{opt.track.id}</p>}</details></>,target:<><strong>{opt?`碟 ${opt.disc??"未知"} / 轨 ${opt.track.number??opt.track.position??"未知"} · ${opt.track.title??"未知"}`:"未选择目标"}</strong><p className="text-xs text-muted-foreground">目标 {duration(ordinaryTargetMS(opt?.track))}</p><details><summary>改选目标</summary><select aria-label={"外部目标曲目，来源 #"+id} className="w-full max-w-full rounded-md border border-border p-2" disabled={disabled||!current||resumeBusy} value={target} onChange={e=>choose(id,e.target.value)}><option value="">保持未关联</option>{options.map(({disc,track},i)=><option key={track.id+":"+i} value={track.id} disabled={options.filter(o=>o.track.id===track.id).length!==1||Object.entries(displayed).some(([other,val])=>Number(other)!==id&&val===track.id)}>碟 {disc??"未知"} / 轨 {track.number??track.position??"未知"} · {track.title??"未知"}</option>)}</select></details></>,state:<><strong className={reviewed?"text-emerald-700":"text-amber-800"}>{!current?"证据待核查":suggested?"建议预选":pending?"待人工确认":reviewed?"已审核":Object.hasOwn(mappings,id)?"保持未关联":"需审核"}</strong><p className="text-xs text-muted-foreground">{target&&suggestions[id]?.target!==target?"人工改选；不推断相同录音":suggestions[id]?.reason??"无明确建议"}</p><div className="flex flex-wrap gap-1">{(suggested||pending)&&<Button variant="outline" disabled={disabled||!current||resumeBusy} onClick={()=>{if(suggested){edit({...mappings,[id]:target},pendingManual);}else reviewManual(id);}}>确认此对应</Button>}{(target||!Object.hasOwn(mappings,id))&&<Button variant="outline" disabled={disabled||!current||resumeBusy} onClick={()=>choose(id,"")}>{target?"取消对应":"保持未关联"}</Button>}</div></>});
+        const id=v.source.location_id,target=displayed[id]??"",manualTarget=manualCandidates[id],opt=options.find(o=>o.track.id===(target||manualTarget)),suggested=!!target&&!Object.hasOwn(mappings,id),pending=!!pendingManual[id],reviewed=!!target&&!suggested&&!pending;
+        return ({id,position:<>{manualTarget&&<label className="flex gap-1"><input type="checkbox" aria-label={"选择人工审核来源 "+id} checked={manualSelection.includes(id)} disabled={disabled||resumeBusy} onChange={e=>setManualSelection(old=>e.target.checked?[...new Set([...old,id])]:old.filter(n=>n!==id))}/></label>}{v.disc??"未知"} / {v.track??"未知"}</>,source:<><strong>{v.title.values.join("；")||"未知标题"}</strong><p className="text-xs text-muted-foreground">来源 {duration(ordinarySourceMS(v))}</p><details><summary>来源与目标证据</summary><p className="break-all">{evidence.find(e=>e.file.location_id===id)?.file.relative_path??"未知"}</p><p>{v.total_samples??"未知"} 样本 · {v.sample_rate??"未知"} Hz</p><p>来源 #{id} · 版本 #{v.source.version_id}</p>{opt&&<p className="break-all">目标 Track MBID：{opt.track.id}</p>}</details></>,target:<><strong>{opt?(target?"":"人工候选 · ")+`碟 ${opt.disc??"未知"} / 轨 ${opt.track.number??opt.track.position??"未知"} · ${opt.track.title??"未知"}`:"未选择目标"}</strong>{manualTarget&&<p className="text-xs break-all">Track MBID：{manualTarget}</p>}<p className="text-xs text-muted-foreground">目标 {duration(ordinaryTargetMS(opt?.track))}</p><details><summary>改选目标</summary><select aria-label={"外部目标曲目，来源 #"+id} className="w-full max-w-full rounded-md border border-border p-2" disabled={disabled||!current||resumeBusy} value={target} onChange={e=>choose(id,e.target.value)}><option value="">保持未关联</option>{options.map(({disc,track},i)=><option key={track.id+":"+i} value={track.id} disabled={options.filter(o=>o.track.id===track.id).length!==1||Object.entries(displayed).some(([other,val])=>Number(other)!==id&&val===track.id)}>碟 {disc??"未知"} / 轨 {track.number??track.position??"未知"} · {track.title??"未知"}</option>)}</select></details></>,state:<><strong className={reviewed?"text-emerald-700":"text-amber-800"}>{!current?"证据待核查":suggested?"建议预选":pending?"待人工确认":reviewed?"已审核":Object.hasOwn(mappings,id)?"保持未关联":"需审核"}</strong><p className="text-xs text-muted-foreground">{manualTarget?"待明确人工审核；"+(suggestions[id]?.reason??"须核对实际资料"):target&&suggestions[id]?.target!==target?"人工改选；不推断相同录音":suggestions[id]?.reason??"无明确建议"}</p><div className="flex flex-wrap gap-1">{(suggested||pending)&&<Button variant="outline" disabled={disabled||!current||resumeBusy} onClick={()=>{if(suggested){edit({...mappings,[id]:target},pendingManual);}else reviewManual(id);}}>确认此对应</Button>}{(target||!Object.hasOwn(mappings,id))&&<Button variant="outline" disabled={disabled||!current||resumeBusy} onClick={()=>choose(id,"")}>{target?"取消对应":"保持未关联"}</Button>}</div></>});
 
       })}/>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={ack} disabled={disabled||!current||resumeBusy||!!unreviewedSuggestions||!!pendingCount||!!undecided||unresolved} onChange={e=>{setAck(e.target.checked);if(!e.target.checked){setApproved(false);onDraft(undefined);}}}/> 我已审核所列对应及未关联项，以及资料采用；归属与音源独立。</label>

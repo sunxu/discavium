@@ -1,10 +1,10 @@
 import { EditionSelectionPanel } from "./musicbrainz-edition-selection-panel";
-import { editionSummary, reviewedEditionFields } from "./musicbrainz-edition-selection";
+import { editionSummary, reviewedEditionFields, retainEditionSelection } from "./musicbrainz-edition-selection";
 import type { ReviewDisplay } from "./import-review-state";
 import { mergeCUEBlocks, replaceCUEBlock } from "./import-review-state";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CUETrackWorkspace } from "./cue-track-workspace";
+import { CUETrackWorkspace, visibleCUEWorkspaceRows } from "./cue-track-workspace";
 import type { CUEWorkspaceRow } from "./cue-track-workspace";
 import type { CandidateCUESummary } from "./import-review-state";
 import { api } from "./api";
@@ -21,7 +21,7 @@ import type { CUECreditDraft, CUECreditExclusions, CUECreditIdentity } from "./i
 import { MusicBrainzQuery, externalEditionLabel } from "./musicbrainz-query";
 import { cueQueryDefaults, resolveCUEQuery } from "./cue-external-query";
 import type { CUEQueryDraft } from "./cue-external-query";
-import { externalStrongMappings, externalStrongSelection } from "./cue-external-suggestions";
+import { externalStrongMappings, externalStrongSelection, externalManualCandidates } from "./cue-external-suggestions";
 import type { UngroupedCUEMBPreview, UngroupedCUEMBRow } from "./musicbrainz-query";
 import { reconcileCUEChoices, selectCUETrack, reviewCUETrack, cueApprovedMappings, restoreCUEChoices, unresolvedCUESelections, revokeCUEChoices } from "./cue-track-review-state";
 import type { CUETrackChoices, CUETrackEvidence } from "./cue-track-review-state";
@@ -90,6 +90,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
   const mappings=Object.fromEntries(Object.entries(trackChoices).map(([n,v])=>[n,v.target])) as Record<number,number>;
   const [external,setExternal]=useState<UngroupedCUEMBPreview>();
   const [editionFields,setEditionFields]=useState<string[]>([]);
+  const [editionNotice,setEditionNotice]=useState("");
   const [medium,setMedium]=useState(0);
   const [externalMappings,setExternalMappings]=useState<Record<number,string>>({});
   const [externalReviewed,setExternalReviewed]=useState<Record<number,string>>({});
@@ -135,16 +136,22 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
   const batchStrong=externalStrongSelection(strongExternal,externalMappings,batchTracks);
   function selectStrongBatch(){
     if(locked||previewRequired||running.current)return;
-    const additions=batchStrong.available.filter(n=>!externalMappings[n]);
+    const additions=batchStrong.available.filter(n=>!Object.hasOwn(externalMappings,n));
     if(!additions.length)return;
     setPartialOmitted(old=>old.filter(n=>!additions.includes(n)));
     setExternalMappings(old=>({...old,...Object.fromEntries(additions.map(n=>[n,strongExternal[n]]))}));
     setExternalReviewed(old=>Object.fromEntries(Object.entries(old).filter(([n])=>!additions.includes(Number(n)))));
     setExternalRefreshRequired(true);changed();
   }
+  function reconcileEditionFields(prior:UngroupedCUEMBPreview|undefined,next:UngroupedCUEMBPreview){
+    const scope=(v:UngroupedCUEMBPreview)=>({id:v.import.source.id,evidence:v.import.evidence_key,options:v.edition_options??[]});
+    const retained=retainEditionSelection(prior?scope(prior):undefined,scope(next),editionFields);
+    if(retained.length!==editionFields.length)setEditionNotice("外部发行或资料证据已变化，原资料采用已失效，请重新核查并明确采用。");
+    setEditionFields(retained);
+  }
   function initializeExternal(value:UngroupedCUEMBPreview,position:number){
     const sameTarget=currentExternal?.import.source.id===value.import.source.id&&position===medium;
-    if(currentExternal?.import.evidence_key!==value.import.evidence_key||!sameTarget)setEditionFields([]);
+    reconcileEditionFields(currentExternal,value);
     const suggestions=sameTarget?externalMappings:plan&&!previewRequired?Object.fromEntries(Object.entries(externalStrongMappings(plan,value,position,sourcesUnique)).filter(([n])=>!partial||!partialOmitted.includes(Number(n)))):{};
     const retained=sameTarget&&plan?Object.fromEntries(Object.entries(externalReviewed).filter(([n,fingerprint])=>{
       const row=externalTargetRow(value.comparisons.find(c=>c.medium_position===position)?.rows??[],plan.samples,Number(n),suggestions[Number(n)]||undefined);
@@ -153,7 +160,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
     setExternal(value);setMedium(position);setExternalMappings(suggestions);setExternalReviewed(retained);setExternalRefreshRequired(!sameTarget&&Object.values(suggestions).some(Boolean));setDetailTrack(undefined);setBatchTracks([]);changed();
   }
   function changed(){setDirty(true);setAck(false);setApproved(false);onDraft(undefined);}
-  function invalidateExternal(){setEditionFields([]);changed();setExternal(undefined);setMedium(0);setExternalMappings({});setExternalReviewed({});setExternalRefreshRequired(false);}
+  function invalidateExternal(){if(editionFields.length)setEditionNotice("来源或目标已变化，原发行资料采用已撤销，请重新审核。");setEditionFields([]);changed();setExternal(undefined);setMedium(0);setExternalMappings({});setExternalReviewed({});setExternalRefreshRequired(false);}
   function invalidate(resetTarget=true,file?:number,revoke=true){setFileReport(undefined);setCoverage("unknown");setResumeNotice("");if(!resetTarget&&kind==="musicbrainz"&&external){changed();setExternalRefreshRequired(true);if(revoke)setExternalReviewed(old=>revokeExternalFileReviews(old,plan??lastVerifiedPlan.current,file));}else invalidateExternal();setPlan(undefined);setPreviewRequired(false);if(resetTarget){setTrackChoices({});setChoiceScope("");}else if(revoke){const prior=plan??lastVerifiedPlan.current;setTrackChoices(old=>revokeCUEChoices(old,n=>file===undefined||!prior||sourceDependencies(prior,n).includes(file)));}setAdditions({});setTitles({});setInitial({});setCredits({});setNewArtists({});setFilter("all");setDetailTrack(undefined);setBatchTracks([]);setError("");}
   function scopeOf(v:Plan){return v.target?v.target.release.id+":"+v.target.disc.id:"";}
   function trackEvidence(v:Plan,suggestions:Record<number,number>={}):CUETrackEvidence[]{
@@ -237,7 +244,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
       if(kind==="musicbrainz"&&external&&medium){
         const next=await api<UngroupedCUEMBPreview>("/musicbrainz/ungrouped-cue-preview","POST",{release_mbid:external.import.source.id,plan:v.request,token:v.token});
         if(next.existing_release_id||next.plan_token!==v.token||next.import.source.id!==external.import.source.id||!next.review_key||!next.comparisons.some(c=>c.medium_position===medium))throw Error("外部发行身份或目标碟已变化，请重新明确选择");
-        if(next.import.evidence_key!==external.import.evidence_key)setEditionFields([]);
+        reconcileEditionFields(external,next);
         setExternal(next);setExternalRefreshRequired(false);onShowTracks();
       }
       setPreviewRequired(false);
@@ -294,7 +301,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
       setCredits(restoreCUECreditExclusions(v.initial_credits,restoredCredits,restoredArtists,v.token,savedCreditExclusions));
       setNewArtists(restoredArtists);
       if(ext&&resume.external){
-        setEditionFields(reviewedEditionFields(ext.edition_options,resume.external.edition_fields??[]));
+        setEditionFields(reviewedEditionFields(ext.edition_options,resume.external.edition_fields??[]));setEditionNotice("");
         setExternal(ext);setMedium(resume.external.medium_position);lastVerifiedPlan.current=v;
         const restored=Object.fromEntries(resume.external.mappings.map(m=>[m.number,m.track_mbid]));
         const saved=form?.token===resume.token?form.externalChoices:undefined;
@@ -477,17 +484,26 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
       setPlan(next);lastVerifiedPlan.current=next;setFileReport(undefined);setPartialOmitted([]);setSourceBlocks(old=>replaceCUEBlock(old,prior.request.cue,blockedFiles(prior,excluded)));
       setTrackChoices(old=>reconcileCUEChoices(old,trackEvidence(next)));
       setAdditions(old=>Object.fromEntries(Object.entries(old).filter(([n])=>next.samples.some(t=>t.number===Number(n)&&t.confirmable))));
-      if(nextExternal){setExternal(nextExternal);setExternalRefreshRequired(false);}
+      if(nextExternal){reconcileEditionFields(priorExternal,nextExternal);setExternal(nextExternal);setExternalRefreshRequired(false);}
       setPreviewRequired(false);
     }catch(e){if(reviewMounted.current)setError(String(e)+"；旧预览不可提交。");}
     finally{running.current=false;if(reviewMounted.current)setBusy(false);}
   }
   const missingExternal=unresolvedExternal.filter(n=>!plan?.samples.some(t=>t.number===n&&t.number>0));
+  const allManual=plan&&currentExternal&&!previewRequired?externalManualCandidates(plan,currentExternal,medium,externalMappings,strongExternal,plan.samples.filter(t=>!partialOmitted.includes(t.number)).map(t=>t.number),(n,id)=>{const row=externalTargetRow(compared?.rows??[],plan.samples,n,id);return !!row&&externalMappings[n]===id&&isExternalReviewed(n,row);}):{choices:{} as Record<number,string>,blocked:{} as Record<number,string>};
   const externalRows:CUEWorkspaceRow[]=(plan?.samples??[]).filter(t=>t.number>0).map(sample=>{
     const row=externalRow(sample.number),chosen=!!row&&externalMappings[sample.number]===row.external_track_id,reviewed=chosen&&!!row&&isExternalReviewed(sample.number,row);
     const category=!sample.confirmable?"conflict":!!externalMappings[sample.number]?reviewed?"reviewed":strongSelected.includes(sample.number)?"suggested":"pending":!row?"unmatched":"pending";
-    return {number:sample.number,title:sourceTitle(sample.number),sourceDuration:sampleDuration(sample.samples,plan!.rate),targetDuration:row?.external_duration_ms==null?"目标时长未提供 / 未比对":sampleDuration(row.external_duration_ms,1000),interval:sampleDuration(sample.samples,plan!.rate)+" · "+sample.spans.length+" 段 · "+[...new Set(sample.spans.map(span=>span.Source===-1?"声明静音":"FILE "+(inspection?.files[span.Source]?.reference??String(span.Source))))].join("；"),target:row?(row.raw_position??"未知")+" · "+(row.external_title??"标题未提供"):"未匹配",category,status:category==="conflict"?(externalMappings[sample.number]===""?"来源需核查 · 保持未关联":"明确冲突"):reviewed?"已明确审核":chosen?strongSelected.includes(sample.number)&&!externalReviewed[sample.number]?"强匹配建议 · 待审核":externalReviewed[sample.number]?"证据已变化 · 待审核":"人工选择 · 待审核":externalMappings[sample.number]?"证据已失效 · 待处理":externalMappings[sample.number]===""?"主动不关联":category==="unmatched"?"未匹配":"待逐项审核",reason:sample.reason??(chosen&&externalReviewed[sample.number]&&!reviewed?"来源或目标证据须重新核验":row&&!externalManual(sample.number,row)?externalEvidenceText(row):undefined)};
+    return {number:sample.number,title:sourceTitle(sample.number),sourceDuration:sampleDuration(sample.samples,plan!.rate),targetDuration:row?.external_duration_ms==null?"目标时长未提供 / 未比对":sampleDuration(row.external_duration_ms,1000),interval:sampleDuration(sample.samples,plan!.rate)+" · "+sample.spans.length+" 段 · "+[...new Set(sample.spans.map(span=>span.Source===-1?"声明静音":"FILE "+(inspection?.files[span.Source]?.reference??String(span.Source))))].join("；"),target:row?(row.raw_position??"未知")+" · "+(row.external_title??"标题未提供"):"未匹配",targetIdentity:allManual.choices[sample.number]&&row?"Track MBID "+row.external_track_id:undefined,category,status:category==="conflict"?(externalMappings[sample.number]===""?"来源需核查 · 保持未关联":"明确冲突"):reviewed?"已明确审核":chosen?strongSelected.includes(sample.number)&&!externalReviewed[sample.number]?"强匹配建议 · 待审核":externalReviewed[sample.number]?"证据已变化 · 待审核":"人工选择 · 待审核":externalMappings[sample.number]?"证据已失效 · 待处理":externalMappings[sample.number]===""?"主动不关联":category==="unmatched"?"未匹配":"待逐项审核",reason:sample.reason??(chosen&&externalReviewed[sample.number]&&!reviewed?"来源或目标证据须重新核验":row?(externalManual(sample.number,row)?"人工跨曲位：核对当前来源与目标的实际标题、时长":externalEvidenceText(row)):undefined)};
   });
+  const visibleExternal=new Set(visibleCUEWorkspaceRows(externalRows,filter,trackQuery).map(r=>r.number));
+  const manualScope=batchTracks.filter(n=>visibleExternal.has(n));
+  const manualChoices=Object.fromEntries(manualScope.filter(n=>allManual.choices[n]).map(n=>[n,allManual.choices[n]]));
+  const manualNumbers=Object.keys(manualChoices).map(Number);
+  function reviewManualBatch(){
+    if(locked||previewRequired||running.current||!manualNumbers.length)return;
+    void refreshExternalReview(manualNumbers,false,manualChoices);
+  }
   function chooseExternalTrack(number:number,id:string){
     if(locked||externalMappings[number]===id||id&&(!externalTargetRow(compared?.rows??[],plan?.samples??[],number,id)||Object.entries(externalMappings).some(([n,v])=>Number(n)!==number&&v===id)))return;
     setPartialOmitted(old=>old.filter(n=>n!==number));setExternalMappings(old=>({...old,[number]:id}));
@@ -499,14 +515,15 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
   latestExternalReview.current={disabled,plan,currentExternal,medium,externalMappings};
   const reviewMounted=useRef(false);
   useLayoutEffect(()=>{reviewMounted.current=true;return()=>{reviewMounted.current=false;};},[]);
-  async function refreshExternalReview(numbers:number[]=[],strongOnly=false){
+  async function refreshExternalReview(numbers:number[]=[],strongOnly=false,manualChoices?:Record<number,string>){
     if(locked||running.current||!plan||!currentExternal||!compared||previewRequired)return;
     const prior=currentExternal,selection=externalMappings,position=medium;
+    const proposed=manualChoices?{...selection,...manualChoices}:selection;
     const requested=[...new Set(numbers)].flatMap(n=>{
-      const id=selection[n],row=id?externalTargetRow(compared.rows,plan.samples,n,id):undefined;
-      return row&&Object.values(selection).filter(v=>v===id).length===1&&(!strongOnly||strongExternal[n]===id)?[{n,id,fingerprint:externalFingerprint(plan,prior,position,n,row)}]:[];
+      const id=proposed[n],row=id?externalTargetRow(compared.rows,plan.samples,n,id):undefined;
+      return row&&Object.values(proposed).filter(v=>v===id).length===1&&(!strongOnly||strongExternal[n]===id)?[{n,id,fingerprint:externalFingerprint(plan,prior,position,n,row)}]:[];
     });
-    if(numbers.length&&requested.length!==new Set(numbers).size){setError("所选曲目存在未匹配或不满足强匹配条件的项目，请逐项核查。");return;}
+    if(numbers.length&&requested.length!==new Set(numbers).size){setError("所选曲目存在不可确认、目标重复或不满足本次审核条件的项目，请逐项核查。");return;}
     running.current=true;setBusy(true);setExternalRefreshRequired(true);changed();setError("");
     const stillCurrent=()=>{const v=latestExternalReview.current;return reviewMounted.current&&!v.disabled&&v.plan===plan&&v.currentExternal===prior&&v.medium===position&&v.externalMappings===selection;};
     try{
@@ -519,14 +536,16 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
       const nextRows=next.comparisons.find(c=>c.medium_position===position)?.rows;
       if(next.existing_release_id||next.plan_token!==refreshed.token||next.import.source.id!==prior.import.source.id||!next.review_key||!nextRows)throw Error("外部发行身份或目标碟已变化，请重新明确选择");
       const freshStrong=strongOnly?externalStrongMappings(refreshed,next,position,sourcesUnique):{};
-      const unchanged=requested.every(({n,id,fingerprint})=>{
+      const freshManual=manualChoices?externalManualCandidates(refreshed,next,position,selection,externalStrongMappings(refreshed,next,position,sourcesUnique),numbers,()=>false).choices:undefined;
+      const unchanged=(!manualChoices||next.import.evidence_key===prior.import.evidence_key)&&requested.every(({n,id,fingerprint})=>{
         const row=externalTargetRow(nextRows,refreshed.samples,n,id);
-        return !!row&&(!strongOnly||freshStrong[n]===id)&&externalFingerprint(refreshed,next,position,n,row)===fingerprint;
+        return !!row&&(!strongOnly||freshStrong[n]===id)&&(!freshManual||freshManual[n]===id)&&externalFingerprint(refreshed,next,position,n,row)===fingerprint;
       });
       // 全局 token 仍由服务端重验；原单曲审核资格仅在当前依赖指纹相同时保留。
-      if(next.import.evidence_key!==prior.import.evidence_key)setEditionFields([]);
+      reconcileEditionFields(prior,next);
       setPlan(refreshed);lastVerifiedPlan.current=refreshed;setExternal(next);setExternalRefreshRequired(false);setPreviewRequired(false);
       if(!unchanged){setError("所选曲目的审核证据已变化，未自动完成本次审核，请查看新证据后重新确认。");return;}
+      if(manualChoices){setExternalMappings(proposed);setPartialOmitted(old=>old.filter(n=>!numbers.includes(n)));}
       setExternalReviewed(old=>({...old,...Object.fromEntries(requested.map(({n,fingerprint})=>[n,fingerprint]))}));
     }catch(e){if(stillCurrent())setError(String(e));}finally{running.current=false;if(reviewMounted.current)setBusy(false);}
   }
@@ -646,7 +665,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
     </div>
     {section==="basic"&&kind==="musicbrainz"&&currentExternal&&!currentExternal.existing_release_id&&<section aria-label="CUE 发行资料工作区" className="space-y-2">
       <Field label="MusicBrainz 目标碟"><select disabled={locked} value={medium||""} onChange={e=>initializeExternal(currentExternal,Number(e.target.value))}><option value="">明确选择碟片</option>{currentExternal.comparisons.map(v=><option key={v.medium_position} value={v.medium_position}>碟 {v.medium_position}</option>)}</select></Field>
-          <EditionSelectionPanel title={currentExternal.import.release.title} options={currentExternal.edition_options??[]} selected={editionFields} local={{release_date:original("REM DATE")||original("DATE"),catalog_number:original("CATALOG")}} disabled={locked||previewRequired} onChange={v=>{setEditionFields(v);changed();}}/>
+          {editionNotice&&<p role="status">{editionNotice}</p>}<EditionSelectionPanel title={currentExternal.import.release.title} options={currentExternal.edition_options??[]} selected={editionFields} local={{release_date:original("REM DATE")||original("DATE"),catalog_number:original("CATALOG")}} disabled={locked||previewRequired} onChange={v=>{setEditionFields(v);setEditionNotice("");changed();}}/>
       {!compared&&<p role="status">先明确目标碟，再继续审核曲目。</p>}
     </section>}
     {section==="basic"&&kind==="new"&&plan&&<section aria-label="CUE 新发行资料工作区" className="space-y-2">
@@ -665,9 +684,10 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
       {!plan?<><p>先完成 CUE 来源、目标及固定采样预览。</p>{!inspection&&<Button variant="outline" disabled={locked} onClick={()=>void inspect()}>重新读取 CUE 来源</Button>}{inspection&&kind==="musicbrainz"&&<Button variant="outline" disabled={locked} onClick={onShowEdition}>前往发行识别</Button>}{inspection&&compatible&&kind==="existing"&&release&&disc&&<Button disabled={locked} onClick={()=>void preview()}>重新预览当前 CUE 对应</Button>}</>:kind==="musicbrainz"?<>
         {!currentExternal||currentExternal.existing_release_id?<div><p>先审核明确的外部发行版本。</p><Button variant="outline" disabled={locked} onClick={onShowEdition}>前往发行识别</Button></div>:<section aria-label="CUE 外部发行曲目对应" className="space-y-2">
           <div className="tf-task-context"><span className="text-xs text-muted-foreground">已选 {editionFields.length} 项发行资料 · 目标碟 {medium||"未选"}</span><div className="tf-task-context-actions"><Field label="MusicBrainz 目标碟"><select disabled={locked} value={medium||""} onChange={e=>{initializeExternal(currentExternal,Number(e.target.value));onShowBasic?.();}}><option value="">明确选择碟片</option>{currentExternal.comparisons.map(v=><option key={v.medium_position} value={v.medium_position}>碟 {v.medium_position}</option>)}</select></Field>{onShowBasic&&<Button variant="outline" disabled={locked} onClick={onShowBasic}>修改资料采用</Button>}{compared&&<Button variant="outline" disabled={locked} onClick={()=>void refreshExternalReview()}>重新预览外部 CUE 对应</Button>}</div></div>
+          {editionNotice&&<p role="status">{editionNotice}</p>}
           {compared&&<>
             {externalRefreshRequired&&<p role="alert">对应草稿已变化，提交计划和 ACK 待重新核验。审核所选曲目时将完成必要重验，其他指纹一致的已审核曲目不必重复审核。</p>}
-            <CUETrackWorkspace {...workspaceProps} rows={externalRows} actions={<>{strongSelected.some(n=>!externalRow(n)||!isExternalReviewed(n,externalRow(n)!))&&<Button variant={batchTracks.length?"outline":"default"} disabled={locked} onClick={()=>reviewStrongBatch(strongSelected)}>审核全部已预选强匹配（{strongSelected.length} 首）</Button>}{batchStrong.available.some(n=>!externalMappings[n])&&<Button variant="outline" disabled={locked} onClick={selectStrongBatch}>选择强匹配（{batchStrong.available.filter(n=>!externalMappings[n]).length} 首）</Button>}{batchTracks.length>0&&<><Button disabled={locked||!batchStrong.selected.some(n=>!externalRow(n)||!isExternalReviewed(n,externalRow(n)!))} onClick={()=>reviewStrongBatch(batchStrong.selected)}>审核所选强匹配（{batchStrong.selected.length} 首）</Button><span role="status" className="text-sm">本次批量审核纳入 {batchStrong.selected.length} 首，排除 {batchStrong.excluded.length} 首（未选对应、非强匹配或目标已占用）；排除项须明确处理。</span><Button variant="outline" disabled={locked||!batchTracks.some(n=>externalMappings[n])} onClick={()=>{setExternalMappings(old=>({...old,...Object.fromEntries(batchTracks.map(n=>[n,""]))}));setExternalReviewed(old=>Object.fromEntries(Object.entries(old).filter(([n])=>!batchTracks.includes(Number(n)))));setExternalRefreshRequired(true);changed();}}>清除所选对应</Button></>}</>}/>
+            <CUETrackWorkspace {...workspaceProps} rows={externalRows} actions={<>{strongSelected.some(n=>!externalRow(n)||!isExternalReviewed(n,externalRow(n)!))&&<Button variant={batchTracks.length?"outline":"default"} disabled={locked} onClick={()=>reviewStrongBatch(strongSelected)}>审核全部已预选强匹配（{strongSelected.length} 首）</Button>}{batchStrong.available.some(n=>!Object.hasOwn(externalMappings,n))&&<Button variant="outline" disabled={locked} onClick={selectStrongBatch}>选择强匹配（{batchStrong.available.filter(n=>!Object.hasOwn(externalMappings,n)).length} 首）</Button>}{batchTracks.length>0&&<><Button disabled={locked||!batchStrong.selected.some(n=>!externalRow(n)||!isExternalReviewed(n,externalRow(n)!))} onClick={()=>reviewStrongBatch(batchStrong.selected)}>审核所选强匹配（{batchStrong.selected.length} 首）</Button><span role="status" className="text-sm">本次批量审核纳入 {batchStrong.selected.length} 首，排除 {batchStrong.excluded.length} 首（未选对应、非强匹配或目标已占用）；排除项须明确处理。</span><Button variant="outline" disabled={locked||previewRequired||!manualNumbers.length} onClick={reviewManualBatch}>人工确认所选可对应（{manualNumbers.length} 首）</Button><span role="status" className="text-sm">人工审核范围：{manualNumbers.length} 首{manualNumbers.length?"（曲目 "+manualNumbers.join("、")+"）":""}；仅当前筛选内明确选择的唯一目标，不改变强匹配资格。筛选外 {batchTracks.length-manualScope.length} 首不处理。</span>{manualScope.some(n=>!manualChoices[n])&&<details><summary>人工审核排除原因</summary>{manualScope.filter(n=>!manualChoices[n]).map(n=><p key={n}>曲目 {n}：{allManual.blocked[n]??"当前证据不可确认"}</p>)}</details>}<Button variant="outline" disabled={locked||!batchTracks.some(n=>externalMappings[n])} onClick={()=>{setExternalMappings(old=>({...old,...Object.fromEntries(batchTracks.map(n=>[n,""]))}));setExternalReviewed(old=>Object.fromEntries(Object.entries(old).filter(([n])=>!batchTracks.includes(Number(n)))));setExternalRefreshRequired(true);changed();}}>清除所选对应</Button></>}</>}/>
             {detailTrack!==undefined&&(()=>{const sample=plan.samples.find(t=>t.number===detailTrack),row=externalRow(detailTrack),raw=plan.document.tracks.find(t=>t.number===detailTrack);if(!sample)return null;
               return <section className="cue-track-inspector" aria-label="当前 CUE 曲目详情">
                 <div className="flex flex-wrap justify-between items-center gap-2"><h3 ref={inspectorTitle} tabIndex={-1} className="font-medium">曲目 {sample.number} · {sourceTitle(sample.number)}</h3><Button variant="outline" onClick={()=>{restoreFocus.current=true;setDetailTrack(undefined);}}>收起曲目详情</Button></div>

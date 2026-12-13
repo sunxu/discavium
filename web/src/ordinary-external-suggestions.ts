@@ -85,3 +85,25 @@ export function ordinaryReviewDraftChoices(p:UngroupedMBPreview,draft:{mappings:
   }
   return choices;
 }
+
+// 人工批量审核的候选不进入普通可靠建议；当前唯一碟轨位置仅供用户明确采用。
+export function ordinaryManualCandidates(p:UngroupedMBPreview|undefined,choices:Record<number,string>,pending:Record<number,boolean>,scope:number[]){
+  const result:Record<number,string>={};
+  if(!ordinaryPreviewCurrent(p))return result;
+  const media=p.import.source.media??[],options=media.flatMap(m=>(m.tracks??[]).map(t=>({medium:m,track:t})));
+  const suggestions=ordinaryExternalSuggestions(p),displayed=selectOrdinarySuggestions(suggestions,choices);
+  const complete=(m:Medium)=>positive(m.position)&&media.filter(v=>v.position===m.position).length===1&&positive(m["track-count"])&&m["track-count"]===m.tracks?.length&&(m["track-offset"]??0)===0;
+  for(const id of new Set(scope)){
+    const source=p.sources.find(v=>v.source.location_id===id);
+    if(!source||choices[id]===""||choices[id]&&!pending[id])continue;
+    const target=choices[id];
+    if(!target&&(!positive(source.disc)||!positive(source.track)||p.sources.filter(v=>v.disc===source.disc&&v.track===source.track).length!==1))continue;
+    const candidates=options.filter(o=>complete(o.medium)&&(target?o.track.id===target:o.medium.position===source.disc&&o.track.position===source.track));
+    if(candidates.length!==1)continue;
+    const t=candidates[0].track.id;
+    if(!t||options.filter(o=>o.track.id===t).length!==1||suggestions[id]?.target===t||Object.entries(displayed).some(([n,v])=>Number(n)!==id&&v===t))continue;
+    result[id]=t;
+  }
+  const duplicates=Object.values(result).filter((id,i,all)=>all.indexOf(id)!==i);
+  return Object.fromEntries(Object.entries(result).filter(([,id])=>!duplicates.includes(id)));
+}

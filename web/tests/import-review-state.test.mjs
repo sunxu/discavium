@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import {cueCreditGroups,applyCUECreditBatch,cueCreditExclusions,restoreCUECreditExclusions} from "../src/import-review-state.ts";
-import {externalStrongMappings,externalStrongSelection} from "../src/cue-external-suggestions.ts";
+import {externalStrongMappings,externalStrongSelection,externalManualCandidates} from "../src/cue-external-suggestions.ts";
 import {cueQueryDefaults,resolveCUEQuery} from "../src/cue-external-query.ts";
 import assert from "node:assert/strict";
 import {createReviewRows,memberDirectories,locationSummary,visibleRows,visibleFocus,selectRows,changeMembers,acceptEvidence,freezeSelection,freezeCurrentSelection,approveChoice,mergeRows,splitRow,addReviewedMember,confirmable,effectiveReviewStatus,reviewStatusText,reopenMusicBrainzReview,reopenCUEReview,reopenNewReview,toggleDeferred,batchTargetConflicts,hasReviewWork,reopenRejectedReview,mergeCUEBlocks,replaceCUEBlock,reviewedDisplay,acceptCUEInspection} from "../src/import-review-state.ts";
@@ -376,7 +376,7 @@ test("external CUE strong mapping rejects stale context, occupied release and am
 test("mixed strong batch preserves cleared mapping and excludes occupied or manual target",()=>{
   const suggestions={1:"a",2:"b",3:"c",4:"d",5:"e"};
   const mappings={1:"a",2:"",3:"d",6:"e"};
-  assert.deepEqual(externalStrongSelection(suggestions,mappings,[1,2,3,4,5,7,1]),{available:[1,2],selected:[1],excluded:[2,3,4,5,7]});
+  assert.deepEqual(externalStrongSelection(suggestions,mappings,[1,2,3,4,5,7,1]),{available:[1],selected:[1],excluded:[2,3,4,5,7]});
   assert.deepEqual(mappings,{1:"a",2:"",3:"d",6:"e"});
   assert.deepEqual(externalStrongSelection(suggestions,{...mappings,2:"b"},[1,2]),{available:[1,2],selected:[1,2],excluded:[]});
 });
@@ -583,4 +583,19 @@ test("CUE credit exclusions are bound to plan identity and survive ready/reopen 
   assert.equal(ready.status,"ready");assert.equal(ready.cueForm,undefined);assert.deepEqual(ready.cueCreditExclusions,saved);
   const reopened=reopenCUEReview(ready);assert.deepEqual(reopened.cueCreditExclusions,saved);assert.equal(reopened.editCUE.token,token);assert.equal(reopened.choice,undefined);
   assert.equal(changeMembers(reopened,reopened.members).cueCreditExclusions,undefined);
+});
+
+test("manual CUE scope allows title and duration differences without changing strong matching",()=>{
+  const {plan,preview,targets,rows}=strongFixture();
+  for(const [i,t] of targets.entries()){t.length=3000;rows[i].external_duration_ms=3000;rows[i].duration_state="different";}
+  const strong=externalStrongMappings(plan,preview,1,true);assert.deepEqual(strong,{});
+  const all=externalManualCandidates(plan,preview,1,{},strong,[1,2,3,4,5,6,7,8],()=>false);
+  assert.equal(Object.keys(all.choices).length,8);
+  assert.deepEqual(externalManualCandidates(plan,preview,1,{},strong,[2,4],()=>false).choices,{2:"target-2",4:"target-4"});
+  assert.deepEqual(externalManualCandidates(plan,preview,1,{1:"",2:"target-3",5:"target-5"},strong,[1,2,3,4,5],n=>n===5).choices,{2:"target-3",4:"target-4"});
+  assert.deepEqual(externalManualCandidates(plan,{...preview,plan_token:"old"},1,{},strong,[1],()=>false).choices,{});
+  assert.deepEqual(externalManualCandidates(plan,{...preview,existing_release_id:99},1,{},strong,[1],()=>false).choices,{});
+  assert.deepEqual(externalManualCandidates(plan,preview,0,{},strong,[1],()=>false).choices,{});
+  plan.samples[0].confirmable=false;rows[1].position_state="ambiguous";targets[3].id=targets[2].id;
+  assert.deepEqual(externalManualCandidates(plan,preview,1,{},strong,[1,2,3,4,5],()=>false).choices,{5:"target-5"});
 });

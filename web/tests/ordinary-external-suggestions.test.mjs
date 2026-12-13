@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ordinaryExternalSuggestions as suggest,selectOrdinarySuggestions as select,ordinarySourceMS,ordinaryReviewState as state,ordinaryReviewDraftChoices as restore} from '../src/ordinary-external-suggestions.ts';
+import {ordinaryExternalSuggestions as suggest,selectOrdinarySuggestions as select,ordinarySourceMS,ordinaryReviewState as state,ordinaryReviewDraftChoices as restore,ordinaryManualCandidates as manual} from '../src/ordinary-external-suggestions.ts';
 const src=(i,over={})=>({source:{location_id:i,original_file_id:i,version_id:i},disc:1,track:i,title:{state:'single',values:['Track '+i]},observation_state:'observed_unverified',sample_rate:44100,total_samples:44100,...over});
 const track=(i,over={})=>({id:'target-'+i,position:i,number:String(i),title:'Track '+i,length:1000,...over});
 const medium=(ts,over={})=>({position:1,'track-count':ts.length,'track-offset':0,tracks:ts,...over});
@@ -29,3 +29,12 @@ test('restore keeps explicit exclusion while undecided sources still suggest',()
 test('restore does not silently exclude unreviewed sources',()=>assert.deepEqual(restore(preview(),{mappings:[]}),{}));
 test('restore rejects stale, overlapping or duplicate target decisions',()=>{const p=preview(),a=p.sources[0].source,b=p.sources[1].source;for(const draft of [{mappings:[],unassociated:[{...a,version_id:99}]},{mappings:[{...a,track_mbid:'target-1'}],unassociated:[a]},{mappings:[{...a,track_mbid:'target-1'},{...b,track_mbid:'target-1'}]}])assert.throws(()=>restore(p,draft));});
 test('a source without a reliable suggestion still needs an explicit disposition',()=>{const p=preview([src(1,{total_samples:0}),src(2)]);assert.equal(state(p,{2:'target-2'},{},true).ready,false);assert.equal(state(p,{1:'',2:'target-2'},{},true).ready,true);});
+
+test('manual ordinary batch is explicit and respects scope, exclusion, occupied target and strong suggestions',()=>{
+  const p=preview([src(1),src(2),src(3),src(4)],[medium([track(1,{length:3000}),track(2,{title:'Different'}),track(3,{length:3000}),track(4)])]);
+  assert.deepEqual(manual(p,{}, {},[1,2,3,4]),{1:'target-1',2:'target-2',3:'target-3'});
+  assert.deepEqual(manual(p,{1:'',2:'target-3',4:'target-4'},{2:true},[1,2,3,4]),{2:'target-3'});
+  assert.deepEqual(manual(p,{}, {},[3]),{3:'target-3'});
+  assert.deepEqual(manual({...p,existing_release_id:1},{},{},[1]),{});
+  assert.deepEqual(manual(preview([src(1),src(2,{track:1})],[medium([track(1,{length:3000})])]),{},{},[1,2]),{});
+});

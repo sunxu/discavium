@@ -687,7 +687,10 @@ async function run() {
     console.log("V070_EXTERNAL_EDIT_LATEST_PASS cleared_mapping=true refresh=true");
     assert.equal(await candidateCheck.isDisabled(),true);
     assert.deepEqual(await get("/archives"),beforeArchives);assert.deepEqual(await get("/releases"),beforeReleases);
-    await button(resumeMapping,"确认此对应").click();
+    await resumeMapping.getByLabel("选择当前筛选的全部人工候选",{exact:true}).check();
+    await button(resumeMapping,"人工确认所选可对应（1 首）").click();
+    await resumeMapping.getByText("已审核",{exact:true}).waitFor();
+    console.log("PTF03_ORDINARY_MANUAL_BATCH_BROWSER_PASS actual_preview=true explicit_scope=true");
     await resumeMapping.getByRole("checkbox",{name:/我已审核所列对应及未关联项/}).check();
     await button(resumeMapping,"确认外部发行及所选 1 首对应").click();
     console.log("V070_EXTERNAL_REVIEW_RESUME_PASS exact_target=true prior_mapping=true refresh=true explicit_reconfirmation=true no_write=true");
@@ -863,6 +866,18 @@ async function run() {
     const editionChoices=adoption.getByRole("checkbox");
     assert.equal(await editionChoices.count(),6);
     assert.equal(await adoption.locator('input[type="checkbox"]:checked').count(),0);
+    // 先明确采用资料，再首次选择目标碟；同发行证据不得清除采用值。
+    const basicDisc=cueReview.getByLabel("MusicBrainz 目标碟",{exact:true});
+    await basicDisc.selectOption("");
+    await button(adoption,"采用全部可表达资料").click();
+    const chosenFields=await adoption.locator('input[type="checkbox"]:checked').evaluateAll(items=>items.map(v=>v.getAttribute("aria-label")));
+    assert.ok(chosenFields.length>=3);
+    await basicDisc.selectOption("1");
+    assert.deepEqual(await adoption.locator('input[type="checkbox"]:checked').evaluateAll(items=>items.map(v=>v.getAttribute("aria-label"))),chosenFields);
+    await evidence.capture(page,"implementation","ptf05-edition-retained-first-disc",evidence.desktop,true);
+    await button(adoption,"不采用可选资料").click();
+    assert.equal(await adoption.locator('input[type="checkbox"]:checked').count(),0);
+    console.log("PTF05_CUE_EDITION_SCOPE_BROWSER_PASS first_disc=true same_evidence=true explicit_clear=true");
     assert.match(await catalogChoice.locator("xpath=ancestor::label").innerText(),/MusicBrainz：FIX-CD/);
     assert.equal(await catalogChoice.isEnabled(),true);
     await catalogChoice.check();
@@ -1246,6 +1261,26 @@ async function run() {
     await mixed.getByRole("checkbox",{name:/我已审核当前 CUE 来源、外部发行/}).check();
     await button(mixed,"确认外部发行及所选 6 首对应").click();
     await checkReviewedCUE(6,"partial");await reopenReviewedCUE();
+    // 同一真实计划的两个弱匹配在表中人工明确采用，一次采样及外部重验。
+    await mixed.getByLabel("选择当前筛选的全部曲目",{exact:true}).check();
+    const manualBatch=button(mixed,"人工确认所选可对应（2 首）");
+    await manualBatch.waitFor();
+    await mixed.getByLabel("选择批量审核 CUE 曲目 1",{exact:true}).uncheck();
+    await button(mixed,"人工确认所选可对应（1 首）").waitFor();
+    await mixed.getByLabel("选择批量审核 CUE 曲目 1",{exact:true}).check();
+    assert.match(await mixedRow(1).innerText(),/Track MBID/);assert.match(await mixedRow(4).innerText(),/差 2\.000 秒/);
+    await page.route("**/api/musicbrainz/ungrouped-cue-preview",route=>route.fulfill({status:503,body:"PTF03 manual preview unavailable"}),{times:1});
+    await manualBatch.click();await review.getByRole("alert").filter({hasText:"PTF03 manual preview unavailable"}).waitFor();
+    assert.equal(await mixed.getByText("已明确审核",{exact:true}).count(),6);
+    let manualPlans=0,manualPreviews=0;
+    const countManual=req=>{if(req.method()!=="POST")return;if(req.url().endsWith("/archives/ungrouped-cue-plan"))manualPlans++;if(req.url().endsWith("/musicbrainz/ungrouped-cue-preview"))manualPreviews++;};
+    page.on("request",countManual);
+    await manualBatch.click();
+    await mixedRow(1).getByText("已明确审核",{exact:true}).waitFor();await mixedRow(4).getByText("已明确审核",{exact:true}).waitFor();
+    page.off("request",countManual);assert.equal(manualPlans,1);assert.equal(manualPreviews,1);
+    assert.equal(await mixed.getByText("已明确审核",{exact:true}).count(),8);
+    await evidence.capture(page,"implementation","ptf03-manual-batch-confirmed",evidence.narrow,true);
+    console.log("PTF03_CUE_MANUAL_BATCH_BROWSER_PASS scope=true strong_unchanged=true failed_recheck_no_review=true one_plan=true one_preview=true");
     await mixed.getByLabel("选择当前筛选的全部曲目",{exact:true}).check();
     await button(mixed,"清除所选对应").click();
     await button(mixed,"重新预览外部 CUE 对应").click();

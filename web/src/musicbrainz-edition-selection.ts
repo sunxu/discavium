@@ -19,3 +19,10 @@ export function editionReceiptMatches(receipt:{edition_fields?:string[];release:
     return candidates.length===1&&(selected.includes(field)?value===candidates[0].value&&typeof value==="string"&&!!value.trim():value===null);
   });
 }
+
+// 这六个选项均为发行级（介质也是所有 media 的唯一共同格式），目标碟不是采用范围。
+// 发行或完整资料证据变化时不自动恢复任何采用。
+export function retainEditionSelection(prior:{id:string;evidence:string;options:EditionOption[]}|undefined,next:{id:string;evidence:string;options:EditionOption[]},selected:string[]):string[]{
+  if(!prior||!prior.evidence||prior.id!==next.id||prior.evidence!==next.evidence||JSON.stringify(prior.options)!==JSON.stringify(next.options))return [];
+  try{return reviewedEditionFields(next.options,selected);}catch{return [];}
+}
