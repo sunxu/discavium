@@ -13,7 +13,8 @@ import type { Request as CUERequest, RegistrationInput as CUERegistrationInput, 
 
 export type ArchiveSource = Pick<FileEntry, "location_id" | "original_file_id" | "version_id">;
 export type ReviewedUngroupedMatch = {release_id:number;review_key:string;coverage:string;mappings:(ArchiveSource & {track_id:number})[]};
-export type ReviewedNewRelease = {release:Omit<Release,"id">;credits:ArtistCredit[];discs:{disc:Omit<Disc,"id"|"release_id">;tracks:{track:Omit<Track,"id"|"disc_id">;source:ArchiveSource;credits:ArtistCredit[]}[]}[];coverage:string;fixed_sources:ArchiveSource[]};
+type ImportArtistCredit=import("./release-operations").ImportArtistCredit;
+export type ReviewedNewRelease = {release:Omit<Release,"id">;credits:ArtistCredit[];new_artist_credits?:ImportArtistCredit[];discs:{disc:Omit<Disc,"id"|"release_id">;tracks:{track:Omit<Track,"id"|"disc_id">;source:ArchiveSource;credits:ArtistCredit[];new_artist_credits?:ImportArtistCredit[]}[]}[];coverage:string;fixed_sources:ArchiveSource[]};
 export type ReviewedUngroupedMusicBrainz={release_mbid:string;evidence_key:string;review_key:string;coverage:string;edition_fields?:string[];acknowledged?:boolean;unassociated?:ArchiveSource[];mappings:(ArchiveSource&{track_mbid:string})[]};
 export type UngroupedCUEPlanRequest={cue:ArchiveSource;audio:ArchiveSource;additional_audio?:ArchiveSource[];target_disc_id:number;mode:number;encoding:string;show_short_htoa:boolean;excluded_audio?:number[];expected_cue_sha256?:string};
 export type ReviewedCUEMusicBrainz={release_mbid:string;evidence_key:string;review_key:string;edition_fields?:string[];medium_position:number;mappings:{number:number;track_mbid:string;manual_correspondence?:boolean}[]};
@@ -23,7 +24,7 @@ export type CUERebindRequirement={cue:ArchiveSource;cue_sha256:string;files:numb
 export type ReviewedArchive = { request_key: string; name: string; sources: ArchiveSource[]; cue_rebind_requirements?:CUERebindRequirement[]; holding?:string; local_match?:ReviewedUngroupedMatch;new_release?:ReviewedNewRelease;musicbrainz?:ReviewedUngroupedMusicBrainz;cue?:ReviewedUngroupedCUE;cover?:ImportCoverSelection };
 type LocalImportReceipt = {request_key:string;archive_id:number;release_id:number;archive_release_link_id:number;coverage:string;evidence:{tracks:unknown[];known_tracks?:number;structure_state?:string};mappings:{archive_member_id:number;content_version_id:number;track_id:number;track_asset_link_id:number}[];added_tracks?:unknown[]};
 type MBImportReceipt={edition_fields?:string[];edition_details?:Record<string,unknown>;edition_options?:import("./musicbrainz-edition-selection").EditionOption[];request_key:string;preview:{evidence_key:string;source:{id:string}};release:Release;discs:{disc:Disc;tracks:Track[]}[];identities:{object_type:string;external_id:string;local_id:number;created:boolean}[]};
-type ArchiveCreationReceipt = { cue_rebind_requirements?:CUERebindRequirement[]; request_key: string; archive: Archive; confirmed_at: string; sources: (ArchiveSource & { archive_member_id: number })[];local_match?:LocalImportReceipt;new_release?:TagReceipt;musicbrainz?:MBImportReceipt;cue?:CUEReceipt;cue_review_token?:string;cover?:CoverView };
+type ArchiveCreationReceipt = { cue_rebind_requirements?:CUERebindRequirement[]; request_key: string; archive: Archive; confirmed_at: string; sources: (ArchiveSource & { archive_member_id: number })[];local_match?:LocalImportReceipt;new_release?:TagReceipt;new_artists?:{key:number;name:string;artist_id:number}[];musicbrainz?:MBImportReceipt;cue?:CUEReceipt;cue_review_token?:string;cover?:CoverView };
 export async function confirmArchive(payload: ReviewedArchive) {
   const value = await api<ArchiveCreationReceipt>(payload.cue?.external?"/musicbrainz/ungrouped-cue-confirm":payload.musicbrainz?"/musicbrainz/ungrouped-confirm":"/archives/ungrouped-confirm", "POST", payload);
   if (value.request_key !== payload.request_key || !Number.isSafeInteger(value.archive.id) || value.archive.id <= 0 || value.archive.name !== payload.name.trim() || value.sources.length !== payload.sources.length || value.sources.some((v, i) => v.location_id !== payload.sources[i].location_id || v.original_file_id !== payload.sources[i].original_file_id || v.version_id !== payload.sources[i].version_id || v.archive_member_id <= 0)) throw new Error("建档凭据不匹配，保留原请求重试");
@@ -38,6 +39,14 @@ export async function confirmArchive(payload: ReviewedArchive) {
   if(!!draft!==!!tag) throw new Error("新发行录入回执不匹配，保留原请求重试");
   if(draft&&tag) {
     const tracks=draft.discs.flatMap(d=>d.tracks);
+    const groups=[draft,...tracks];
+    const identities=new Map<number,string>();
+    for(const g of groups)for(const ref of g.new_artist_credits??[]){
+      if(identities.has(ref.key)&&identities.get(ref.key)!==ref.name)throw Error("新艺术家草案不一致");
+      identities.set(ref.key,ref.name);
+    }
+    const actual=value.new_artists??[],existing=new Set(groups.flatMap(g=>g.credits.map(c=>c.artist_id)).filter(validID));
+    if(actual.length!==identities.size||new Set(actual.map(a=>a.key)).size!==actual.length||new Set(actual.map(a=>a.artist_id)).size!==actual.length||actual.some(a=>identities.get(a.key)!==a.name||!validID(a.artist_id)||existing.has(a.artist_id)))throw Error("新艺术家身份回执不匹配，保留原请求重试");
     if(requested||tag.request_key!==payload.request_key||tag.archive_id!==value.archive.id||!validID(tag.release_id)||!Array.isArray(tag.sources)||tag.sources.length!==tracks.length||new Set(tag.sources.map(v=>v.track_id)).size!==tracks.length) throw new Error("新发行来源回执不匹配，保留原请求重试");
     for(const v of tracks){
       const member=memberFor(v.source), found=tag.sources.filter(s=>s.archive_member_id===member?.archive_member_id&&s.content_version_id===v.source.version_id);
@@ -45,6 +54,7 @@ export async function confirmArchive(payload: ReviewedArchive) {
     }
     requested={release_id:tag.release_id,review_key:"",coverage:draft.coverage,mappings:draft.fixed_sources.map(v=>{const member=memberFor(v);const source=tag.sources.find(s=>s.archive_member_id===member?.archive_member_id&&s.content_version_id===v.version_id);if(!source)throw new Error("新曲目固定范围不匹配");return {...v,track_id:source.track_id};})};
   }
+  if(!draft&&value.new_artists?.length)throw Error("非新发行请求返回意外新艺术家回执");
   const external=payload.musicbrainz, mb=value.musicbrainz;
   if(!!(external||payload.cue?.external)!==!!mb)throw new Error("外部发行录入回执不匹配，保留原请求重试");
   const fieldSelection=external?.edition_fields??payload.cue?.external?.edition_fields;

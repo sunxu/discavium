@@ -198,12 +198,12 @@ export function batchTargetConflicts(rows:ReviewRow[]):string[]{
 export function reviewedDisplay(row:ReviewRow):ReviewDisplay|undefined{
   const draft=row.choice?.new_release;
   if(!draft)return row.display;
-  const credits=(items:typeof draft.credits)=>items.map(c=>c.credited_name+(c.role?"（"+c.role+"）":"")+c.join_phrase).join("")||"未录入署名";
+  const credits=(items:typeof draft.credits,refs:typeof draft.new_artist_credits)=>items.map((c,i)=>{const ref=refs?.find(r=>r.position===i+1);return c.credited_name+(ref?"（待新建 "+ref.name+" · 本次身份 "+ref.key+"）":"（已有身份 #"+c.artist_id+"）")+(c.role?"（"+c.role+"）":"")+c.join_phrase;}).join("")||"未录入署名";
   const fixed=new Set(draft.fixed_sources.map(cueBlockKey));
   const members=new Map(row.members.map(f=>[sourceKey(f),f.relative_path]));
-  return {fields:[["发行名称",draft.release.title],["日期",draft.release.release_date??"未知"],["厂牌",draft.release.label??"未知"],["目录号",draft.release.catalog_number??"未知"],["版本",draft.release.edition??"未知"],["发行署名",credits(draft.credits)]],tracks:draft.discs.flatMap(d=>d.tracks.map(t=>{
+  return {fields:[["发行名称",draft.release.title],["日期",draft.release.release_date??"未知"],["厂牌",draft.release.label??"未知"],["目录号",draft.release.catalog_number??"未知"],["版本",draft.release.edition??"未知"],["发行署名",credits(draft.credits,draft.new_artist_credits)]],tracks:draft.discs.flatMap(d=>d.tracks.map(t=>{
     const key=cueBlockKey(t.source),selected=fixed.has(key);
-    return {source:members.get(key)??"来源 #"+t.source.location_id,target:"碟 "+(d.disc.number??d.disc.raw_number??"未知")+" / 轨 "+(t.track.number??t.track.raw_number??"未知")+" · "+(t.track.title??"未知"),selected,operation:selected?"明确新增并关联":"新增曲目，保持未关联",evidence:"明确录入目标曲目 · "+credits(t.credits)};
+    return {source:members.get(key)??"来源 #"+t.source.location_id,target:"碟 "+(d.disc.number??d.disc.raw_number??"未知")+" / 轨 "+(t.track.number??t.track.raw_number??"未知")+" · "+(t.track.title??"未知"),selected,operation:selected?"明确新增并关联":"新增曲目，保持未关联",evidence:"明确录入目标曲目 · "+credits(t.credits,t.new_artist_credits)};
   }))};
 }
 export const hasReviewWork=(r:ReviewRow)=>!!(r.choice||r.editLocal||r.editMusicBrainz||r.editCUE||r.editNew||r.newForm||r.cueForm||r.display);
