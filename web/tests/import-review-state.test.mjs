@@ -497,3 +497,15 @@ test("same CUE merge preserves both blocked FILE indexes and rejects conflicting
   assert.throws(()=>mergeCUEBlocks([a],[{...a,cueSHA256:"b".repeat(64)}]));
   assert.throws(()=>mergeCUEBlocks([a],[{...a,bindings:[{index:0,source:source(4)}]}]));
 });
+
+
+test("ordinary confirmation freezes adopted and omitted fields and explicit track choices outside the request",()=>{
+  const r=rows()[0];r.evidence=r.members.map(evidence);r.status="ready";r.selected=true;
+  r.choice={musicbrainz:{release_mbid:"external",evidence_key:"source",review_key:"current",coverage:"unknown",edition_fields:["catalog_number"],acknowledged:true,mappings:[],unassociated:[file(1)]}};
+  r.display={fields:[["目录号","001（采用 · MusicBrainz）"],["条码","未采用（候选：0001）"]],tracks:[{source:"1.flac",target:"未选择",selected:false}]};
+  const [frozen]=freezeSelection([r]);assert.deepEqual(frozen.display,r.display);assert.equal(frozen.payload.display,undefined);
+  assert.deepEqual(frozen.payload.musicbrainz.edition_fields,["catalog_number"]);
+  r.display.fields[0][1]="changed";r.display.tracks[0].selected=true;
+  assert.equal(frozen.display.fields[0][1],"001（采用 · MusicBrainz）");assert.equal(frozen.display.tracks[0].selected,false);
+  const resource=freezeSelection([{...r,status:"resource",choice:undefined}])[0];assert.equal(resource.display,undefined);
+});

@@ -180,7 +180,7 @@ export function freezeSelection(rows:ReviewRow[]):{rowID:string;payload:Reviewed
     }
     if(seen.size>5000)throw Error("单次最多确认 5000 个成员");
     const payload:ReviewedArchive={request_key:crypto.randomUUID(),name:r.name.trim(),sources:r.members.map(({location_id,original_file_id,version_id})=>({location_id,original_file_id,version_id})),...(r.status==="ready"?r.choice:{})};
-    return {rowID:r.id,payload,paths:r.members.map(f=>"#"+f.storage_id+"/"+f.relative_path),targetLabel:r.targetLabel,...(r.choice?.cue&&r.display?{display:structuredClone(r.display)}:{})};
+    return {rowID:r.id,payload,paths:r.members.map(f=>"#"+f.storage_id+"/"+f.relative_path),targetLabel:r.targetLabel,...(r.status==="ready"&&r.choice&&r.display?{display:structuredClone(r.display)}:{})};
   });
 }
 
