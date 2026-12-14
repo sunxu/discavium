@@ -32,7 +32,7 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 	for _, name := range strings.Fields("release disc release_track release_group_change release_artist_credit track_artist_credit metadata_change metadata_mode_change cover_change metadata_batch metadata_batch_item metadata_batch_parent tag_import tag_import_source external_confirmation metadata_release_batch_member") {
 		tables[name] = "release"
 	}
-	for _, name := range strings.Fields("schema_migrations collection_reference copy_confirmation virtual_track_attribute virtual_mount_reservation metadata_release_batch virtual_projection_epoch virtual_projection_release virtual_projection_manifest virtual_projection_record release_preference_change virtual_library_config virtual_library_name_reservation virtual_library_last_mount") {
+	for _, name := range strings.Fields("schema_migrations collection_reference copy_confirmation virtual_track_attribute virtual_mount_reservation metadata_release_batch virtual_projection_epoch virtual_projection_release virtual_projection_manifest virtual_projection_record release_preference_change virtual_library_config virtual_library_name_reservation virtual_library_last_mount virtual_library_file_stamp virtual_library_directory_stamp") {
 		tables[name] = "excluded"
 	}
 	rows, err := s.db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")

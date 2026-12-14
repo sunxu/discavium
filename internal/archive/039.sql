@@ -80,3 +80,21 @@ CREATE TABLE virtual_mount_reservation (
     base_key TEXT NOT NULL,
     absent INTEGER NOT NULL CHECK(absent IN (0,1))
 );
+
+-- 文件时间是共享逻辑音频身份的当前依赖证据，不是挂载时间或原件时间。
+-- 不随配置、筛选、命名变化清空；备份隔离恢复保留。
+CREATE TABLE virtual_library_file_stamp (
+    track_id INTEGER NOT NULL REFERENCES release_track(id),
+    hidden_id INTEGER NOT NULL CHECK(hidden_id>=0),
+    dependency TEXT NOT NULL CHECK(length(dependency)=64),
+    mtime_ns INTEGER NOT NULL CHECK(mtime_ns>0),
+    PRIMARY KEY(track_id,hidden_id)
+);
+-- 每配置当前目录的直接成员摘要及时间；不是历史树或全量路径分配。
+CREATE TABLE virtual_library_directory_stamp (
+    config_id INTEGER NOT NULL REFERENCES virtual_library_config(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    membership TEXT NOT NULL CHECK(length(membership)=64),
+    mtime_ns INTEGER NOT NULL CHECK(mtime_ns>0),
+    PRIMARY KEY(config_id,path)
+);

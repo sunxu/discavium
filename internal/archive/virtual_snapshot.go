@@ -33,6 +33,7 @@ type VirtualFile struct {
 	Dependency         string             `json:"dependency"`
 	HTOAConfirmationID int64              `json:"htoa_confirmation_id,omitempty"`
 	CursorID           int64              `json:"cursor_id,omitempty"`
+	MtimeNS            int64              `json:"mtime_ns,string,omitempty"`
 }
 
 type VirtualIssue struct {
@@ -82,6 +83,7 @@ type VirtualSnapshot struct {
 	resources      *virtualResources
 	projection     *projectionPublication
 	library        *libraryPublication
+	directoryTimes map[string]int64
 }
 
 func (v *VirtualSnapshot) ID() string { return v.id }
@@ -545,10 +547,11 @@ func (v *VirtualSnapshot) finalize() error {
 	slices.SortFunc(v.files, func(a, b VirtualFile) int { return strings.Compare(a.Path, b.Path) })
 	v.buildPageIndexes()
 	raw, err := json.Marshal(struct {
-		Releases []int64
-		Files    []VirtualFile
-		Issues   []VirtualIssue
-	}{v.releaseIDs, v.files, v.issues})
+		Releases       []int64
+		Files          []VirtualFile
+		Issues         []VirtualIssue
+		DirectoryTimes map[string]int64 `json:"directory_times,omitempty"`
+	}{v.releaseIDs, v.files, v.issues, v.directoryTimes})
 	if err != nil {
 		return err
 	}
@@ -703,3 +706,8 @@ func (v *VirtualSnapshot) Open(ctx context.Context, path string) (*VirtualTrack,
 }
 
 func (v *VirtualSnapshot) ResourceStats() VirtualResourceStats { return v.resources.stats() }
+
+func (v *VirtualSnapshot) DirectoryMtime(path string) (int64, bool) {
+	stamp, ok := v.directoryTimes[path]
+	return stamp, ok
+}

@@ -184,3 +184,31 @@ func TestMountInodeIdentity(t *testing.T) {
 	}
 	t.Log("MOUNT_INODE_COMPAT_PASS root=1 nodes=8 positive=true low32_unique=true")
 }
+
+type timedTreeFixture struct {
+	treeFixture
+	times map[string]int64
+}
+
+func (s timedTreeFixture) DirectoryMtime(path string) (int64, bool) {
+	v, ok := s.times[path]
+	return v, ok
+}
+
+func TestMountTreeStableMtime(t *testing.T) {
+	const ns = int64(1760000000123456700)
+	v := timedTreeFixture{treeFixture: treeFixture{files: []archive.VirtualFile{
+		{Path: "Album/01.flac", Size: 100, MtimeNS: ns},
+	}}, times: map[string]int64{"": ns - 200, "Album": ns - 100}}
+	root, err := buildTree(v, new(Gate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, want := range map[*node]int64{root: ns - 200, root.children["Album"]: ns - 100, root.children["Album"].children["01.flac"]: ns} {
+		var attr fuse.Attr
+		n.attr(&attr)
+		if int64(attr.Mtime)*1_000_000_000+int64(attr.Mtimensec) != want {
+			t.Fatal("冻结节点时间不符", attr.Mtime, attr.Mtimensec, want)
+		}
+	}
+}

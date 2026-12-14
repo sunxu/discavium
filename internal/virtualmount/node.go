@@ -32,11 +32,16 @@ type node struct {
 	file     *archive.VirtualFile
 	children map[string]*node
 	entries  []fuse.DirEntry
+	mtimeNS  int64
 }
 
 func buildTree(snapshot Snapshot, gate *Gate) (*node, error) {
 	tree := &mountTree{snapshot: snapshot, gate: gate, handles: make(map[*trackHandle]bool)}
 	root := &node{tree: tree, children: make(map[string]*node)}
+	times, timed := snapshot.(interface{ DirectoryMtime(string) (int64, bool) })
+	if timed {
+		root.mtimeNS, _ = times.DirectoryMtime("")
+	}
 	for _, file := range snapshot.Files() {
 		if !fs.ValidPath(file.Path) || file.Path == "." || strings.Contains(file.Path, "\\") || file.Size <= 0 {
 			return nil, archive.ErrReleaseConflict
@@ -51,8 +56,12 @@ func buildTree(snapshot Snapshot, gate *Gate) (*node, error) {
 				if last {
 					f := file
 					child.file = &f
+					child.mtimeNS = f.MtimeNS
 				} else {
 					child.children = make(map[string]*node)
+					if timed {
+						child.mtimeNS, _ = times.DirectoryMtime(strings.Join(parts[:i+1], "/"))
+					}
 				}
 				parent.children[name] = child
 			} else if last || child.file != nil {
@@ -82,6 +91,9 @@ func (n *node) mode() uint32 {
 
 func (n *node) attr(out *fuse.Attr) {
 	out.Mode = n.mode()
+	if n.mtimeNS > 0 {
+		out.Mtime, out.Mtimensec = uint64(n.mtimeNS/1_000_000_000), uint32(n.mtimeNS%1_000_000_000)
+	}
 	if n.file == nil {
 		out.Nlink = 2
 		return
