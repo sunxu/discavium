@@ -35,3 +35,33 @@ BEGIN
         WHERE group_id=OLD.group_id ORDER BY id DESC LIMIT 1
     );
 END;
+
+-- 配置与共享音频派生完全分离；仅保留当前配置和真实碰撞参与者。
+CREATE TABLE virtual_library_config (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL CHECK(length(name)>0),
+    name_key TEXT NOT NULL UNIQUE CHECK(length(name_key)>0),
+    revision INTEGER NOT NULL CHECK(revision>0),
+    settings_json TEXT NOT NULL CHECK(json_valid(settings_json))
+);
+
+CREATE TABLE virtual_library_name_reservation (
+    config_id INTEGER NOT NULL REFERENCES virtual_library_config(id) ON DELETE CASCADE,
+    namespace TEXT NOT NULL CHECK(length(namespace)=64),
+    kind INTEGER NOT NULL CHECK(kind IN (1,2,3)),
+    release_id INTEGER NOT NULL REFERENCES release(id),
+    disc_id INTEGER NOT NULL CHECK(disc_id>=0),
+    track_id INTEGER NOT NULL CHECK(track_id>=0),
+    hidden_id INTEGER NOT NULL CHECK(hidden_id>=0),
+    base_path TEXT NOT NULL,
+    assigned_path TEXT NOT NULL,
+    CHECK((kind=1 AND disc_id=0 AND track_id=0 AND hidden_id=0)
+       OR (kind=2 AND disc_id>0 AND track_id=0 AND hidden_id=0)
+       OR (kind=3 AND disc_id>0 AND ((track_id>0 AND hidden_id=0) OR (track_id=0 AND hidden_id>0)))),
+    PRIMARY KEY(config_id,kind,release_id,disc_id,track_id,hidden_id)
+);
+
+CREATE TABLE virtual_library_last_mount (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    path TEXT NOT NULL CHECK(length(path)>0)
+);
