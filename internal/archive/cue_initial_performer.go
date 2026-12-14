@@ -73,6 +73,19 @@ func cuePerformerCandidates(p CUERegistrationProposal) []CUEPerformerCandidate {
 // 仅为本次新建发行或补齐的新轨登记一个完整原始署名。
 // 不分割人名、不猜测角色/连接语、不修改既有对象、不按名称合并 Artist。
 func applyCUEPerformerSelections(ctx context.Context, tx *sql.Tx, p CUERegistrationProposal, selections []CUEPerformerSelection, out *CUERegistrationResult, mappings []CUETrackMapping) error {
+	// Check existing identities before allocating any new IDs in this transaction.
+	existing := make([]ArtistCredit, 0, len(selections))
+	for _, v := range selections {
+		if v.NewArtist == nil {
+			if v.ArtistID <= 0 {
+				return ErrInvalidReleaseData
+			}
+			existing = append(existing, ArtistCredit{ArtistID: v.ArtistID})
+		}
+	}
+	if err := validateBatchArtists(ctx, tx, existing); err != nil {
+		return err
+	}
 	seen := map[int]bool{}
 	drafts := map[int]Artist{}
 	for _, v := range selections {

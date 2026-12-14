@@ -37,12 +37,12 @@ func TestUngroupedCUEMusicBrainzAtomicImport(t *testing.T) {
 	secondID := "66666666-6666-4666-8666-666666666666"
 	thirdID := "77777777-7777-4777-8777-777777777777"
 	snapshot := musicbrainz.SourceResult[musicbrainz.Release]{FetchedAt: "2026-01-01T00:00:00Z", Value: musicbrainz.Release{
-		ID: "33333333-3333-4333-8333-333333333333", Title: "External album",
+		ID: "33333333-3333-4333-8333-333333333333", Title: "External album", Date: mbTestPtr("2020"), Barcode: mbTestPtr("000123"), Country: mbTestPtr("CN"),
 		Media: []musicbrainz.Medium{
-			{Position: mbTestPtr(1), TrackCount: mbTestPtr(1), Tracks: []musicbrainz.Track{
+			{Position: mbTestPtr(1), Format: mbTestPtr("CD"), TrackCount: mbTestPtr(1), Tracks: []musicbrainz.Track{
 				{ID: firstID, Position: mbTestPtr(1), Number: mbTestPtr("1"), Title: mbTestPtr("Other disc"), Recording: &recording},
 			}},
-			{Position: mbTestPtr(2), TrackCount: mbTestPtr(2), Tracks: []musicbrainz.Track{
+			{Position: mbTestPtr(2), Format: mbTestPtr("DVD"), TrackCount: mbTestPtr(2), Tracks: []musicbrainz.Track{
 				{ID: secondID, Position: mbTestPtr(1), Number: mbTestPtr("1"), Title: mbTestPtr("First"), Recording: &recording},
 				{ID: thirdID, Position: mbTestPtr(2), Number: mbTestPtr("2"), Title: mbTestPtr("Second"), Recording: &recording},
 			}},
@@ -54,7 +54,7 @@ func TestUngroupedCUEMusicBrainzAtomicImport(t *testing.T) {
 		t.Fatal(p)
 	}
 	choice := ReviewedCUEMusicBrainz{ReleaseMBID: snapshot.Value.ID, EvidenceKey: p.Import.EvidenceKey, ReviewKey: p.ReviewKey, MediumPosition: 2, Mappings: []ReviewedCUEMusicBrainzTrack{{Number: 1, TrackMBID: secondID}}}
-	input := ReviewedArchive{RequestKey: "atomic-cue-mb-000001", Name: "External CUE archive", Holding: "held", Sources: []UngroupedSource{req.CUE, req.Audio}, CUE: &ReviewedUngroupedCUE{Plan: req, Token: plan.Token, Coverage: "partial", External: &choice}}
+	input := ReviewedArchive{RequestKey: "atomic-cue-mb-000001", Name: "External CUE archive", Holding: "held", Sources: []UngroupedSource{req.CUE, req.Audio}, CUE: &ReviewedUngroupedCUE{Ack: true, Plan: req, Token: plan.Token, Coverage: "partial", External: &choice}}
 	calls := 0
 	use := func(ctx context.Context, id string, fn func(musicbrainz.SourceResult[musicbrainz.Release]) error) error {
 		calls++
@@ -79,6 +79,15 @@ func TestUngroupedCUEMusicBrainzAtomicImport(t *testing.T) {
 		}
 	}
 	assertEmpty()
+	input.CUE.Ack = false
+	if _, err := s.ConfirmUngroupedArchiveWithCUEMusicBrainz(ctx, input, use); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("缺少明确外部 CUE ACK 未拒绝", err)
+	}
+	if calls != 0 {
+		t.Fatal("缺少 ACK 不应读取外部快照", calls)
+	}
+	assertEmpty()
+	input.CUE.Ack = true
 	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("无可信缓存未拒绝", err)
 	}
@@ -113,10 +122,21 @@ func TestUngroupedCUEMusicBrainzAtomicImport(t *testing.T) {
 	}
 	snapshot.FetchedAt = "2026-01-01T00:00:00Z"
 	assertEmpty()
+	choice.EditionFields = []string{"medium"}
+	if _, err := s.ConfirmUngroupedArchiveWithCUEMusicBrainz(ctx, input, use); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("混合介质被擅自折叠", err)
+	}
+	assertEmpty()
+	choice.EditionFields = []string{"barcode"}
 	receipt, err := s.ConfirmUngroupedArchiveWithCUEMusicBrainz(ctx, input, use)
 	check(t, err)
 	if receipt.MusicBrainz == nil || receipt.CUE == nil || receipt.CUEReviewToken != plan.Token || receipt.CUE.Preview.Target == nil || receipt.CUE.Preview.Target.Release.ID != receipt.MusicBrainz.Release.ID || receipt.CUE.Preview.Target.Disc.ID != receipt.MusicBrainz.Discs[1].Disc.ID || len(receipt.CUE.Mappings) != 1 || receipt.CUE.Mappings[0].TrackID != receipt.MusicBrainz.Discs[1].Tracks[1].ID || !receipt.CUE.Mappings[0].ManualCorrespondence || receipt.Archive.CollectionState != "held" {
 		t.Fatal(receipt)
+	}
+	details, err := s.ReleaseEditionDetails(ctx, receipt.MusicBrainz.Release.ID)
+	check(t, err)
+	if !reflect.DeepEqual(details, ReleaseEditionDetails{Barcode: mbTestPtr("000123")}) || receipt.MusicBrainz.Release.Date != nil {
+		t.Fatal("资料采用范围不一致", details, receipt.MusicBrainz.Release)
 	}
 	stored, err := s.MusicBrainzImportReceipt(ctx, receipt.MusicBrainz.Release.ID)
 	check(t, err)

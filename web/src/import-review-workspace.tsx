@@ -1,3 +1,4 @@
+import {ImportCoverPanel} from "./import-cover-panel";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { FileEntry, TagField } from "./api";
@@ -10,7 +11,7 @@ import { UngroupedLocalComparison } from "./ungrouped-local-comparison";
 import { UngroupedNewRelease } from "./ungrouped-new-release";
 import { UngroupedMusicBrainzReview } from "./ungrouped-musicbrainz";
 import { UngroupedCUEReview } from "./ungrouped-cue-review";
-import { acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, freezeCurrentSelection, batchTargetConflicts, hasReviewWork, memberKey, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, toggleDeferred, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, visibleFocus, visibleRows } from "./import-review-state";
+import { acceptCUEInspection, chooseReviewCover, reviewCoverScope, reconcileReviewCover, acceptEvidence, addReviewedMember, approveChoice, changeMembers, confirmable, freezeSelection, freezeCurrentSelection, batchTargetConflicts, hasReviewWork, memberKey, memberDirectories, locationSummary, mergeRows, splitRow, resetReview, reopenLocalReview, reopenMusicBrainzReview, reopenCUEReview, reopenNewReview, toggleDeferred, selectRows, statusLabel, effectiveReviewStatus, reviewStatusText, reviewedDisplay, visibleFocus, visibleRows } from "./import-review-state";
 import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStatus, ReviewTab } from "./import-review-state";
 
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
@@ -37,8 +38,6 @@ function rawField(field:TagField|undefined){
 function EvidenceTable({rows,tracks=false}:{rows:ReviewEvidence[];tracks?:boolean}){
   return <Table scrollClassName="max-h-[340px] overflow-auto" headers={tracks?["成员","原始碟号","原始轨号","标题","位置状态"]:["成员","专辑","专辑艺术家","标题","提示"]} rows={rows.map(v=>tracks?[v.file.relative_path,rawField(v.fields?.DISCNUMBER),rawField(v.fields?.TRACKNUMBER),rawField(v.fields?.TITLE),v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"]:[v.file.relative_path,rawField(v.fields?.ALBUM),rawField(v.fields?.ALBUMARTIST),rawField(v.fields?.TITLE),v.tag_state!=="parsed"?"无可用 FLAC 标签":v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"])}/>;
 }
-const memberDirectories=(r:ReviewRow)=>[...new Set(r.members.map(f=>f.relative_path.includes("/")?f.relative_path.slice(0,f.relative_path.lastIndexOf("/")):"."))].sort();
-const locationSummary=(r:ReviewRow)=>memberDirectories(r).join("；")||r.directory;
 // 只展示原始资料的实际差异及各自来源，不把冲突标签直接推定为独立发行。
 function EditionDifferences({row}:{row:ReviewRow}){
   const audio=row.evidence?.filter(v=>v.file.format==="flac"&&v.tag_state==="parsed")??[];
@@ -94,8 +93,7 @@ function ReviewedDetails({row}:{row:ReviewRow}){
   const coverage=receipt?.coverage??choice?.local_match?.coverage??choice?.new_release?.coverage??choice?.musicbrainz?.coverage??choice?.cue?.coverage;
   const coverageText=coverage==="whole"?"整版":coverage==="partial"?"部分":"未知";
   const sourceName=(v:{location_id:number;original_file_id:number;version_id:number})=>row.members.find(f=>f.location_id===v.location_id&&f.original_file_id===v.original_file_id&&f.version_id===v.version_id)?.relative_path??"来源 #"+v.location_id;
-  const newRelease=choice?.new_release;
-  const display:ReviewDisplay|undefined=row.display??(newRelease?{fields:[["发行名称",newRelease.release.title],["日期",newRelease.release.release_date??"未知"],["厂牌",newRelease.release.label??"未知"],["目录号",newRelease.release.catalog_number??"未知"],["版本",newRelease.release.edition??"未知"]] as [string,string][],tracks:newRelease.discs.flatMap(d=>d.tracks.map(t=>({source:sourceName(t.source),target:"碟 "+(d.disc.number??"未知")+" / 轨 "+(t.track.number??t.track.raw_number??"未知")+" · "+(t.track.title??"未知"),selected:newRelease.fixed_sources.some(s=>s.location_id===t.source.location_id),evidence:"明确录入目标曲目"})))}:undefined);
+  const display=reviewedDisplay(row);
   const fallback:ReviewDisplay["tracks"]=choice?.local_match?.mappings.map(v=>({source:sourceName(v),target:"目标曲目 #"+v.track_id,selected:true,evidence:"固定选择"}))??choice?.musicbrainz?.mappings.map(v=>({source:sourceName(v),target:"Track MBID "+v.track_mbid,selected:true,evidence:"固定选择"}))??(choice?.cue?[...choice.cue.mappings.map(v=>({source:"CUE 轨 "+v.number,target:"目标曲目 #"+v.track_id,selected:true,evidence:"固定选择"})),...(choice.cue.registration?.additions??[]).map(v=>({source:"CUE 轨 "+(v.number??"未知"),target:v.title??"未知标题",selected:true,evidence:"明确新增"})),...(choice.cue.external?.mappings??[]).map(v=>({source:"CUE 轨 "+v.number,target:"Track MBID "+v.track_mbid,selected:true,evidence:"固定选择"}))]:[]);
   if(!choice)return <p>{done?"本次仅登记原始资源。":"尚未审核发行。"}</p>;
   return <div className="space-y-3">
@@ -130,14 +128,15 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember,summaryHost}:{r
     return ()=>controller.abort();
     // revision + key identify the exact request; callbacks only apply to that row and revision.
   },[id,revision,key,active,disabled,evidence,attempt]);
-  const draft=(value:ReviewChoice|undefined,label?:string,display?:ReviewDisplay)=>onUpdate(r=>r.revision===revision?approveChoice(r,value,label,display):r);
+  const draft=(value:ReviewChoice|undefined,label?:string,display?:ReviewDisplay,externalExclusions?:number[])=>onUpdate(r=>r.revision===revision?approveChoice(r,value,label,display,externalExclusions):r);
   const go=(tab:ReviewTab)=>onUpdate(r=>({...r,tab}));
   const section=row.tab==="tracks"?"tracks":"edition";
-  const common={disabled,section:section as "edition"|"tracks",onShowTracks:()=>{setModeTouched(true);go("tracks");},onShowEdition:()=>go("edition")};
+  const common={disabled,section:section as "edition"|"tracks",onShowTracks:()=>{setModeTouched(true);go(row.tab==="edition"?"basic":"tracks");},onShowEdition:()=>go("edition")};
+  const showBasic=()=>{setModeTouched(true);go("basic");};
   function selectMode(next:typeof mode){
     if(disabled||mode===next)return;
     if((modeTouched||mode!=="existing")&&!window.confirm("切换识别方式将放弃本候选尚未提交的发行审核，是否继续？"))return;
-    onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,cueForm:undefined,editNew:undefined,newForm:undefined,tab:"edition"}));setMode(next);setModeTouched(false);
+    onUpdate(r=>({...approveChoice(r,undefined),coverDraft:undefined,editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,cueForm:undefined,cueCreditExclusions:undefined,cueExternalExclusions:undefined,editNew:undefined,newForm:undefined,tab:"edition"}));setMode(next);setModeTouched(false);
   }
   if(row.status==="resource"||row.status==="deferred"){
     return <section aria-label="当前候选安排" className="space-y-2">
@@ -158,18 +157,13 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember,summaryHost}:{r
   return <div className="space-y-3">
     <Status error={error} loading={loading&&!evidence}/>
     {members.length>200?<p role="alert">当前候选超过 200 个登记位置。成员不会被截断；可逐步拆分或排除，直至每份不超过 200 个成员，再分别审核。</p>:!evidence&&<Button disabled={disabled||loading||!members.length} onClick={()=>setAttempt(v=>v+1)}>重新读取成员证据</Button>}
-    {evidence&&<><div hidden={row.tab!=="edition"&&row.tab!=="tracks"&&!(hasCUE(row)&&row.tab==="members")}>
+    {evidence&&<><div hidden={row.tab!=="edition"&&row.tab!=="tracks"&&row.tab!=="basic"&&!(hasCUE(row)&&row.tab==="members")}>
       {hasCUE(row)&&unresolvedAudio(evidence)&&<p role="status">包含尚未解析的其他音频格式；不能据 FLAC 标签认定 CUE 仅为附属资料。请核查 FILE 来源或明确调整成员；所有原始文件均可保留。</p>}
       {hasCUE(row)&&independentAudio(evidence)&&<section aria-label="含 CUE 的音频结构审核" className="space-y-2">
       <p className="text-sm text-muted-foreground">存在多个具有明确独立曲位的 FLAC。可按独立音频审核并仅保留 CUE 为档案成员，或按 CUE 声明核查实际采样。两种路径不会混用。</p>
-      <div className="flex flex-wrap gap-2"><Button variant={ordinary?"default":"outline"} disabled={disabled||ordinary} onClick={()=>{if(window.confirm("按独立 FLAC 审核，不采用 CUE 采样声明？")){onUpdate(r=>({...approveChoice(r,undefined),editCUE:undefined,cueForm:undefined,editNew:undefined,newForm:undefined,tab:"edition"}));setOrdinary(true);}}}>按独立音频审核</Button><Button variant={!ordinary?"default":"outline"} disabled={disabled||!ordinary} onClick={()=>{if(window.confirm("放弃当前分轨审核并转入 CUE 采样核查？")){onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,cueForm:undefined,editNew:undefined,newForm:undefined,tab:"members"}));setOrdinary(false);}}}>按 CUE 核查采样</Button></div>
+      <div className="flex flex-wrap gap-2"><Button variant={ordinary?"default":"outline"} disabled={disabled||ordinary} onClick={()=>{if(window.confirm("按独立 FLAC 审核，不采用 CUE 采样声明？")){onUpdate(r=>({...approveChoice(r,undefined),editCUE:undefined,cueForm:undefined,cueCreditExclusions:undefined,cueExternalExclusions:undefined,editNew:undefined,newForm:undefined,tab:"edition"}));setOrdinary(true);}}}>按独立音频审核</Button><Button variant={!ordinary?"default":"outline"} disabled={disabled||!ordinary} onClick={()=>{if(window.confirm("放弃当前分轨审核并转入 CUE 采样核查？")){onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,cueForm:undefined,cueCreditExclusions:undefined,cueExternalExclusions:undefined,editNew:undefined,newForm:undefined,tab:"members"}));setOrdinary(false);}}}>按 CUE 核查采样</Button></div>
       </section>}
-      {hasCUE(row)&&!ordinary?<UngroupedCUEReview {...common} summaryHost={active?summaryHost:undefined} summaryInHostOnly={!!summaryHost} resume={row.editCUE} form={row.cueForm} onEdit={(v,form)=>onUpdate(r=>r.revision===revision?{...r,editCUE:v,cueForm:form}:r)} section={row.tab==="basic"?"basic":row.tab==="members"?"members":section} separateMembers onAddMember={onAddMember} files={evidence.map(v=>v.file)} onInspection={v=>onUpdate(r=>{
-        if(r.revision!==revision||r.status==="done"||v&&!r.members.some(f=>f.location_id===v.source.location_id&&f.original_file_id===v.source.original_file_id&&f.version_id===v.source.version_id))return r;
-        const fallback=r.directory==="."?"未命名档案":r.directory.split("/").pop()??"未命名档案";
-        const autoName=!r.nameEdited&&!r.reasons.includes("directory_and_tags")&&(r.name===fallback||r.name===r.cueSummary?.title);
-        return {...r,cueSummary:v,name:autoName?(v?.title||fallback):r.name};
-      })} onDraft={(v,label,display)=>draft(v?{cue:v}:undefined,label,display)}/>:<>
+      {hasCUE(row)&&!ordinary?<UngroupedCUEReview {...common} onShowBasic={showBasic} summaryHost={active?summaryHost:undefined} summaryInHostOnly={!!summaryHost} resume={row.editCUE} form={row.cueForm} savedCreditExclusions={row.cueCreditExclusions} savedExternalExclusions={row.cueExternalExclusions} savedSourceBlocks={row.cueSourceBlocks} onEdit={(v,form)=>onUpdate(r=>r.revision===revision?{...r,editCUE:v,cueForm:form,cueExternalExclusions:undefined,cueSourceBlocks:form.blockedFileScopes}:r)} section={row.tab==="basic"?"basic":row.tab==="members"?"members":section} separateMembers onAddMember={onAddMember} files={evidence.map(v=>v.file)} onInspection={v=>onUpdate(r=>acceptCUEInspection(r,revision,v))} onDraft={(v,label,display,excluded)=>draft(v?{cue:v}:undefined,label,display,excluded)}/>:<>
       {row.tab==="edition"&&<section aria-label="发行识别方式" className="space-y-2 border-t border-border pt-3">
         <p className="text-sm text-muted-foreground">核查本地建议；不明确时调整条件、新建发行或主动查询外部资料。不会自动确认。</p>
         <div className="flex flex-wrap gap-2">
@@ -178,7 +172,7 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember,summaryHost}:{r
           <Button variant={mode==="musicbrainz"?"default":"outline"} disabled={disabled||mode==="musicbrainz"} aria-pressed={mode==="musicbrainz"} onClick={()=>selectMode("musicbrainz")}>MusicBrainz 发行识别</Button>
         </div>
       </section>}
-      {mode==="existing"?<UngroupedLocalComparison {...common} active={active&&(row.tab==="edition"||!!row.editLocal&&row.tab==="tracks")} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editLocal} onEdit={v=>onUpdate(r=>r.revision===revision?{...r,editLocal:v}:r)} onAdopt={(v,label,display)=>draft(v?{local_match:v}:undefined,label,display)} />:mode==="new"?<UngroupedNewRelease {...common} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editNew} form={row.newForm} onEdit={v=>onUpdate(r=>r.revision===revision?{...r,newForm:v}:r)} onDraft={v=>draft(v?{new_release:v}:undefined)} />:<UngroupedMusicBrainzReview {...common} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editMusicBrainz} onEdit={v=>onUpdate(r=>r.revision===revision?{...r,editMusicBrainz:v}:r)} onDraft={(v,label,display)=>draft(v?{musicbrainz:v}:undefined,label,display)}/>}
+      <div>{mode==="existing"?<UngroupedLocalComparison {...common} section={row.tab==="basic"?"basic":section} active={active&&(row.tab==="edition"||!!row.editLocal&&(row.tab==="tracks"||row.tab==="basic"))} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editLocal} onEdit={v=>onUpdate(r=>r.revision===revision?{...r,editLocal:v}:r)} onAdopt={(v,label,display)=>draft(v?{local_match:v}:undefined,label,display)} />:mode==="new"?<UngroupedNewRelease {...common} section={row.tab==="basic"?"basic":section} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editNew} form={row.newForm} onEdit={v=>onUpdate(r=>r.revision===revision?{...r,newForm:v}:r)} onDraft={v=>draft(v?{new_release:v}:undefined)} />:<UngroupedMusicBrainzReview {...common} section={row.tab==="basic"?"basic":section} onShowBasic={showBasic} allowCUEAttachment={ordinary} evidence={evidence} resume={row.editMusicBrainz} onEdit={v=>onUpdate(r=>r.revision===revision?{...r,editMusicBrainz:v}:r)} onDraft={(v,label,display)=>draft(v?{musicbrainz:v}:undefined,label,display)}/>}</div>
 
       </>}
     </div></>}
@@ -209,7 +203,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
   const outside=selected.filter(r=>!visibleIDs.has(r.id)).length;
   useEffect(()=>{if(id){setVisited(v=>v.includes(id)?v:[...v,id]);setFocus(id);}else setFocus(undefined);},[id]);
   useEffect(()=>{const box=list.current,row=box?.querySelector<HTMLElement>('tr[data-current="true"]');if(collapsed||!box||!row)return;const a=row.getBoundingClientRect(),b=box.getBoundingClientRect();if(a.top<b.top)box.scrollTop-=b.top-a.top;else if(a.bottom>b.bottom)box.scrollTop+=a.bottom-b.bottom;if(a.left<b.left)box.scrollLeft-=b.left-a.left;else if(a.right>b.right)box.scrollLeft+=a.right-b.right;},[id,collapsed,current?.tab]);
-  function update(rowID:string,fn:(r:ReviewRow)=>ReviewRow){if(busyAdding.current)return;onRows(old=>old.map(r=>r.id===rowID?fn(r):r));}
+  function update(rowID:string,fn:(r:ReviewRow)=>ReviewRow){if(busyAdding.current)return;onRows(old=>old.map(r=>r.id===rowID?reconcileReviewCover(fn(r)):r));}
   function select(row:ReviewRow,value:boolean){if(busyAdding.current)return;onRows(old=>selectRows(old,new Set([row.id]),value));}
   function confirm(){
     if(locked||busyAdding.current||!selected.length)return;
@@ -241,21 +235,23 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
     try{const next=changeMembers(r,members,excluded);update(r.id,()=>next);setError("");}catch(e){setError(String(e));}
   }
   const pending=rows.filter(r=>effectiveReviewStatus(r)==="review"||r.status==="deferred").length;
+  const coverScope=current?reviewCoverScope(current):undefined;
   const currentTracks=current?.cueSummary?.declared_tracks??(current?.evidence?.some(v=>v.tag_state==="parsed")?current.evidence.filter(v=>v.tag_state==="parsed").length:undefined);
   const reasons:Record<string,string>={members_need_evidence:"成员已调整，待重新读取证据",grouping_requires_review:"同目录存在独立收藏或曲位歧义，需核查成员",optional_tags_require_review:"发行资料存在差异或缺失，在发行识别中核查",core_tags_require_review:"原始标签存在差异、缺失或未知曲位，不代表独立收藏",duplicate_position:"存在重复碟轨位置",duplicate_identity:"存在重复原始身份",observation_requires_review:"来源观察需复核",attachment_unresolved:"附属资料归属待审核",unresolved_metadata:"原始资料不足",position_unknown:"存在未知曲位",member_budget_requires_review:"成员超出单次审核范围"};
   const cueFocused=!!current&&hasCUE(current)&&current.tab==="tracks"&&!!(current.cueForm||current.editCUE||current.choice?.cue);
+  const trackFocused=!!current&&current.tab==="tracks";
   const stats=<ImportStatistics label="候选统计" items={[["发现的资源候选",rows.length],["可集中确认",rows.filter(confirmable).length],["需要人工处理",pending]]}/>;
-  return <section aria-label="集中审核" className={"product-review"+(cueFocused?" cue-focused-review":"")}>
-    {!cueFocused&&stats}
+  return <section aria-label="集中审核" className={"product-review"+(trackFocused?" tf-focused-review":"")+(cueFocused?" cue-focused-review":"")}>
+    {!trackFocused&&stats}
     <section aria-label="收藏候选" className="product-review-picker">
       <header className="product-review-toolbar">
         <h2>收藏候选 <span>{visible.length}/{rows.length} 项 · 已选 {selected.length} 项</span></h2>
-        {cueFocused&&<div className="cue-candidate-navigation">{stats}<div className="product-review-actions"><span>当前 {index+1} / {visible.length}</span><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div></div>}
-        {cueFocused&&!collapsed&&<Button variant="outline" aria-expanded={candidateTools||!!query||filter!=="all"} onClick={()=>setCandidateTools(v=>!v)}>候选筛选与批量选择</Button>}
+        {trackFocused&&<div className="cue-candidate-navigation">{stats}<div className="product-review-actions"><span>当前 {index+1} / {visible.length}</span><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div></div>}
+        {trackFocused&&!collapsed&&<Button variant="outline" aria-expanded={candidateTools||!!query||filter!=="all"} onClick={()=>setCandidateTools(v=>!v)}>候选筛选与批量选择</Button>}
         <Button variant="outline" aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?"展开候选":"收起候选"}</Button>
       </header>
       <div hidden={collapsed}>
-        <div hidden={cueFocused&&!candidateTools&&!query&&filter==="all"}>
+        <div hidden={trackFocused&&!candidateTools&&!query&&filter==="all"}>
         <div className="product-review-controls">
           <Input aria-label="搜索候选" placeholder="搜索专辑、艺术家" value={query} onChange={e=>setQuery(e.target.value)}/>
           <select aria-label="候选状态" value={filter} onChange={e=>setFilter(e.target.value as ReviewStatus|"all")}><option value="all">全部</option>{Object.entries(statusLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
@@ -265,7 +261,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
           <Button variant="outline" disabled={locked||!selected.length} onClick={()=>onRows(old=>selectRows(old,new Set(old.map(r=>r.id)),false))}>清除全部选择</Button>
         </div>
         </div>
-        <div ref={list} className={"product-review-scroll"+(cueFocused?" cue-candidate-strip":"")}>
+        <div ref={list} className={"product-review-scroll"+(trackFocused?" cue-candidate-strip":"")}>
           <table role="table"><thead role="rowgroup"><tr role="row">{["选中","专辑 / 艺术家","来源","状态"].map(v=><th role="columnheader" scope="col" key={v}>{v}</th>)}</tr></thead>
           <tbody role="rowgroup">{visible.map(r=><tr role="row" key={r.id} data-current={r.id===id}>
             <td role="cell"><input type="checkbox" aria-label={"选择 "+r.name+" "+r.id} checked={r.selected} disabled={locked||!confirmable(r)} onChange={e=>select(r,e.target.checked)}/></td>
@@ -278,17 +274,18 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       </div>
     </section>
     <section aria-label="候选审核工作区" className="product-review-detail">
-      {current?<>{!cueFocused&&<header className="product-review-toolbar">
+      {current?<>{!trackFocused&&<header className="product-review-toolbar">
         <span>候选审核 · {index+1} / {visible.length}</span>
         <div className="product-review-actions"><Button variant="outline" disabled={index<=0} onClick={()=>setFocus(visible[index-1].id)}>上一项</Button><Button variant="outline" disabled={index>=visible.length-1} onClick={()=>setFocus(visible[index+1].id)}>下一项</Button></div>
       </header>}
       <div className="product-review-object">
         <div className="product-review-object-heading"><div className="product-review-object-title"><h2>{current.name}</h2><p>{artist(current)||"署名未知"}</p></div><div className="product-review-toolbar"><span className={effectiveReviewStatus(current)==="review"?"product-review-warning":confirmable(current)&&current.status==="ready"||current.status==="done"?"product-review-success":""}>{reviewStatusText(current)}</span><span>{sourceType(current)}</span></div></div>
         <p className="product-review-muted">{current.members.length} 个成员 · {currentTracks===undefined?"曲目数未知":current.cueSummary?.declared_tracks!==undefined?"声明 "+currentTracks+" 轨":"已读取 "+currentTracks+" 个 FLAC 标签"}</p>
-        {cueFocused?<details className="product-review-technical-path"><summary>查看档案目录</summary><p className="product-review-path">{locationSummary(current)}</p></details>:<p className="product-review-path">{locationSummary(current)}</p>}
-        {current.reasons.filter(v=>reasons[v]).length>0&&effectiveReviewStatus(current)==="review"&&(cueFocused?<details className="product-review-technical-path"><summary className="product-review-warning">档案资料待核查</summary><p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p></details>:<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>)}
-        {!cueFocused&&cueSummaryText(current)&&<p className="product-review-muted">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}
+        {trackFocused?<details className="product-review-technical-path"><summary>查看档案目录</summary><p className="product-review-path">{locationSummary(current)}</p></details>:<p className="product-review-path">{locationSummary(current)}</p>}
+        {current.reasons.filter(v=>reasons[v]).length>0&&effectiveReviewStatus(current)==="review"&&(trackFocused?<details className="product-review-technical-path"><summary className="product-review-warning">档案资料待核查</summary><p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p></details>:<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>)}
+        {cueSummaryText(current)&&<p className="product-review-muted">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}
       </div>
+      <div role="group" aria-label="候选审核内容" className="product-review-tabs">{tabs.map(([k,label])=><Button key={k} aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
       <div ref={setCUESummaryHost} className="cue-summary-host">
         {current.choice?.cue&&["ready","done"].includes(current.status)&&<section className="cue-workspace-summary" aria-label="CUE 来源与目标摘要">
           <div className="min-w-0 space-y-1 rounded-md border border-border p-3"><h3 className="font-medium">已审核 CUE 来源</h3>
@@ -302,7 +299,6 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
           </div>
         </section>}
       </div>
-      <div role="group" aria-label="候选审核内容" className="product-review-tabs">{tabs.map(([k,label])=><Button key={k} aria-pressed={current.tab===k} variant={current.tab===k?"default":"outline"} onClick={()=>update(current.id,r=>({...r,tab:k}))}>{label}</Button>)}</div>
         {current.status==="done"?<section aria-label="已登记候选资料" className="space-y-3">
           <p role="status" className="product-review-success">已登记 · 不重复导入。以下为本次审核留存资料，不代表当前发行或音源状态。</p>
           {current.tab==="basic"&&<dl className="product-review-basic"><div><dt>档案名称</dt><dd>{current.name}</dd></div><div><dt>原始署名</dt><dd>{artist(current)||"未知"}</dd></div></dl>}
@@ -315,6 +311,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
         {current.tab==="basic"&&<div className="product-review-basic">
           <Field label="档案名称"><Input value={current.name} disabled={locked} onChange={e=>update(current.id,r=>({...r,name:e.target.value,nameEdited:true,selected:e.target.value.trim()?r.selected:false}))}/></Field>
           <dl>{[["原始署名",artist(current)||"未知"],["资源类型",sourceType(current)],["实际成员",current.members.length+" 个"],["发行审核",current.targetLabel??reviewStatusText(current)]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+          {current.cueSummary?.state==="title_conflict"&&<p className="product-review-warning">CUE TITLE 与原始 FLAC ALBUM 不同；当前名称仅为候选建议，发行身份须独立确认。</p>}
           {current.evidence&&<><details><summary>原始标签摘要</summary><EvidenceTable rows={current.evidence}/></details><details><summary>查看原始字段证据</summary><Table scrollClassName="max-h-64 overflow-auto" headers={["成员","原始字段","值"]} rows={current.evidence.flatMap(v=>Object.entries(v.fields??{}).map(([k,f])=>[v.file.relative_path,k,rawField(f)]))}/></details></>}
         </div>}
         {current.tab==="members"&&<><EditionDifferences row={current}/><MemberTable key={current.id+":"+current.revision} row={current} disabled={locked} onChange={(members,excluded)=>memberChange(current,members,excluded)} others={rows.filter(r=>r.id!==current.id&&r.status!=="done")} onMerge={sourceID=>regroup(()=>mergeRows(rows,current.id,sourceID))} onSplit={(ids,name)=>regroup(()=>splitRow(rows,current.id,ids,crypto.randomUUID(),name))}/></>}
@@ -322,7 +319,10 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       </>}
       </>:<p className="product-review-empty">没有可操作的候选详情。</p>}
       {/* 隐藏保留各候选的证据及草稿，成员修订变化才销毁对应编辑器。 */}
-      {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||r.tab==="basic"||(r.tab==="members"&&!hasCUE(r))}><EditionEditor row={r} active={r.id===id} summaryHost={cueSummaryHost} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,current=>current.revision===r.revision?fn(current):current)} onAddMember={source=>void addMember(r,source)}/></div>)}
+      {rows.filter(r=>visited.includes(r.id)&&r.status!=="done").map(r=><div key={r.id+":"+r.revision} hidden={r.id!==id||(r.tab==="members"&&!hasCUE(r))}><EditionEditor row={r} active={r.id===id} summaryHost={cueSummaryHost} disabled={locked||r.status==="deferred"} onUpdate={fn=>update(r.id,current=>current.revision===r.revision?fn(current):current)} onAddMember={source=>void addMember(r,source)}/></div>)}
+      {current&&coverScope&&["review","ready"].includes(current.status)&&current.tab==="basic"&&<ImportCoverPanel key={coverScope} members={current.members} selection={current.choice?.cover??(current.coverDraft&&current.coverDraft.scope===coverScope?current.coverDraft.selection:undefined)} disabled={locked} onSelect={cover=>update(current.id,r=>chooseReviewCover(r,coverScope,cover))}/>}
+      {current&&coverScope&&current.status==="review"&&current.tab==="basic"&&<Button disabled={locked} onClick={()=>update(current.id,r=>({...r,tab:"tracks"}))}>继续曲目审核</Button>}
+      {current&&coverScope&&current.tab==="tracks"&&["review","ready"].includes(current.status)&&<div className="flex flex-wrap items-center gap-2 text-sm"><span>{current.choice?.cover||current.coverDraft?.scope===coverScope?"已选待采用封面":"本次不采用封面"}</span><Button variant="outline" disabled={locked} onClick={()=>update(current.id,r=>({...r,tab:"basic"}))}>核对基本资料与封面</Button></div>}
       {cueFocused&&current?.evidence&&current.status!=="done"&&<details><summary>原始碟轨证据</summary><EvidenceTable rows={current.evidence} tracks/></details>}
       {current?.status==="ready"&&current.choice?.cue&&<div className="product-review-object-actions">
         <Button disabled={locked||!confirmable(current)} onClick={confirmCurrent}>继续确认当前候选</Button>

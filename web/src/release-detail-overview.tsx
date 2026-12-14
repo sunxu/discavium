@@ -4,7 +4,8 @@ import type { ArtistCredit, CollectionRelease, CoverView, EffectiveMetadata, Rel
 import { Button, Card } from "./ui";
 import { Status, useLoad } from "./common";
 import { ReleaseDetailSources } from "./release-detail-sources";
-import { collectionFacts, metadataText } from "./release-detail-facts";
+import { collectionFacts, metadataText, externalIdentityText } from "./release-detail-facts";
+import type { ExternalIdentitySummary } from "./release-detail-facts";
 import "./release-detail.css";
 
 export type DetailSummary = { release_id: number; disc_count: number; track_count: number; unassociated_tracks: number };
@@ -32,7 +33,7 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
   const facts = collectionFacts(collection.data?.release_id === release.id ? collection.data : undefined, related.data?.find(v => v.id === release.id));
   const picture = image.data?.effective.image;
   const linked=summary?summary.track_count-summary.unassociated_tracks:undefined;
-  const binding=useLoad<{active:{mbid:string}|null}>(path+"/musicbrainz-binding");
+  const binding=useLoad<{identity:ExternalIdentitySummary}>(path+"/musicbrainz-binding");
   useEffect(()=>{if(revision)binding.reload();},[revision]);
   const field = (name: string, fallback?: string | null) => metadataText(metadata.data?.fields.find(v => v.field === name), fallback);
   const artist = metadata.data?.fields.find(v => v.field === "album_credits")?.mode === "cleared" ? "已清除" : credits.data ? credits.data.length ? credits.data.map(v => v.credited_name + v.join_phrase).join("") : "未知" : credits.error ? "读取失败" : "正在读取…";
@@ -80,7 +81,7 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
           <Facts label="地区">{field("region")}</Facts>
           <Facts label="条码">{field("barcode")}</Facts>
           <Facts label="介质">{field("medium")}</Facts>
-          <Facts label="外部身份">{binding.error?"读取失败":binding.data?binding.data.active?"MusicBrainz 已绑定":"未登记外部身份":"待读取"}</Facts>
+          <Facts label="外部身份">{binding.error?"读取失败":externalIdentityText(binding.data?.identity)}</Facts>
         </dl>
         <p className="rd-muted rd-note">未登记字段保持未知，不以外部候选或原始标签推测。</p>
         <div className="flex flex-wrap gap-x-3 gap-y-2"><button type="button" className="rd-link text-sm" onClick={fields}>核查资料来源与修改历史</button><button type="button" className="rd-link text-sm" onClick={external}>MusicBrainz</button></div>

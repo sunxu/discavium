@@ -55,13 +55,36 @@ function GroupEditor({ release, done }: { release: Release; done: () => void }) 
   </Card>;
 }
 
-export type CreditDraft = { key: number; artist: string; name: string; role: string; join: string };
+export type ImportArtistDraft = {key:number;name:string};
+export type ImportArtistCredit = ImportArtistDraft & {position:number};
+export type CreditDraft = { key: number; artist: string; name: string; role: string; join: string; newArtist?:ImportArtistDraft };
 export function creditPayload(rows: CreditDraft[]): ArtistCredit[] {
   return rows.map(row => ({ artist_id: positiveID(row.artist), credited_name: row.name, role: optionalText(row.role), join_phrase: row.join }));
 }
-export function CreditFields({ rows, setRows, busy, initialNames = [], label }: { rows: CreditDraft[]; setRows: (rows: CreditDraft[]) => void; busy: boolean; initialNames?: string[]; label?: string }) {
+// Only import calls this converter. Ordinary maintenance still requires a real ID.
+export function importCreditPayload(rows:CreditDraft[]):{credits:ArtistCredit[];new_artist_credits?:ImportArtistCredit[]}{
+  const refs:ImportArtistCredit[]=[];
+  const credits=rows.map((row,i)=>{
+    if(!row.name.trim())throw Error("请明确实际署名");
+    if(!row.newArtist){
+      if(!row.artist)throw Error("请为署名 "+row.name+" 明确选择已有艺术家或确认新艺术家");
+      return creditPayload([row])[0];
+    }
+    if(row.artist||!Number.isSafeInteger(row.newArtist.key)||row.newArtist.key<=0||row.newArtist.key>10000||!row.newArtist.name.trim())throw Error("新艺术家草案无效，请重新选择");
+    refs.push({...row.newArtist,position:i+1});
+    return {artist_id:0,credited_name:row.name,role:optionalText(row.role),join_phrase:row.join};
+  });
+  return {credits,...(refs.length?{new_artist_credits:refs}:{})};
+}
+export function restoreImportCredits(credits:ArtistCredit[],refs:ImportArtistCredit[]=[]):CreditDraft[]{
+  return credits.map((v,key)=>{
+    const ref=refs.find(r=>r.position===key+1&&v.artist_id===0);
+    return {key,artist:ref?"":String(v.artist_id),name:v.credited_name,role:v.role??"",join:v.join_phrase,...(ref?{newArtist:{key:ref.key,name:ref.name}}:{})};
+  });
+}
+export function CreditFields({ rows, setRows, busy, initialNames = [], label, importArtists }: { rows: CreditDraft[]; setRows: (rows: CreditDraft[]) => void; busy: boolean; initialNames?: string[]; label?: string; importArtists?:{drafts:ImportArtistDraft[];nextKey:()=>number} }) {
   function change(key: number, field: "artist" | "name" | "role" | "join", value: string) {
-    setRows(rows.map(row => row.key === key ? { ...row, [field]: value } : row));
+    setRows(rows.map(row => row.key === key ? { ...row, [field]: value, ...(field==="artist"?{newArtist:undefined}:{}) } : row));
   }
   function move(i: number, step: number) {
     const next = [...rows]; [next[i], next[i + step]] = [next[i + step], next[i]]; setRows(next);
@@ -72,10 +95,16 @@ export function CreditFields({ rows, setRows, busy, initialNames = [], label }: 
   }
   return <div className="space-y-2">
     {label && <h4 className="font-medium">{label}</h4>}
-    <p className="text-sm text-muted-foreground">按名称搜索并明确选择既有艺术家身份（同名不自动合并），按实际顺序维护署名；空列表表示不登记署名。</p>
+    <p className="text-sm text-muted-foreground">{importArtists?"明确选择已有艺术家，或确认本次新建独立身份。只有明确共用同一草案才复用身份；最终导入前不写入。":"按名称搜索并明确选择既有艺术家身份（同名不自动合并），按实际顺序维护署名；空列表表示不登记署名。"}</p>
     {rows.map((row, i) => <div key={row.key} className="space-y-2 rounded-lg border border-border p-3">
       <div className="grid gap-2 sm:grid-cols-2">
-        <NamedPicker path="/artists" kind="艺术家" label="艺术家 ID" value={row.artist} onChange={v => change(row.key, "artist", v)} disabled={busy} />
+        <div className="space-y-2">
+          {row.newArtist?<><p role="status">待新建艺术家：{row.newArtist.name}（本次身份 {row.newArtist.key}）</p><Button type="button" variant="outline" disabled={busy} onClick={()=>setRows(rows.map(v=>v.key===row.key?{...v,artist:"",newArtist:undefined}:v))}>改选艺术家身份</Button></>:<>
+          <NamedPicker path="/artists" kind="艺术家" label="艺术家 ID" value={row.artist} onChange={v => change(row.key, "artist", v)} disabled={busy} />
+          {importArtists&&<><Button type="button" variant="outline" disabled={busy||!row.name.trim()} onClick={()=>setRows(rows.map(v=>v.key===row.key?{...v,artist:"",newArtist:{key:importArtists.nextKey(),name:row.name.trim()}}:v))}>确认新艺术家：{row.name.trim()||"先填写署名"}</Button>
+          {!!importArtists.drafts.length&&<Field label="共用本次新艺术家"><select disabled={busy} value="" onChange={e=>{const draft=importArtists.drafts.find(d=>String(d.key)===e.target.value);if(draft)setRows(rows.map(v=>v.key===row.key?{...v,artist:"",newArtist:draft}:v));}}><option value="">明确选择已有草案</option>{importArtists.drafts.map(d=><option key={d.key} value={d.key}>{d.name}（本次身份 {d.key}）</option>)}</select></Field>}</>}
+          </>}
+        </div>
         <Field label="实际署名"><Input required value={row.name} onChange={e => change(row.key, "name", e.target.value)} /></Field>
         <Field label="角色（可未知）"><Input value={row.role} onChange={e => change(row.key, "role", e.target.value)} /></Field>
         <Field label="连接语"><Input value={row.join} onChange={e => change(row.key, "join", e.target.value)} /></Field>

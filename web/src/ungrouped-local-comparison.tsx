@@ -1,4 +1,5 @@
-import type { ReviewDisplay } from "./import-review-state";
+import type { ReviewDisplay, LocalReviewDraft } from "./import-review-state";
+import { remainingLocalSuggestions } from "./local-review-selection";
 import { useState, useRef, useEffect } from "react";
 import { api } from "./api";
 import type { Disc, FileEntry, Release, TagField, Track } from "./api";
@@ -7,8 +8,10 @@ import { Button, Input } from "./ui";
 import { Field, Status, Table } from "./common";
 import { LocalEditionGrid } from "./local-edition-grid";
 import "./product-local-review.css";
+import { TrackReviewWorkspace } from "./track-review-workspace";
+import { sourceDurationMS, durationLabel, trackVisible, type OrdinaryFilter, type OrdinaryDurationEvidence } from "./ordinary-review-view";
 
-type Evidence = { file: FileEntry; fields: Record<string,TagField> | null; tag_state: string };
+type Evidence = OrdinaryDurationEvidence & { file: FileEntry; fields: Record<string,TagField> | null; tag_state: string };
 type FieldEvidence = { field:string; source:TagField; target:string[]; state:string };
 type TrackEvidence = {source:ArchiveSource; disc:number|null; track:number|null; track_id:number|null; title_state:string; source_title:TagField; target_title:string|null; state:string; observation_state:string};
 type Candidate = {release:Release; fields:FieldEvidence[]; tracks:TrackEvidence[]; known_tracks:number; matched_tracks:number; structure_state:string; active_track_ids:number[];review_key?:string;target_discs?:{disc:Disc;tracks:Track[]}[]};
@@ -23,7 +26,7 @@ function compatibleDate(a:string,b:string){
 }
 const tone=(s:string)=>s==="equal"||s==="position_equal"?"text-emerald-700":s==="different"||s==="ambiguous"||s==="position_absent"?"text-amber-800":"text-muted-foreground";
 
-export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=false,active=false,resume,onEdit,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];allowCUEAttachment?:boolean;active?:boolean;resume?:ReviewedUngroupedMatch;onEdit:(v:ReviewedUngroupedMatch|undefined)=>void;disabled:boolean;section:"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string,display?:ReviewDisplay)=>void}) {
+export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=false,active=false,resume,onEdit,section,onShowTracks,onShowEdition,onAdopt}:{evidence:Evidence[];allowCUEAttachment?:boolean;active?:boolean;resume?:LocalReviewDraft;onEdit:(v:LocalReviewDraft|undefined)=>void;disabled:boolean;section:"basic"|"edition"|"tracks";onShowTracks:()=>void;onShowEdition:()=>void;onAdopt:(match:ReviewedUngroupedMatch|undefined,label?:string,display?:ReviewDisplay)=>void}) {
   const titles=new Set(evidence.flatMap(v=>v.fields?.ALBUM?.state==="single"?v.fields.ALBUM.values.map(s=>s.trim().normalize("NFC")).filter(Boolean):[]));
   const multi=evidence.some(v=>v.fields?.ALBUM?.state==="multiple");
   const [query,setQuery]=useState(!multi&&titles.size===1?[...titles][0]:"");
@@ -37,6 +40,8 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   const [compareTask,setCompareTask]=useState(false);
   const [targetID,setTargetID]=useState<number>();
   const [mappings,setMappings]=useState<Record<number,number>>({});
+  const [trackQuery,setTrackQuery]=useState("");
+  const [trackFilter,setTrackFilter]=useState<OrdinaryFilter>("all");
   const [approved,setApproved]=useState(false);
   const [coverage,setCoverage]=useState(resume?.coverage??"unknown");
   const [resumeNotice,setResumeNotice]=useState("");
@@ -80,7 +85,8 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
         if(target.review_key!==resume.review_key){setCoverage("unknown");setResumeNotice("原审核证据已变化，旧对应未恢复；请重新核查当前版本及对应。");return;}
         const allowed=new Set((target.target_discs??[]).flatMap(d=>d.tracks.map(t=>t.id)).filter(id=>!target.active_track_ids.includes(id)));
         const retained=resume.mappings.filter(v=>allowed.has(v.track_id)&&target.tracks.some(t=>t.source.location_id===v.location_id&&t.source.original_file_id===v.original_file_id&&t.source.version_id===v.version_id));
-        setMappings(Object.fromEntries(retained.map(v=>[v.location_id,v.track_id])));
+        const omitted=(resume.unassociated??[]).filter(v=>target.tracks.some(t=>t.source.location_id===v.location_id&&t.source.original_file_id===v.original_file_id&&t.source.version_id===v.version_id));
+        setMappings({...Object.fromEntries(omitted.map(v=>[v.location_id,0])),...Object.fromEntries(retained.map(v=>[v.location_id,v.track_id]))});
         setResumeNotice(retained.length===resume.mappings.length?"已恢复原目标及逐项选择；修改完成后须重新确认。":"原目标部分曲目已占用或不可用；保留其余可核验选择，不能自动替换，须重新确认。");
       }).catch(e=>{setError(String(e));onShowEdition();}).finally(()=>{running.current=false;setBusy(false);});
       return;
@@ -97,23 +103,46 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   const trackRows=compared.find(c=>c.tracks.length>0)?.tracks??[];
   const column=(c:Candidate)=>[c.release.title,c.release.edition,c.release.release_date,c.release.catalog_number].filter(Boolean).join(" · ");
   const target=result?.candidates.find(c=>c.release.id===targetID);
+  if(section==="basic")return <section aria-label="已有发行资料工作区" className="space-y-2">
+    {target?<><h3 className="font-medium">{column(target)}</h3><p>采用已登记发行身份；现有发行资料保持不变。封面选择与音源关联仍需明确确认。</p></>:<p>请先在发行识别中选择并核查目标版本。</p>}
+    <Button variant="outline" onClick={onShowEdition}>返回版本比较</Button>
+  </section>;
   if(section==="tracks"){
     if(!target)return <section className="space-y-2"><Status error={error} loading={busy}/>{resumeNotice&&<p role="status">{resumeNotice}</p>}<p className="text-sm text-muted-foreground">先在发行识别中比较并明确选择目标版本。</p><Button variant="outline" onClick={onShowEdition}>返回发行识别</Button></section>;
     const available=(id:number)=>!target.active_track_ids.includes(id);
     const options=(target.target_discs??[]).flatMap(({disc,tracks})=>tracks.map(track=>({disc,track})));
     const clear=target.tracks.filter(v=>v.state==="position_equal"&&v.title_state==="equal"&&v.track_id!==null&&v.observation_state==="observed_unverified"&&available(v.track_id));
-    const unique=clear.filter(v=>clear.filter(x=>x.track_id===v.track_id).length===1);
+    const reliable=clear.map(v=>({sourceID:v.source.location_id,targetID:v.track_id!}));
+    const remaining=remainingLocalSuggestions(reliable,mappings);
+    const durationBySource=new Map(evidence.map(e=>[e.file.location_id,sourceDurationMS(e)]));
     const current=!!target.review_key&&target.tracks.length>0&&target.tracks.every(v=>v.observation_state==="observed_unverified");
     const chosen=target.tracks.filter(v=>mappings[v.source.location_id]).map(v=>({...v.source,track_id:mappings[v.source.location_id]}));
+    const classified=target.tracks.map(v=>{
+      const selectedID=mappings[v.source.location_id],opt=options.find(o=>o.track.id===selectedID);
+      const pending=selectedID===undefined;
+      const difference=v.state!=="position_equal"||v.title_state!=="equal"||v.observation_state!=="observed_unverified"||!v.track_id||!available(v.track_id)||selectedID===0||!!selectedID&&selectedID!==v.track_id||durationBySource.get(v.source.location_id)==null;
+      // A missing target duration is a separate evidence status, not a known difference.
+      return {v,pending,difference,visible:trackVisible(trackQuery,trackFilter,[v.disc,v.track,value(v.source_title),v.target_title,opt?.track.title,files.get(v.source.location_id)],pending,difference)};
+    });
+    const visible=classified.filter(v=>v.visible);
+    const visibleIDs=new Set(visible.map(({v})=>v.source.location_id));
+    const eligibleBatch=remaining.filter(v=>visibleIDs.has(v.sourceID));
     function edit(next:Record<number,number>){
       setMappings(next);invalidate();
-      if(current)onEdit({release_id:target!.release.id,review_key:target!.review_key!,coverage,mappings:target!.tracks.filter(v=>next[v.source.location_id]).map(v=>({...v.source,track_id:next[v.source.location_id]}))});
+      if(current)onEdit({release_id:target!.release.id,review_key:target!.review_key!,coverage,mappings:target!.tracks.filter(v=>next[v.source.location_id]).map(v=>({...v.source,track_id:next[v.source.location_id]})),unassociated:target!.tracks.filter(v=>next[v.source.location_id]===0).map(v=>v.source)});
     }
     return <section aria-label="未登记曲目对应" className="space-y-3 border-t border-border pt-3">
       <h3 className="font-medium">曲目对应 · {target.release.title}</h3>{resumeNotice&&<p role="status">{resumeNotice}</p>}
       <p className="text-sm text-muted-foreground">目标 {column(target)}。默认不选音源；已有活动来源的曲目不可再次关联。可以只确认发行归属，保留附加来源待处理。</p>
-      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={disabled} onClick={onShowEdition}>返回版本比较</Button><Button variant="outline" disabled={disabled||!current||!unique.length||chosen.length>0} onClick={()=>{edit(Object.fromEntries(unique.map(v=>[v.source.location_id,v.track_id!])));}}>批量选择明确对应</Button><Button variant="outline" disabled={disabled||!chosen.length} onClick={()=>{edit({});}}>清空对应</Button></div>
-      <Table scrollClassName="max-h-[55vh] overflow-auto" headers={["原始音频","碟 / 轨","对应目标"]} rows={target.tracks.map(v=>[<div>{value(v.source_title)}<div className="text-xs text-muted-foreground">{files.get(v.source.location_id)??"未知"}</div></div>,String(v.disc??"未知")+" / "+String(v.track??"未知"),<select aria-label={"选择目标曲目，来源 #"+v.source.location_id} className="max-w-full rounded-md border border-border p-2" disabled={disabled||!current} value={mappings[v.source.location_id]||""} onChange={e=>{edit({...mappings,[v.source.location_id]:Number(e.target.value)});}}><option value="">不关联</option>{options.map(({disc,track})=><option key={track.id} value={track.id} disabled={!available(track.id)||Object.entries(mappings).some(([id,n])=>Number(id)!==v.source.location_id&&n===track.id)}>碟{disc.number??"未知"} / 轨{track.number??track.raw_number??"未知"} · {track.title??"未知"}{!available(track.id)?"（已有活动音源）":""}</option>)}</select>])}/>
+      <TrackReviewWorkspace label="普通分轨曲目审核" summary={<><strong>{remaining.length} 明确建议 · {chosen.length} 已选择 · {target.tracks.length-chosen.length} 未选 · 当前显示 {visible.length} 首</strong><p>明确选择仅为草稿，确认前核对来源与目标。</p></>}
+        actions={<><Button variant="outline" disabled={disabled} onClick={onShowEdition}>返回版本比较</Button><Button disabled={disabled||!current||!eligibleBatch.length} onClick={()=>edit({...mappings,...Object.fromEntries(eligibleBatch.map(v=>[v.sourceID,v.targetID]))})}>批量选择明确对应</Button><Button variant="outline" disabled={disabled||!visible.some(({v})=>!!mappings[v.source.location_id])} onClick={()=>edit({...mappings,...Object.fromEntries(visible.map(({v})=>[v.source.location_id,0]))})}>清空对应</Button></>}
+        tools={<><div role="group" aria-label="曲目筛选" className="flex flex-wrap gap-1">{([["all","全部"],["pending","待处理"],["difference","仅看差异"]] as const).map(([key,label])=><Button key={key} variant={trackFilter===key?"default":"outline"} aria-pressed={trackFilter===key} onClick={()=>setTrackFilter(key)}>{label}</Button>)}</div><Input aria-label="搜索曲目" type="search" placeholder="搜索曲号或曲目标题" value={trackQuery} onChange={e=>setTrackQuery(e.target.value)}/><span className="text-xs text-muted-foreground">批量操作仅作用于当前显示曲目；目标时长未提供，不作时长匹配判断。</span></>}
+        rows={visible.map(({v})=>{
+          const selectedID=mappings[v.source.location_id],opt=options.find(o=>o.track.id===selectedID),suggestion=remaining.find(t=>t.sourceID===v.source.location_id);
+          return {id:v.source.location_id,position:<strong>{v.disc??"未知"} / {v.track??"未知"}</strong>,source:<><strong>{value(v.source_title)}</strong><p className="text-xs text-muted-foreground">来源时长 {durationLabel(durationBySource.get(v.source.location_id)??null)}</p><details><summary>来源与目标证据</summary><p>{files.get(v.source.location_id)??"未知"}</p><p>{label(v.state)} / {label(v.title_state)}</p><p>时长来源：固定文件版本的 FLAC STREAMINFO；未重新读取现场文件。</p></details></>,
+          target:<><strong>{opt?(opt.disc.number??"未知")+" / "+(opt.track.number??opt.track.raw_number??"未知")+" · "+(opt.track.title??"未知"):suggestion?"建议："+(v.target_title??"标题未知"):"未选择目标"}</strong><p className="text-xs text-muted-foreground">目标时长 未提供 / 未比对</p><details><summary>改选目标</summary><select aria-label={"选择目标曲目，来源 #"+v.source.location_id} className="max-w-full rounded-md border border-border p-2" disabled={disabled||!current} value={mappings[v.source.location_id]||""} onChange={e=>{edit({...mappings,[v.source.location_id]:Number(e.target.value)});}}><option value="">不关联</option>{options.map(({disc,track})=><option key={track.id} value={track.id} disabled={!available(track.id)||Object.entries(mappings).some(([id,n])=>Number(id)!==v.source.location_id&&n===track.id)}>碟{disc.number??"未知"} / 轨{track.number??track.raw_number??"未知"} · {track.title??"未知"}{!available(track.id)?"（已有活动音源）":""}</option>)}</select></details></>,
+          state:<><strong>{selectedID?"已明确选择":selectedID===0?"保持未关联":suggestion?"可靠建议":"需审核 / 未选"}</strong><p className="text-xs text-muted-foreground">{selectedID&&selectedID!==v.track_id?"人工改选；须核对当前证据":label(v.state)+" / "+label(v.title_state)}</p></>};
+        })}/>
       <p role="status">明确选择 {chosen.length} / {target.tracks.length} 首来源；未选择的音频不会启用。计数不证明完整发行。</p>
       {!current&&<p role="alert">来源或结构证据不足，暂不可采用该版本。</p>}
       <Button disabled={disabled||!current||approved} onClick={()=>{onAdopt({release_id:target.release.id,review_key:target.review_key!,coverage,mappings:chosen},column(target),{fields:[["发行名称",target.release.title],["日期",target.release.release_date??"未知"],["版本",target.release.edition??"未知"],["厂牌",target.release.label??"未知"],["目录号",target.release.catalog_number??"未知"],...target.fields.map(v=>[label(v.field)+" · 原始 / 目标",value(v.source)+" / "+(v.target.join("；")||"未知")] as [string,string])],tracks:target.tracks.map(v=>{const opt=options.find(o=>o.track.id===mappings[v.source.location_id]);return {source:files.get(v.source.location_id)??"未知",target:opt?"碟 "+(opt.disc.number??"未知")+" / 轨 "+(opt.track.number??opt.track.raw_number??"未知")+" · "+(opt.track.title??"未知"):"未选择",selected:!!opt,evidence:!opt?"未选择音源，不构成对应证据":opt.track.id===v.track_id?label(v.state)+" / "+label(v.title_state):"人工改选目标；原位置及标题比较不适用于此对应"};})});setApproved(true);}}>确认版本与曲目对应</Button>

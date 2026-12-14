@@ -7,20 +7,24 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"path"
+	"slices"
 	"strings"
 
 	"github.com/sunxu/discavium/internal/musicbrainz"
 )
 
 type ReviewedArchive struct {
-	RequestKey  string                        `json:"request_key"`
-	Name        string                        `json:"name"`
-	Sources     []UngroupedSource             `json:"sources"`
-	Holding     string                        `json:"holding,omitempty"`
-	LocalMatch  *ReviewedUngroupedMatch       `json:"local_match,omitempty"`
-	NewRelease  *ReviewedUngroupedRelease     `json:"new_release,omitempty"`
-	MusicBrainz *ReviewedUngroupedMusicBrainz `json:"musicbrainz,omitempty"`
-	CUE         *ReviewedUngroupedCUE         `json:"cue,omitempty"`
+	RequestKey            string                        `json:"request_key"`
+	Name                  string                        `json:"name"`
+	Sources               []UngroupedSource             `json:"sources"`
+	Holding               string                        `json:"holding,omitempty"`
+	LocalMatch            *ReviewedUngroupedMatch       `json:"local_match,omitempty"`
+	NewRelease            *ReviewedUngroupedRelease     `json:"new_release,omitempty"`
+	MusicBrainz           *ReviewedUngroupedMusicBrainz `json:"musicbrainz,omitempty"`
+	Cover                 *UngroupedCoverSelection      `json:"cover,omitempty"`
+	CUE                   *ReviewedUngroupedCUE         `json:"cue,omitempty"`
+	CUERebindRequirements []CUERebindRequirement        `json:"cue_rebind_requirements,omitempty"`
 }
 
 type ArchiveCreationSource struct {
@@ -29,15 +33,18 @@ type ArchiveCreationSource struct {
 }
 
 type ArchiveCreationReceipt struct {
-	RequestKey     string                    `json:"request_key"`
-	Archive        Group                     `json:"archive"`
-	ConfirmedAt    string                    `json:"confirmed_at"`
-	Sources        []ArchiveCreationSource   `json:"sources"`
-	LocalMatch     *LocalMatchReceipt        `json:"local_match,omitempty"`
-	NewRelease     *TagImportReceipt         `json:"new_release,omitempty"`
-	MusicBrainz    *MusicBrainzImportReceipt `json:"musicbrainz,omitempty"`
-	CUE            *CUEConfirmationReceipt   `json:"cue,omitempty"`
-	CUEReviewToken string                    `json:"cue_review_token,omitempty"`
+	RequestKey            string                    `json:"request_key"`
+	Archive               Group                     `json:"archive"`
+	ConfirmedAt           string                    `json:"confirmed_at"`
+	Sources               []ArchiveCreationSource   `json:"sources"`
+	LocalMatch            *LocalMatchReceipt        `json:"local_match,omitempty"`
+	NewRelease            *TagImportReceipt         `json:"new_release,omitempty"`
+	NewArtists            []UngroupedArtistIdentity `json:"new_artists,omitempty"`
+	MusicBrainz           *MusicBrainzImportReceipt `json:"musicbrainz,omitempty"`
+	CUE                   *CUEConfirmationReceipt   `json:"cue,omitempty"`
+	Cover                 *CoverView                `json:"cover,omitempty"`
+	CUEReviewToken        string                    `json:"cue_review_token,omitempty"`
+	CUERebindRequirements []CUERebindRequirement    `json:"cue_rebind_requirements,omitempty"`
 }
 
 // ConfirmUngroupedArchive 只接受用户明确确认的集合，不从目录或标签推断成员。
@@ -89,18 +96,49 @@ func (s *Store) confirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 		}
 		seen[source.OriginalFileID] = true
 	}
+	if err := validateCUERebindRequirements(input.Sources, input.CUERebindRequirements); err != nil {
+		return out, err
+	}
+	if input.CUE != nil {
+		for _, requirement := range input.CUERebindRequirements {
+			if requirement.CUE == input.CUE.Plan.CUE && (!slices.Equal(requirement.Files, input.CUE.Plan.ExcludedAudio) || requirement.CUESHA256 != input.CUE.Plan.ExpectedCUESHA256) {
+				return out, ErrReleaseConflict
+			}
+		}
+	}
 	raw, err := json.Marshal(input)
 	if err != nil {
 		return out, err
 	}
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
-	if input.CUE == nil {
-		return s.confirmUngroupedArchivePrepared(ctx, input, snapshot, digest, nil)
-	}
-	// 已提交的历史先于采样和成员现状核对；无原件或后续解除仍可重放。
+	// 已提交历史先于现场 I/O；原件离线或后续维护不改变回执。
 	if old, found, err := readArchiveCreationReceipt(ctx, s.db, input.RequestKey, digest); found || err != nil {
 		return old, err
+	}
+	var cover *ungroupedCoverWork
+	if input.Cover != nil {
+		if choices != 1 || !validUngroupedCoverSelection(*input.Cover, true) {
+			return out, ErrInvalidReleaseData
+		}
+		selected := false
+		for _, source := range input.Sources {
+			if source == input.Cover.Source {
+				selected = true
+				break
+			}
+		}
+		if !selected {
+			return out, ErrReleaseConflict
+		}
+		cover, err = s.prepareUngroupedCover(ctx, *input.Cover, true)
+		if err != nil {
+			return out, err
+		}
+		defer cover.observation.close()
+	}
+	if input.CUE == nil {
+		return s.confirmUngroupedArchivePrepared(ctx, input, snapshot, digest, nil, cover)
 	}
 	if input.CUE.External != nil && use == nil {
 		return out, ErrReleaseConflict
@@ -109,12 +147,12 @@ func (s *Store) confirmUngroupedArchive(ctx context.Context, input ReviewedArchi
 		if external := input.CUE.External; external != nil {
 			return use(ctx, external.ReleaseMBID, func(detail musicbrainz.SourceResult[musicbrainz.Release]) error {
 				var err error
-				out, err = s.confirmUngroupedArchivePrepared(ctx, input, &detail, digest, &work)
+				out, err = s.confirmUngroupedArchivePrepared(ctx, input, &detail, digest, &work, cover)
 				return err
 			})
 		}
 		var err error
-		out, err = s.confirmUngroupedArchivePrepared(ctx, input, snapshot, digest, &work)
+		out, err = s.confirmUngroupedArchivePrepared(ctx, input, snapshot, digest, &work, cover)
 		return err
 	})
 	if err != nil {
@@ -142,7 +180,7 @@ func readArchiveCreationReceipt(ctx context.Context, db metadataReader, key, dig
 	return out, true, nil
 }
 
-func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input ReviewedArchive, snapshot *musicbrainz.SourceResult[musicbrainz.Release], digest string, work *ungroupedCUEWork) (ArchiveCreationReceipt, error) {
+func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input ReviewedArchive, snapshot *musicbrainz.SourceResult[musicbrainz.Release], digest string, work *ungroupedCUEWork, cover *ungroupedCoverWork) (ArchiveCreationReceipt, error) {
 	var out ArchiveCreationReceipt
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -153,6 +191,11 @@ func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input Revie
 		return out, err
 	} else if found {
 		return old, tx.Commit()
+	}
+	if cover != nil {
+		if err := cover.recheck(ctx, s, tx); err != nil {
+			return out, err
+		}
 	}
 	if input.CUE != nil {
 		if work == nil {
@@ -168,6 +211,11 @@ func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input Revie
 		f, err := readUngroupedSource(ctx, tx, source)
 		if err != nil {
 			return out, err
+		}
+		for _, requirement := range input.CUERebindRequirements {
+			if requirement.CUE == source && !strings.EqualFold(path.Ext(f.Path), ".cue") {
+				return out, ErrInvalidReleaseData
+			}
 		}
 		if f.ObservationState != "observed_unverified" {
 			return out, ErrReleaseConflict
@@ -209,7 +257,12 @@ func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input Revie
 	if err != nil {
 		return out, err
 	}
-	out = ArchiveCreationReceipt{RequestKey: input.RequestKey, Archive: group, ConfirmedAt: associationStamp(), Sources: make([]ArchiveCreationSource, 0, len(input.Sources))}
+	out = ArchiveCreationReceipt{RequestKey: input.RequestKey, Archive: group, ConfirmedAt: associationStamp(), Sources: make([]ArchiveCreationSource, 0, len(input.Sources)), CUERebindRequirements: input.CUERebindRequirements}
+	// A partial confirmation carries its actual excluded FILE scope even for a
+	// client that does not send the additional resource-only review marker.
+	if input.CUE != nil && len(input.CUE.Plan.ExcludedAudio) > 0 && !slices.ContainsFunc(out.CUERebindRequirements, func(r CUERebindRequirement) bool { return r.CUE == input.CUE.Plan.CUE }) {
+		out.CUERebindRequirements = append(slices.Clone(out.CUERebindRequirements), CUERebindRequirement{CUE: input.CUE.Plan.CUE, CUESHA256: input.CUE.Plan.ExpectedCUESHA256, Files: slices.Clone(input.CUE.Plan.ExcludedAudio)})
+	}
 	for _, source := range input.Sources {
 		res, err := tx.ExecContext(ctx, "INSERT INTO archive_member(archive_id,original_file_id,confirmed_at) VALUES(?,?,?)", group.ID, source.OriginalFileID, out.ConfirmedAt)
 		if err != nil {
@@ -237,7 +290,7 @@ func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input Revie
 		out.LocalMatch = &v
 	}
 	if newEdition != nil {
-		tag, local, err := confirmUngroupedNewReleaseTx(ctx, tx, out, *newEdition, *input.NewRelease)
+		tag, local, err := confirmUngroupedNewReleaseTx(ctx, tx, &out, *newEdition, *input.NewRelease)
 		if err != nil {
 			return ArchiveCreationReceipt{}, err
 		}
@@ -265,6 +318,13 @@ func (s *Store) confirmUngroupedArchivePrepared(ctx context.Context, input Revie
 			out.CUE = &v
 		}
 		out.CUEReviewToken = input.CUE.Token
+	}
+	if cover != nil {
+		v, err := cover.adopt(ctx, tx, out)
+		if err != nil {
+			return ArchiveCreationReceipt{}, err
+		}
+		out.Cover = &v
 	}
 	raw, err := json.Marshal(out)
 	if err != nil {

@@ -82,6 +82,24 @@ func TestCollectionHTTP(t *testing.T) {
 	if err = json.Unmarshal(w.Body.Bytes(), &albums); err != nil || len(albums) != 1 || albums[0].ID != 2 {
 		t.Fatal(albums, err)
 	}
+	request("GET", "/api/collections/albums?holding=invalid", "", "", "", 400)
+	w = request("GET", "/api/collections/albums?holding=held", "", "", "", 200)
+	if err = json.Unmarshal(w.Body.Bytes(), &albums); err != nil || len(albums) != 0 {
+		t.Fatal("无持有关系不能推断持有", albums, err)
+	}
+	w = request("GET", "/api/collections/albums?holding=not_held", "", "", "", 200)
+	if err = json.Unmarshal(w.Body.Bytes(), &albums); err != nil || len(albums) != 2 {
+		t.Fatal("未声明持有筛选错误", albums, err)
+	}
+	w = request("GET", "/api/collections/albums/release/1", "", "", "", 200)
+	var detail archive.CollectionAlbum
+	if err = json.Unmarshal(w.Body.Bytes(), &detail); err != nil || detail.Kind != "release" || detail.ID != 1 || detail.RegisteredReleases != 1 {
+		t.Fatal(detail, err)
+	}
+	request("GET", "/api/collections/albums/group/1", "", "", "", 404)
+	request("GET", "/api/collections/albums/release/999", "", "", "", 404)
+	request("GET", "/api/collections/albums/unknown/1", "", "", "", 400)
+	request("GET", "/api/collections/albums/release/0", "", "", "", 400)
 	w = request("GET", "/api/collections/summary", "", "", "", 200)
 	var summary archive.CollectionSummary
 	if err = json.Unmarshal(w.Body.Bytes(), &summary); err != nil || summary.RegisteredAlbums != 2 || summary.RegisteredReleases != 2 || summary.RegisteredArchives != 1 || summary.HeldAssociatedReleases != 0 {

@@ -22,6 +22,9 @@ type UngroupedEvidence struct {
 	Track     TagNumber           `json:"track"`
 	Duplicate bool                `json:"duplicate_position"`
 	TagState  string              `json:"tag_state"`
+	// 采样资料仅用于后续固定版本的外部比较，不改变既有成员摘要及 JSON 合同。
+	SampleRate   uint32 `json:"-"`
+	TotalSamples uint64 `json:"-"`
 }
 
 // 只核对当前登记事实，不读现场文件。后续建档须在写事务中重新核对。
@@ -83,6 +86,7 @@ func readUngroupedSuggestions(ctx context.Context, tx *sql.Tx, sources []Ungroup
 					return nil, err
 				}
 				row.TagState = "parsed"
+				row.SampleRate, row.TotalSamples = detail.Metadata.SampleRate, detail.Metadata.TotalSamples
 				row.Disc = suggestTagNumber(row.Fields["DISCNUMBER"])
 				row.Track = suggestTagNumber(row.Fields["TRACKNUMBER"])
 				if row.Disc.Number != nil && row.Track.Number != nil {

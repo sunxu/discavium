@@ -1,0 +1,48 @@
+/* Frozen TF Prototype A: one task area, real controllers provide evidence. */
+.tf-track-workspace {min-width:0;display:grid;gap:10px;}
+.tf-track-title {font-size:16px;font-weight:600;}
+.tf-track-toolbar {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:8px;min-width:0;}
+.tf-track-overview {min-width:0;font-size:13px;line-height:1.45;}
+.tf-track-overview p {color:var(--color-muted-foreground);font-size:12px;}
+.tf-track-actions,.tf-track-tools {display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;}
+.tf-track-actions button,.tf-track-tools button {white-space:normal;}
+.tf-track-tools input[type=search] {flex:1;min-width:110px;}
+.tf-track-scroll {max-height:55vh;min-width:0;overflow:auto;border:1px solid var(--color-border);border-radius:6px;}
+.tf-track-table {width:100%;table-layout:fixed;text-align:left;border-collapse:collapse;font-size:13px;}
+.tf-track-table th,.tf-track-table td {padding:10px;vertical-align:top;overflow-wrap:anywhere;border-bottom:1px solid var(--color-border);}
+.tf-track-table thead th {position:sticky;top:0;z-index:1;background:#f4f7fa;font-weight:500;color:#475569;}
+.tf-track-table th:first-child {width:10%;}
+.tf-track-table th:nth-child(2) {width:33%;}
+.tf-track-table th:nth-child(3) {width:32%;}
+.tf-track-table th:nth-child(4) {width:25%;}
+.tf-track-table tr[data-current=true] {background:#eaf1f6;}
+.tf-track-table tr[data-selected=true] {box-shadow:inset 3px 0 var(--color-primary);}
+.tf-track-table details {margin-top:4px;}
+.tf-track-table details summary {cursor:pointer;color:var(--color-primary);font-size:12px;}
+.tf-track-table input,.tf-track-table select {max-width:100%;min-width:0;}
+.tf-track-table button {white-space:normal;max-width:100%;}
+.tf-track-footer {display:grid;min-width:0;gap:8px;}
+@media(max-width:760px){
+  .tf-track-scroll {max-height:none;border:0;overflow:visible;}
+  .tf-track-table,.tf-track-table tbody {display:block;}
+  .tf-track-table thead {display:none;}
+  .tf-track-table tr {display:grid;gap:6px;margin-bottom:8px;border:1px solid var(--color-border);border-radius:6px;padding:10px;}
+  .tf-track-table th,.tf-track-table td {display:block;width:auto!important;padding:0;border:0;}
+  .tf-track-table td[data-label]::before {content:attr(data-label);display:block;color:var(--color-muted-foreground);font-size:12px;}
+  .tf-track-actions,.tf-track-tools {width:100%;}
+  .tf-track-table select {width:100%;}
+}
+
+.tf-track-workspace {gap:7px;}
+.tf-track-toolbar {gap:5px;}
+.tf-track-actions,.tf-track-tools {gap:4px;}
+.tf-track-actions button,.tf-track-tools button {min-height:30px;padding:4px 8px;font-size:12px;}
+.tf-track-tools input[type=search] {height:32px;}
+.tf-track-overview {font-size:12px;}
+.tf-track-overview p {margin:0;}
+@media(min-width:761px){
+  .tf-track-toolbar {align-items:center;}
+  .tf-track-table th,.tf-track-table td {padding:8px;}
+}
+
+.tf-track-table .cue-track-state[data-category="reviewed"],.tf-track-table .cue-track-state[data-category="selected"] {color:#166534;}

@@ -26,6 +26,11 @@ func TestReviewedMusicBrainzBinding(t *testing.T) {
 			}}},
 		},
 	}
+	identity, err := s.MusicBrainzReleaseIdentity(ctx, local.ID)
+	check(t, err)
+	if identity.State != "unregistered" || identity.HistoryCount != 0 {
+		t.Fatal(identity)
+	}
 	p, err := s.PreviewMusicBrainzBinding(ctx, local.ID, source)
 	check(t, err)
 	input := ReviewedMusicBrainzBinding{RequestKey: "mb-binding-test-first", ReleaseMBID: source.Value.ID, Token: p.Token}
@@ -52,6 +57,11 @@ func TestReviewedMusicBrainzBinding(t *testing.T) {
 	}
 	bound, err := s.ConfirmMusicBrainzBinding(ctx, local.ID, input, &source)
 	check(t, err)
+	identity, err = s.MusicBrainzReleaseIdentity(ctx, local.ID)
+	check(t, err)
+	if identity.State != "bound" || identity.MBID != source.Value.ID || identity.HistoryCount != 0 {
+		t.Fatal(identity)
+	}
 	current, err := s.Release(ctx, local.ID)
 	check(t, err)
 	if !reflect.DeepEqual(current, local) {
@@ -107,6 +117,12 @@ func TestReviewedMusicBrainzBinding(t *testing.T) {
 		t.Fatal("跨发行复核未拒绝", err)
 	}
 	check(t, s.EndMusicBrainzBinding(ctx, local.ID, bound.ID))
+	identity, err = s.MusicBrainzReleaseIdentity(ctx, local.ID)
+	check(t, err)
+	if identity.State != "ended" || identity.MBID != "" || identity.HistoryCount != 1 {
+		t.Fatal(identity)
+	}
+
 	if _, err = s.PreviewMusicBrainzBoundTracks(ctx, local.ID, bound.ID, source); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("已解除绑定仍可复核", err)
 	}
@@ -132,6 +148,11 @@ func TestReviewedMusicBrainzBinding(t *testing.T) {
 	check(t, err)
 	if _, err = s.PreviewMusicBrainzBoundTracks(ctx, local.ID, bound.ID, source); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("重新绑定复活旧复核", err)
+	}
+	identity, err = s.MusicBrainzReleaseIdentity(ctx, local.ID)
+	check(t, err)
+	if identity.State != "bound" || identity.MBID != source.Value.ID || identity.HistoryCount != 1 {
+		t.Fatal(identity)
 	}
 	if second.ID == bound.ID {
 		t.Fatal("复活旧绑定")

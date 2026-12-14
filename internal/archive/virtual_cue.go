@@ -31,6 +31,33 @@ func validCUEDigest(s string) bool {
 	return err == nil && len(b) == 32
 }
 
+// Validate explicit exclusion and evidence shape before any virtual read. Old
+// receipts continue through their existing validations; excluded files must have
+// no frame proof, and every retained file must have a real digest.
+func validPartialCUEReceipt(p CUEPreview) bool {
+	req := p.Request
+	if len(req.ExcludedAudio) == 0 {
+		return req.ExpectedCUESHA256 == ""
+	}
+	if !validCUEExclusions(req.ExcludedAudio, len(req.audioBindings()), req.ExpectedCUESHA256) || req.ExpectedCUESHA256 != p.CUESHA256 {
+		return false
+	}
+	ev := append([]CUEAudioEvidence{{p.AudioPath, p.FrameEvidenceSHA256}}, p.AdditionalEvidence...)
+	if len(ev) != len(req.audioBindings()) {
+		return false
+	}
+	for i, v := range ev {
+		if cueExcluded(req.ExcludedAudio, i) {
+			if v.FrameEvidenceSHA256 != "" {
+				return false
+			}
+		} else if !validCUEDigest(v.FrameEvidenceSHA256) {
+			return false
+		}
+	}
+	return true
+}
+
 func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, start, end int64, caches ...*virtualCUESourceCache) (*virtualCUEEvidence, error) {
 	var e virtualCUEEvidence
 	var archiveLink, cueVersion, audioVersion int64
@@ -60,8 +87,8 @@ func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan,
 	q := receipt.Preview
 	req := q.Request
 	if receipt.ArchiveReleaseLinkID != archiveLink || req.CUE.VersionID != cueVersion || req.Audio.VersionID != audioVersion ||
-		q.DecodedEncoding == cue.EncodingAuto ||
-		!validCUEDigest(q.CUESHA256) || !validCUEDigest(q.FrameEvidenceSHA256) {
+		q.DecodedEncoding == cue.EncodingAuto || !validPartialCUEReceipt(q) ||
+		!validCUEDigest(q.CUESHA256) || (!cueExcluded(req.ExcludedAudio, 0) && !validCUEDigest(q.FrameEvidenceSHA256)) {
 		return nil, ErrReleaseConflict
 	}
 	var mapped, spanFound bool
@@ -94,7 +121,7 @@ func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan,
 			}
 		}
 	}
-	if !mapped || !spanFound || bindings[source].VersionID != p.ref.VersionID || bindings[source].LocationID != p.ref.LocationID || !validCUEDigest(evidence[source].FrameEvidenceSHA256) {
+	if !mapped || !spanFound || cueExcluded(req.ExcludedAudio, source) || bindings[source].VersionID != p.ref.VersionID || bindings[source].LocationID != p.ref.LocationID || !validCUEDigest(evidence[source].FrameEvidenceSHA256) {
 		return nil, ErrReleaseConflict
 	}
 	var authorized bool

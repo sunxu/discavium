@@ -28,10 +28,37 @@ type CollectionAlbum struct {
 // CollectionAlbums 按类型、ID 稳定分页，显示已登记组（包括空组）及独立未归组发行。
 // 查询组名或其明确所属发行标题，不按同名猜测组关系；无写入。
 func (s *Store) CollectionAlbums(ctx context.Context, query, afterKind string, after int64, limit int) ([]CollectionAlbum, error) {
-	if !validReleasePage(after, limit) || len(query) > 4096 || !utf8.ValidString(query) || strings.ContainsRune(query, 0) ||
+	return s.CollectionAlbumsFiltered(ctx, query, "", afterKind, after, limit)
+}
+
+// CollectionAlbumsFiltered uses current holding declarations, never inferred audio availability.
+func (s *Store) CollectionAlbumsFiltered(ctx context.Context, query, holding, afterKind string, after int64, limit int) ([]CollectionAlbum, error) {
+	if (holding != "" && holding != "held" && holding != "not_held") || !validReleasePage(after, limit) || len(query) > 4096 || !utf8.ValidString(query) || strings.ContainsRune(query, 0) ||
 		(afterKind == "" && after != 0) || (afterKind != "" && (after <= 0 || afterKind != "group" && afterKind != "release")) {
 		return nil, ErrInvalidReleaseData
 	}
+	return s.readCollectionAlbums(ctx, query, holding, afterKind, after, limit)
+}
+
+// CollectionAlbumDetail shares the list projection; an ungrouped release never
+// becomes a group just because its numeric ID or title matches a group.
+func (s *Store) CollectionAlbumDetail(ctx context.Context, kind string, id int64) (CollectionAlbum, error) {
+	if id <= 0 || kind != "group" && kind != "release" {
+		return CollectionAlbum{}, ErrInvalidReleaseData
+	}
+	page, err := s.readCollectionAlbums(ctx, "", "", kind, id-1, 1)
+	if err != nil {
+		return CollectionAlbum{}, err
+	}
+	if len(page) != 1 || page[0].Kind != kind || page[0].ID != id {
+		return CollectionAlbum{}, sql.ErrNoRows
+	}
+	return page[0], nil
+}
+
+// Internal cursor also permits the zero boundary within a specific namespace
+// for exact lookup of ID 1. Public list cursors retain their existing validation.
+func (s *Store) readCollectionAlbums(ctx context.Context, query, holding, afterKind string, after int64, limit int) ([]CollectionAlbum, error) {
 	q := releaseComparisonText(strings.TrimSpace(query))
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -54,6 +81,16 @@ func (s *Store) CollectionAlbums(ctx context.Context, query, afterKind string, a
 		}
 		return rows.Err()
 	}
+	// Apply the holding predicate before LIMIT, independently in both namespaces.
+	groupHolding, releaseHolding := "", ""
+	if holding != "" {
+		predicate := " AND EXISTS"
+		if holding == "not_held" {
+			predicate = " AND NOT EXISTS"
+		}
+		groupHolding = predicate + `(SELECT 1 FROM release hr JOIN archive_release_link ar ON ar.release_id=hr.id JOIN archive a ON a.id=ar.archive_id WHERE hr.group_id=g.id AND ar.ended_at IS NULL AND a.collection_state='held')`
+		releaseHolding = predicate + `(SELECT 1 FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state='held')`
+	}
 	if afterKind != "release" {
 		if err = read("group", `SELECT g.id,g.title,(SELECT count(*) FROM release r WHERE r.group_id=g.id),
  (SELECT count(*) FROM release r WHERE r.group_id=g.id AND EXISTS(SELECT 1 FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state='held')),
@@ -66,7 +103,7 @@ func (s *Store) CollectionAlbums(ctx context.Context, query, afterKind string, a
  OR EXISTS(SELECT 1 FROM release r WHERE r.group_id=g.id AND (instr(discavium_release_text(r.title),?)>0
  OR EXISTS(SELECT 1 FROM release_artist_credit ac JOIN artist a ON a.id=ac.artist_id WHERE ac.release_id=r.id AND ac.ended_at IS NULL
  AND (instr(discavium_release_text(a.name),?)>0 OR instr(discavium_release_text(ac.credited_name),?)>0)))))
- ORDER BY g.id LIMIT ?`, after, q, q, q, q, q, limit); err != nil {
+ `+groupHolding+` ORDER BY g.id LIMIT ?`, after, q, q, q, q, q, limit); err != nil {
 			return nil, err
 		}
 	}
@@ -83,7 +120,7 @@ func (s *Store) CollectionAlbums(ctx context.Context, query, afterKind string, a
  WHERE r.group_id IS NULL AND r.id>? AND (?='' OR instr(discavium_release_text(r.title),?)>0
  OR EXISTS(SELECT 1 FROM release_artist_credit ac JOIN artist a ON a.id=ac.artist_id WHERE ac.release_id=r.id AND ac.ended_at IS NULL
  AND (instr(discavium_release_text(a.name),?)>0 OR instr(discavium_release_text(ac.credited_name),?)>0)))
- ORDER BY r.id LIMIT ?`, cursor, q, q, q, q, limit-len(out)); err != nil {
+ `+releaseHolding+` ORDER BY r.id LIMIT ?`, cursor, q, q, q, q, limit-len(out)); err != nil {
 			return nil, err
 		}
 	}
@@ -193,6 +230,7 @@ func (s *Store) CollectionArtists(ctx context.Context, query, sort string, after
 
 type CollectionArtistSummary struct {
 	Artist
+	RegisteredAlbums   int64 `json:"registered_albums"`
 	HeldAlbums         int64 `json:"held_albums"`
 	RegisteredReleases int64 `json:"registered_releases"`
 	RelatedArchives    int64 `json:"related_archives"`
@@ -211,10 +249,11 @@ func (s *Store) CollectionArtistSummary(ctx context.Context, id int64) (Collecti
  SELECT 1 FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id
  WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state='held'))
  SELECT a.id,a.name,
+ (SELECT count(DISTINCT group_id) FROM related)+(SELECT count(*) FROM related WHERE group_id IS NULL),
  (SELECT count(DISTINCT group_id) FROM held)+(SELECT count(*) FROM held WHERE group_id IS NULL),
  (SELECT count(*) FROM related),
  (SELECT count(DISTINCT ar.archive_id) FROM related r JOIN archive_release_link ar ON ar.release_id=r.id AND ar.ended_at IS NULL)
- FROM artist a WHERE a.id=?`, id, id).Scan(&out.ID, &out.Name, &out.HeldAlbums, &out.RegisteredReleases, &out.RelatedArchives)
+ FROM artist a WHERE a.id=?`, id, id).Scan(&out.ID, &out.Name, &out.RegisteredAlbums, &out.HeldAlbums, &out.RegisteredReleases, &out.RelatedArchives)
 	return out, err
 }
 

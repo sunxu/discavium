@@ -1,3 +1,4 @@
+import type { EditionOption } from "./musicbrainz-edition-selection";
 import { reviewStorage } from "./recovery-storage";
 import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
@@ -25,12 +26,12 @@ type SourceResult<T> = { value: T; fetched_at: string; cached: boolean };
 type Query = { title: string; artist: string; catalog: string; barcode: string; offset: number };
 
 type ImportPreview = { evidence_key: string; fetched_at: string; source: Release; release: LocalRelease; warnings: string[] };
-export type UngroupedMBPreview={import:ImportPreview;review_key:string;sources:{source:ArchiveSource;disc:number|null;track:number|null;title:TagField;observation_state:string}[];existing_release_id?:number};
+export type UngroupedMBPreview={edition_options:EditionOption[];import:ImportPreview;review_key:string;sources:{source:ArchiveSource;disc:number|null;track:number|null;title:TagField;observation_state:string;sample_rate?:number;total_samples?:number}[];existing_release_id?:number};
 export type UngroupedCUEMBRow={cue_number?:number;external_track_id?:string;external_title?:string;cue_title?:string;samples?:number;rate?:number;external_duration_ms?:number;raw_position?:string;position_state:string;title_state:string;duration_state:string};
-export type UngroupedCUEMBPreview={import:ImportPreview;plan_token:string;review_key:string;comparisons:{medium_position:number;structure_state:string;rows:UngroupedCUEMBRow[]}[];existing_release_id?:number};
+export type UngroupedCUEMBPreview={edition_options:EditionOption[];import:ImportPreview;plan_token:string;review_key:string;comparisons:{medium_position:number;structure_state:string;rows:UngroupedCUEMBRow[]}[];existing_release_id?:number};
 type UngroupedMBContext={local:Partial<LocalRelease>;localArtist?:string;localTracks:LocalEvidenceTrack[];disabled:boolean;onInvalidate:()=>void}&({sources:ArchiveSource[];onReview:(value:UngroupedMBPreview)=>void;cuePlan?:never}|{cuePlan:{plan:UngroupedCUEPlanRequest;token:string};onReview:(value:UngroupedCUEMBPreview,suggestedMedium?:number)=>void;sources?:never});
 type ImportRequest = { request_key: string; release_mbid: string; evidence_key: string };
-type ImportReceipt = { request_key: string; namespace: string; license: string; confirmed_at: string; preview: ImportPreview; release: LocalRelease; discs: { disc: LocalDisc; tracks: LocalTrack[] }[]; identities: { object_type: string; external_id: string; local_id: number; created: boolean }[] };
+type ImportReceipt = { edition_fields?:string[];edition_details?:{region:string|null;barcode:string|null;medium:string|null};request_key: string; namespace: string; license: string; confirmed_at: string; preview: ImportPreview; release: LocalRelease; discs: { disc: LocalDisc; tracks: LocalTrack[] }[]; identities: { object_type: string; external_id: string; local_id: number; created: boolean }[] };
 const importKey = "discavium:musicbrainz-import";
 function uniqueImportedDisc(value: ImportReceipt): LocalDisc | undefined {
   const disc = value.discs?.length === 1 ? value.discs[0].disc : undefined;
@@ -58,7 +59,7 @@ export function MusicBrainzImportHistory({ releaseID, onChange }: { releaseID: n
     {value && <div className="space-y-2">
       <p>历史来源 {value.namespace} · {value.license} · 获取 {value.preview.fetched_at} · 确认 {value.confirmed_at}。不代表当前生效资料或持有事实。</p>
       <p className="break-all text-sm">发行 MBID：{value.preview.source.id}；证据：{value.preview.evidence_key}</p>
-      <Table headers={["导入时字段", "值"]} rows={[["标题", value.release.title], ["日期", value.release.release_date ?? "未知"], ["厂牌", value.release.label ?? "未知"], ["目录号", value.release.catalog_number ?? "未知"]]} />
+      <Table headers={["导入时字段", "值"]} rows={[["标题", value.release.title], ["日期", value.release.release_date ?? "未知"], ["厂牌", value.release.label ?? "未知"], ["目录号", value.release.catalog_number ?? "未知"], ...(value.edition_details?[["地区", value.edition_details.region??"未采用"],["条码",value.edition_details.barcode??"未采用"],["介质",value.edition_details.medium??"未采用"]]:[])]} />
       <p>原始白名单证据（含未采用字段）</p><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(value.preview.source, null, 2)}</pre>
       <Table headers={["对象类型", "外部 ID", "内部 ID", "确认时操作"]} rows={value.identities.map(v => [v.object_type, v.external_id, v.local_id, v.created ? "创建" : "复用"])} />
       <MusicBrainzFieldReview key={releaseID} releaseID={releaseID} mbid={value.preview.source.id} onChange={onChange} />

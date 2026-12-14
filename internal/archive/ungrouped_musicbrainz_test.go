@@ -33,8 +33,9 @@ func TestUngroupedMusicBrainzAtomicImport(t *testing.T) {
 	b := UngroupedSource{LocationID: files[1].ID, OriginalFileID: files[1].OriginalFileID, VersionID: files[1].VersionID}
 	rec := musicbrainz.Recording{ID: "22222222-2222-4222-8222-222222222222", Title: "Recording"}
 	snapshot := musicbrainz.SourceResult[musicbrainz.Release]{FetchedAt: "2026-01-01T00:00:00Z", Value: musicbrainz.Release{
-		ID: "33333333-3333-4333-8333-333333333333", Title: "External album",
-		Media: []musicbrainz.Medium{{Position: mbTestPtr(1), TrackCount: mbTestPtr(2), Tracks: []musicbrainz.Track{
+		ID: "33333333-3333-4333-8333-333333333333", Title: "External album", Date: mbTestPtr("2021-02"), Barcode: mbTestPtr("001234"), Country: mbTestPtr("JP"),
+		LabelInfo: []musicbrainz.LabelInfo{{CatalogNumber: mbTestPtr("000A")}},
+		Media: []musicbrainz.Medium{{Position: mbTestPtr(1), Format: mbTestPtr("CD"), TrackCount: mbTestPtr(2), Tracks: []musicbrainz.Track{
 			{ID: "55555555-5555-4555-8555-555555555555", Position: mbTestPtr(1), Number: mbTestPtr("1"), Title: mbTestPtr("Track"), Recording: &rec},
 			{ID: "66666666-6666-4666-8666-666666666666", Position: mbTestPtr(2), Number: mbTestPtr("2"), Title: mbTestPtr("Other"), Recording: &rec},
 		}}},
@@ -44,8 +45,13 @@ func TestUngroupedMusicBrainzAtomicImport(t *testing.T) {
 	if len(preview.Sources) != 1 || preview.Sources[0].Source != a || len(preview.ReviewKey) != 64 || preview.ExistingReleaseID != nil {
 		t.Fatal(preview)
 	}
+	detail, err := s.VersionDetail(ctx, a.VersionID)
+	check(t, err)
+	if detail.Metadata == nil || preview.Sources[0].SampleRate != detail.Metadata.SampleRate || preview.Sources[0].TotalSamples != detail.Metadata.TotalSamples {
+		t.Fatal("普通分轨预览未返回固定来源的实际采样证据", preview.Sources[0], detail.Metadata)
+	}
 	input := ReviewedArchive{RequestKey: "atomic-musicbrainz-1", Name: "external archive", Sources: []UngroupedSource{a}, Holding: "held", MusicBrainz: &ReviewedUngroupedMusicBrainz{
-		ReleaseMBID: snapshot.Value.ID, EvidenceKey: preview.Import.EvidenceKey, ReviewKey: preview.ReviewKey, Coverage: "partial",
+		ReleaseMBID: snapshot.Value.ID, EvidenceKey: preview.Import.EvidenceKey, ReviewKey: preview.ReviewKey, Coverage: "partial", Acknowledged: true,
 		Mappings: []ReviewedUngroupedMusicBrainzTrack{{UngroupedSource: a, TrackMBID: snapshot.Value.Media[0].Tracks[0].ID}},
 	}}
 	assertEmpty := func() {
@@ -58,6 +64,27 @@ func TestUngroupedMusicBrainzAtomicImport(t *testing.T) {
 			}
 		}
 	}
+	assertEmpty()
+	input.MusicBrainz.Acknowledged = false
+	if _, err := s.ConfirmUngroupedArchiveWithMusicBrainz(ctx, input, &snapshot); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("无 ACK 新确认未拒绝", err)
+	}
+	input.MusicBrainz.Acknowledged = true
+	mappings := input.MusicBrainz.Mappings
+	input.MusicBrainz.Mappings = nil
+	if _, err := s.ConfirmUngroupedArchiveWithMusicBrainz(ctx, input, &snapshot); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("未决来源未拒绝", err)
+	}
+	input.MusicBrainz.Mappings = mappings
+	input.MusicBrainz.Unassociated = []UngroupedSource{a}
+	if _, err := s.ConfirmUngroupedArchiveWithMusicBrainz(ctx, input, &snapshot); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("对应与排除重叠未拒绝", err)
+	}
+	input.MusicBrainz.Unassociated = []UngroupedSource{b}
+	if _, err := s.ConfirmUngroupedArchiveWithMusicBrainz(ctx, input, &snapshot); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("范围外排除未拒绝", err)
+	}
+	input.MusicBrainz.Unassociated = nil
 	assertEmpty()
 	if _, err := s.ConfirmUngroupedArchive(ctx, input); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("未提供可信缓存却完成导入", err)
@@ -79,10 +106,39 @@ func TestUngroupedMusicBrainzAtomicImport(t *testing.T) {
 	}
 	assertEmpty()
 	input.MusicBrainz.Mappings[0].UngroupedSource = a
+	for _, fields := range [][]string{{"barcode", "barcode"}, {"label"}, {"invalid"}} {
+		input.MusicBrainz.EditionFields = fields
+		if _, err := s.ConfirmUngroupedArchiveWithMusicBrainz(ctx, input, &snapshot); !errors.Is(err, ErrInvalidReleaseData) {
+			t.Fatal("非法资料选择未拒绝", fields, err)
+		}
+		assertEmpty()
+	}
+	input.MusicBrainz.EditionFields = []string{"barcode", "region", "medium"}
 	receipt, err := s.ConfirmUngroupedArchiveWithMusicBrainz(ctx, input, &snapshot)
 	check(t, err)
 	if receipt.MusicBrainz == nil || receipt.LocalMatch == nil || receipt.MusicBrainz.Release.ID != receipt.LocalMatch.ReleaseID || len(receipt.LocalMatch.Mappings) != 1 || receipt.LocalMatch.Mappings[0].TrackID != receipt.MusicBrainz.Discs[0].Tracks[0].ID || receipt.Archive.CollectionState != "held" {
 		t.Fatal(receipt)
+	}
+	r := receipt.MusicBrainz.Release
+	if r.Date != nil || r.CatalogNumber != nil {
+		t.Fatal("未采用字段实际生效", r)
+	}
+	details, err := s.ReleaseEditionDetails(ctx, r.ID)
+	check(t, err)
+	if !reflect.DeepEqual(details, ReleaseEditionDetails{Region: mbTestPtr("JP"), Barcode: mbTestPtr("001234"), Medium: mbTestPtr("CD")}) {
+		t.Fatal(details)
+	}
+	effective, err := s.EffectiveMetadata(ctx, "release", r.ID)
+	check(t, err)
+	for _, f := range []string{"barcode", "region", "medium"} {
+		if v := effectiveByField(t, effective, f); v.Origin != "musicbrainz_import" || v.MusicBrainzInitial == nil {
+			t.Fatal(v)
+		}
+	}
+	history, err := s.MetadataChanges(ctx, "release", r.ID, 0, 20)
+	check(t, err)
+	if len(history) != 0 {
+		t.Fatal("初始资料伪造修改历史", history)
 	}
 	stored, err := s.MusicBrainzImportReceipt(ctx, receipt.MusicBrainz.Release.ID)
 	check(t, err)
@@ -176,7 +232,7 @@ func testUngroupedMusicBrainzCapacity(t *testing.T, count int) {
 	if len(preview.Sources) != count {
 		t.Fatal(len(preview.Sources))
 	}
-	input := ReviewedArchive{RequestKey: "large-external-edition-60", Name: "Large external archive", Sources: sources, Holding: "held", MusicBrainz: &ReviewedUngroupedMusicBrainz{ReleaseMBID: snapshot.Value.ID, ReviewKey: preview.ReviewKey, EvidenceKey: preview.Import.EvidenceKey, Coverage: "whole", Mappings: mappings}}
+	input := ReviewedArchive{RequestKey: "large-external-edition-60", Name: "Large external archive", Sources: sources, Holding: "held", MusicBrainz: &ReviewedUngroupedMusicBrainz{ReleaseMBID: snapshot.Value.ID, ReviewKey: preview.ReviewKey, EvidenceKey: preview.Import.EvidenceKey, Coverage: "whole", Acknowledged: true, Mappings: mappings}}
 	receipt, err := s.ConfirmUngroupedArchiveWithMusicBrainz(ctx, input, &snapshot)
 	check(t, err)
 	if receipt.MusicBrainz == nil || receipt.LocalMatch == nil || len(receipt.MusicBrainz.Discs) != count/20 || len(receipt.LocalMatch.Mappings) != count {

@@ -1,6 +1,7 @@
 package archive
 
 import (
+	"database/sql"
 	"errors"
 	"reflect"
 	"testing"
@@ -81,7 +82,30 @@ func TestCollectionAlbumRegistrationQuery(t *testing.T) {
 	if summary.RegisteredArtists != 2 || summary.RegisteredAlbums != 4 || summary.RegisteredReleases != 4 || summary.RegisteredArchives != 2 || summary.HeldAssociatedReleases != 0 {
 		t.Fatal("登记与持有、组身份统计错误", summary)
 	}
+	for _, expected := range want {
+		detail, err := s.CollectionAlbumDetail(ctx, expected.Kind, expected.ID)
+		check(t, err)
+		if detail != expected {
+			t.Fatal("详情与列表投影不一致", detail, expected)
+		}
+	}
+	for _, kind := range []string{"group", "release"} {
+		if _, err = s.CollectionAlbumDetail(ctx, kind, 99999); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal("不存在身份未返回未找到", kind, err)
+		}
+	}
+	if _, err = s.CollectionAlbumDetail(ctx, "unknown", r1.ID); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("无效专辑身份未拒绝", err)
+	}
 	check(t, s.ChangeReleaseGroup(ctx, r2.ID, nil, &group.ID))
+	if _, err = s.CollectionAlbumDetail(ctx, "release", r2.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("已归组发行仍被作为独立专辑", err)
+	}
+	detail, err := s.CollectionAlbumDetail(ctx, "group", group.ID)
+	check(t, err)
+	if detail.RegisteredReleases != 3 {
+		t.Fatal("归组后的详情未更新", detail)
+	}
 	summary, err = s.CollectionSummary(ctx)
 	check(t, err)
 	if summary.RegisteredAlbums != 3 || summary.RegisteredReleases != 4 || summary.HeldAssociatedReleases != 0 {
@@ -228,7 +252,7 @@ func TestCollectionArtistHoldingSummary(t *testing.T) {
 	check(t, err)
 	summary, err := s.CollectionArtistSummary(ctx, a.ID)
 	check(t, err)
-	if summary.HeldAlbums != 1 || summary.RegisteredReleases != 3 || summary.RelatedArchives != 2 {
+	if summary.RegisteredAlbums != 2 || summary.HeldAlbums != 1 || summary.RegisteredReleases != 3 || summary.RelatedArchives != 2 {
 		t.Fatal("按明确发行组、资源与持有去重错误", summary)
 	}
 	yes, err := s.QueryReleases(ctx, ReleaseQuery{ArtistID: a.ID, Holding: "held"}, 0, 10)
@@ -301,6 +325,20 @@ func TestCollectionAlbumSummary(t *testing.T) {
 	check(t, err)
 	if len(p) != 1 || p[0].CoverReleaseID != nil || p[0].CoverImageID != nil {
 		t.Fatal("无生效封面被错误继承", p)
+	}
+	// 持有筛选在分页之前执行，不能把未知、历史关联或空组当作持有。
+	yes, err := s.CollectionAlbumsFiltered(ctx, "Actual credit", "held", "", 0, 1)
+	check(t, err)
+	if len(yes) != 1 || yes[0].Kind != "group" || yes[0].ID != g.ID || yes[0].HeldReleases != 2 {
+		t.Fatal("持有组筛选错误", yes)
+	}
+	no, err := s.CollectionAlbumsFiltered(ctx, "Actual credit", "not_held", "", 0, 1)
+	check(t, err)
+	if len(no) != 1 || no[0].Kind != "release" || no[0].ID != r3.ID {
+		t.Fatal("尚无持有声明筛选错误", no)
+	}
+	if _, err := s.CollectionAlbumsFiltered(ctx, "", "invalid", "", 0, 10); !errors.Is(err, ErrInvalidReleaseData) {
+		t.Fatal("无效持有筛选未拒绝", err)
 	}
 	t.Log("V070_COLLECTION_ALBUM_SUMMARY_PASS explicit_group=true distinct_archives=true held_versions=true current_cover_only=true representative_labeled=true artist_query=true")
 }

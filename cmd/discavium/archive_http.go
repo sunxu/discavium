@@ -93,7 +93,18 @@ func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
 			managementError(w, err)
 			return
 		}
-		writeJSON(w, rows)
+		// Display-only duration evidence. Keep UngroupedEvidence's canonical JSON
+		// unchanged: the local confirmation digest still uses the original contract.
+		type previewRow struct {
+			archive.UngroupedEvidence
+			SampleRate   uint32 `json:"sample_rate,omitempty"`
+			TotalSamples uint64 `json:"total_samples,omitempty"`
+		}
+		out := make([]previewRow, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, previewRow{UngroupedEvidence: row, SampleRate: row.SampleRate, TotalSamples: row.TotalSamples})
+		}
+		writeJSON(w, out)
 	})
 	mux.HandleFunc("POST /api/archives/ungrouped-local-candidates", func(w http.ResponseWriter, r *http.Request) {
 		var req *struct {
@@ -113,6 +124,47 @@ func registerArchiveRoutes(mux *http.ServeMux, s *archive.Store) {
 			return
 		}
 		writeJSON(w, result)
+	})
+	mux.HandleFunc("POST /api/archives/ungrouped-cover-candidates", func(w http.ResponseWriter, r *http.Request) {
+		var req *struct {
+			Sources []archive.UngroupedSource `json:"sources"`
+		}
+		if !decodeManagementJSON(w, r, &req) {
+			return
+		}
+		if req == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		ctx, cancel := mountContext(w, r)
+		defer cancel()
+		result, err := s.ListUngroupedCovers(ctx, req.Sources)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, result)
+	})
+	mux.HandleFunc("POST /api/archives/ungrouped-cover-preview", func(w http.ResponseWriter, r *http.Request) {
+		var req *archive.UngroupedCoverSelection
+		if !decodeManagementJSON(w, r, &req) {
+			return
+		}
+		if req == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		image, body, err := s.PreviewUngroupedCover(r.Context(), *req)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", image.MIME)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Cover-SHA256", image.SHA256)
+		_, _ = w.Write(body)
 	})
 	mux.HandleFunc("POST /api/archives/ungrouped-confirm", func(w http.ResponseWriter, r *http.Request) {
 		var req *archive.ReviewedArchive

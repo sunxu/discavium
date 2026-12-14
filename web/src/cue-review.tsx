@@ -1,4 +1,5 @@
 import { reviewStorage } from "./recovery-storage";
+import { revokeRegisteredRebind } from "./cue-partial-review";
 import { useId, useRef, useState } from "react";
 import { api, APIError } from "./api";
 import type { Disc, FileEntry, Member, MemberEvidence, Release, Track } from "./api";
@@ -12,9 +13,9 @@ import { NamedPicker } from "./named-picker";
 export type Binding = { member_id: number; location_id: number; version_id: number };
 type Selected = { binding: Binding; path: string; storageID: number };
 type OriginalField = { key: string; value: string; raw: string; line: number };
-export type Inspection = { request: { archive_id: number; cue: Binding; encoding?: string }; decoded_encoding: string; cue_path: string; cue_sha256: string; document: { fields: OriginalField[]; tracks: { number: number; raw_number: string; kind: string; fields: OriginalField[]; file?:number; indexes?:{number:number;file:number;time:string;frames:number;line:number}[]; gaps?:{kind:string;time:string;frames:number;line:number}[] }[]; issues: { code: string; raw: string; line: number }[] }; files: { reference: string; state: string; candidates: { binding: Binding; path: string; format: string; parse_state: string; match: string; state: string }[] }[] };
+export type Inspection = { request: { archive_id: number; cue: Binding; encoding?: string }; decoded_encoding: string; cue_path: string; cue_sha256: string; rebind_required?:number[]; document: { fields: OriginalField[]; tracks: { number: number; raw_number: string; kind: string; fields: OriginalField[]; file?:number; indexes?:{number:number;file:number;time:string;frames:number;line:number}[]; gaps?:{kind:string;time:string;frames:number;line:number}[] }[]; issues: { code: string; raw: string; line: number }[] }; files: { reference: string; state: string; candidates: { binding: Binding; path: string; format: string; parse_state: string; match: string; state: string }[] }[] };
 type SourceCandidate = Inspection["files"][number]["candidates"][number];
-export type Request = { archive_id: number; target_disc_id: number; cue: Binding; audio: Binding; additional_audio?: Binding[]; mode: number; encoding: string; show_short_htoa: boolean };
+export type Request = { archive_id: number; target_disc_id: number; cue: Binding; audio: Binding; additional_audio?: Binding[]; mode: number; encoding: string; show_short_htoa: boolean; excluded_audio?:number[]; expected_cue_sha256?:string; rebound_files?:number[] };
 export type Span = { Source: number; Start: number; End: number };
 export type PreviewTrack = { number: number; spans: Span[]; samples: number; confirmable: boolean; reason?: string };
 export type Target = { release: Release; disc: Disc; tracks: { track: Track; active_links: number }[] };
@@ -31,8 +32,8 @@ type CUEPerformerSelection = CUEPerformerCandidate & { artist_id: number; new_ar
 const performerLabel = (v: CUEPerformerCandidate) => v.track_number ? "曲目 " + v.track_number + " 署名" : "发行署名";
 type RegistrationProposal = { preview: Preview; document: Inspection["document"]; draft_release?: Release; draft_disc?: Disc; tracks: RegistrationTrack[]; initial_fields: CUEInitialField[]; initial_credits: CUEPerformerCandidate[] };
 export type RegistrationInput = { new_release?: Release; new_disc?: Disc; additions: Track[]; adopted_fields?: CUEInitialSelection[]; adopted_credits?: CUEPerformerSelection[] };
-export type Reviewed = { request_key: string; preview: Request; token: string; coverage: string; mappings: Mapping[]; registration?: RegistrationInput; expected_archive_link_id?: number; expected_release_id?: number };
-export type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; registration?: { created_release: boolean; target: Target; added_track_ids: number[]; document: Inspection["document"]; initial_adoptions?: (CUEInitialField & {target_id: number})[]; initial_credits?: (CUEPerformerSelection & {target_id: number})[] }; mappings: (Mapping & { track_asset_link_id: number; additional_track_asset_link_ids?: number[] })[]; coverage: string; confirmed_at: string; release_track_count?: number };
+export type Reviewed = { request_key: string; preview: Request; token: string; coverage: string; mappings: Mapping[]; unassociated?:number[]; registration?: RegistrationInput; expected_archive_link_id?: number; expected_release_id?: number };
+export type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; registration?: { created_release: boolean; target: Target; added_track_ids: number[]; document: Inspection["document"]; initial_adoptions?: (CUEInitialField & {target_id: number})[]; initial_credits?: (CUEPerformerSelection & {target_id: number})[] }; unassociated?:number[]; mappings: (Mapping & { track_asset_link_id: number; additional_track_asset_link_ids?: number[] })[]; coverage: string; confirmed_at: string; release_track_count?: number };
 export const cueEncodings = ["UTF-8", "UTF-16LE", "UTF-16BE", "UTF-32LE", "UTF-32BE", "GB18030", "GBK", "Big5", "Shift_JIS", "EUC-JP", "EUC-KR", "Windows-1251", "Windows-1252"];
 export const cueStorageKey = (id: number) => "discavium:cue-confirm:" + id;
 const key = cueStorageKey;
@@ -42,7 +43,7 @@ export function readCUEPending(id: number): Reviewed | null {
 const validID = (id: number) => Number.isSafeInteger(id) && id > 0;
 const bindingEqual = (a: Binding, b: Binding) => a.member_id === b.member_id && a.location_id === b.location_id && a.version_id === b.version_id;
 const bindingsEqual = (a: Binding[] = [], b: Binding[] = []) => a.length === b.length && a.every((v,i) => bindingEqual(v,b[i]));
-export const requestEqual = (a: Request, b: Request) => a.archive_id === b.archive_id && (a.target_disc_id ?? 0) === (b.target_disc_id ?? 0) && bindingEqual(a.cue, b.cue) && bindingEqual(a.audio, b.audio) && bindingsEqual(a.additional_audio, b.additional_audio) && a.mode === b.mode && (a.encoding ?? "") === (b.encoding ?? "") && a.show_short_htoa === b.show_short_htoa;
+export const requestEqual = (a: Request, b: Request) => a.archive_id === b.archive_id && (a.target_disc_id ?? 0) === (b.target_disc_id ?? 0) && bindingEqual(a.cue, b.cue) && bindingEqual(a.audio, b.audio) && bindingsEqual(a.additional_audio, b.additional_audio) && a.mode === b.mode && (a.encoding ?? "") === (b.encoding ?? "") && a.show_short_htoa === b.show_short_htoa && JSON.stringify(a.excluded_audio??[])===JSON.stringify(b.excluded_audio??[]) && (a.expected_cue_sha256??"")===(b.expected_cue_sha256??"") && JSON.stringify(a.rebound_files??[])===JSON.stringify(b.rebound_files??[]);
 const dir = (name: string) => name.slice(0, name.lastIndexOf("/") + 1);
 const eligible = (v: FileEntry) => v.observation_state === "observed_unverified" && validID(v.location_id) && validID(v.version_id);
 const sourceState = (s: string) => ({ exact: "精确候选", candidate: "可选择候选", ambiguous: "多个候选，需审核", name_mismatch: "名称不完全相同，不能绑定", missing: "未找到授权来源", unsupported: "格式或声明不支持", unavailable: "登记版本不可用或冲突", unsafe_or_outside_directory: "不安全或超出同目录范围" } as Record<string,string>)[s] ?? "未知状态（" + s + "）";
@@ -53,6 +54,13 @@ export function receiptMatches(value: Receipt, payload: Reviewed) {
   const target = receiptTarget(value);
   if (value.request_key !== payload.request_key || value.preview.token !== payload.token || !requestEqual(value.preview.request,payload.preview) || value.coverage !== payload.coverage || !validID(value.archive_release_link_id) || !target || !validID(target.release.id) || !validID(target.disc.id) || target.disc.release_id !== target.release.id) return false;
   if (payload.expected_archive_link_id !== undefined && (target.release.id !== payload.expected_release_id || (payload.expected_archive_link_id !== 0 && value.archive_release_link_id !== payload.expected_archive_link_id))) return false;
+  if(JSON.stringify(value.unassociated??[])!==JSON.stringify(payload.unassociated??[]))return false;
+  if(payload.preview.excluded_audio?.length){
+    const excluded=new Set(payload.preview.excluded_audio), evidence=[value.preview.frame_evidence_sha256,...(value.preview.additional_evidence??[]).map(v=>v.frame_evidence_sha256)];
+    if(value.preview.cue_sha256!==payload.preview.expected_cue_sha256||evidence.length!==1+(payload.preview.additional_audio??[]).length||evidence.some((v,i)=>excluded.has(i)?v!=="":!(/^[0-9a-f]{64}$/.test(v))))return false;
+    const selected=value.mappings??[], omitted=new Set(payload.unassociated??[]), ordinary=value.preview.tracks.filter(t=>t.number>0);
+    if(!selected.length||new Set(ordinary.map(t=>t.number)).size!==ordinary.length||omitted.size!==(payload.unassociated??[]).length||selected.length+omitted.size!==ordinary.length||ordinary.some(t=>{const mapped=selected.filter(m=>m.number===t.number);return mapped.length>1||((mapped.length===1)===omitted.has(t.number))||mapped.length===1&&(!t.confirmable||t.spans.some(sp=>excluded.has(sp.Source)));}))return false;
+  }
   const reg = payload.registration, result = value.registration;
   if (!!reg !== !!result || (payload.preview.target_disc_id > 0 && target.disc.id !== payload.preview.target_disc_id)) return false;
   const expected = [...payload.mappings];
@@ -145,6 +153,7 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
   const [mode, setMode] = useState(0);
   const [short, setShort] = useState(false);
   const [inspection, setInspection] = useState<Inspection>();
+  const [rebound,setRebound]=useState<Record<number,Binding>>({});
   const [preview, setPreview] = useState<Preview>();
   const [proposal, setProposal] = useState<RegistrationProposal>();
   const [draftTitle, setDraftTitle] = useState("");
@@ -172,9 +181,10 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
   function choose(v: FileEntry, kind: "cue" | "audio") {
     if (inFlight.current || !member || member.ended_at || member.original_file_id !== v.original_file_id || !eligible(v)) return;
     const s = { path: v.relative_path, storageID: v.storage_id, binding: { member_id: member.id, location_id: v.location_id, version_id: v.version_id } };
-    if (kind === "cue") { setCUE(s); setInspection(undefined); invalidate(); } else addAudio(s);
+    if (kind === "cue") { setCUE(s); setInspection(undefined); setRebound({}); invalidate(); } else addAudio(s);
   }
   function addAudio(s: Selected) {
+    setRebound(old=>revokeRegisteredRebind(old,s.binding.member_id));
     setAudio(old => {
       const i = old.findIndex(v => v.binding.member_id === s.binding.member_id);
       if (i >= 0) return old.map((v,j) => j === i ? s : v);
@@ -182,9 +192,20 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
     });
     invalidate();
   }
-  function chooseCandidate(v: SourceCandidate) {
+  function orderReboundAudio(items:Selected[],p:Inspection){
+    if(!p.rebind_required?.length)return items;
+    const index=(a:Selected)=>{const i=p.files.findIndex(f=>f.candidates.some(v=>v.match==="exact"&&bindingEqual(v.binding,a.binding)));return i<0?Number.MAX_SAFE_INTEGER:i;};
+    return [...items].sort((a,b)=>index(a)-index(b));
+  }
+  function chooseCandidate(v: SourceCandidate,index:number) {
     if (inFlight.current || !cue || !inspection || v.match !== "exact" || v.state !== "candidate") return;
-    addAudio({ binding: v.binding, path: v.path, storageID: cue.storageID });
+    if(inspection.rebind_required?.includes(index)){
+      setAudio(old=>orderReboundAudio([...old.filter(a=>!inspection.files[index].candidates.some(c=>bindingEqual(c.binding,a.binding))),{binding:v.binding,path:v.path,storageID:cue.storageID}],inspection));
+      setRebound(old=>({...revokeRegisteredRebind(old,v.binding.member_id),[index]:v.binding}));invalidate();
+    }else if(inspection.rebind_required?.length){
+      setRebound(old=>revokeRegisteredRebind(old,v.binding.member_id));
+      setAudio(old=>orderReboundAudio([...old.filter(a=>a.binding.member_id!==v.binding.member_id),{binding:v.binding,path:v.path,storageID:cue.storageID}],inspection));invalidate();
+    }else addAudio({ binding: v.binding, path: v.path, storageID: cue.storageID });
   }
   async function inspect() {
     if (inFlight.current || pending || !cue) return;
@@ -193,12 +214,13 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
     try {
       const p = await api<Inspection>("/archives/" + archiveID + "/cue-inspect", "POST", request);
       if (p.request.archive_id !== archiveID || !bindingEqual(p.request.cue, cue.binding) || (p.request.encoding ?? "") !== encoding || p.cue_path !== cue.path || !/^[0-9a-f]{64}$/.test(p.cue_sha256)) throw new Error("资料身份不匹配，请重新读取");
-      setInspection(p);
+      if(p.rebind_required?.some((n,i)=>!Number.isSafeInteger(n)||n<0||n>=p.files.length||(i>0&&n<=p.rebind_required![i-1])))throw Error("待重绑 FILE 范围无效");
+      setInspection(p);setRebound({});
       // 仅在明确读取资料成功后一次性预填；普通渲染与用户移除不会自动选回。
-      const unique = p.files.filter(f => f.state === "exact" && f.candidates.length === 1).map(f => f.candidates[0]).filter(v => v.match === "exact" && v.state === "candidate" && dir(v.path) === dir(cue.path) && !audio.some(a => a.binding.member_id === v.binding.member_id));
+      const unique = p.files.filter((f,i) => !p.rebind_required?.includes(i) && f.state === "exact" && f.candidates.length === 1).map(f => f.candidates[0]).filter(v => v.match === "exact" && v.state === "candidate" && dir(v.path) === dir(cue.path) && !audio.some(a => a.binding.member_id === v.binding.member_id));
       const combined = [cue.binding, ...audio.map(a => a.binding), ...unique.map(v => v.binding)];
       if (unique.length > 0 && audio.length + unique.length <= 99 && ["member_id","location_id","version_id"].every(k => new Set(combined.map(v => v[k as keyof Binding])).size === combined.length)) {
-        setAudio([...audio, ...unique.map(v => ({binding:v.binding,path:v.path,storageID:cue.storageID}))]);
+        setAudio(orderReboundAudio([...audio, ...unique.map(v => ({binding:v.binding,path:v.path,storageID:cue.storageID}))],p));
       }
     } catch (e) { setError(String(e)); }
     finally { inFlight.current = false; setBusy(false); }
@@ -217,11 +239,13 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
     }
     setReleaseSearch(values.toString()); setRelease(undefined); setDisc(undefined); invalidate();
   }
-  const compatible = !!cue && audio.length > 0 && audio.every(v => cue.storageID === v.storageID && dir(cue.path) === dir(v.path)) && [ "member_id", "location_id", "version_id" ].every(k => {
+  const requiredRebind=inspection?.rebind_required??[];
+  const rebindSatisfied=!requiredRebind.length||audio.length===inspection!.files.length&&requiredRebind.every(i=>!!rebound[i]&&!!audio[i]&&bindingEqual(rebound[i],audio[i].binding)&&inspection!.files[i].candidates.some(v=>v.match==="exact"&&v.state==="candidate"&&bindingEqual(v.binding,audio[i].binding)));
+  const compatible = rebindSatisfied && !!cue && audio.length > 0 && audio.every(v => cue.storageID === v.storageID && dir(cue.path) === dir(v.path)) && [ "member_id", "location_id", "version_id" ].every(k => {
     const ids = [cue,...audio].map(v => v.binding[k as keyof Binding]);
     return new Set(ids).size === ids.length;
   });
-  const uniqueCandidates = inspection?.files.filter(f => f.state === "exact" && f.candidates.length === 1).map(f => f.candidates[0]).filter(v => v.match === "exact" && v.state === "candidate" && !audio.some(a => a.binding.member_id === v.binding.member_id)) ?? [];
+  const uniqueCandidates = inspection?.files.filter((f,i) => !requiredRebind.includes(i) && f.state === "exact" && f.candidates.length === 1).map(f => f.candidates[0]).filter(v => v.match === "exact" && v.state === "candidate" && !audio.some(a => a.binding.member_id === v.binding.member_id)) ?? [];
   const canSelectUnique = !!cue && uniqueCandidates.length > 0 && audio.length + uniqueCandidates.length <= 99 && [ "member_id", "location_id", "version_id" ].every(k => { const ids = [...(cue ? [cue.binding] : []),...audio.map(a => a.binding),...uniqueCandidates.map(v => v.binding)].map(v => v[k as keyof Binding]); return ids.length === new Set(ids).size; });
   const matchedReferences = inspection?.files.filter(f => f.candidates.some(v => v.match === "exact" && v.state === "candidate" && audio.some(a => bindingEqual(a.binding,v.binding)))).length;
   const unmatchedReferences = inspection?.files.filter(f => !f.candidates.some(v => v.match === "exact" && v.state === "candidate")).length;
@@ -229,7 +253,7 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
   const paths = preview ? [preview.audio_path,...(preview.additional_evidence ?? []).map(v => v.path)] : [];
   async function load(registration = false) {
     if (inFlight.current || pending || !cue || !audio.length || !compatible || (disc && !release) || (detail && (registration || !disc || release?.id !== detail.release.id || disc.release_id !== detail.release.id))) return;
-    const request: Request = { archive_id: archiveID, target_disc_id: disc?.id ?? 0, cue: cue.binding, audio: audio[0].binding, ...(audio.length > 1 ? { additional_audio: audio.slice(1).map(v => v.binding) } : {}), mode, encoding: inspection?.decoded_encoding ?? encoding, show_short_htoa: short };
+    const request: Request = { archive_id: archiveID, target_disc_id: disc?.id ?? 0, cue: cue.binding, audio: audio[0].binding, ...(audio.length > 1 ? { additional_audio: audio.slice(1).map(v => v.binding) } : {}), mode, encoding: inspection?.decoded_encoding ?? encoding, show_short_htoa: short, ...(requiredRebind.length?{rebound_files:requiredRebind}:{}) };
     invalidate(); inFlight.current = true; setBusy(true);
     try {
       const plan = registration ? await api<RegistrationProposal>("/archives/" + archiveID + "/cue-registration-preview", "POST", request) : undefined;
@@ -262,7 +286,7 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
       const value = await api<Receipt>("/archives/" + archiveID + "/cue-confirm", "POST", payload);
       received = true;
       if (!receiptMatches(value,payload)) throw new Error("确认凭据不匹配，请保留同一请求重试");
-      setReceipt(value); reviewStorage.removeItem(key(archiveID)); setPending(null); setPreview(undefined);
+      setReceipt(value); reviewStorage.removeItem(key(archiveID)); setPending(null); setPreview(undefined);setInspection(undefined);setRebound({});
     } catch (e) {
       // 首次明确拒绝才解冻；网络、超时、服务端异常或重试结果未知时保留原请求。
       if (!retry && !received && e instanceof APIError && [400,403,404,409,413,415,422].includes(e.status)) {
@@ -362,7 +386,7 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
       <h3 className="font-medium">固定来源与原始资料</h3>
       <Paged<MemberEvidence> path={"/archives/" + archiveID + "/member-evidence"} id={v => v.id} headers={[...memberEvidenceHeaders, "选择"]} cells={v => [...memberEvidenceCells(v),<Button variant="outline" disabled={busy || !!v.ended_at} onClick={() => setMember(v)}>审核 CUE 来源成员 #{v.id}</Button>]}/>
       {member && <Paged<FileEntry> key={member.id} path={"/files?original_file_id=" + member.original_file_id} id={v => v.location_id} headers={["路径","格式 / 观察状态","字节","技术标识","选择"]} cells={v => [v.relative_path,(v.format || "其他") + " / " + v.observation_state,v.size,<details><summary>位置及版本</summary><span>{v.location_id} / {v.version_id}</span></details>,<Button variant="outline" disabled={busy || !eligible(v) || v.original_file_id !== member.original_file_id || !(v.relative_path.toLowerCase().endsWith(".cue") || (v.format === "flac" && v.parse_state === "metadata_parsed"))} onClick={() => choose(v,v.relative_path.toLowerCase().endsWith(".cue") ? "cue" : "audio")}>选择 CUE 固定来源 #{v.location_id}</Button>]}/>}
-      <Table headers={["来源","路径","操作"]} rows={[["CUE",cue?.path ?? "未选",null],...audio.map((v,i) => ["FLAC "+(i+1),v.path,<Button variant="outline" aria-label={"移除 FLAC 来源 #" + v.binding.location_id} disabled={busy} onClick={() => {setAudio(old => old.filter(x => x.binding.member_id !== v.binding.member_id));invalidate();}}>移除 {v.path}</Button>])]}/>
+      <Table headers={["来源","路径","操作"]} rows={[["CUE",cue?.path ?? "未选",null],...audio.map((v,i) => ["FLAC "+(i+1),v.path,<Button variant="outline" aria-label={"移除 FLAC 来源 #" + v.binding.location_id} disabled={busy} onClick={() => {setAudio(old => old.filter(x => x.binding.member_id !== v.binding.member_id));setRebound(old=>revokeRegisteredRebind(old,v.binding.member_id));invalidate();}}>移除 {v.path}</Button>])]}/>
       {(cue || audio.length > 0) && <details><summary className="cursor-pointer text-sm">固定来源技术标识</summary><Table headers={["路径","成员 / 位置 / 版本"]} rows={[...(cue ? [[cue.path,Object.values(cue.binding).join(" / ")]] : []),...audio.map(v => [v.path,Object.values(v.binding).join(" / ")])]}/></details>}
       <p role="status" className="text-sm">已选 {audio.length} 个 FLAC 来源。{inspection ? " CUE 声明 " + inspection.files.length + " 个 FILE；已绑定候选 " + matchedReferences + "；待绑定 " + (inspection.files.length - (matchedReferences ?? 0)) + "；无可用精确候选 " + unmatchedReferences + "；歧义引用 " + ambiguousReferences + "（可与待绑定重叠）。" : " FILE 引用及匹配数量：未知（尚未读取 CUE）。"}</p>
       <p className="text-sm text-muted-foreground">最多允许选择 99 个 FLAC 来源（技术上限，不是实际文件数或曲目数）。仅支持 FLAC 音频来源；CUE 的 WAVE 声明可指向 FLAC，并不表示支持 WAV 音频分轨。登记候选不证明当前文件可读或采样有效。</p>
@@ -372,19 +396,19 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
         <Table headers={["专辑资料","原始值"]} rows={inspection.document.fields.filter(v => !isREM(v)).map(v => [v.key,v.value])}/>
         <Table headers={["曲目","类型","原始标题","原始署名","其他原始声明"]} rows={inspection.document.tracks.map(v => [v.raw_number,v.kind,originalFieldValues(v.fields,"TITLE"),originalFieldValues(v.fields,"PERFORMER"),v.fields.filter(f => !isREM(f) && f.key !== "TITLE" && f.key !== "PERFORMER").map(f => f.key + "：" + f.value).join("；") || "—"])}/>
         {[...inspection.document.fields, ...inspection.document.tracks.flatMap(t => t.fields)].some(isREM) && <details key={inspection.cue_sha256}><summary className="cursor-pointer text-sm">其他 REM 原始资料</summary><Table headers={["归属","行号","原始字段","原始值"]} rows={[...inspection.document.fields.filter(isREM).map(v => ["专辑",v.line,v.key,v.value]), ...inspection.document.tracks.flatMap(t => t.fields.filter(isREM).map(v => ["曲目 " + t.raw_number,v.line,v.key,v.value]))]}/></details>}
-        <Button variant="outline" disabled={busy || !canSelectUnique} onClick={() => { if (inFlight.current || !cue || !canSelectUnique) return; setAudio(old => [...old,...uniqueCandidates.map(v => ({binding:v.binding,path:v.path,storageID:cue.storageID}))]); invalidate(); }}>选择全部唯一精确候选（{uniqueCandidates.length}）</Button>
-        {inspection.files.map((f,i) => <div key={i} className="border-t border-border pt-2"><p>{f.reference} · {sourceState(f.state)}</p>
-          <Table headers={["登记路径","匹配","格式 / 状态","选择"]} rows={f.candidates.map(v => [v.path,v.match === "exact" ? "精确" : "弱候选",(v.format || "未知格式") + " / " + sourceState(v.state),<Button variant="outline" aria-label={"选择候选来源 #" + v.binding.location_id} disabled={busy || v.match !== "exact" || v.state !== "candidate" || audio.length >= 99 || audio.some(a => bindingEqual(a.binding,v.binding))} onClick={() => chooseCandidate(v)}>选择 {v.path}</Button>])}/>
+        <Button variant="outline" disabled={busy || !canSelectUnique} onClick={() => { if (inFlight.current || !cue || !canSelectUnique) return; setAudio(old => orderReboundAudio([...old,...uniqueCandidates.map(v => ({binding:v.binding,path:v.path,storageID:cue.storageID}))],inspection!)); invalidate(); }}>选择全部唯一精确候选（{uniqueCandidates.length}）</Button>
+        {inspection.files.map((f,i) => <div key={i} className="border-t border-border pt-2"><p>{f.reference} · {sourceState(f.state)}{requiredRebind.includes(i)&&<strong> · {rebound[i]&&audio.some(a=>bindingEqual(a.binding,rebound[i]))?"已明确重新绑定，待实际采样核验":"继承待核查状态，须明确重新绑定"}</strong>}</p>
+          <Table headers={["登记路径","匹配","格式 / 状态","选择"]} rows={f.candidates.map(v => [v.path,v.match === "exact" ? "精确" : "弱候选",(v.format || "未知格式") + " / " + sourceState(v.state),<Button variant="outline" aria-label={"选择候选来源 #" + v.binding.location_id} disabled={busy || v.match !== "exact" || v.state !== "candidate" || (audio.length >= 99&&!audio.some(a => bindingEqual(a.binding,v.binding))) || (!requiredRebind.includes(i)&&audio.some(a => bindingEqual(a.binding,v.binding)))} onClick={() => chooseCandidate(v,i)}>选择 {v.path}</Button>])}/>
         </div>)}
         {inspection.document.issues.length > 0 && <Table headers={["行号","异常或支持边界"]} rows={inspection.document.issues.map(v => [v.line,issueText(v.code)])}/>}
         <details><summary className="cursor-pointer text-sm">原始资料技术证据</summary><p className="break-all text-sm">CUE SHA-256：{inspection.cue_sha256}</p><Table headers={["行号","原始指令"]} rows={[...inspection.document.fields,...inspection.document.tracks.flatMap(t => t.fields)].map(v => [v.line,v.raw])}/></details>
       </div>}
       <div className="flex flex-wrap gap-3">
-        <Field label="CUE 编码"><select aria-label="CUE 编码" className="rounded-md border border-border p-2" value={encoding} disabled={busy} onChange={e => {setEncoding(e.target.value);setInspection(undefined);invalidate();}}><option value="">自动（歧义时明确选择）</option>{cueEncodings.map(e => <option key={e}>{e}</option>)}</select></Field>
+        <Field label="CUE 编码"><select aria-label="CUE 编码" className="rounded-md border border-border p-2" value={encoding} disabled={busy} onChange={e => {setEncoding(e.target.value);setInspection(undefined);setRebound({});invalidate();}}><option value="">自动（歧义时明确选择）</option>{cueEncodings.map(e => <option key={e}>{e}</option>)}</select></Field>
         <Field label="CUE 间隙策略"><select aria-label="CUE 间隙策略" className="rounded-md border border-border p-2" value={mode} disabled={busy} onChange={e => {setMode(Number(e.target.value));invalidate();}}><option value={0}>追加到前一轨（默认）</option><option value={1}>附加到后一轨</option><option value={2}>排除间隙</option></select></Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={short} disabled={busy} onChange={e => {setShort(e.target.checked);invalidate();}}/>显示短 HTOA 独立 00 轨</label>
       </div>
-      {cue && audio.length > 0 && !compatible && <p role="alert">请选择同一授权目录的不同成员、位置及版本。</p>}
+      {cue && audio.length > 0 && !compatible && <p role="alert">请选择同一授权目录的不同成员、位置及版本，并完成所有待重绑 FILE。</p>}
       <div className="flex flex-wrap gap-2"><Button disabled={busy || !compatible || (!!detail&&!disc)} onClick={() => void load()}>预览 CUE 采样区间</Button><span className="text-sm text-muted-foreground">{detail?"先选择本版目标碟，再预览实际采样。":"无需先登记发行；选择目标后重新预览。"}</span></div>
       </section>
       <section id={reviewPrefix+"-edition"} tabIndex={-1} aria-label="CUE 发行识别" className="scroll-mt-3 space-y-2">

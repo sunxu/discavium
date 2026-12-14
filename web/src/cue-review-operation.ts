@@ -2,13 +2,22 @@
 import type { Disc, Release, Track } from "./api";
 import type { UngroupedCUEMBPreview, UngroupedCUEMBRow } from "./musicbrainz-query";
 import type { PreviewTrack, Inspection } from "./cue-review";
-import type { UngroupedCUEPlanRequest } from "./archive-batch";
+import type { ArchiveSource, UngroupedCUEPlanRequest } from "./archive-batch";
 
 export type CUEOperation={source:string;target:string;selected:boolean;operation:string;evidence:string;targetSummary?:string;reasonSummary?:string};
 type SourcePlan={request:UngroupedCUEPlanRequest;cue_sha256:string;decoded_encoding:string;rate:number;bits:number;samples:PreviewTrack[];document:Inspection["document"];audio_evidence:{frame_evidence_sha256:string}[]};
+// 依赖来自服务端实际输出的物理半开区间，而非 FILE 声明或索引所属文件。
+// 未知、重复或不完整的计划不能证明局部独立，保守撤销所有来源相关审核。
 export function sourceDependencies(plan:SourcePlan,number:number):number[]{
-  const sample=plan.samples.find(x=>x.number===number),raw=plan.document.tracks.filter(x=>x.number===number);
-  return [...new Set([...(sample?.spans??[]).map(x=>x.Source),...raw.flatMap(x=>[x.file,...(x.indexes??[]).map(i=>i.file)])].filter((x):x is number=>typeof x==="number"&&x>=0))].sort((a,b)=>a-b);
+  const all=[plan.request.audio,...(plan.request.additional_audio??[])].map((_,i)=>i);
+  const samples=plan.samples.filter(x=>x.number===number);
+  if(samples.length!==1)return all;
+  const sample=samples[0],spans=sample.spans??[];
+  if(!sample.confirmable||!Number.isSafeInteger(sample.samples)||sample.samples<=0||!spans.length)return all;
+  if(spans.some(x=>!Number.isInteger(x.Source)||x.Source< -1||x.Source>=all.length||!Number.isSafeInteger(x.Start)||!Number.isSafeInteger(x.End)||x.Start<0||x.End<=x.Start||(x.Source===-1&&x.Start!==0)))return all;
+  if(spans.reduce((sum,x)=>sum+x.End-x.Start,0)!==sample.samples)return all;
+  const dependencies=[...new Set(spans.filter(x=>x.Source>=0).map(x=>x.Source))].sort((a,b)=>a-b);
+  return dependencies.length?dependencies:all;
 }
 export function sourceFingerprint(plan:SourcePlan,number:number):string{
   const sources=[plan.request.audio,...(plan.request.additional_audio??[])];
@@ -42,4 +51,12 @@ export function localCandidateReason(t:{existing:{track:Track;active_links:numbe
   if(!title||!target)return "来源或目标标题未提供唯一值，须人工审核";
   if(title!==target)return "来源与目标标题不同，须人工审核";
   return undefined;
+}
+
+// 重新检查不能静默将曾明确绑定的 FILE 换成另一内容版本。空串是显式待重绑，不自动填回。
+export function reconcileCUEFileBinding(prior:string|undefined,identity:ArchiveSource|undefined,state:string,candidates:ArchiveSource[]):string{
+  if(prior===undefined)return state==="exact"&&candidates.length===1?String(candidates[0].location_id):"";
+  if(!prior||!identity)return "";
+  const matches=candidates.filter(c=>String(c.location_id)===prior&&c.location_id===identity.location_id&&c.original_file_id===identity.original_file_id&&c.version_id===identity.version_id);
+  return matches.length===1?prior:"";
 }

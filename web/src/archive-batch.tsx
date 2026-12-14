@@ -1,8 +1,11 @@
+import {importCoverReceiptMatches} from "./import-cover-selection";
+import type {ImportCoverSelection} from "./import-cover-selection";
+import { editionReceiptMatches } from "./musicbrainz-edition-selection";
 import type { ReviewDisplay } from "./import-review-state";
 import { reviewStorage } from "./recovery-storage";
 import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
-import type { Archive, FileEntry, ArtistCredit, Release, Disc, Track, TagReceipt } from "./api";
+import type { Archive, FileEntry, ArtistCredit, Release, Disc, Track, TagReceipt, CoverView } from "./api";
 import { Button } from "./ui";
 import { Status, Table } from "./common";
 import { receiptMatches, receiptTarget } from "./cue-review";
@@ -10,20 +13,25 @@ import type { Request as CUERequest, RegistrationInput as CUERegistrationInput, 
 
 export type ArchiveSource = Pick<FileEntry, "location_id" | "original_file_id" | "version_id">;
 export type ReviewedUngroupedMatch = {release_id:number;review_key:string;coverage:string;mappings:(ArchiveSource & {track_id:number})[]};
-export type ReviewedNewRelease = {release:Omit<Release,"id">;credits:ArtistCredit[];discs:{disc:Omit<Disc,"id"|"release_id">;tracks:{track:Omit<Track,"id"|"disc_id">;source:ArchiveSource;credits:ArtistCredit[]}[]}[];coverage:string;fixed_sources:ArchiveSource[]};
-export type ReviewedUngroupedMusicBrainz={release_mbid:string;evidence_key:string;review_key:string;coverage:string;mappings:(ArchiveSource&{track_mbid:string})[]};
-export type UngroupedCUEPlanRequest={cue:ArchiveSource;audio:ArchiveSource;additional_audio?:ArchiveSource[];target_disc_id:number;mode:number;encoding:string;show_short_htoa:boolean};
-export type ReviewedCUEMusicBrainz={release_mbid:string;evidence_key:string;review_key:string;medium_position:number;mappings:{number:number;track_mbid:string;manual_correspondence?:boolean}[]};
-export type ReviewedUngroupedCUE={plan:UngroupedCUEPlanRequest;token:string;coverage:string;mappings:CUEMapping[];registration?:CUERegistrationInput;external?:ReviewedCUEMusicBrainz};
+type ImportArtistCredit=import("./release-operations").ImportArtistCredit;
+export type ReviewedNewRelease = {release:Omit<Release,"id">;credits:ArtistCredit[];new_artist_credits?:ImportArtistCredit[];discs:{disc:Omit<Disc,"id"|"release_id">;tracks:{track:Omit<Track,"id"|"disc_id">;source:ArchiveSource;credits:ArtistCredit[];new_artist_credits?:ImportArtistCredit[]}[]}[];coverage:string;fixed_sources:ArchiveSource[]};
+export type ReviewedUngroupedMusicBrainz={release_mbid:string;evidence_key:string;review_key:string;coverage:string;edition_fields?:string[];acknowledged?:boolean;unassociated?:ArchiveSource[];mappings:(ArchiveSource&{track_mbid:string})[]};
+export type UngroupedCUEPlanRequest={cue:ArchiveSource;audio:ArchiveSource;additional_audio?:ArchiveSource[];target_disc_id:number;mode:number;encoding:string;show_short_htoa:boolean;excluded_audio?:number[];expected_cue_sha256?:string};
+export type ReviewedCUEMusicBrainz={release_mbid:string;evidence_key:string;review_key:string;edition_fields?:string[];medium_position:number;mappings:{number:number;track_mbid:string;manual_correspondence?:boolean}[]};
+export type ReviewedUngroupedCUE={ack?:boolean;plan:UngroupedCUEPlanRequest;token:string;coverage:string;mappings:CUEMapping[];unassociated?:number[];registration?:CUERegistrationInput;external?:ReviewedCUEMusicBrainz};
 export const cueTrackCount=(v:ReviewedUngroupedCUE)=>v.external?v.external.mappings.length:v.mappings.length+(v.registration?.additions.length??0);
-export type ReviewedArchive = { request_key: string; name: string; sources: ArchiveSource[]; holding?:string; local_match?:ReviewedUngroupedMatch;new_release?:ReviewedNewRelease;musicbrainz?:ReviewedUngroupedMusicBrainz;cue?:ReviewedUngroupedCUE };
+export type CUERebindRequirement={cue:ArchiveSource;cue_sha256:string;files:number[]};
+export type ReviewedArchive = { request_key: string; name: string; sources: ArchiveSource[]; cue_rebind_requirements?:CUERebindRequirement[]; holding?:string; local_match?:ReviewedUngroupedMatch;new_release?:ReviewedNewRelease;musicbrainz?:ReviewedUngroupedMusicBrainz;cue?:ReviewedUngroupedCUE;cover?:ImportCoverSelection };
 type LocalImportReceipt = {request_key:string;archive_id:number;release_id:number;archive_release_link_id:number;coverage:string;evidence:{tracks:unknown[];known_tracks?:number;structure_state?:string};mappings:{archive_member_id:number;content_version_id:number;track_id:number;track_asset_link_id:number}[];added_tracks?:unknown[]};
-type MBImportReceipt={request_key:string;preview:{evidence_key:string;source:{id:string}};release:Release;discs:{disc:Disc;tracks:Track[]}[];identities:{object_type:string;external_id:string;local_id:number;created:boolean}[]};
-type ArchiveCreationReceipt = { request_key: string; archive: Archive; confirmed_at: string; sources: (ArchiveSource & { archive_member_id: number })[];local_match?:LocalImportReceipt;new_release?:TagReceipt;musicbrainz?:MBImportReceipt;cue?:CUEReceipt;cue_review_token?:string };
+type MBImportReceipt={edition_fields?:string[];edition_details?:Record<string,unknown>;edition_options?:import("./musicbrainz-edition-selection").EditionOption[];request_key:string;preview:{evidence_key:string;source:{id:string}};release:Release;discs:{disc:Disc;tracks:Track[]}[];identities:{object_type:string;external_id:string;local_id:number;created:boolean}[]};
+type ArchiveCreationReceipt = { cue_rebind_requirements?:CUERebindRequirement[]; request_key: string; archive: Archive; confirmed_at: string; sources: (ArchiveSource & { archive_member_id: number })[];local_match?:LocalImportReceipt;new_release?:TagReceipt;new_artists?:{key:number;name:string;artist_id:number}[];musicbrainz?:MBImportReceipt;cue?:CUEReceipt;cue_review_token?:string;cover?:CoverView };
 export async function confirmArchive(payload: ReviewedArchive) {
   const value = await api<ArchiveCreationReceipt>(payload.cue?.external?"/musicbrainz/ungrouped-cue-confirm":payload.musicbrainz?"/musicbrainz/ungrouped-confirm":"/archives/ungrouped-confirm", "POST", payload);
   if (value.request_key !== payload.request_key || !Number.isSafeInteger(value.archive.id) || value.archive.id <= 0 || value.archive.name !== payload.name.trim() || value.sources.length !== payload.sources.length || value.sources.some((v, i) => v.location_id !== payload.sources[i].location_id || v.original_file_id !== payload.sources[i].original_file_id || v.version_id !== payload.sources[i].version_id || v.archive_member_id <= 0)) throw new Error("建档凭据不匹配，保留原请求重试");
   if(value.archive.collection_state !== (payload.holding || "unknown")) throw new Error("持有事实回执不匹配，保留原请求重试");
+  const rebind=value.cue_rebind_requirements??[],expectedRebind=[...(payload.cue_rebind_requirements??[])];
+  if(payload.cue?.plan.excluded_audio?.length&&!expectedRebind.some(r=>r.cue.original_file_id===payload.cue!.plan.cue.original_file_id))expectedRebind.push({cue:payload.cue.plan.cue,cue_sha256:payload.cue.plan.expected_cue_sha256??"",files:payload.cue.plan.excluded_audio});
+  if(rebind.length!==expectedRebind.length||rebind.some((v,i)=>{const q=expectedRebind[i];return v.cue.location_id!==q.cue.location_id||v.cue.original_file_id!==q.cue.original_file_id||v.cue.version_id!==q.cue.version_id||v.cue_sha256!==q.cue_sha256||JSON.stringify(v.files)!==JSON.stringify(q.files);}))throw new Error("CUE 待重绑凭据不匹配，保留原请求重试");
   const validID=(id:number)=>Number.isSafeInteger(id)&&id>0;
   const memberFor=(v:ArchiveSource)=>value.sources.find(s=>s.location_id===v.location_id&&s.original_file_id===v.original_file_id&&s.version_id===v.version_id);
   let requested=payload.local_match;
@@ -31,6 +39,14 @@ export async function confirmArchive(payload: ReviewedArchive) {
   if(!!draft!==!!tag) throw new Error("新发行录入回执不匹配，保留原请求重试");
   if(draft&&tag) {
     const tracks=draft.discs.flatMap(d=>d.tracks);
+    const groups=[draft,...tracks];
+    const identities=new Map<number,string>();
+    for(const g of groups)for(const ref of g.new_artist_credits??[]){
+      if(identities.has(ref.key)&&identities.get(ref.key)!==ref.name)throw Error("新艺术家草案不一致");
+      identities.set(ref.key,ref.name);
+    }
+    const actual=value.new_artists??[],existing=new Set(groups.flatMap(g=>g.credits.map(c=>c.artist_id)).filter(validID));
+    if(actual.length!==identities.size||new Set(actual.map(a=>a.key)).size!==actual.length||new Set(actual.map(a=>a.artist_id)).size!==actual.length||actual.some(a=>identities.get(a.key)!==a.name||!validID(a.artist_id)||existing.has(a.artist_id)))throw Error("新艺术家身份回执不匹配，保留原请求重试");
     if(requested||tag.request_key!==payload.request_key||tag.archive_id!==value.archive.id||!validID(tag.release_id)||!Array.isArray(tag.sources)||tag.sources.length!==tracks.length||new Set(tag.sources.map(v=>v.track_id)).size!==tracks.length) throw new Error("新发行来源回执不匹配，保留原请求重试");
     for(const v of tracks){
       const member=memberFor(v.source), found=tag.sources.filter(s=>s.archive_member_id===member?.archive_member_id&&s.content_version_id===v.source.version_id);
@@ -38,8 +54,11 @@ export async function confirmArchive(payload: ReviewedArchive) {
     }
     requested={release_id:tag.release_id,review_key:"",coverage:draft.coverage,mappings:draft.fixed_sources.map(v=>{const member=memberFor(v);const source=tag.sources.find(s=>s.archive_member_id===member?.archive_member_id&&s.content_version_id===v.version_id);if(!source)throw new Error("新曲目固定范围不匹配");return {...v,track_id:source.track_id};})};
   }
+  if(!draft&&value.new_artists?.length)throw Error("非新发行请求返回意外新艺术家回执");
   const external=payload.musicbrainz, mb=value.musicbrainz;
   if(!!(external||payload.cue?.external)!==!!mb)throw new Error("外部发行录入回执不匹配，保留原请求重试");
+  const fieldSelection=external?.edition_fields??payload.cue?.external?.edition_fields;
+  if(fieldSelection!==undefined&&(!mb||!editionReceiptMatches(mb,fieldSelection)))throw new Error("外部资料采用回执不匹配，保留原请求重试");
   if(external&&mb){
     if(requested||mb.request_key!==payload.request_key||mb.preview.source.id!==external.release_mbid||mb.preview.evidence_key!==external.evidence_key||!validID(mb.release.id)||!Array.isArray(mb.identities)||!Array.isArray(mb.discs))throw new Error("外部来源回执不匹配，保留原请求重试");
     const tracks=mb.discs.flatMap(d=>d.tracks);
@@ -65,8 +84,8 @@ export async function confirmArchive(payload: ReviewedArchive) {
       targetDiscID=discs[0].disc.id;
       mappings=ext.mappings.map(v=>{const ids=mb.identities.filter(i=>i.object_type==="track"&&i.external_id===v.track_mbid&&i.created);if(ids.length!==1||!validID(ids[0].local_id)||!discs[0].tracks.some(t=>t.id===ids[0].local_id&&t.number!=null&&(v.manual_correspondence||t.number===v.number)))throw new Error("CUE 外部轨位回执不匹配");return {number:v.number,track_id:ids[0].local_id,...(v.manual_correspondence?{manual_correspondence:true}:{})};});
     }
-    const request:CUERequest={archive_id:value.archive.id,target_disc_id:targetDiscID,cue:bind(plan.cue),audio:bind(plan.audio),additional_audio:(plan.additional_audio??[]).map(bind),mode:plan.mode,encoding:plan.encoding,show_short_htoa:plan.show_short_htoa};
-    if(!/^[0-9a-f]{64}$/.test(cr.preview.token)||!receiptMatches(cr,{request_key:payload.request_key,preview:request,token:cr.preview.token,coverage:cue.coverage,mappings,registration:cue.registration}))throw new Error("CUE 正式采样与曲目回执不匹配，保留原请求重试");
+    const request:CUERequest={archive_id:value.archive.id,target_disc_id:targetDiscID,cue:bind(plan.cue),audio:bind(plan.audio),additional_audio:(plan.additional_audio??[]).map(bind),mode:plan.mode,encoding:plan.encoding,show_short_htoa:plan.show_short_htoa,excluded_audio:plan.excluded_audio,expected_cue_sha256:plan.expected_cue_sha256};
+    if(!/^[0-9a-f]{64}$/.test(cr.preview.token)||!receiptMatches(cr,{request_key:payload.request_key,preview:request,token:cr.preview.token,coverage:cue.coverage,mappings,unassociated:cue.unassociated,registration:cue.registration}))throw new Error("CUE 正式采样与曲目回执不匹配，保留原请求重试");
   }
   const actual=value.local_match;
   if(!!requested !== !!actual) throw new Error("发行归属回执不匹配，保留原请求重试");
@@ -78,13 +97,14 @@ export async function confirmArchive(payload: ReviewedArchive) {
       if(!member||a.archive_member_id!==member.archive_member_id||a.content_version_id!==v.version_id||a.track_id!==v.track_id||!validID(a.track_asset_link_id)) throw new Error("固定音源回执不匹配，保留原请求重试");
     }
   }
+  if(!importCoverReceiptMatches(payload.cover,value.cover,value.sources,actual?.release_id??(cr?receiptTarget(cr)?.release.id:undefined)))throw new Error("封面采用回执不匹配，保留原请求重试");
   return value;
 }
 export function rejectedArchive(e: unknown) {
   return e instanceof APIError && [400, 403, 409, 413, 415, 422].includes(e.status);
 }
 type Draft = { payload: ReviewedArchive; paths: string[];targetLabel?:string;display?:ReviewDisplay };
-type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number; result?:{releaseID?:number;mappedTracks:number;reviewedTracks:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;coverage?:string;links?:{source:string;trackID:number;linkID:number}[]} };
+type BatchItem = Draft & { state: "waiting" | "unknown" | "rejected" | "success"; error?: string; archiveID?: number; result?:{releaseID?:number;mappedTracks:number;reviewedTracks:number;targetTracks?:number;targetDiscTracks?:number;targetDiscNumber?:number;holding:string;coverage?:string;coverAdopted?:boolean;links?:{source:string;trackID:number;linkID:number}[]} };
 type Batch = { items: BatchItem[] };
 const batchKey = "discavium:ungrouped-batch";
 const draftKey = "discavium:ungrouped-batch-draft";
@@ -184,7 +204,7 @@ export function useArchiveBatch(onChanged: () => void, selectionBusy: boolean) {
         const targetDiscNumber=target?.disc.number??undefined;
         // 新回执在确认事务内核验整版总数；旧回执仅在确有完整结构时推导，不以单碟冒充整版。
         const targetTracks=receipt.cue?(receipt.cue.release_track_count??receipt.musicbrainz?.discs.reduce((n,d)=>n+d.tracks.length,0)??(receipt.cue.registration?.created_release?targetDiscTracks:undefined)):typeof count==="number"&&Number.isSafeInteger(count)&&count>=0&&receipt.local_match?.evidence.structure_state!=="over_limit"?count:undefined;
-        update({ ...item, state: "success", archiveID: receipt.archive.id, result:{releaseID:receipt.local_match?.release_id??(receipt.cue?receiptTarget(receipt.cue)?.release.id:undefined),mappedTracks:receipt.local_match?.mappings.length??receipt.cue?.mappings?.length??0,reviewedTracks:receipt.local_match?.evidence.tracks.length??receipt.cue?.preview.tracks.filter(t=>t.number>0).length??0,targetTracks,targetDiscTracks,targetDiscNumber,holding:receipt.archive.collection_state,coverage:receipt.local_match?.coverage??receipt.cue?.coverage,links}, error: undefined });
+        update({ ...item, state: "success", archiveID: receipt.archive.id, result:{releaseID:receipt.local_match?.release_id??(receipt.cue?receiptTarget(receipt.cue)?.release.id:undefined),mappedTracks:receipt.local_match?.mappings.length??receipt.cue?.mappings?.length??0,reviewedTracks:receipt.local_match?.evidence.tracks.length??receipt.cue?.preview.tracks.filter(t=>t.number>0).length??0,targetTracks,targetDiscTracks,targetDiscNumber,holding:receipt.archive.collection_state,coverage:receipt.local_match?.coverage??receipt.cue?.coverage,coverAdopted:!!receipt.cover,links}, error: undefined });
       }
     } catch (e) { setError(String(e) + "；已保存的请求不得重新生成，请核查后继续同一批次。"); }
     finally { activeBatch = false; running.current = false; if (mounted.current) { setBusy(false); onChanged(); } }

@@ -157,7 +157,7 @@ func readUngroupedLocalInput(ctx context.Context, tx *sql.Tx, sources []Ungroupe
 		if row.Disc.Number == nil || row.Track.Number == nil || row.Duplicate || row.File.ObservationState != "observed_unverified" {
 			independent = false
 		}
-		positions = append(positions, localPositionSource{Disc: row.Disc.Number, Track: row.Track.Number, Duplicate: row.Duplicate, Title: row.Fields["TITLE"], Observation: row.File.ObservationState})
+		positions = append(positions, localPositionSource{SampleRate: row.SampleRate, TotalSamples: row.TotalSamples, Disc: row.Disc.Number, Track: row.Track.Number, Duplicate: row.Duplicate, Title: row.Fields["TITLE"], Observation: row.File.ObservationState})
 		compared = append(compared, sources[i])
 	}
 	if len(positions) == 0 || len(positions) > maxUngroupedLocalTracks || (hasCUE && (!independent || len(positions) < 2)) {

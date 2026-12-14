@@ -30,6 +30,7 @@ type browserMusicBrainzSource struct {
 	fifth      musicbrainz.SourceResult[musicbrainz.Release]
 	large      musicbrainz.SourceResult[musicbrainz.Release]
 	dependency musicbrainz.SourceResult[musicbrainz.Release]
+	partial    musicbrainz.SourceResult[musicbrainz.Release]
 	continuous musicbrainz.SourceResult[musicbrainz.Release]
 	mixed      musicbrainz.SourceResult[musicbrainz.Release]
 }
@@ -68,6 +69,8 @@ func (s *browserMusicBrainzSource) Search(_ context.Context, q musicbrainz.Searc
 		detail = s.second
 	} else if q.Title == s.fourth.Value.Title {
 		detail = s.fourth
+	} else if q.Title == s.partial.Value.Title {
+		detail = s.partial
 	} else if q.Title == s.dependency.Value.Title {
 		detail = s.dependency
 	} else if q.Title == s.continuous.Value.Title {
@@ -109,6 +112,8 @@ func (s *browserMusicBrainzSource) Lookup(_ context.Context, id string) (musicbr
 		detail = s.fourth
 	} else if id == s.fifth.Value.ID {
 		detail = s.fifth
+	} else if id == s.partial.Value.ID {
+		detail = s.partial
 	} else if id == s.dependency.Value.ID {
 		detail = s.dependency
 	} else if id == s.continuous.Value.ID {
@@ -148,6 +153,9 @@ func (s *browserMusicBrainzSource) WithCachedDetail(_ context.Context, id string
 	}
 	if id == s.fifth.Value.ID {
 		return use(s.fifth)
+	}
+	if id == s.partial.Value.ID {
+		return use(s.partial)
 	}
 	if id == s.dependency.Value.ID {
 		return use(s.dependency)
@@ -425,6 +433,49 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	if _, err := s.Scan(ctx, continuousRoot, false); err != nil {
 		t.Fatal(err)
 	}
+	// Independent synthetic FILE-loss scenario; preserve the existing two-map repair regression.
+	const partialTitle = "External CUE partial fixture"
+	source.partial = source.dependency
+	source.partial.Value.ID = "24242424-2424-4242-8242-242424242424"
+	source.partial.Value.Title = partialTitle
+	source.partial.Value.Media = []musicbrainz.Medium{{Position: &one, Format: &cdFormat, TrackCount: &three}}
+	for n := 1; n <= 3; n++ {
+		pos := n
+		title, number := "Same title", fmt.Sprint(n)
+		source.partial.Value.Media[0].Tracks = append(source.partial.Value.Media[0].Tracks, musicbrainz.Track{ID: fmt.Sprintf("25252525-2525-4252-8252-%012d", n), Position: &pos, Number: &number, Title: &title, Recording: &musicbrainz.Recording{ID: fmt.Sprintf("26262626-2626-4262-8262-%012d", n), Title: title}})
+	}
+	if _, err := archive.BuildMusicBrainzImportPreview(source.partial); err != nil {
+		t.Fatal(err)
+	}
+	partialRoot := t.TempDir()
+	partialOriginals := map[string][32]byte{}
+	for i, name := range []string{"A", "B"} {
+		raw := filepath.Join(t.TempDir(), name+".raw")
+		samples := make([]byte, 4410*4)
+		samples[0] = byte(51 + i)
+		if err := os.WriteFile(raw, samples, 0600); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(partialRoot, name+".flac")
+		cmd := exec.CommandContext(ctx, "flac", "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=2", "--bps=16", "--sample-rate=44100", "-T", "ALBUM="+partialTitle, "-o", file, raw)
+		if body, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(string(body), err)
+		}
+		body, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		partialOriginals[file] = sha256.Sum256(body)
+	}
+	partialCue := filepath.Join(partialRoot, "whole.cue")
+	partialBytes := []byte(strings.ReplaceAll(string(dependencyOriginals[dependencyCue]), "External CUE dependency fixture", partialTitle))
+	if err := os.WriteFile(partialCue, partialBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	partialOriginals[partialCue] = sha256.Sum256(partialBytes)
+	if _, err := s.Scan(ctx, partialRoot, false); err != nil {
+		t.Fatal(err)
+	}
 	mux.HandleFunc("GET /api/storages", func(w http.ResponseWriter, r *http.Request) {
 		items, err := s.Storages(r.Context())
 		if err != nil {
@@ -453,12 +504,13 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 	server.Start()
 	defer server.Close()
 	cmd := exec.CommandContext(ctx, "node", "../../web/tests/musicbrainz-import.cjs", server.URL)
+	cmd.Env = append(os.Environ(), "DISCAVIUM_TEST_PARTIAL_FILE="+filepath.Join(partialRoot, "A.flac"))
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
 	}
 	releases, err := s.Releases(ctx, 0, 10)
-	if err != nil || len(releases) != 7 {
+	if err != nil || len(releases) != 8 {
 		t.Fatal(releases, err)
 	}
 	receipt, err := s.MusicBrainzImportReceipt(ctx, releases[0].ID)
@@ -512,8 +564,16 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		t.Fatal(thirdLinks, err)
 	}
 	groups, err := s.Groups(ctx, 0, 10)
-	if err != nil || len(groups) != 5 || groups[4].CollectionState != "held" || groups[3].CollectionState != "held" || groups[0].CollectionState != "held" || groups[1].CollectionState != "held" || groups[2].CollectionState != "held" {
+	if err != nil || len(groups) != 6 {
 		t.Fatal(groups, err)
+	}
+	for _, group := range groups[:5] {
+		if group.CollectionState != "held" {
+			t.Fatal("既有档案的明确持有事实被改变", group)
+		}
+	}
+	if groups[5].Name != partialTitle || groups[5].CollectionState != "unknown" {
+		t.Fatal("局部确认不得根据已建立的关系推断持有事实", groups[5])
 	}
 	body, err := os.ReadFile(output)
 	if err != nil || string(body) != string(original) {
@@ -619,4 +679,32 @@ func TestMusicBrainzPositiveBrowser(t *testing.T) {
 		}
 	}
 	t.Log("CF05_CONTINUOUS_CUE_STORE_PASS tracks=8 links=8 coverage=unknown originals_sha256_unchanged=true")
+	partialReceipt, err := s.MusicBrainzImportReceipt(ctx, releases[7].ID)
+	if err != nil || partialReceipt.Preview.Source.ID != source.partial.Value.ID || len(partialReceipt.Discs) != 1 || len(partialReceipt.Discs[0].Tracks) != 3 {
+		t.Fatal(partialReceipt, err)
+	}
+	for _, track := range partialReceipt.Discs[0].Tracks {
+		if track.Number == nil {
+			t.Fatal(track)
+		}
+		want := 0
+		if *track.Number == 3 {
+			want = 1
+		}
+		links, err := s.TrackAssetLinks(ctx, track.ID, 0, 10)
+		if err != nil || len(links) != want {
+			t.Fatal(track, links, err)
+		}
+	}
+	partialLinks, err := s.ArchiveReleaseLinks(ctx, releases[7].ID, 0, 10)
+	if err != nil || len(partialLinks) != 1 || partialLinks[0].ArchiveID != groups[5].ID || partialLinks[0].Coverage != "unknown" {
+		t.Fatal("局部确认的档案身份及未知归属范围不一致", partialLinks, err)
+	}
+	for name, expected := range partialOriginals {
+		body, err := os.ReadFile(name)
+		if err != nil || sha256.Sum256(body) != expected {
+			t.Fatal("局部确认合成原件摘要变化", name, err)
+		}
+	}
+	t.Log("TF_CUE_PARTIAL_BROWSER_STORE_PASS links=1 original_unchanged=true")
 }

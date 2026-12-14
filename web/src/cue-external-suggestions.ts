@@ -31,7 +31,34 @@ export function externalStrongMappings(plan:{token:string;rate:number;samples:Pr
 // 批选只表示动作范围，不占用目标；明确选择时才补入尚未被占用的强匹配。
 export function externalStrongSelection(suggestions:Record<number,string>,mappings:Record<number,string>,scope:number[]){
   const numbers=[...new Set(scope)];
-  const available=numbers.filter(n=>!!suggestions[n]&&(!mappings[n]||mappings[n]===suggestions[n])&&!Object.entries(mappings).some(([other,id])=>Number(other)!==n&&id===suggestions[n]));
+  const available=numbers.filter(n=>!!suggestions[n]&&(!Object.hasOwn(mappings,n)||mappings[n]===suggestions[n])&&!Object.entries(mappings).some(([other,id])=>Number(other)!==n&&id===suggestions[n]));
   const selected=available.filter(n=>mappings[n]===suggestions[n]);
   return {available,selected,excluded:numbers.filter(n=>!selected.includes(n))};
+}
+
+// 人工批量候选不是强匹配建议：只提出当前唯一的同位置目标，或保留已明确改选的目标。
+// 只有明确的范围确认才使用这些 ID；排除、已占用及模糊目标永远不自动补齐。
+export function externalManualCandidates(plan:{token:string;samples:PreviewTrack[]},preview:UngroupedCUEMBPreview,medium:number,mappings:Record<number,string>,strong:Record<number,string>,scope:number[],reviewed:(n:number,id:string)=>boolean){
+  const media=preview.import.source.media??[];
+  const discs=media.filter(m=>m.position===medium),comparisons=preview.comparisons.filter(c=>c.medium_position===medium);
+  const disc=discs[0],rows=comparisons[0]?.rows??[],targets=disc?.tracks??[],all=media.flatMap(m=>m.tracks??[]);
+  const valid=!!medium&&!!preview.review_key&&!preview.existing_release_id&&preview.plan_token===plan.token&&discs.length===1&&comparisons.length===1&&targets.length>0&&disc["track-count"]===targets.length&&(disc["track-offset"]??0)===0;
+  const choices:Record<number,string>={},blocked:Record<number,string>={};
+  for(const n of new Set(scope)){
+    const samples=plan.samples.filter(s=>s.number===n&&n>0&&s.confirmable&&s.samples>0);
+    if(!valid||samples.length!==1||plan.samples.filter(s=>s.number===n).length!==1){blocked[n]="来源或当前目标证据不可确认";continue;}
+    if(mappings[n]===""){blocked[n]="已明确保持未关联";continue;}
+    const id=mappings[n];
+    const possible=rows.filter(r=>r.external_track_id&&r.position_state!=="ambiguous"&&(id?r.external_track_id===id:r.cue_number===n&&r.position_state==="position_equal"));
+    if(possible.length!==1){blocked[n]="没有唯一目标，请逐项消歧";continue;}
+    const row=possible[0],target=row.external_track_id!;
+    if(rows.filter(r=>r.external_track_id===target).length!==1||targets.filter(t=>t.id===target).length!==1||all.filter(t=>t.id===target).length!==1||(!id&&(targets.filter(t=>t.position===n).length!==1||targets.find(t=>t.id===target)?.position!==n))){blocked[n]="目标曲位或身份不唯一";continue;}
+    if(Object.entries(mappings).some(([other,v])=>Number(other)!==n&&v===target)){blocked[n]="目标已被其他曲目选择";continue;}
+    if(reviewed(n,target)){blocked[n]="已明确审核";continue;}
+    if(strong[n]===target){blocked[n]="可靠建议，请使用强匹配审核";continue;}
+    choices[n]=target;
+  }
+  for(const [n,id] of Object.entries(choices))if(Object.values(choices).filter(v=>v===id).length!==1)blocked[Number(n)]="批量范围内目标重复";
+  for(const n of Object.keys(blocked))delete choices[Number(n)];
+  return {choices,blocked};
 }
