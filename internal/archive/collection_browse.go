@@ -37,7 +37,16 @@ func (s *Store) CollectionAlbumsFiltered(ctx context.Context, query, holding, af
 		(afterKind == "" && after != 0) || (afterKind != "" && (after <= 0 || afterKind != "group" && afterKind != "release")) {
 		return nil, ErrInvalidReleaseData
 	}
-	return s.readCollectionAlbums(ctx, query, holding, afterKind, after, limit)
+	return s.readCollectionAlbums(ctx, query, holding, afterKind, after, limit, 0)
+}
+
+// CollectionAlbumsForArtist 在数据库分页前收窄已登记专辑身份。
+func (s *Store) CollectionAlbumsForArtist(ctx context.Context, query, afterKind string, after int64, limit int, artistID int64) ([]CollectionAlbum, error) {
+	if artistID < 0 || !validReleasePage(after, limit) || len(query) > 4096 || !utf8.ValidString(query) || strings.ContainsRune(query, 0) ||
+		(afterKind == "" && after != 0) || (afterKind != "" && (after <= 0 || afterKind != "group" && afterKind != "release")) {
+		return nil, ErrInvalidReleaseData
+	}
+	return s.readCollectionAlbums(ctx, query, "", afterKind, after, limit, artistID)
 }
 
 // CollectionAlbumDetail shares the list projection; an ungrouped release never
@@ -46,7 +55,7 @@ func (s *Store) CollectionAlbumDetail(ctx context.Context, kind string, id int64
 	if id <= 0 || kind != "group" && kind != "release" {
 		return CollectionAlbum{}, ErrInvalidReleaseData
 	}
-	page, err := s.readCollectionAlbums(ctx, "", "", kind, id-1, 1)
+	page, err := s.readCollectionAlbums(ctx, "", "", kind, id-1, 1, 0)
 	if err != nil {
 		return CollectionAlbum{}, err
 	}
@@ -58,7 +67,7 @@ func (s *Store) CollectionAlbumDetail(ctx context.Context, kind string, id int64
 
 // Internal cursor also permits the zero boundary within a specific namespace
 // for exact lookup of ID 1. Public list cursors retain their existing validation.
-func (s *Store) readCollectionAlbums(ctx context.Context, query, holding, afterKind string, after int64, limit int) ([]CollectionAlbum, error) {
+func (s *Store) readCollectionAlbums(ctx context.Context, query, holding, afterKind string, after int64, limit int, artistID int64) ([]CollectionAlbum, error) {
 	q := releaseComparisonText(strings.TrimSpace(query))
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -103,7 +112,7 @@ func (s *Store) readCollectionAlbums(ctx context.Context, query, holding, afterK
  OR EXISTS(SELECT 1 FROM release r WHERE r.group_id=g.id AND (instr(discavium_release_text(r.title),?)>0
  OR EXISTS(SELECT 1 FROM release_artist_credit ac JOIN artist a ON a.id=ac.artist_id WHERE ac.release_id=r.id AND ac.ended_at IS NULL
  AND (instr(discavium_release_text(a.name),?)>0 OR instr(discavium_release_text(ac.credited_name),?)>0)))))
- `+groupHolding+` ORDER BY g.id LIMIT ?`, after, q, q, q, q, q, limit); err != nil {
+ `+groupHolding+` AND (?=0 OR EXISTS(SELECT 1 FROM release rr JOIN release_artist_credit ac ON ac.release_id=rr.id AND ac.ended_at IS NULL WHERE rr.group_id=g.id AND ac.artist_id=?)) ORDER BY g.id LIMIT ?`, after, q, q, q, q, q, artistID, artistID, limit); err != nil {
 			return nil, err
 		}
 	}
@@ -120,7 +129,7 @@ func (s *Store) readCollectionAlbums(ctx context.Context, query, holding, afterK
  WHERE r.group_id IS NULL AND r.id>? AND (?='' OR instr(discavium_release_text(r.title),?)>0
  OR EXISTS(SELECT 1 FROM release_artist_credit ac JOIN artist a ON a.id=ac.artist_id WHERE ac.release_id=r.id AND ac.ended_at IS NULL
  AND (instr(discavium_release_text(a.name),?)>0 OR instr(discavium_release_text(ac.credited_name),?)>0)))
- `+releaseHolding+` ORDER BY r.id LIMIT ?`, cursor, q, q, q, q, limit-len(out)); err != nil {
+ `+releaseHolding+` AND (?=0 OR EXISTS(SELECT 1 FROM release_artist_credit ac WHERE ac.release_id=r.id AND ac.ended_at IS NULL AND ac.artist_id=?)) ORDER BY r.id LIMIT ?`, cursor, q, q, q, q, artistID, artistID, limit-len(out)); err != nil {
 			return nil, err
 		}
 	}

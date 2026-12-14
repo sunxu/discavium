@@ -28,6 +28,7 @@ type libraryTreeItem struct {
 type libraryIssueItem struct {
 	CursorID int64 `json:"cursor_id"`
 	archive.VirtualLibraryIssue
+	Current *archive.VirtualIssueDisplay `json:"current,omitempty"`
 }
 
 // 单个有限生命周期的拟输出视图，树按目录分页；不向浏览器发送全量清单。
@@ -191,9 +192,27 @@ func registerLibraryPreviewRoutes(mux *http.ServeMux, s *archive.Store, mount *v
 		if view == nil {
 			return
 		}
-		servePage(w, r, func(_ context.Context, after int64, limit int) ([]libraryIssueItem, error) {
-			return previewPage(view.issues, after, limit), nil
-		})
+		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]libraryIssueItem, error) {
+			items := slices.Clone(previewPage(view.issues, after, limit))
+			issues := []archive.VirtualIssue{}
+			for _, item := range items {
+				if item.TrackID > 0 {
+					issues = append(issues, archive.VirtualIssue{TrackID: item.TrackID, Reason: item.Reason})
+				}
+			}
+			current, err := s.DescribeVirtualIssues(ctx, issues)
+			if err != nil {
+				return nil, err
+			}
+			byTrack := map[int64]*archive.VirtualIssueDisplay{}
+			for i := range current {
+				byTrack[current[i].TrackID] = &current[i]
+			}
+			for i := range items {
+				items[i].Current = byTrack[items[i].TrackID]
+			}
+			return items, nil
+		}, func(err error) { virtualMountError(w, err) })
 	})
 	mux.HandleFunc("GET "+base+"/{id}/impact", func(w http.ResponseWriter, r *http.Request) {
 		view := viewFor(w, r)

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"sync"
 
 	"github.com/sunxu/discavium/internal/archive"
@@ -13,6 +14,21 @@ const libraryConfigAPI = mountAPI + "/configs"
 
 func registerVirtualLibraryRoutes(mux *http.ServeMux, s *archive.Store, mount *virtualmount.Manager, previews *virtualPreviewCache, operation *sync.Mutex) {
 	registerLibraryPreviewRoutes(mux, s, mount, previews, operation)
+	mux.HandleFunc("GET "+mountAPI+"/album-options", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		var id int64
+		if raw := q.Get("artist_id"); raw != "" {
+			var err error
+			id, err = strconv.ParseInt(raw, 10, 64)
+			if err != nil || id < 0 {
+				virtualMountError(w, archive.ErrInvalidReleaseData)
+				return
+			}
+		}
+		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.CollectionAlbum, error) {
+			return s.CollectionAlbumsForArtist(ctx, q.Get("q"), q.Get("after_kind"), after, limit, id)
+		}, func(err error) { virtualMountError(w, err) })
+	})
 	mux.HandleFunc("GET "+libraryConfigAPI, func(w http.ResponseWriter, r *http.Request) {
 		servePage(w, r, func(ctx context.Context, after int64, limit int) ([]archive.VirtualLibraryConfig, error) {
 			return s.VirtualLibraryConfigs(ctx, after, limit)
