@@ -51,6 +51,7 @@ type Session interface {
 
 type Status struct {
 	State        string  `json:"state"`
+	ConfigID     int64   `json:"config_id,omitempty"`
 	Path         string  `json:"path"`
 	ReleaseIDs   []int64 `json:"-"`
 	ReleaseCount int     `json:"release_count"`
@@ -75,8 +76,10 @@ type Manager struct {
 	session Session
 	gate    *Gate
 	// Retained only until replacement succeeds or the configuration is cleared.
-	previous Snapshot
-	closing  bool
+	previous          Snapshot
+	closing           bool
+	reserveTransition ReserveTransition
+	nextRelease       func() error
 	// 管理写入完成后只递增代数，不等待耗时挂载操作。
 	dirtyGeneration   atomic.Uint64
 	checkedGeneration uint64
@@ -214,7 +217,7 @@ func (m *Manager) Refresh(ctx context.Context) error {
 		return err
 	}
 	m.reconcile()
-	if m.closing || (m.status.State != "mounted" && m.status.State != "unmounted") {
+	if m.closing || m.status.ConfigID != 0 || (m.status.State != "mounted" && m.status.State != "unmounted") {
 		return ErrState
 	}
 	m.status.Pending = true
@@ -255,7 +258,7 @@ func (m *Manager) CheckPending(ctx context.Context) error {
 		return err
 	}
 	m.reconcile()
-	if m.closing || m.status.State != "mounted" {
+	if m.closing || m.status.ConfigID != 0 || m.status.State != "mounted" {
 		return ErrState
 	}
 	generation := m.dirtyGeneration.Load()
@@ -359,6 +362,9 @@ func (m *Manager) Unmount(ctx context.Context) error {
 		return nil
 	}
 	if err := m.stop(ctx); err != nil {
+		return m.fail(err)
+	}
+	if err := m.clearTransitionReservation(); err != nil {
 		return m.fail(err)
 	}
 	if err := m.release(); err != nil {
