@@ -172,7 +172,7 @@ function ArchiveMemberPicker({ archiveID, disabled, onSubmit }: { archiveID: num
   </Card>;
 }
 
-export function TagReviewWorkflow({ archiveID, openRelease, detail }: { archiveID: number; openRelease: (id: number) => void; detail?: {releaseID:number; coverage?:string; onReturn:(draft:LocalReviewDraft)=>void} }) {
+export function TagReviewWorkflow({ archiveID, openRelease, detail }: { archiveID: number; openRelease: (id: number) => void; detail?: {releaseID:number; coverage?:string; replacement?:boolean; onReturn:(draft:LocalReviewDraft)=>void} }) {
   const reviewPrefix = useId();
   const [member, setMember] = useState<Member | null>(null);
   const [memberRevision, setMemberRevision] = useState(0);

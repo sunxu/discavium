@@ -23,6 +23,7 @@ import { hasDetailCUERecovery } from "./release-detail-cue-flow";
 import { NamedPicker } from "./named-picker";
 import { BatchPanel } from "./batch-panel";
 import { ReleaseBatchPanel } from "./release-batch-panel";
+import { FixedSourceReplacement, hasReplacementRecovery } from "./fixed-source-replacement";
 import { VirtualMountPage } from "./virtual-mount";
 import { CollectionPanel, ReleaseCollectionPanel } from "./collection";
 import { ResourceBrowse, ResourceSummary } from "./resource-browse";
@@ -129,6 +130,7 @@ function ReleaseDetail({ id, initialTrackID, bindingCandidate, onChange, openArc
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState(false);
   const [unassociated, setUnassociated] = useState(false);
+  const [replacement,setReplacement] = useState(()=>hasReplacementRecovery(id));
   const [sourceFlow,setSourceFlow] = useState<{archiveID?:number} | null>(()=>(hasDetailLocalRecovery(id)||hasDetailCUERecovery(id))?{}:null);
   const [entry, setEntry] = useState({ name: "", revision: 0 });
   useEffect(() => { if (detail.data?.id === id) setLastRelease(detail.data); }, [detail.data, id]);
@@ -141,9 +143,11 @@ function ReleaseDetail({ id, initialTrackID, bindingCandidate, onChange, openArc
     <Status error={detail.error} loading={!release}/>
     {release && <>
       <ReleaseDetailOverview release={release} revision={revision} summary={summary.data} summaryError={summary.error}
-        edit={() => setEditing(true)} cover={() => reveal("cover")} fields={() => reveal("fields")} identity={() => reveal("identity")} external={() => reveal("external")} sources={() => setSourceFlow(old=>old??{})} reviewSource={archiveID=>setSourceFlow(old=>old??{archiveID})} filterUnassociated={filterUnassociated} openArchive={openArchive} openArtist={artistID=>openRelated({kind:"artist",id:artistID})} openGroup={groupID=>openRelated({kind:"group",id:groupID})}
+        edit={() => setEditing(true)} cover={() => reveal("cover")} fields={() => reveal("fields")} identity={() => reveal("identity")} external={() => reveal("external")} sources={() => {if(!replacement)setSourceFlow(old=>old??{});}} reviewSource={archiveID=>{if(!replacement)setSourceFlow(old=>old??{archiveID});}} filterUnassociated={filterUnassociated} openArchive={openArchive} openArtist={artistID=>openRelated({kind:"artist",id:artistID})} openGroup={groupID=>openRelated({kind:"group",id:groupID})}
         editor={editing ? <ReleaseDetailEditor key={id} releaseID={id} cancel={()=>setEditing(false)} done={()=>{setEditing(false);refresh();}}/> : undefined}/>
-      {sourceFlow&&<ReleaseDetailOrdinaryFlow release={release} initialArchiveID={sourceFlow.archiveID} close={()=>setSourceFlow(null)} changed={refresh}/>}
+      {!replacement&&<div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!!sourceFlow||hasDetailLocalRecovery(id)||hasDetailCUERecovery(id)} onClick={()=>setReplacement(true)}>替换固定音源</Button></div>}
+      {replacement&&<FixedSourceReplacement key={id} release={release} close={()=>setReplacement(false)} changed={refresh}/>}
+      {!replacement&&sourceFlow&&<ReleaseDetailOrdinaryFlow release={release} initialArchiveID={sourceFlow.archiveID} close={()=>setSourceFlow(null)} changed={refresh}/>}
       <ReleaseDetailTracks releaseID={id} initialTrackID={initialTrackID} summary={summary.data} revision={revision} unassociated={unassociated} setUnassociated={setUnassociated} onChange={refresh}/>
       <Disclosure title="收藏证据与确认历史" lazy initialOpen={hasFrozen("discavium:collection-reference:" + id)}>
         <ReleaseCollectionPanel releaseID={id}/>
