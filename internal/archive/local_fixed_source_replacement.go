@@ -20,15 +20,14 @@ type LocalFixedSourceRange struct {
 }
 
 type LocalFixedSourceReplacementPreview struct {
-	ArchiveID   int64                 `json:"archive_id"`
-	ArchiveName string                `json:"archive_name"`
-	Release     Release               `json:"release"`
-	Previous    []FixedSourceState    `json:"previous"`
-	Mappings    []ReviewedLocalTrack  `json:"mappings"`
-	Evidence    LocalReleaseCandidate `json:"evidence"`
-	Token       string                `json:"token"`
-
-	NewRanges []LocalFixedSourceRange `json:"new_ranges"`
+	ArchiveID   int64                   `json:"archive_id"`
+	ArchiveName string                  `json:"archive_name"`
+	Release     Release                 `json:"release"`
+	Previous    []FixedSourceState      `json:"previous"`
+	Mappings    []ReviewedLocalTrack    `json:"mappings"`
+	Evidence    LocalReleaseCandidate   `json:"evidence"`
+	Token       string                  `json:"token"`
+	NewRanges   []LocalFixedSourceRange `json:"new_ranges"`
 }
 
 type localReplacementAuthorization struct {
