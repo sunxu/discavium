@@ -6230,7 +6230,7 @@ async function run() {
       const second=await write("POST","/discs",{release_id:target.id,number:2});
       const first=await write("POST","/discs",{release_id:target.id,number:1});
       const rows=[];
-      for(let n=120;n>=1;n--)rows[n]=await write("POST","/release-tracks",{disc_id:first.id,number:n,title:"Large track "+String(n).padStart(3,"0")});
+      for(let n=120;n>=1;n--)rows[n]=await write("POST","/release-tracks",{disc_id:first.id,number:n,title:"Large track "+String(n).padStart(3,"0")+(n<=50?" PGTrack50X":"")+(n<=51?" PGTrack51X":"")});
       await write("POST","/release-tracks",{disc_id:second.id,number:1,title:"Other disc"});
       await button(rp,"音乐收藏").click();await tab("发行版").click();
       const list=card(rp,"发行版");
@@ -6269,6 +6269,22 @@ async function run() {
       assert.equal(await tracks.getByLabel("搜索曲目标题或编号").evaluate(el=>document.activeElement===el),true);
       await button(tracks,"清除曲目搜索").click();
       await button(group,"查看曲目 #"+rows[1].id).waitFor();
+      // 同一真实大列表的 50/51 边界，不改变原有曲目分页逻辑。
+      for(const n of [50,51]){
+        await tracks.getByLabel("搜索曲目标题或编号").fill("PGTrack"+n+"X");await button(tracks,"搜索曲目").click();
+        await group.locator("summary").getByText(new RegExp("^"+n+" / 120 首")).waitFor();
+        await button(group,"查看曲目 #"+rows[50].id).waitFor();
+        assert.equal(await group.getByRole("listitem").count(),50);
+        if(n===50)assert.equal(await button(group,"下一页曲目").count(),0);
+        else{
+          await button(group,"下一页曲目").click();await button(group,"查看曲目 #"+rows[51].id).waitFor();
+          assert.equal(await group.getByRole("listitem").count(),1);assert.equal(await button(group,"下一页曲目").isDisabled(),true);
+          await button(group,"上一页曲目").click();await button(group,"查看曲目 #"+rows[1].id).waitFor();
+        }
+      }
+      console.log("PTF08_TRACK_PAGINATION_BOUNDARY_BROWSER_PASS exact_50=true exact_51=true");
+      await button(tracks,"清除曲目搜索").click();
+      await button(group,"查看曲目 #"+rows[1].id).waitFor();
       for(const size of [{width:1440,height:900},evidence.desktop,evidence.narrow,{width:320,height:900}]){
         const old=rp.viewportSize();await rp.setViewportSize(size);
         assert.ok(await rp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"大型发行详情不应横向溢出 "+size.width);
@@ -6276,6 +6292,108 @@ async function run() {
         if(old)await rp.setViewportSize(old);
       }
       console.log("P301_DETAIL_LARGE_CONTINUITY_BROWSER_PASS tracks=121 page_retained=true collapse_retained=true focus_restored=true filtered_edit_feedback=true");
+    }
+    // PTF08-P2-01：仅碟片列表四条呈现 + 一条探测；真实服务端分页及浏览器，不使用模拟列表。
+    {
+      const target=await write("POST","/releases",{title:"PTF08 Disc pagination fixture"});
+      const discs=new Map(),trackIDs=new Map(),reads=[],browserWrites=[];
+      const tracks=rp.getByRole("region",{name:"分碟曲目"});
+      const discGroups=tracks.locator(".rd-disc");
+      const prev=button(tracks,"上一页碟片"),next=button(tracks,"下一页碟片");
+      const pageBar=tracks.locator(".rd-pagination").filter({has:rp.getByRole("button",{name:"下一页碟片",exact:true})});
+      const request=req=>{
+        const u=new URL(req.url());
+        if(u.pathname.endsWith("/releases/"+target.id+"/detail-discs"))reads.push({after:u.searchParams.get("after"),limit:u.searchParams.get("limit"),q:u.searchParams.get("q"),unassociated:u.searchParams.get("unassociated")});
+        if(u.pathname.startsWith("/api/")&&!["GET","HEAD","OPTIONS"].includes(req.method()))browserWrites.push({method:req.method(),path:u.pathname});
+      };
+      rp.on("request",request);
+      async function open(){
+        await button(rp,"音乐收藏").click();await tab("发行版").click();
+        const list=card(rp,"发行版");await list.getByLabel("搜索发行版").fill(target.title);await button(list,"搜索").click();
+        await button(list,target.title).click();
+        await rp.locator('[aria-label="发行详情头部"][data-release-id="'+target.id+'"]').waitFor();
+      }
+      async function add(numbers){
+        for(const n of numbers){
+          const d=await write("POST","/discs",{release_id:target.id,number:n});discs.set(n,d.id);
+          const title="Pagination "+n+[1,3,4,5,8].filter(k=>n<=k).map(k=>" PGCount"+k+"X").join("");
+          const tr=await write("POST","/release-tracks",{disc_id:d.id,number:1,title});trackIDs.set(n,tr.id);
+        }
+      }
+      const sequence=n=>Array.from({length:n},(_,i)=>i+1);
+      async function checkPage(numbers,page,hasNext,q="",unassociated=false){
+        const ids=numbers.map(n=>discs.get(n));
+        const shown=async()=>discGroups.evaluateAll(items=>items.map(v=>Number(v.id.slice("rd-disc-".length))));
+        if(!ids.length)await tracks.getByText("没有符合条件的碟片或曲目。",{exact:true}).waitFor();
+        await eventually(async()=>JSON.stringify(await shown())===JSON.stringify(ids),"实际碟片 "+numbers.join(","));
+        for(const n of numbers)await button(tracks,"查看曲目 #"+trackIDs.get(n)).waitFor();
+        const options=await tracks.locator('select').first().locator('option').evaluateAll(items=>items.slice(1).map(v=>Number(v.value)));
+        assert.deepEqual(options,ids,"定位下拉仅呈现本页四碟");
+        if(page===1&&!hasNext){assert.equal(await pageBar.count(),0,"无有效前后页不显示分页区域");}
+        else{
+          await pageBar.getByText("第 "+page+" 页",{exact:true}).waitFor();
+          assert.equal(await prev.isEnabled(),page>1);assert.equal(await next.isEnabled(),hasNext);
+        }
+        const last=reads.at(-1);assert.equal(last.limit,"5");assert.equal(last.q,q);assert.equal(last.unassociated,String(unassociated));
+        console.log("PTF08_DISC_PAGE_OBSERVED "+JSON.stringify({numbers,page,hasNext,request:last,displayed:ids}));
+      }
+      async function flip(btn,after){
+        const response=rp.waitForResponse(r=>{const u=new URL(r.url());return u.pathname.endsWith("/releases/"+target.id+"/detail-discs")&&u.searchParams.get("after")===String(after);});
+        await btn.click();assert.equal((await response).status(),200);
+      }
+      const all=[];
+      try{
+        for(const numbers of [[],[1],[3,2],[4],[5],[8,7,6],[9]]){
+          await add(numbers);all.push(...numbers);
+          await open();const n=all.length;
+          await checkPage(sequence(Math.min(n,4)),1,n>4);
+          if(n===4)for(const size of [{width:1440,height:900},evidence.desktop,evidence.narrow,{width:320,height:900}]){
+            const old=rp.viewportSize();await rp.setViewportSize(size);
+            assert.ok(await rp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+            await shot(rp,"ptf08-four-discs-no-pagination",true,size);if(old)await rp.setViewportSize(old);
+          }
+          if(n>4){
+            await flip(next,discs.get(4));
+            await checkPage(sequence(Math.min(n-4,4)).map(k=>k+4),2,n>8);
+            if(n>8){await flip(next,discs.get(8));await checkPage([9],3,false);await flip(prev,discs.get(4));await checkPage([5,6,7,8],2,true);}
+            await flip(prev,0);await checkPage([1,2,3,4],1,true);
+          }
+          if(n!==9)await button(rp,"返回发行版列表").click();
+        }
+        const search=tracks.getByLabel("搜索曲目标题或编号");
+        async function filter(q){await search.fill(q);await button(tracks,"搜索曲目").click();}
+        for(const n of [0,1,3,4,5,8]){
+          const q="PGCount"+n+"X";await filter(q);await checkPage(sequence(Math.min(n,4)),1,n>4,q);
+          if(n>4){await flip(next,discs.get(4));await checkPage(sequence(n-4).map(k=>k+4),2,false,q);}
+        }
+        await button(tracks,"清除曲目搜索").click();await checkPage([1,2,3,4],1,true);
+        await tracks.getByRole("button",{name:/^未关联 \d+ 首$/}).click();await checkPage([1,2,3,4],1,true,"",true);
+        await flip(next,discs.get(4));await checkPage([5,6,7,8],2,true,"",true);
+        await button(tracks,"全部曲目").click();await checkPage([1,2,3,4],1,true);
+        // 后页读取失败保留实际前页和同游标重试；失败时不得显示旧行。
+        const laterURL=u=>u.pathname.endsWith("/releases/"+target.id+"/detail-discs")&&u.searchParams.get("after")===String(discs.get(4));
+        await rp.route(laterURL,route=>route.fulfill({status:503,body:"PTF08 disc read unavailable"}),{times:1});
+        await next.click();await button(tracks,"重新读取碟片").waitFor();assert.equal(await discGroups.count(),0);
+        await button(tracks,"返回上一页碟片").click();await checkPage([1,2,3,4],1,true);
+        await rp.route(laterURL,route=>route.fulfill({status:503,body:"PTF08 disc retry unavailable"}),{times:1});
+        await next.click();await button(tracks,"重新读取碟片").waitFor();
+        await button(tracks,"重新读取碟片").click();await checkPage([5,6,7,8],2,true);
+        assert.equal(reads.at(-1).after,String(discs.get(4)));
+        assert.deepEqual(browserWrites,[],"浏览、筛选、翻页及读取重试不得写入");
+        // 同筛选末页仅一碟；实际编辑使该曲目不再匹配，应回退真实前页。
+        await filter("PGCount5X");await checkPage([1,2,3,4],1,true,"PGCount5X");
+        await flip(next,discs.get(4));await checkPage([5],2,false,"PGCount5X");
+        const finalTrack=button(tracks,"查看曲目 #"+trackIDs.get(5));await finalTrack.click();
+        const inspector=rp.getByRole("region",{name:"曲目详情检查器"});
+        await button(inspector,"关闭曲目详情").click();await eventually(()=>finalTrack.evaluate(el=>el===document.activeElement),"检查器关闭焦点");
+        await finalTrack.click();await button(inspector,"编辑曲目").click();await inspector.getByLabel("曲目标题（可未知）").fill("Pagination 5 no longer matches");await button(inspector,"保存曲目").click();
+        await checkPage([1,2,3,4],1,false,"PGCount5X");
+        assert.equal(await search.inputValue(),"PGCount5X");
+        await tracks.getByText(/当前页或筛选已不包含该曲目/).waitFor();
+        assert.equal(await search.evaluate(el=>el===document.activeElement),true);
+        assert.equal(browserWrites.length,1,"仅明确的隔离曲目编辑写入");
+        console.log("PTF08_DISC_PAGINATION_BROWSER_PASS exact_counts=0,1,3,4,5,8,9 filtered=0,1,3,4,5,8 cursor=true retry=true previous_on_error=true empty_tail_fallback=true no_read_write=true");
+      }finally{rp.off("request",request);}
     }
     // 从真实第二页列表进入发行详情：分页、筛选、焦点和非零滚动全部保留。
     {

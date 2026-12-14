@@ -68,17 +68,21 @@ function DiscGroup({ disc, query, unassociated, revision, select, loaded }: { di
 }
 function DiscPageList({releaseID, query, unassociated, revision, select, loaded, discsLoaded}:{releaseID:number;query:string;unassociated:boolean;revision:number;select:(v:TrackEvidence)=>void;loaded:Loaded;discsLoaded:(ids:number[])=>void}) {
   const [history,setHistory]=useState([0]);
-  const result=useDetailPage<DiscPage[]>("/releases/"+releaseID+"/detail-discs?"+params(query,unassociated)+"&limit=4&after="+history.at(-1),revision);
-  useEffect(()=>{if(result.ready&&result.data)discsLoaded(result.data.map(v=>v.id));},[result.ready,result.data]);
+  const pageSize=4;
+  // 多取一条仅用于判断是否有下一页；定位、展示、读回焦点及游标只使用实际呈现的四条。
+  const result=useDetailPage<DiscPage[]>("/releases/"+releaseID+"/detail-discs?"+params(query,unassociated)+"&limit="+(pageSize+1)+"&after="+history.at(-1),revision);
+  const visible=result.data?.slice(0,pageSize)??[];
+  const hasNext=(result.data?.length??0)>pageSize;
+  useEffect(()=>{if(result.ready&&result.data)discsLoaded(result.data.slice(0,pageSize).map(v=>v.id));},[result.ready,result.data]);
   useEffect(()=>{if(result.ready&&result.data?.length===0&&history.length>1)setHistory(v=>v.slice(0,-1));},[result.ready,result.data,history.length]);
   return <div className="min-w-0 space-y-3">
     <Status error={result.error} loading={!result.ready}/>
-    {result.error&&<Button type="button" variant="outline" onClick={result.reload}>重新读取碟片</Button>}
+    {result.error&&<div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={result.reload}>重新读取碟片</Button>{history.length>1&&<Button type="button" variant="outline" onClick={()=>setHistory(v=>v.slice(0,-1))}>返回上一页碟片</Button>}</div>}
     {result.data && <>
-      <label className="flex flex-wrap gap-2 text-sm items-center"><span>定位本页碟片</span><select className="max-w-full" value="" disabled={!result.ready} onChange={e=>{const id=e.target.value;if(id)document.getElementById("rd-disc-"+id)?.scrollIntoView({block:"start"});}}><option value="">选择碟片</option>{result.data.map(d=><option key={d.id} value={d.id}>{discLabel(d)} · #{d.id}</option>)}</select></label>
-      {result.data.map(d=><DiscGroup key={d.id} disc={d} query={query} unassociated={unassociated} revision={revision} select={select} loaded={loaded}/>)}
+      <label className="flex flex-wrap gap-2 text-sm items-center"><span>定位本页碟片</span><select className="max-w-full" value="" disabled={!result.ready} onChange={e=>{const id=e.target.value;if(id)document.getElementById("rd-disc-"+id)?.scrollIntoView({block:"start"});}}><option value="">选择碟片</option>{visible.map(d=><option key={d.id} value={d.id}>{discLabel(d)} · #{d.id}</option>)}</select></label>
+      {visible.map(d=><DiscGroup key={d.id} disc={d} query={query} unassociated={unassociated} revision={revision} select={select} loaded={loaded}/>)}
       {!result.data.length && <p role="status" className="rd-muted">没有符合条件的碟片或曲目。</p>}
-      <div className="rd-pagination"><Button type="button" variant="outline" disabled={!result.ready||history.length===1} onClick={()=>setHistory(v=>v.slice(0,-1))}>上一页碟片</Button><span>第 {history.length} 页</span><Button type="button" variant="outline" disabled={!result.ready||result.data.length<4} onClick={()=>{const last=result.data?.at(-1);if(last)setHistory(v=>[...v,last.id]);}}>下一页碟片</Button></div>
+      {visible.length>0&&(history.length>1||hasNext)&&<div className="rd-pagination"><Button type="button" variant="outline" disabled={!result.ready||history.length===1} onClick={()=>setHistory(v=>v.slice(0,-1))}>上一页碟片</Button><span>第 {history.length} 页</span><Button type="button" variant="outline" disabled={!result.ready||!hasNext} onClick={()=>{const last=visible.at(-1);if(result.ready&&hasNext&&last)setHistory(v=>[...v,last.id]);}}>下一页碟片</Button></div>}
     </>}
   </div>;
 }
