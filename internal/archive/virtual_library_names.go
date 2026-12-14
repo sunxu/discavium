@@ -236,6 +236,10 @@ func revalidateLibraryNameReservations(r *libraryNamingReader, compiled *virtual
 }
 
 func planLibraryNamesTx(ctx context.Context, tx *sql.Tx, cfg VirtualLibraryConfig, files []VirtualFile, published []virtualname.Reservation) (virtualname.PathPlan, error) {
+	return planLibraryNamesWithNamespaceTx(ctx, tx, cfg, files, published, true)
+}
+
+func planLibraryNamesWithNamespaceTx(ctx context.Context, tx *sql.Tx, cfg VirtualLibraryConfig, files []VirtualFile, published []virtualname.Reservation, useStored bool) (virtualname.PathPlan, error) {
 	if len(files) > MaxVirtualSnapshotTracks {
 		return virtualname.PathPlan{}, ErrInvalidReleaseData
 	}
@@ -244,13 +248,16 @@ func planLibraryNamesTx(ctx context.Context, tx *sql.Tx, cfg VirtualLibraryConfi
 		return virtualname.PathPlan{}, err
 	}
 	reader := newLibraryNamingReader(ctx, tx)
-	records, err := readLibraryNameReservations(ctx, tx, cfg)
-	if err != nil {
-		return virtualname.PathPlan{}, err
-	}
-	valid, err := revalidateLibraryNameReservations(reader, compiled, records)
-	if err != nil {
-		return virtualname.PathPlan{}, err
+	var valid []virtualname.Reservation
+	if useStored {
+		records, err := readLibraryNameReservations(ctx, tx, cfg)
+		if err != nil {
+			return virtualname.PathPlan{}, err
+		}
+		valid, err = revalidateLibraryNameReservations(reader, compiled, records)
+		if err != nil {
+			return virtualname.PathPlan{}, err
+		}
 	}
 	entries := make([]virtualname.Entry, 0, len(files))
 	for _, f := range files {

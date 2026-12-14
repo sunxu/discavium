@@ -52,6 +52,19 @@ func TestConfiguredPreparationRenamesFrozenAudio(t *testing.T) {
 	check(t, err)
 	cfg.Settings.Naming, err = virtualname.Preset("year")
 	check(t, err)
+	preview, err := s.PreviewVirtualLibrarySnapshot(ctx, cfg, first.Snapshot)
+	check(t, err)
+	if len(preview.Snapshot.Files()) != 2 || preview.Snapshot.ID() == first.Snapshot.ID() {
+		t.Fatal("未保存草稿未产生独立拟输出")
+	}
+	saved, err := s.VirtualLibraryConfig(ctx, cfg.ID)
+	check(t, err)
+	if saved.Revision != cfg.Revision || saved.Settings.Naming == cfg.Settings.Naming {
+		t.Fatal("预览写入了草稿")
+	}
+	if err := preview.Snapshot.Validate(ctx); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("未保存预览可直接发布", err)
+	}
 	cfg, err = s.SaveVirtualLibraryConfig(ctx, cfg)
 	check(t, err)
 	if err = first.Snapshot.Validate(ctx); !errors.Is(err, ErrReleaseConflict) {

@@ -120,6 +120,16 @@ func outputIdentity(f VirtualFile) [2]int64 {
 }
 
 func (s *Store) PrepareVirtualLibrarySnapshot(ctx context.Context, configID, revision int64, previous *VirtualSnapshot) (VirtualLibraryPreparation, error) {
+	return s.prepareVirtualLibrary(ctx, configID, revision, previous, nil)
+}
+
+// PreviewVirtualLibrarySnapshot 不保存草稿或稀疏分配，不发布挂载。
+// 仍复用共享派生音频准备缓存；无论是否有输出都静态校验全部模板。
+func (s *Store) PreviewVirtualLibrarySnapshot(ctx context.Context, draft VirtualLibraryConfig, previous *VirtualSnapshot) (VirtualLibraryPreparation, error) {
+	return s.prepareVirtualLibrary(ctx, draft.ID, draft.Revision, previous, &draft)
+}
+
+func (s *Store) prepareVirtualLibrary(ctx context.Context, configID, revision int64, previous *VirtualSnapshot, draft *VirtualLibraryConfig) (VirtualLibraryPreparation, error) {
 	var result VirtualLibraryPreparation
 	if configID <= 0 || revision <= 0 {
 		return result, ErrInvalidReleaseData
@@ -144,6 +154,13 @@ func (s *Store) PrepareVirtualLibrarySnapshot(ctx context.Context, configID, rev
 	}
 	if cfg.Revision != revision {
 		return result, ErrReleaseConflict
+	}
+	stored := cfg
+	if draft != nil {
+		if err := validateLibraryDraftTx(ctx, initial, *draft); err != nil {
+			return result, err
+		}
+		cfg = *draft
 	}
 	scope, err := readVirtualLibraryScope(ctx, initial, cfg.Settings)
 	if err != nil {
@@ -170,13 +187,33 @@ func (s *Store) PrepareVirtualLibrarySnapshot(ctx context.Context, configID, rev
 	}
 	result.AudioStats, result.ReusedReleases, result.RebuiltReleases = stage.Stats(), work.ReusedReleases, work.RebuiltReleases
 	pub := &libraryPublication{configID: configID, settings: cfg.Settings, scope: scope, preparedIDs: prelim.ReleaseIDs}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: draft != nil})
 	if err != nil {
 		return result, err
 	}
 	defer tx.Rollback()
-	if err = validateLibraryScopeTx(ctx, tx, pub); err != nil {
-		return result, err
+	if draft == nil {
+		if err = validateLibraryScopeTx(ctx, tx, pub); err != nil {
+			return result, err
+		}
+	} else {
+		current, err := readVirtualLibraryConfig(ctx, tx, configID)
+		if err != nil {
+			return result, err
+		}
+		if current != stored {
+			return result, ErrReleaseConflict
+		}
+		if err := validateLibraryDraftTx(ctx, tx, cfg); err != nil {
+			return result, err
+		}
+		now, err := readVirtualLibraryScope(ctx, tx, cfg.Settings)
+		if err != nil {
+			return result, err
+		}
+		if !reflect.DeepEqual(now, scope) {
+			return result, ErrReleaseConflict
+		}
 	}
 	if err = validatePreparedProjectionGenerationsTx(ctx, tx, pub.preparedIDs, stage.projection.stamps); err != nil {
 		return result, err
@@ -247,7 +284,7 @@ func (s *Store) PrepareVirtualLibrarySnapshot(ctx context.Context, configID, rev
 	if previous != nil && previous.library != nil && previous.library.configID == configID && previous.library.settings.Naming == cfg.Settings.Naming {
 		published = previous.library.assignments
 	}
-	names, err := planLibraryNamesTx(ctx, tx, cfg, files, published)
+	names, err := planLibraryNamesWithNamespaceTx(ctx, tx, cfg, files, published, stored.Settings.Naming == cfg.Settings.Naming)
 	if err != nil {
 		return result, err
 	}
@@ -298,7 +335,7 @@ func (s *Store) PrepareVirtualLibrarySnapshot(ctx context.Context, configID, rev
 	if err = v.finalize(); err != nil {
 		return result, err
 	}
-	if len(v.files) > 0 {
+	if draft == nil && len(v.files) > 0 {
 		if err = saveLibraryNameReservationsTx(ctx, tx, cfg, names.Reservations); err != nil {
 			return result, err
 		}
@@ -308,4 +345,25 @@ func (s *Store) PrepareVirtualLibrarySnapshot(ctx context.Context, configID, rev
 	}
 	result.Snapshot = v
 	return result, nil
+}
+
+func validateLibraryDraftTx(ctx context.Context, tx *sql.Tx, cfg VirtualLibraryConfig) error {
+	_, key, err := libraryName(cfg.Name)
+	if err != nil {
+		return err
+	}
+	if err := cfg.Settings.validate(); err != nil {
+		return err
+	}
+	if err := validateLibraryFilterIdentities(ctx, tx, cfg.Settings); err != nil {
+		return err
+	}
+	var conflict bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM virtual_library_config WHERE id<>? AND name_key=?)", cfg.ID, key).Scan(&conflict); err != nil {
+		return err
+	}
+	if conflict {
+		return ErrReleaseConflict
+	}
+	return nil
 }
