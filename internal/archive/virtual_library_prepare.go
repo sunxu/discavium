@@ -30,6 +30,7 @@ type VirtualLibraryPreparation struct {
 // libraryPublication 保存当前准备/发布需要的轻量证据，不持久化历史树。
 type libraryPublication struct {
 	configID    int64
+	previewOnly bool
 	settings    VirtualLibrarySettings
 	scope       VirtualLibraryScope
 	preparedIDs []int64
@@ -38,6 +39,9 @@ type libraryPublication struct {
 
 func (v *VirtualSnapshot) validateLibraryPublication(ctx context.Context) error {
 	pub := v.library
+	if pub.previewOnly {
+		return ErrReleaseConflict
+	}
 	if v.projection == nil || v.projection.naming != v.store.virtualConfig.Naming || v.projection.rule != VirtualOutputVersion {
 		return ErrReleaseConflict
 	}
@@ -186,7 +190,7 @@ func (s *Store) prepareVirtualLibrary(ctx context.Context, configID, revision in
 		}
 	}
 	result.AudioStats, result.ReusedReleases, result.RebuiltReleases = stage.Stats(), work.ReusedReleases, work.RebuiltReleases
-	pub := &libraryPublication{configID: configID, settings: cfg.Settings, scope: scope, preparedIDs: prelim.ReleaseIDs}
+	pub := &libraryPublication{configID: configID, previewOnly: draft != nil, settings: cfg.Settings, scope: scope, preparedIDs: prelim.ReleaseIDs}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: draft != nil})
 	if err != nil {
 		return result, err

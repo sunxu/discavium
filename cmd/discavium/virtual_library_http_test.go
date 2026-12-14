@@ -67,9 +67,30 @@ func TestVirtualLibraryConfigHTTP(t *testing.T) {
 		t.Fatal("保存失败", saved, err)
 	}
 	req("PUT", libraryConfigAPI+"/1", body(cfg), true, 409)
+	draft := saved
+	draft.Name = "Unsaved preview"
+	req("POST", mountAPI+"/config-preview", body(draft), false, 403)
+	w = req("POST", mountAPI+"/config-preview", body(draft), true, 200)
+	var preview struct {
+		ID     string                             `json:"preview_id"`
+		Impact *archive.VirtualLibraryImpactCounts `json:"impact"`
+	}
+	if err = json.Unmarshal(w.Body.Bytes(), &preview); err != nil || preview.ID == "" || preview.Impact != nil {
+		t.Fatal("未挂载预览或未知影响表示错误", w.Body.String(), err)
+	}
+	prefix := mountAPI + "/config-preview/" + preview.ID
+	req("GET", prefix+"/tree?limit=1", "", false, 200)
+	req("GET", prefix+"/tree?parent=unknown", "", false, 404)
+	req("GET", prefix+"/issues?after=-1", "", false, 400)
+	req("GET", prefix+"/impact", "", false, 409)
+	current, err := s.VirtualLibraryConfig(ctx, saved.ID)
+	if err != nil || current != saved {
+		t.Fatal("预览写入草稿", current, err)
+	}
 	req("DELETE", libraryConfigAPI+"/2", `{"revision":1}`, false, 403)
 	req("DELETE", libraryConfigAPI+"/2", `{"revision":1}`, true, 204)
 	req("GET", libraryConfigAPI+"/2", "", false, 404)
+	req("GET", prefix+"/tree", "", false, 404)
 	// 空输出不能启动实际会话；合法草稿仍保存。路径记忆保持空。
 	saved.Name = "Draft retained"
 	apply := body(map[string]any{"config": saved, "path": t.TempDir()})

@@ -115,3 +115,26 @@ func (m *Manager) ApplyConfigured(ctx context.Context, path string, configID int
 	m.checkedGeneration = generation
 	return nil
 }
+
+// WithPublishedSnapshot 在实际管理锁内取已发布快照，用于只读草稿预览。
+// 不把失败后保留的恢复候选误当实际挂载，也不改变会话状态。
+func (m *Manager) WithPublishedSnapshot(ctx context.Context, use func(Snapshot) error) error {
+	if use == nil {
+		return archive.ErrInvalidReleaseData
+	}
+	if !m.mu.TryLock() {
+		return ErrBusy
+	}
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.reconcile()
+	if m.closing {
+		return ErrState
+	}
+	if m.status.State == "mounted" {
+		return use(m.previous)
+	}
+	return use(nil)
+}

@@ -12,6 +12,7 @@ import (
 const libraryConfigAPI = mountAPI + "/configs"
 
 func registerVirtualLibraryRoutes(mux *http.ServeMux, s *archive.Store, mount *virtualmount.Manager, previews *virtualPreviewCache, operation *sync.Mutex) {
+	registerLibraryPreviewRoutes(mux, s, mount, previews, operation)
 	mux.HandleFunc("GET "+libraryConfigAPI, func(w http.ResponseWriter, r *http.Request) {
 		servePage(w, r, func(ctx context.Context, after int64, limit int) ([]archive.VirtualLibraryConfig, error) {
 			return s.VirtualLibraryConfigs(ctx, after, limit)
@@ -75,8 +76,10 @@ func registerVirtualLibraryRoutes(mux *http.ServeMux, s *archive.Store, mount *v
 			virtualMountError(w, err)
 			return
 		}
-		if old.ID > 0 && old.Settings != out.Settings {
+		if old != out {
 			previews.clear()
+		}
+		if old.ID > 0 && old.Settings != out.Settings {
 			status, err := mount.TryStatus()
 			if err != nil || status.ConfigID == out.ID {
 				mount.MarkDirty()
@@ -106,6 +109,7 @@ func registerVirtualLibraryRoutes(mux *http.ServeMux, s *archive.Store, mount *v
 			virtualMountError(w, err)
 			return
 		}
+		previews.clear()
 		writeJSON(w, cfg)
 	}))
 	mux.HandleFunc("DELETE "+libraryConfigAPI+"/{id}", tryMountOperation(operation, func(w http.ResponseWriter, r *http.Request) {
