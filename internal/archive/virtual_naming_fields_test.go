@@ -77,13 +77,21 @@ func TestVirtualNamingManagedFields(t *testing.T) {
 	if v["disc.is_multi"] != false || v["release.track_total"] != three {
 		t.Fatal("明确单碟声明没有生效", v)
 	}
-	d2, err := s.CreateDisc(ctx, Disc{ReleaseID: release.ID, Number: &two})
-	check(t, err)
+	// 保留既有声明边界：单碟声明下不能登记第二碟。
+	if _, err = s.CreateDisc(ctx, Disc{ReleaseID: release.ID, Number: &two}); err == nil {
+		t.Fatal("登记碟号超过已声明总数")
+	}
+	check(t, s.SetMetadataFields(ctx, "release", release.ID, MetadataFields{DeclaredTotal: &two, Genres: []string{"Folk", "Rock"}}))
 	v = read()
 	if v["disc.is_multi"] != true || v["release.track_total"] != nil {
 		t.Fatal("声明与登记不符时伪造总曲数", v)
 	}
-	check(t, s.SetMetadataFields(ctx, "release", release.ID, MetadataFields{DeclaredTotal: &two, Genres: []string{"Folk", "Rock"}}))
+	d2, err := s.CreateDisc(ctx, Disc{ReleaseID: release.ID, Number: &two})
+	check(t, err)
+	v = read()
+	if v["release.track_total"] != nil {
+		t.Fatal("未知第二碟曲数却伪造总数", v)
+	}
 	check(t, s.SetMetadataFields(ctx, "disc", d2.ID, MetadataFields{DeclaredTotal: &two}))
 	check(t, s.SetMetadataMode(ctx, "track", track.ID, MetadataModeRequest{Field: "genres", Mode: "cleared"}))
 	v = read()

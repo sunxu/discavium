@@ -11,7 +11,7 @@ import (
 // HTOA 使用 HiddenID，TrackID 必须为 0。
 type Entry struct {
 	ReleaseID, DiscID, TrackID, HiddenID int64
-	Values                              Values
+	Values                               Values
 }
 
 type PathPlan struct {
