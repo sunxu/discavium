@@ -79,6 +79,9 @@ func TestLocalFixedSourceReplacement(t *testing.T) {
 	if len(p.Previous) != 1 || len(p.Previous[0].Parts) != 1 || p.Previous[0].Parts[0].LinkID != oldID || len(p.Token) != 64 {
 		t.Fatal("预览未绑定实际旧来源", p)
 	}
+	if len(p.NewRanges) != 1 || p.NewRanges[0].TrackID != a.ID || p.NewRanges[0].Start != 0 || p.NewRanges[0].End <= 0 {
+		t.Fatal("预览未绑定新来源完整采样范围", p.NewRanges)
+	}
 	if _, err = s.ConfirmLocalMatch(ctx, newArchive, input); !errors.Is(err, ErrReleaseConflict) {
 		t.Fatal("原普通入口解除固定保护", err)
 	}

@@ -13,6 +13,12 @@ type LocalFixedSourceReplacementRequest struct {
 	Acknowledged bool               `json:"acknowledged"`
 }
 
+type LocalFixedSourceRange struct {
+	TrackID int64 `json:"track_id"`
+	Start   int64 `json:"start_sample"`
+	End     int64 `json:"end_sample"`
+}
+
 type LocalFixedSourceReplacementPreview struct {
 	ArchiveID   int64                 `json:"archive_id"`
 	ArchiveName string                `json:"archive_name"`
@@ -21,6 +27,8 @@ type LocalFixedSourceReplacementPreview struct {
 	Mappings    []ReviewedLocalTrack  `json:"mappings"`
 	Evidence    LocalReleaseCandidate `json:"evidence"`
 	Token       string                `json:"token"`
+
+	NewRanges []LocalFixedSourceRange `json:"new_ranges"`
 }
 
 type localReplacementAuthorization struct {
@@ -85,6 +93,7 @@ func readLocalFixedReplacementPreview(ctx context.Context, tx *sql.Tx, archiveID
 	for _, state := range old {
 		selected[state.Track.ID] = state
 	}
+	ranges := make([]LocalFixedSourceRange, 0, len(input.Mappings))
 	for _, m := range input.Mappings {
 		state := selected[m.TrackID]
 		if len(state.Parts) == 1 {
@@ -126,9 +135,10 @@ func readLocalFixedReplacementPreview(ctx context.Context, tx *sql.Tx, archiveID
 			v.Metadata.TotalSamples == 0 || v.Metadata.TotalSamples > uint64(1<<63-1) {
 			return out, ErrReleaseConflict
 		}
+		ranges = append(ranges, LocalFixedSourceRange{TrackID: m.TrackID, Start: 0, End: int64(v.Metadata.TotalSamples)})
 	}
 	out = LocalFixedSourceReplacementPreview{ArchiveID: archiveID, ArchiveName: name, Release: candidate.Release,
-		Previous: old, Mappings: input.Mappings, Evidence: candidate}
+		Previous: old, Mappings: input.Mappings, Evidence: candidate, NewRanges: ranges}
 	// 请求键只用于确认幂等，不是预览内容；选中范围、新旧证据和归属均绑定。
 	input.RequestKey = ""
 	out.Token, err = fixedReplacementDigest(struct {
