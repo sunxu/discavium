@@ -336,6 +336,11 @@ func (s *Store) prepareVirtualLibrary(ctx context.Context, configID, revision in
 	if len(files) == len(stage.files) {
 		v.stats.Reused, v.stats.Recomputed = stage.stats.Reused, stage.stats.Recomputed
 	}
+	if draft == nil && len(v.files) > 0 {
+		if err = assignLibraryTimesTx(ctx, tx, cfg.ID, v); err != nil {
+			return result, err
+		}
+	}
 	if err = v.finalize(); err != nil {
 		return result, err
 	}

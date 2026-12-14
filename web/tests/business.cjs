@@ -4428,7 +4428,7 @@ async function run() {
     await preference.getByText("当前首选：未设置",{exact:true}).waitFor();
     const prefPath="/release-groups/"+group.id+"/preference";
     const beforePref=await api(prefPath);
-    const beforeLinks=await api("/release-tracks/"+trackB.id+"/asset-links");
+    const preferenceBeforeLinks=await api("/release-tracks/"+trackB.id+"/asset-links");
     await button(preference,"设置首选").click();
     await preference.getByRole("radio",{name:"选择首选发行 #"+editionA.id}).check();
     assert.deepEqual(await api(prefPath),beforePref);
@@ -4438,12 +4438,14 @@ async function run() {
     await button(preference,"设置首选").click();
     await button(preference,"选择本发行").click();
     await button(preference,"保存首选").click();
-    await eventually(async()=> (await api(prefPath)).release_id===editionB.id,"切换首选");
+    await preference.getByRole("status").filter({hasText:"首选发行已更新"}).waitFor();
+    assert.equal((await api(prefPath)).release_id,editionB.id);
     await button(preference,"设置首选").click();
     await button(preference,"清除首选").click();
     await button(preference,"保存首选").click();
-    await eventually(async()=> (await api(prefPath)).release_id===null,"解除首选");
-    assert.deepEqual(await api("/release-tracks/"+trackB.id+"/asset-links"),beforeLinks);
+    await preference.getByRole("status").filter({hasText:"首选发行已更新"}).waitFor();
+    assert.equal((await api(prefPath)).release_id,null);
+    assert.deepEqual(await api("/release-tracks/"+trackB.id+"/asset-links"),preferenceBeforeLinks);
     console.log("V802_PREFERENCE_BROWSER_PASS explicit=true choose_other=true switch=true clear=true fixed_source_unchanged=true");
     const navTracks=rp.getByRole("region",{name:"分碟曲目"});
     await navTracks.getByLabel("搜索曲目标题或编号").fill("Same Track");
