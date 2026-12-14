@@ -271,6 +271,7 @@ func registerReleaseQuery(mux *http.ServeMux, s *archive.Store) {
 
 func registerReleaseRoutes(mux *http.ServeMux, s *archive.Store) {
 	registerReleaseQuery(mux, s)
+	registerReleasePreferenceRoutes(mux, s)
 	registerAssociationRoutes(mux, s)
 	registerTagPreviewRoutes(mux, s)
 	registerMetadataRoutes(mux, s)
