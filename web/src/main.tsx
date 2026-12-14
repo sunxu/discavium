@@ -258,6 +258,9 @@ function App() {
   const [tab, setTab] = useState<typeof tabs[number]>("音乐收藏");
   const [releaseID, setReleaseID] = useState<number | null>(null);
   const [libraryReturn, setLibraryReturn] = useState(false);
+  const [libraryVisited, setLibraryVisited] = useState(false);
+  const libraryDirty = useRef(false);
+  const recordLibraryDirty = useRef((dirty: boolean) => { libraryDirty.current=dirty; }).current;
   const [libraryTrack, setLibraryTrack] = useState<number>();
   const [libraryVisit, setLibraryVisit] = useState(0);
   const [collectionVisit,setCollectionVisit]=useState(0);
@@ -324,11 +327,11 @@ function App() {
   return <div className="app-shell">
     <header className="app-sidebar">
       <div className="flex items-center gap-2.5"><span aria-hidden="true" className="grid h-[29px] w-[29px] shrink-0 place-items-center rounded-full border-2 border-primary"><span className="h-[9px] w-[9px] rounded-full border border-primary"/></span><h1 className="text-[21px] font-semibold tracking-tight">Discavium</h1></div>
-      <nav aria-label="管理入口" className="app-nav">{tabs.map(t => <button key={t} type="button" className="app-nav-item" onClick={() => { setLibraryReturn(false);setPendingOrigin(false);setArchiveOrigin(false);pendingPosition.current=undefined;archivePosition.current=undefined;resourcePosition.current=undefined;setPendingArchiveReturn(false);setCandidateFocus(undefined); setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setStorageFromImport(false); setPendingReleaseFilter(undefined); setReturnCategory(undefined); if(t==="待办事项")setPendingVisit(v=>v+1);if(t==="音乐收藏"){setReleaseID(null);setCollectionVisit(v=>v+1);} if(t==="原始资源"){setReviewArchive(null);setArchiveID(null);setVerificationOpen(false);} setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</button>)}</nav>
+      <nav aria-label="管理入口" className="app-nav">{tabs.map(t => <button key={t} type="button" className="app-nav-item" onClick={() => { if(tab==="虚拟曲库"&&t!=="虚拟曲库"&&libraryDirty.current&&!window.confirm("配置或目标路径尚未应用。离开页面并保留草稿？"))return; if(t==="虚拟曲库")setLibraryVisited(true);setLibraryReturn(false);setPendingOrigin(false);setArchiveOrigin(false);pendingPosition.current=undefined;archivePosition.current=undefined;resourcePosition.current=undefined;setPendingArchiveReturn(false);setCandidateFocus(undefined); setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setStorageFromImport(false); setPendingReleaseFilter(undefined); setReturnCategory(undefined); if(t==="待办事项")setPendingVisit(v=>v+1);if(t==="音乐收藏"){setReleaseID(null);setCollectionVisit(v=>v+1);} if(t==="原始资源"){setReviewArchive(null);setArchiveID(null);setVerificationOpen(false);} setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</button>)}</nav>
     </header>
     <main className="app-main">
       {tab==="音乐收藏"&&libraryReturn&&<Button variant="outline" className="mb-3" onClick={()=>{setLibraryReturn(false);setLibraryVisit(v=>v+1);setTab("虚拟曲库");}}>返回未输出项</Button>}
-      {(tab==="虚拟曲库"||libraryReturn)&&<div hidden={tab!=="虚拟曲库"}><VirtualMountPage active={tab==="虚拟曲库"} returnRevision={libraryVisit} openRelease={openLibraryIssue}/></div>}
+      {(libraryVisited||tab==="虚拟曲库"||libraryReturn)&&<div hidden={tab!=="虚拟曲库"}><VirtualMountPage active={tab==="虚拟曲库"} returnRevision={libraryVisit} openRelease={openLibraryIssue} onDraftState={recordLibraryDirty}/></div>}
       {((tab === "音乐收藏" && pendingReleaseFilter) || (tab === "导入音乐" && ungroupedPreview) || (tab === "原始资源" && fileReview)) && <div className="mb-3"><Button variant="outline" onClick={returnToPending}>返回待核查业务证据</Button></div>}
       {(tab === "音乐收藏" || resourceReturn !== undefined) && <div hidden={tab!=="音乐收藏"} className="space-y-4"><ReleasesPage openImport={openStorage} openResources={()=>{setReviewArchive(null);setVerificationOpen(false);setArchiveID(null);setFileReview("");setUngroupedPreview(false);setResourceReturn(undefined);setTab("原始资源");}} key={collectionVisit+":"+(pendingReleaseFilter ?? "all") + ":" + (releaseID ?? "browse")} initialID={releaseID} initialTrackID={libraryReturn?libraryTrack:undefined} initialFilter={pendingReleaseFilter} openArchive={openAssociatedArchive} /></div>}
       {tab==="音乐收藏"&&archiveOrigin&&<Button className="mb-3" variant="outline" onClick={returnOriginArchive}>返回原始资源</Button>}

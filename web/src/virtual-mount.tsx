@@ -48,7 +48,7 @@ function Field({ title, children }: { title: string; children: ReactNode }) {
   return <label className="vl-field"><span>{title}</span>{children}</label>;
 }
 function Select({ title, value, options, change, disabled }: { title: string; value: string; options: [string, string][]; change: (v: string) => void; disabled?: boolean }) {
-  return <Field title={title}><select value={value} disabled={disabled} onChange={e => change(e.target.value)}>{options.map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></Field>;
+  return <Field title={title}><select aria-label={title} value={value} disabled={disabled} onChange={e => change(e.target.value)}>{options.map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></Field>;
 }
 function Picker({ title, selected, path, kind, disabled, choose }: { title: string; selected: Choice | null; path: string; kind: "artist" | "album" | "release"; disabled: boolean; choose: (v: Choice | null) => void }) {
   const [open, setOpen] = useState(false);
@@ -149,7 +149,7 @@ function Impact({ preview }: { preview: Preview }) {
   const data = usePages<Change>(previewBase(preview.preview_id) + "/impact", 20);
   return <><div className="vl-impact">{Object.entries(labels).map(([k, label]) => <div key={k}><strong>{preview.impact?.[k as keyof Counts] ?? "—"}</strong><small>{label}</small></div>)}</div><p className="vl-small">按曲目身份比较已挂载与拟输出；改名同时发生内容变化将在详情中标明。</p><details><summary>查看变化详情</summary><div className="vl-impact-list">{data.rows.map(r => <div key={r.cursor_id}><strong>{labels[r.type]}{r.type === "renamed" && r.content_changed ? " · 同时内容变化" : ""}</strong>{r.before && <p className="vl-muted">{r.before}</p>}{r.after && <p>{r.after}</p>}</div>)}</div>{data.error && <p role="alert">{data.error}</p>}{data.more && !data.loading && <Button variant="outline" onClick={() => void data.next()}>加载更多变化</Button>}</details></>;
 }
-export function VirtualMountPage({ openRelease = () => {}, active = true, returnRevision = 0 }: { openRelease?: (id: number, trackID?: number) => void; active?: boolean; returnRevision?: number }) {
+export function VirtualMountPage({ openRelease = () => {}, active = true, returnRevision = 0, onDraftState }: { onDraftState?: (dirty: boolean) => void; openRelease?: (id: number, trackID?: number) => void; active?: boolean; returnRevision?: number }) {
   const [configs, setConfigs] = useState<Config[]>([]);
   const [draft, setDraft] = useState<Config>();
   const [state, setState] = useState<MountStatus>();
@@ -171,6 +171,7 @@ export function VirtualMountPage({ openRelease = () => {}, active = true, return
   const initialized = useRef(false);
   const dirty = !!draft && !equal(configs.find(c => c.id === draft.id), draft);
   const saved = configs.find(c => c.id === draft?.id);
+  useEffect(() => { onDraftState?.(dirty || !!state && path.trim() !== (state.path || lastPath)); }, [dirty, state, path, lastPath, onDraftState]);
   const draftKey = JSON.stringify(draft);
   const [previewKey, setPreviewKey] = useState("");
   const currentPreview = previewKey === draftKey && !busy && !calculating ? preview : undefined;
@@ -242,6 +243,28 @@ export function VirtualMountPage({ openRelease = () => {}, active = true, return
       finally { const list = await configList(); const actualSaved = list.find(c => c.id === draft.id); if (actualSaved && actualSaved.revision !== draft.revision) setDraft(actualSaved); }
     });
   }
+  async function cascade(kind: "artist" | "album", choice: Choice | null) {
+    if (!draft || operation.current) return;
+    const old = draft.settings;
+    const next = { ...old, ...(kind === "artist" ? {artist_id: choice?.id ?? 0} : {album_id: choice?.id ?? 0, album_kind: choice?.kind ?? ""}) };
+    if (equal(old, next)) return;
+    operation.current = true; setBusy(true); setError("");
+    try {
+      const query = (album: boolean, releaseID = 0) => {
+        const p = new URLSearchParams({limit:"1"});
+        if (next.artist_id) p.set("artist_id",String(next.artist_id));
+        if (album && next.album_kind === "group") p.set("group_id",String(next.album_id));
+        if (album && next.album_kind === "release") { p.set("id",String(next.album_id)); p.set("ungrouped","true"); }
+        if (releaseID) p.set("id",String(releaseID));
+        return api<Release[]>("/releases/query?" + p.toString());
+      };
+      if (kind === "artist" && next.artist_id && next.album_id && !(await query(true)).length) { next.album_id=0; next.album_kind=""; }
+      if (next.release_id && ((next.album_kind === "release" && next.album_id !== next.release_id) || !(await query(true,next.release_id)).length)) next.release_id=0;
+      setDraft(d => d && ({...d,settings:next}));
+      setNotice(old.album_id !== next.album_id && kind === "artist" || old.release_id !== next.release_id ? "已清除不相容的下级选择。" : "范围已变更，相容的下级选择保留。");
+    } catch(e) { setError("无法核实下级范围，原选择保留："+String(e)); }
+    finally { operation.current=false; setBusy(false); }
+  }
   function switchConfig(id: number) {
     if (dirty && !window.confirm("当前修改未保存，是否放弃？")) return;
     setDraft(configs.find(c => c.id === id)); setNotice(""); setTab("config");
@@ -271,7 +294,7 @@ export function VirtualMountPage({ openRelease = () => {}, active = true, return
     naming({ [focus]: el.value.slice(0,start) + "{" + field + "}" + el.value.slice(end) });
     requestAnimationFrame(() => { el.focus(); el.setSelectionRange(start+field.length+2,start+field.length+2); });
   }
-  const editor = (key: typeof focus, title: string) => <Field title={title}><textarea rows={2} spellCheck={false} ref={el => { editors.current[key] = el; }} value={n[key]} disabled={busy} onFocus={() => { setFocus(key); setInsertField(key === "track_template" ? "track.title" : key === "disc_template" ? "disc.number" : "release.title"); }} onChange={e => naming({ [key]: e.target.value })} /></Field>;
+  const editor = (key: typeof focus, title: string) => <Field title={title}><textarea aria-label={title} rows={2} spellCheck={false} ref={el => { editors.current[key] = el; }} value={n[key]} disabled={busy} onFocus={() => { setFocus(key); setInsertField(key === "track_template" ? "track.title" : key === "disc_template" ? "disc.number" : "release.title"); }} onChange={e => naming({ [key]: e.target.value })} /></Field>;
   return <div className="vl-workspace">
     <header className="vl-head"><div><h2 className="vl-page-title">虚拟曲库</h2><p className="vl-muted">选择曲库配置，预览并挂载。</p></div><div className="vl-row"><Button disabled={disabled || !!block || state.closing || state.state === "uncertain"} onClick={() => void apply()}>{mounted ? pathChanged ? "应用并更换挂载路径" : needApply ? "应用配置并刷新" : "刷新曲库" : "挂载此配置"}</Button><Button variant="outline" disabled={disabled || state.state === "idle"} onClick={() => void action(async () => { await api(endpoint + "/unmount","POST",{}); setNotice("已正常卸载。"); })}>卸载</Button></div></header>
     {block && <div className="vl-notice vl-row vl-between" role="status"><span>无法挂载：{block}</span><Button variant="outline" onClick={() => { if (previewError) setTab("naming"); else if (!path.trim()) { setTab("config"); requestAnimationFrame(() => document.getElementById("vl-path")?.focus()); } else if (currentPreview?.issue_count) setTab("issues"); else setRevision(v => v + 1); }}>{previewError ? "修正命名规则" : !path.trim() ? "填写路径" : currentPreview?.issue_count ? "查看未输出项" : "更新预览"}</Button></div>}
@@ -279,23 +302,23 @@ export function VirtualMountPage({ openRelease = () => {}, active = true, return
     <div role="tablist" aria-label="虚拟曲库工作区" className="vl-tabs">{([["config","曲库配置"],["naming","命名模板"],["issues","未输出项"]] as [Tab,string][]).map(([k,label]) => <button key={k} role="tab" aria-selected={tab===k} onClick={() => setTab(k)}>{label}</button>)}</div>
     {tab === "config" && <>
       <section className="vl-card"><div className="vl-row vl-between"><div className="vl-title"><h2>配置与输出规则</h2><p>选择要使用的曲库配置及发行展示方式。</p></div><Button variant="outline" disabled={disabled} onClick={copy}>复制为新配置</Button></div>
-        <div className="vl-fields"><Select title="已保存配置" value={String(draft.id)} options={configs.map(c => [String(c.id), c.name])} change={v => switchConfig(Number(v))} disabled={disabled}/><Field title="名称"><Input maxLength={80} value={draft.name} disabled={busy} aria-invalid={!!nameProblem} onChange={e => setDraft({ ...draft, name: e.target.value })}/>{nameProblem && <small role="alert">{nameProblem}</small>}</Field>
+        <div className="vl-fields"><Select title="已保存配置" value={String(draft.id)} options={configs.map(c => [String(c.id), c.name])} change={v => switchConfig(Number(v))} disabled={disabled}/><Field title="名称"><Input aria-label="名称" maxLength={80} value={draft.name} disabled={busy} aria-invalid={!!nameProblem} onChange={e => setDraft({ ...draft, name: e.target.value })}/>{nameProblem && <small role="alert">{nameProblem}</small>}</Field>
         <Select title="发行选择" value={draft.settings.strategy} options={[["all","全部发行"],["preferred","首选发行"]]} change={strategy => settings({strategy})} disabled={busy}/><Select title="输出策略" value={draft.settings.availability} options={[["available","输出可用曲目"],["complete","仅完整可用发行"]]} change={availability => settings({availability})} disabled={busy}/>
         {draft.settings.strategy === "preferred" && <Select title="未设置首选" value={draft.settings.unset} options={[["all","保留全部"],["unique_available","仅唯一可用，否则待选择"]]} change={unset => settings({unset})} disabled={busy}/>}</div><div className="vl-row vl-between"><div><small>命名规则</small><p><strong>{presetLabels[preset]}</strong></p></div><Button variant="outline" onClick={() => setTab("naming")}>编辑命名模板</Button></div>
       </section>
       {panel("收藏范围",<><div className="vl-fields">
-        <Picker key="artist" title="艺术家" kind="artist" selected={choices.artist} path="/collections/artists" disabled={busy} choose={v => { if ((v?.id ?? 0) !== draft.settings.artist_id) { setChoices({artist:v, album:null,release:null}); settings({artist_id:v?.id ?? 0,album_kind:"",album_id:0,release_id:0}); setNotice("艺术家范围已变更，下级选择已清除。"); } }}/>
-        <Picker key={"album:"+draft.settings.artist_id} title="专辑" kind="album" selected={choices.album} path={endpoint+"/album-options?artist_id="+draft.settings.artist_id} disabled={busy} choose={v => { setChoices(old => ({...old,album:v,release:null})); settings({album_id:v?.id ?? 0,album_kind:v?.kind ?? "",release_id:0}); setNotice("专辑范围已变更，发行版选择已清除。"); }}/>
+        <Picker key="artist" title="艺术家" kind="artist" selected={choices.artist} path="/collections/artists" disabled={busy} choose={v => void cascade("artist",v)}/>
+        <Picker key={"album:"+draft.settings.artist_id} title="专辑" kind="album" selected={choices.album} path={endpoint+"/album-options?artist_id="+draft.settings.artist_id} disabled={busy} choose={v => void cascade("album",v)}/>
         <Picker key={"release:"+draft.settings.artist_id+":"+draft.settings.album_kind+":"+draft.settings.album_id} title="发行版" kind="release" selected={choices.release} path={"/releases/query?"+releaseQuery.toString()} disabled={busy} choose={v => { setChoices(old => ({...old,release:v})); settings({release_id:v?.id ?? 0}); }}/>
         <Select title="收藏状态" value={draft.settings.holding} options={[["","全部状态"],["held","已收藏"],["unknown","未确认"],["former","曾收藏"],["lost","已遗失"],["unassociated","未关联"]]} change={holding => settings({holding})} disabled={busy}/></div><p className="vl-small">全部条件同时生效，不按同名推断身份。</p></>,"按已登记实体搜索选择，条件同时生效。")}
-      {panel("挂载位置",<><Field title="目标挂载路径"><Input id="vl-path" value={path} disabled={busy} onChange={e => setPath(e.target.value)} placeholder="绝对路径"/></Field><p className="vl-small">{pathChanged ? "目标路径尚未应用；成功挂载后才更新记忆。" : lastPath ? "使用最近一次成功挂载路径。" : "Linux/macOS 选择已有空绝对目录；Windows 选择尚不存在的绝对目录。"}</p><div className="vl-row"><Button variant="outline" disabled={disabled || !!nameProblem || !!previewError} onClick={() => void save()}>保存配置</Button><span className="vl-small">{dirty ? "配置有未保存修改" : "配置已保存"}</span><Button className="vl-delete" variant="outline" disabled={disabled || draft.id === state.config_id || configs.length <= 1} onClick={remove}>删除配置</Button></div></>,"设置下一次挂载的位置；成功后记住该路径。")}
+      {panel("挂载位置",<><Field title="目标挂载路径"><Input id="vl-path" aria-label="目标挂载路径" value={path} disabled={busy} onChange={e => setPath(e.target.value)} placeholder="绝对路径"/></Field><p className="vl-small">{pathChanged ? "目标路径尚未应用；成功挂载后才更新记忆。" : lastPath ? "使用最近一次成功挂载路径。" : "Linux/macOS 选择已有空绝对目录；Windows 选择尚不存在的绝对目录。"}</p><div className="vl-row"><Button variant="outline" disabled={disabled || !!nameProblem || !!previewError} onClick={() => void save()}>保存配置</Button><span className="vl-small">{dirty ? "配置有未保存修改" : "配置已保存"}</span><Button className="vl-delete" variant="outline" disabled={disabled || draft.id === state.config_id || configs.length <= 1} onClick={remove}>删除配置</Button></div></>,"设置下一次挂载的位置；成功后记住该路径。")}
     </>}
     {tab === "naming" && <section className="vl-card"><div className="vl-row vl-between"><h2>命名模板</h2><span className="vl-small">{draft.name}</span></div><div className="vl-fields"><Select title="命名预设" value={preset} options={Object.entries(presetLabels).map(([k,v])=>[k,v])} change={v=> { if(presets[v]) naming(presets[v]); }} disabled={busy}/><Select title="碟片布局" value={n.layout} options={[["multi","仅多碟建立子目录"],["always","全部碟片建立子目录"],["flat","平铺"]]} change={layout=>naming({layout})} disabled={busy}/></div><div className="vl-notice"><small>组织方式</small><p>{presetDescriptions[preset]}</p></div><p className="vl-notice" role="status">{previewError ? "模板或路径错误：" + previewError : currentPreview ? "当前命名规则有效。" : "等待服务端校验。"}</p><details className="vl-advanced"><summary>高级编辑 · 自定义命名表达式</summary><div className="vl-advanced-body">{editor("release_template","发行目录模板")}<div className="vl-fields">{editor("disc_template","碟片目录模板")}{editor("track_template","曲目文件名模板（不含扩展名）")}</div><div className="vl-row"><Select title="插入字段（当前编辑框）" value={insertField} options={fields.filter(f=>f[2]<=scope).map(f=>[f[0],f[1]+" · "+f[0]])} change={setInsertField}/><Button variant="outline" disabled={busy} onClick={insert}>插入</Button></div><p className="vl-small">字段支持补零、默认值和单层可选区段。模板只生成名称，不更改标签。</p></div></details><div className="vl-row"><Button variant="outline" disabled={disabled || !!previewError || !!nameProblem} onClick={() => void save()}>保存配置</Button><Button variant="outline" disabled={busy} onClick={() => saved && naming(saved.settings.naming)}>还原已保存命名规则</Button></div></section>}
-    {tab === "issues" && <section className="vl-card"><div className="vl-row vl-between"><h2>未输出项</h2><small>{currentPreview?.issue_count ?? "—"} 项</small></div>{currentPreview ? <Issues key={currentPreview.preview_id} preview={currentPreview} openRelease={openRelease}/> : <p className="vl-small">等待拟输出结果。</p>}</section>}
-    <section className="vl-card"><div className="vl-row vl-between"><div className="vl-title"><h2>{tab==="naming" ? "命名样本" : "拟输出目录"}</h2><p>{tab==="naming" ? "最多展示 8 首实际输出样本。" : "完整拟输出范围，按需展开，不代表已挂载内容。"}</p></div><span className="vl-small">{currentPreview ? tab==="naming" ? "样本 "+(currentPreview.naming_sample?.length ?? 0)+" / "+currentPreview.stats.ready+" 首" : currentPreview.stats.ready+" 首拟输出 · "+currentPreview.issue_count+" 项未输出" : "—"}</span></div>
+    {tab === "issues" && <section className="vl-card"><div className="vl-row vl-between"><h2>未输出项</h2><div className="vl-row"><small>{currentPreview?.issue_count ?? "—"} 项</small><Button variant="outline" disabled={disabled} onClick={()=>setRevision(v=>v+1)}>更新预览</Button></div></div>{currentPreview ? <Issues key={currentPreview.preview_id} preview={currentPreview} openRelease={openRelease}/> : <p className="vl-small">等待拟输出结果。</p>}</section>}
+    {tab !== "issues" && <section className="vl-card"><div className="vl-row vl-between"><div className="vl-title"><h2>{tab==="naming" ? "命名样本" : "拟输出目录"}</h2><p>{tab==="naming" ? "最多展示 8 首实际输出样本。" : "完整拟输出范围，按需展开，不代表已挂载内容。"}</p></div><span className="vl-small">{currentPreview ? tab==="naming" ? "样本 "+(currentPreview.naming_sample?.length ?? 0)+" / "+currentPreview.stats.ready+" 首" : currentPreview.stats.ready+" 首拟输出 · "+currentPreview.issue_count+" 项未输出" : "—"}</span></div>
       {currentPreview ? <Directory key={currentPreview.preview_id+":"+tab} preview={currentPreview} sample={tab==="naming"}/> : <div className="vl-tree"><p className="vl-muted">{calculating ? "正在准备拟输出…" : previewError ? "无法计算拟输出范围。" : "等待预览。"}</p></div>}
       <div className="vl-row vl-between"><p className="vl-small">挂载时自动完成必要校验及准备。</p><Button variant="outline" disabled={disabled} onClick={()=>setRevision(v=>v+1)}>更新预览</Button></div>
-    </section>
+    </section>}
     <p className="vl-notice vl-small" role="status">{notice || "原件只读；保存配置不会自动挂载。"}</p>{error && <p role="alert" className="vl-error">{error}</p>}
   </div>;
 }
