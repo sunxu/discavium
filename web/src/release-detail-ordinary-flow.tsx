@@ -11,6 +11,7 @@ import { localMatchStorageKey } from "./local-candidates";
 import type { LocalMatchReceipt, ReviewedLocalMatch } from "./local-candidates";
 import { repreviewLocalPlan, strictLocalReceiptMatches, type LocalPlan, type LocalReviewDraft } from "./release-detail-local-plan";
 import { reviewStorage } from "./recovery-storage";
+import { assertReplacementClear } from "./fixed-source-pending";
 
 type Source = Archive & {member_count:number;release_count:number;release_id:number|null;release_title:string|null;release_edition:string|null;release_coverage:string|null;additional_source:boolean};
 type Frozen = {archiveID:number;payload:ReviewedLocalMatch};
@@ -71,6 +72,7 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
     try{
       const existing=pendingForRelease(releaseID);
       if(existing.length||pendingDetailCUE(releaseID).length){setRecoveryBlock(true);throw Error("本发行已有未决归属请求，请先恢复原请求。");}
+      assertReplacementClear(archiveID,releaseID);
       assertOtherRequestsClear(archiveID);
       if(reviewStorage.getItem(localMatchStorageKey(archiveID))!==null)throw Error("该档案已有未决归属请求，请先恢复。");
       const [source,link]=await Promise.all([api<Source>("/archives/"+archiveID+"/browse","GET",undefined,controller.signal),readLink(archiveID,releaseID,controller.signal)]);
@@ -119,7 +121,7 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
     let sent=false,received=false;
     try{
       // 恢复只能重放同一份冻结请求，不因后续其他审核请求而无法核查已有结果。
-      if(!retrying)assertOtherRequestsClear(frozen.archiveID);
+      if(!retrying){assertReplacementClear(frozen.archiveID,releaseID);assertOtherRequestsClear(frozen.archiveID);}
       const raw=reviewStorage.getItem(key);
       if(retrying){
         if(raw===null||JSON.stringify(JSON.parse(raw))!==serialized)throw Error("原冻结请求不存在或已变化，禁止另建请求。");

@@ -1,4 +1,5 @@
 import { reviewStorage } from "./recovery-storage";
+import { assertReplacementClear } from "./fixed-source-pending";
 import { revokeRegisteredRebind } from "./cue-partial-review";
 import { useId, useRef, useState } from "react";
 import { api, APIError } from "./api";
@@ -281,7 +282,7 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
     const retry = existing !== null;
     let received = false;
     try {
-      if (!retry) reviewStorage.setItem(key(archiveID), JSON.stringify(payload));
+      if (!retry) { assertReplacementClear(archiveID,payload.expected_release_id??preview?.target?.release.id); reviewStorage.setItem(key(archiveID), JSON.stringify(payload)); }
       setPending(payload);
       const value = await api<Receipt>("/archives/" + archiveID + "/cue-confirm", "POST", payload);
       received = true;
@@ -352,6 +353,7 @@ export function CUEReview({ archiveID, openRelease, detail }: { archiveID: numbe
     if (!window.confirm("仅确认当前档案归属于「" + target.release.title + "」？不会固定或替换任何音源，也不声明实际持有。")) return;
     inFlight.current = true; setBusy(true); setError("");
     try {
+      assertReplacementClear(archiveID,target.release.id);
       const v = await api<{ id: number }>("/releases/" + target.release.id + "/archive-links", "POST", { archive_id: archiveID, coverage: range });
       if (!validID(v.id)) throw new Error("归属响应无效");
       setAttribution({ id: v.id, releaseID: target.release.id, title: target.release.title, coverage: range });
