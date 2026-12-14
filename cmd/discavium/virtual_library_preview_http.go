@@ -45,12 +45,32 @@ func buildLibraryPreviewView(generation uint64, preparation archive.VirtualLibra
 		return nil, archive.ErrReleaseConflict
 	}
 	v := &libraryPreviewView{id: strconv.FormatUint(generation, 10) + "-" + preparation.Snapshot.ID(),
-		snapshot: preparation.Snapshot, tree: map[string][]*libraryTreeItem{"": {}}, issues: []libraryIssueItem{}}
+		snapshot: preparation.Snapshot, issues: []libraryIssueItem{}}
 	files := preparation.Snapshot.Files()
 	if len(files) > archive.MaxVirtualSnapshotTracks {
 		return nil, archive.ErrInvalidReleaseData
 	}
 	v.namingSample = slices.Clone(files[:min(8, len(files))])
+	var err error
+	v.tree, err = buildLibraryPreviewTree(files)
+	if err != nil {
+		return nil, err
+	}
+	for i, issue := range preparation.Issues {
+		v.issues = append(v.issues, libraryIssueItem{CursorID: int64(i + 1), VirtualLibraryIssue: issue})
+	}
+	if published != nil {
+		impact, err := archive.CompareVirtualLibraryOutput(published.Files(), files)
+		if err != nil {
+			return nil, err
+		}
+		v.impact = &impact
+	}
+	return v, nil
+}
+
+func buildLibraryPreviewTree(files []archive.VirtualFile) (map[string][]*libraryTreeItem, error) {
+	tree := map[string][]*libraryTreeItem{"": {}}
 	dirs := map[string]*libraryTreeItem{}
 	seen := map[string]bool{}
 	for _, f := range files {
@@ -69,8 +89,8 @@ func buildLibraryPreviewView(generation uint64, preparation archive.VirtualLibra
 			if item == nil {
 				item = &libraryTreeItem{Name: name, Path: full, Directory: true}
 				dirs[full] = item
-				v.tree[parent] = append(v.tree[parent], item)
-				v.tree[full] = []*libraryTreeItem{}
+				tree[parent] = append(tree[parent], item)
+				tree[full] = []*libraryTreeItem{}
 			}
 			item.FileCount++
 			parent = full
@@ -79,9 +99,9 @@ func buildLibraryPreviewView(generation uint64, preparation archive.VirtualLibra
 		if f.HTOAConfirmationID > 0 {
 			item.TrackID = 0
 		}
-		v.tree[parent] = append(v.tree[parent], item)
+		tree[parent] = append(tree[parent], item)
 	}
-	for _, children := range v.tree {
+	for _, children := range tree {
 		sort.Slice(children, func(i, j int) bool {
 			a, b := children[i], children[j]
 			if a.Directory != b.Directory {
@@ -93,17 +113,7 @@ func buildLibraryPreviewView(generation uint64, preparation archive.VirtualLibra
 			child.CursorID = int64(i + 1)
 		}
 	}
-	for i, issue := range preparation.Issues {
-		v.issues = append(v.issues, libraryIssueItem{CursorID: int64(i + 1), VirtualLibraryIssue: issue})
-	}
-	if published != nil {
-		impact, err := archive.CompareVirtualLibraryOutput(published.Files(), files)
-		if err != nil {
-			return nil, err
-		}
-		v.impact = &impact
-	}
-	return v, nil
+	return tree, nil
 }
 
 func previewPage[T any](items []T, after int64, limit int) []T {
