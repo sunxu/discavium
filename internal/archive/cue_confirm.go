@@ -94,6 +94,7 @@ type CUEConfirmationReceipt struct {
 	ConfirmedAt          string                 `json:"confirmed_at"`
 	Registration         *CUERegistrationResult `json:"registration,omitempty"`
 	ReleaseTrackCount    *int                   `json:"release_track_count,omitempty"`
+	Replaced             []FixedSourceState     `json:"replaced,omitempty"`
 }
 
 func readCUEReceipt(ctx context.Context, db metadataReader, key, digest string) (CUEConfirmationReceipt, bool, error) {
@@ -118,7 +119,14 @@ func readCUEReceipt(ctx context.Context, db metadataReader, key, digest string) 
 // ConfirmCUE 仅接受明确选择的目标碟、曲目及最新令牌，单事务保存原关系和凭据。
 // 可选登记只创建明确审核的新实体，不修改既有资料；历史重试不恢复已解除关系。
 func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmationReceipt, error) {
+	return s.confirmCUEAuthorized(ctx, input, nil)
+}
+
+func (s *Store) confirmCUEAuthorized(ctx context.Context, input ReviewedCUE, replacement *cueReplacementAuthorization) (CUEConfirmationReceipt, error) {
 	var out CUEConfirmationReceipt
+	if replacement != nil && (!replacement.Acknowledged || len(replacement.Token) != 64 || !validCUEReplacementInput(input)) {
+		return out, ErrInvalidReleaseData
+	}
 	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey || len(input.Token) != 64 || !validCUERegistrationInput(input) || (input.Coverage != "unknown" && input.Coverage != "partial" && input.Coverage != "whole") {
 		// 归属范围只接受显式人工声明；不依据 CUE 曲目数量推断整版或完整原抓。
 		return out, ErrInvalidReleaseData
@@ -130,7 +138,14 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 		}
 		seenN[m.Number], seenT[m.TrackID] = true, true
 	}
-	raw, err := json.Marshal(input)
+	var request any = input
+	if replacement != nil {
+		request = struct {
+			Review      ReviewedCUE
+			Replacement cueReplacementAuthorization
+		}{input, *replacement}
+	}
+	raw, err := json.Marshal(request)
 	if err != nil {
 		return out, err
 	}
@@ -156,7 +171,9 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 			return ErrReleaseConflict
 		}
 		var proposal CUERegistrationProposal
-		if input.Registration == nil {
+		if replacement != nil {
+			// 在下方写事务内核对旧关系并执行复合资源预检。
+		} else if input.Registration == nil {
 			if err := s.preflightCUEConfirmation(ctx, p, input.Mappings, audio); err != nil {
 				return err
 			}
@@ -188,7 +205,24 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 		if !reflect.DeepEqual(now, frozen) || !cueSourceStable(frozen, c, audio) {
 			return ErrReleaseConflict
 		}
-		receipt, err := s.applyReviewedCUETx(ctx, tx, input, hash, p, proposal, frozen, c, audio)
+		var replaced []FixedSourceState
+		if replacement != nil {
+			v, work, err := s.readCUEFixedReplacementPreview(ctx, tx, input, p, audio)
+			if err != nil {
+				return err
+			}
+			if v.Token != replacement.Token {
+				return ErrReleaseConflict
+			}
+			if err := s.preflightCUEConfirmationTx(ctx, work, input.Mappings, audio, tx); err != nil {
+				return err
+			}
+			replaced = v.Previous
+			if err := endFixedSourceStates(ctx, tx, replaced); err != nil {
+				return err
+			}
+		}
+		receipt, err := s.applyReviewedCUETx(ctx, tx, input, hash, p, proposal, frozen, c, audio, replaced...)
 		if err != nil {
 			return err
 		}
@@ -206,9 +240,12 @@ func (s *Store) ConfirmCUE(ctx context.Context, input ReviewedCUE) (CUEConfirmat
 
 // 调用方已在持有的真实源句柄上核查采样，并在同一事务内重验来源及目标。
 // 这里仅复用正式确认写入；不提交事务，由外层统一决定提交或回滚。
-func (s *Store) applyReviewedCUETx(ctx context.Context, tx *sql.Tx, input ReviewedCUE, hash string, p CUEPreview, proposal CUERegistrationProposal, frozen cuePreviewSource, c *verifiedObservation, audio []*verifiedObservation) (CUEConfirmationReceipt, error) {
+func (s *Store) applyReviewedCUETx(ctx context.Context, tx *sql.Tx, input ReviewedCUE, hash string, p CUEPreview, proposal CUERegistrationProposal, frozen cuePreviewSource, c *verifiedObservation, audio []*verifiedObservation, replaced ...FixedSourceState) (CUEConfirmationReceipt, error) {
 	var err error
 	work := p
+	if len(replaced) != 0 {
+		work = cueReplacementTarget(p, replaced)
+	}
 	mappings := append([]CUETrackMapping(nil), input.Mappings...)
 	var registration *CUERegistrationResult
 	if input.Registration != nil {
@@ -249,7 +286,7 @@ func (s *Store) applyReviewedCUETx(ctx context.Context, tx *sql.Tx, input Review
 	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE d.release_id=?", work.Target.Release.ID).Scan(&releaseTrackCount); err != nil {
 		return CUEConfirmationReceipt{}, err
 	}
-	receipt := CUEConfirmationReceipt{RequestKey: input.RequestKey, ArchiveReleaseLinkID: link, Preview: p, Coverage: input.Coverage, ConfirmedAt: associationStamp(), Registration: registration, ReleaseTrackCount: &releaseTrackCount, Unassociated: append([]int(nil), input.Unassociated...)}
+	receipt := CUEConfirmationReceipt{RequestKey: input.RequestKey, ArchiveReleaseLinkID: link, Preview: p, Coverage: input.Coverage, ConfirmedAt: associationStamp(), Registration: registration, ReleaseTrackCount: &releaseTrackCount, Unassociated: append([]int(nil), input.Unassociated...), Replaced: replaced}
 	for _, mapping := range mappings {
 		var target *CUETargetTrack
 		for i := range work.Target.Tracks {
