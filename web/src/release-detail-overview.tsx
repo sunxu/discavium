@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { ArtistCredit, CollectionRelease, CoverView, EffectiveMetadata, Release, ReleaseCollection } from "./api";
 import { Button, Card } from "./ui";
 import { Status, useLoad } from "./common";
+import { ReleasePreference } from "./release-preference";
 import { ReleaseDetailSources } from "./release-detail-sources";
 import { collectionFacts, metadataText, externalIdentityText } from "./release-detail-facts";
 import type { ExternalIdentitySummary } from "./release-detail-facts";
@@ -69,6 +70,7 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
           <Facts label="当前持有档案">{facts.held??"未知"}</Facts><Facts label="持有档案的已登记轨覆盖">{facts.coverage}</Facts>
           <Facts label="独立完整原抓">{facts.complete??"未知"}</Facts><Facts label="活动音频关联">{facts.activeAudio}</Facts>
         </dl></details>
+        <ReleasePreference key={release.group_id ?? "independent"} release={release}/>
         <ReleaseDetailSources releaseID={release.id} revision={revision} openArchive={openArchive} reviewSource={reviewSource}/>
       </Card>
       <Card title="当前资料" className="rd-summary-panel">
