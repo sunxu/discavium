@@ -65,3 +65,7 @@ CREATE TABLE virtual_library_last_mount (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1),
     path TEXT NOT NULL CHECK(length(path)>0)
 );
+
+-- 初始空库只有一个合法默认配置，不自动登记、扫描或挂载。
+INSERT INTO virtual_library_config(name,name_key,revision,settings_json)
+ VALUES('完整收藏','完整收藏',1,'{"strategy":"all","unset":"all","availability":"available","artist_id":0,"album_kind":"","album_id":0,"release_id":0,"holding":"","naming":{"release_template":"{album_artist.name|\"未知艺术家\"}/{release.title}","disc_template":"Disc {disc.number:02}","track_template":"{track.number:02|\"未知轨号\"} - {track.title|\"未知曲目\"}","layout":"multi"}}');

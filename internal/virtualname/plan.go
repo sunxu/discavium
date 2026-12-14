@@ -138,6 +138,9 @@ func PlanPaths(r Rules, entries []Entry, retained, published []Reservation) (Pat
 	// 已选父目录变化时，子记录必须重验或移除；范围外仍有效父目录占位保持。
 	discRetained := []Reservation{}
 	for _, v := range layerReservations(retained, DiscDirectory) {
+		if component, known := discComponents[v.Base.DiscID]; known && component == "" {
+			continue
+		}
 		if p, ok := releasePaths[v.Base.ReleaseID]; ok && path.Dir(v.Base.Path) != p {
 			continue
 		}
