@@ -4186,6 +4186,53 @@ async function run() {
     assert.deepEqual(fs.readdirSync(root).map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(root,name))).digest("hex")]),originals);
     assert.equal((await api("/releases/"+releaseID+"/archive-links")).length,3);
     console.log("V803_LOCAL_REPLACEMENT_BROWSER_PASS explicit=true preview_no_write=true exact_old_new=true lost_ack=true recovery=true old_history=true original_unchanged=true");
+    await button(replacePanel,"返回发行详情").click();
+    await button(cp,"替换固定音源").click();
+    await button(replacePanel,"审核替换来源 #"+cueArchive.id).click();
+    await button(replacePanel,"改用 CUE 整轨替换").click();
+    const cueReplace=card(replacePanel,"CUE 整轨分轨审核");
+    for(const file of cueFiles){
+      await button(cueReplace,"审核 CUE 来源成员 #"+cueMembers.find(v=>v.original_file_id===file.original_file_id).id).click();
+      await button(cueReplace,"选择 CUE 固定来源 #"+file.location_id).click();
+    }
+    await button(cueReplace,"读取 CUE 原始资料").click();
+    await cueReplace.getByText(/已读取 CUE 原始资料/).waitFor();
+    await button(cueReplace,"选择 CUE 目标碟 #"+discs[0].id).click();
+    await button(cueReplace,"预览 CUE 采样区间").click();
+    const cueTarget=cueReplace.getByLabel("CUE 轨 1 目标曲目",{exact:true});
+    await cueTarget.waitFor();
+    assert.equal(await cueTarget.inputValue(),"");
+    assert.equal(await cueTarget.isDisabled(),false);
+    await cueTarget.selectOption(String(trackID));
+    await cueReplace.getByLabel("我已审核采样区间、编码和目标曲目，仅确认所选固定关系。",{exact:true}).check();
+    await button(cueReplace,"获取当前 CUE 替换预览").click();
+    await replacementPreview.getByText("拟采用 CUE 音源",{exact:true}).waitFor();
+    await replacementPreview.getByText(/additional-cue.flac.*版本/).waitFor();
+    assert.deepEqual(await api("/release-tracks/"+trackID+"/asset-links"),afterReplacement);
+    assert.equal(await button(replacePanel,"确认替换所选音源").isDisabled(),true);
+    await shot(cp,"fixed-source-cue-replacement",true);
+    await replacePanel.getByLabel("我已审核当前固定音源及所选曲目的实际新旧对应关系").check();
+    const cueReplacementURL="**/api/releases/"+releaseID+"/fixed-source-replacement/cue-confirm";
+    let cueFrozen;
+    await cp.route(cueReplacementURL,async route=>{cueFrozen=route.request().postDataJSON();const response=await route.fetch();assert.equal(response.status(),200,await response.text());await route.abort("failed");},{times:1});
+    await button(replacePanel,"确认替换所选音源").click();
+    await replacePanel.getByText(/确认结果待核查。只能重试/).waitFor();
+    const cueAfter=await api("/release-tracks/"+trackID+"/asset-links");
+    assert.equal(cueAfter.filter(v=>!v.ended_at).length,1);
+    assert.equal(cueAfter.find(v=>!v.ended_at).content_version_id,cueFiles.find(v=>v.relative_path==="additional-cue.flac").version_id);
+    await cp.reload();
+    await button(cp,"待办事项").click();
+    await button(card(cp,"本会话待恢复的确认"),"打开发行版 #"+releaseID+" · 固定音源替换").click();
+    await replacePanel.getByText(/确认结果待核查。只能重试/).waitFor();
+    const cueReplay=cp.waitForRequest(v=>v.url().endsWith("/fixed-source-replacement/cue-confirm")&&v.method()==="POST");
+    await button(replacePanel,"重试同一替换请求").click();
+    assert.deepEqual((await cueReplay).postDataJSON(),cueFrozen);
+    await replacePanel.getByText("已确认固定音源替换 1 首",{exact:true}).waitFor();
+    assert.deepEqual(await api("/release-tracks/"+trackID+"/asset-links"),cueAfter);
+    assert.deepEqual(fs.readdirSync(cueRoot).map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(cueRoot,name))).digest("hex")]),cueBefore);
+    assert.equal((await api("/releases/"+releaseID+"/archive-links")).length,3);
+    console.log("V803_CUE_REPLACEMENT_BROWSER_PASS explicit=true preview_no_write=true actual_ranges=true lost_ack=true recovery=true old_history=true source_unchanged=true");
+
 
   }
   await cp.close();
