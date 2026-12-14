@@ -20,11 +20,11 @@ func frameIndexKey(source verifySource) virtualFrameIndexKey {
 }
 
 type cachedVirtualFrameIndex struct {
-	index *flac.FrameIndex
+	index  *flac.FrameIndex
 	change string
-	ready chan struct{}
-	refs  int
-	used  uint64
+	ready  chan struct{}
+	refs   int
+	used   uint64
 }
 
 // 以下预算方法由持有 virtualResources.mu 的调用方使用。
@@ -88,7 +88,7 @@ func (v *virtualResources) acquireFrameIndex(ctx context.Context, observed *veri
 					return nil, nil, ctx.Err()
 				}
 			}
-				if x.change != "" && frameChangeToken(observed.file) != x.change {
+			if x.change != "" && frameChangeToken(observed.file) != x.change {
 				v.mu.Unlock()
 				return nil, nil, ErrReleaseConflict
 			}

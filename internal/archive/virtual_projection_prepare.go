@@ -20,7 +20,7 @@ func (s *Store) verifyProjectionSite(ctx context.Context, resources *virtualReso
 	if len(entry.frameChanges) > 0 {
 		// 对已验证源复用帧证据；仍检查根、固定身份、头部、CUE 正文及变化观察。
 		// 完整索引及逐帧内容校验继续保留在实际读取路径。
-		unchanged, err := s.verifyFrameChangeWitness(ctx, entry)
+		unchanged, err := s.verifyFrameChangeWitness(ctx, resources, entry)
 		if err != nil {
 			return err
 		}

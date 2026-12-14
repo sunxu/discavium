@@ -26,7 +26,7 @@ func (e *frozenVirtualTrack) captureFrameChanges(resources *virtualResources) {
 	}
 }
 
-func (s *Store) verifyFrameChangeWitness(ctx context.Context, e frozenVirtualTrack) (bool, error) {
+func (s *Store) verifyFrameChangeWitness(ctx context.Context, resources *virtualResources, e frozenVirtualTrack) (bool, error) {
 	if len(e.frameChanges) == 0 {
 		return false, nil
 	}
@@ -36,6 +36,11 @@ func (s *Store) verifyFrameChangeWitness(ctx context.Context, e frozenVirtualTra
 	}
 	sources := []source{{e.observation, e.metadataHash}}
 	if e.composite != nil {
+		_, release, err := resources.reserveSources(ctx, s, e, len(e.composite.Parts))
+		if err != nil {
+			return false, err
+		}
+		defer release()
 		sources = nil
 		for _, p := range e.composite.Parts {
 			sources = append(sources, source{p.observed, p.Metadata})

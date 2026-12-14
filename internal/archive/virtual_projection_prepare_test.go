@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/sunxu/discavium/internal/cue"
 )
@@ -40,6 +41,55 @@ func TestProjectionSiteRecovery(t *testing.T) {
 	originalGen, err := readProjectionGeneration(ctx, s.db, r.ID)
 	check(t, err)
 	path := filepath.Join(root, "A.flac")
+	// 真实暖投影 + HTOA：不扫描音频；观察值缺失时仍必须执行原完整帧核验。
+	warm, work, err := s.prepareProjectedSnapshot(ctx, ids)
+	check(t, err)
+	if warm.ID() != initial.ID() || work.Work.FrameScanAttempts != 0 || work.Work.FrameIndexBuilds != 0 || work.Work.FrozenSiteChecks != 2 {
+		t.Fatal("暖证据未实现零帧扫描", work)
+	}
+	for _, e := range warm.entries {
+		if len(e.frameChanges) == 0 {
+			t.Fatal("正式测试文件系统无可靠变化观察值")
+		}
+		e.frameChanges = nil
+		resources := newVirtualResources(s.virtualConfig)
+		check(t, s.verifyProjectionSite(ctx, resources, e))
+		if resources.preparationWork().FrameScanAttempts == 0 {
+			t.Fatal("无观察值仍跳过完整核验")
+		}
+	}
+	// 原件被原地改写，大小、mtime、inode 均保持原值。旧快照与新准备都必须拒绝。
+	audioInfo, err := os.Stat(path)
+	check(t, err)
+	corrupt := bytes.Clone(audio)
+	corrupt[len(corrupt)-1] ^= 1
+	time.Sleep(20 * time.Millisecond)
+	check(t, os.WriteFile(path, corrupt, 0600))
+	check(t, os.Chtimes(path, audioInfo.ModTime(), audioInfo.ModTime()))
+	changedInfo, err := os.Stat(path)
+	check(t, err)
+	if !os.SameFile(audioInfo, changedInfo) || audioInfo.Size() != changedInfo.Size() || !audioInfo.ModTime().Equal(changedInfo.ModTime()) {
+		t.Fatal("同身份同大小同 mtime 反例未成立")
+	}
+	bad, _, err := s.prepareProjectedSnapshot(ctx, ids)
+	if err == nil && bad.Stats().Ready != 0 {
+		t.Fatal("被改写的音频仍发布")
+	}
+	for _, f := range warm.Files() {
+		h, err := warm.Open(ctx, f.Path)
+		if err == nil {
+			h.Close()
+			t.Fatal("旧快照打开被改写的音频")
+		}
+	}
+	check(t, os.WriteFile(path, audio, 0600))
+	check(t, os.Chtimes(path, audioInfo.ModTime(), audioInfo.ModTime()))
+	restored, _, err := s.prepareProjectedSnapshot(ctx, ids)
+	check(t, err)
+	if restored.ID() != initial.ID() {
+		t.Fatal("恢复原件后输出不一致")
+	}
+	t.Log("V805_FRAME_WITNESS_PASS warm_zero=true htoa=true missing_witness_full_check=true same_size_same_mtime_mutation_rejected=true old_open_rejected=true restored=true")
 	check(t, os.Rename(path, path+".probe"))
 	missing, rebuilt, err := s.prepareProjectedSnapshot(ctx, ids)
 	check(t, err)

@@ -23,7 +23,7 @@ func frameChangeToken(f *os.File) string {
 	}
 	var basic struct {
 		Creation, Access, Write, Change int64
-		Attributes, Padding uint32
+		Attributes, Padding             uint32
 	}
 	r, _, _ = frameChangeBasicInfo.Call(f.Fd(), 0, uintptr(unsafe.Pointer(&basic)), unsafe.Sizeof(basic))
 	runtime.KeepAlive(f)
