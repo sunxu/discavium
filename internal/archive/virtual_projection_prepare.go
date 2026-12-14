@@ -75,6 +75,12 @@ func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64
 	default:
 		return nil, stats, ErrVirtualPreparationBusy
 	}
+	return s.prepareProjectedSnapshotLocked(ctx, releaseIDs)
+}
+
+// 调用方持有唯一准备槽；保存配置的正式准备可在同一槽内完成选版、音频和命名。
+func (s *Store) prepareProjectedSnapshotLocked(ctx context.Context, releaseIDs []int64) (*VirtualSnapshot, projectionPreparationStats, error) {
+	var stats projectionPreparationStats
 	releases, err := normalizeVirtualReleases(releaseIDs, MaxVirtualSnapshotReleases)
 	if err != nil {
 		return nil, stats, err
@@ -181,6 +187,13 @@ func (s *Store) validatePreparedProjectionGenerations(ctx context.Context, relea
 		return err
 	}
 	defer tx.Rollback()
+	if err = validatePreparedProjectionGenerationsTx(ctx, tx, releases, expected); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func validatePreparedProjectionGenerationsTx(ctx context.Context, tx *sql.Tx, releases []int64, expected map[int64]projectionStamp) error {
 	const batchSize = 256
 	for start := 0; start < len(releases); start += batchSize {
 		ids := releases[start:min(start+batchSize, len(releases))]
@@ -222,7 +235,7 @@ func (s *Store) validatePreparedProjectionGenerations(ctx context.Context, relea
 			return ErrReleaseConflict
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // 仅保存发布核查需要的冻结标记。外部原件仍由准备现场及 Open/ReadAt 独立保护。

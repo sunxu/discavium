@@ -81,6 +81,7 @@ type VirtualSnapshot struct {
 	stats          VirtualSnapshotStats
 	resources      *virtualResources
 	projection     *projectionPublication
+	library        *libraryPublication
 }
 
 func (v *VirtualSnapshot) ID() string { return v.id }
@@ -559,6 +560,9 @@ func (v *VirtualSnapshot) finalize() error {
 // Validate 核对准备时的完整集合及实际输出依赖；供正式发布前复用。
 // 后续管理编辑不修改旧快照。实际源现场由每次 Open/ReadAt 独立核查。
 func (v *VirtualSnapshot) Validate(ctx context.Context) error {
+	if v.library != nil {
+		return v.validateLibraryPublication(ctx)
+	}
 	if v.projection != nil {
 		if v.projection.naming != v.store.virtualConfig.Naming || v.projection.rule != VirtualOutputVersion {
 			return ErrReleaseConflict
