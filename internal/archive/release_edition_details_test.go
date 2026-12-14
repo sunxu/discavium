@@ -74,7 +74,7 @@ func TestReleaseEditionDetailsHistory(t *testing.T) {
 	}
 	backup, manifest, err := s.CreateBackup(ctx)
 	check(t, err)
-	if manifest.SchemaVersion != 38 {
+	if manifest.SchemaVersion != len(schemaMigrations()) {
 		t.Fatal(manifest)
 	}
 	target, err := RestoreBackup(ctx, backup, t.TempDir())
@@ -87,5 +87,5 @@ func TestReleaseEditionDetailsHistory(t *testing.T) {
 	if !reflect.DeepEqual(v, got) {
 		t.Fatal("同代备份恢复改变字段", got)
 	}
-	t.Log("P301_SCHEMA38_EDITION_DETAILS_PASS isolated=true history=true leading_zero=true cleared=true restore=true current_backup=true")
+	t.Logf("P301_EDITION_DETAILS_PASS schema=%d isolated=true history=true leading_zero=true cleared=true restore=true current_backup=true", manifest.SchemaVersion)
 }
