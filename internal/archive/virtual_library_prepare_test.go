@@ -109,5 +109,9 @@ func TestConfiguredPreparationRenamesFrozenAudio(t *testing.T) {
 	if again.Snapshot.ID() != next.Snapshot.ID() {
 		t.Fatal("仅配置名称改变导致输出刷新")
 	}
+	if next.AudioWork.FrozenSiteChecks != 2 || next.AudioWork.SampleViewBuilds != 0 || next.AudioWork.OrdinaryLayoutBuilds != 0 || next.AudioWork.FrameScanAttempts != next.AudioWork.FrameIndexBuilds {
+		t.Fatal("实际工作量统计不符", next.AudioWork)
+	}
+	t.Logf("V805_CONFIGURED_NAMING_WORK frame_scans=%d index_builds=%d sample_view_builds=%d ordinary_layout_builds=%d site_checks=%d", next.AudioWork.FrameScanAttempts, next.AudioWork.FrameIndexBuilds, next.AudioWork.SampleViewBuilds, next.AudioWork.OrdinaryLayoutBuilds, next.AudioWork.FrozenSiteChecks)
 	t.Log("V805_CONFIGURED_NAMING_REUSE_PASS tracks=2 rebuilt_releases=0 audio_layout_recomputed=0 dependency_unchanged=true bytes_equal=true old_handle=true config_name_neutral=true")
 }

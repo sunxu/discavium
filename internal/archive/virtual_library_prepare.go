@@ -23,6 +23,7 @@ type VirtualLibraryPreparation struct {
 	Issues   []VirtualLibraryIssue
 	// 实际音频准备工作量按计算过的候选统计；与最终输出数量分开。
 	AudioStats      VirtualSnapshotStats
+	AudioWork       VirtualPreparationWork
 	ReusedReleases  int
 	RebuiltReleases int
 }
@@ -190,6 +191,7 @@ func (s *Store) prepareVirtualLibrary(ctx context.Context, configID, revision in
 		}
 	}
 	result.AudioStats, result.ReusedReleases, result.RebuiltReleases = stage.Stats(), work.ReusedReleases, work.RebuiltReleases
+	result.AudioWork = work.Work
 	pub := &libraryPublication{configID: configID, previewOnly: draft != nil, settings: cfg.Settings, scope: scope, preparedIDs: prelim.ReleaseIDs}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: draft != nil})
 	if err != nil {

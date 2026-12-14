@@ -196,6 +196,7 @@ func (v *virtualResources) buildReservedSampleView(ctx context.Context, sources 
 		return nil, nil, ErrVirtualResourceLimit
 	}
 	v.headerBytes += budget
+	v.work.SampleViewBuilds++
 	v.mu.Unlock()
 	view, err := flac.NewSampleView(ctx, sources, spans, comments, cover, budget)
 	v.mu.Lock()

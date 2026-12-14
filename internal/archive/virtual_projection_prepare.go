@@ -11,6 +11,9 @@ import (
 // 冻结命中只核查当前源，不重新生成标签、布局或完整业务计划。
 // 仍保留完整CUE/帧证据及既有资源限制；不能替代发布前管理一致性核查。
 func (s *Store) verifyProjectionSite(ctx context.Context, resources *virtualResources, entry frozenVirtualTrack) error {
+	resources.mu.Lock()
+	resources.work.FrozenSiteChecks++
+	resources.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -60,6 +63,7 @@ func (s *Store) verifyProjectionSite(ctx context.Context, resources *virtualReso
 type projectionPreparationStats struct {
 	ReusedReleases  int
 	RebuiltReleases int
+	Work            VirtualPreparationWork
 }
 
 // prepareProjectedSnapshot 是正式增量准备的内部实现。
@@ -125,6 +129,7 @@ func (s *Store) prepareProjectedSnapshotLocked(ctx context.Context, releaseIDs [
 			item.records = nil
 		}
 	}
+	stats.Work.add(resources.preparationWork())
 	if r := resources.stats(); r.ActiveHandles != 0 || r.HeaderBytes != 0 || r.IndexReservedBytes != 0 {
 		return nil, stats, ErrReleaseConflict
 	}
@@ -137,7 +142,7 @@ func (s *Store) prepareProjectedSnapshotLocked(ctx context.Context, releaseIDs [
 		}
 		end := projectionColdBatchEnd(misses, start, batch)
 		chunk := misses[start:end]
-		cs, err := s.prepareAndStoreProjectionChunk(ctx, chunk, batch, records)
+		cs, err := s.prepareAndStoreProjectionChunk(ctx, chunk, batch, records, &stats.Work)
 		if err != nil {
 			return nil, stats, err
 		}
@@ -265,10 +270,13 @@ func (s *Store) PrepareMountSnapshot(ctx context.Context, releaseIDs []int64) (*
 }
 
 // 预先准备和挂载共用完整冷路径、拆分、代际事务及记录编码。
-func (s *Store) prepareAndStoreProjectionChunk(ctx context.Context, chunk []int64, batch map[int64]*releaseProjectionBatch, records map[int64][]projectionRecord) (VirtualSnapshotStats, error) {
+func (s *Store) prepareAndStoreProjectionChunk(ctx context.Context, chunk []int64, batch map[int64]*releaseProjectionBatch, records map[int64][]projectionRecord, work ...*VirtualPreparationWork) (VirtualSnapshotStats, error) {
 	cold, err := s.prepareVirtualSnapshotLocked(ctx, chunk, MaxVirtualSnapshotReleases, MaxVirtualSnapshotTracks)
 	if err != nil {
 		return VirtualSnapshotStats{}, err
+	}
+	for _, count := range work {
+		count.add(cold.resources.preparationWork())
 	}
 	rr, err := projectionRecordsForSnapshot(cold)
 	if err != nil {

@@ -128,6 +128,7 @@ func (v *virtualResources) acquireFrameIndex(ctx context.Context, observed *veri
 		x := &cachedVirtualFrameIndex{ready: make(chan struct{})}
 		v.indexes[key] = x
 		v.indexReserved += budget
+		v.work.FrameScanAttempts++
 		v.mu.Unlock()
 		idx, err := flac.BuildFrameIndex(ctx, observed.file, observed.source.size, budget)
 		if err == nil {
@@ -147,6 +148,7 @@ func (v *virtualResources) acquireFrameIndex(ctx context.Context, observed *veri
 			}
 			return nil, nil, err
 		}
+		v.work.FrameIndexBuilds++
 		x.index, x.refs = idx, 1
 		v.tick++
 		x.used = v.tick

@@ -204,6 +204,6 @@ func registerVirtualLibraryRoutes(mux *http.ServeMux, s *archive.Store, mount *v
 			return
 		}
 		status.ReleaseIDs = nil
-		writeJSON(w, map[string]any{"config": saved, "status": status, "audio_stats": prepared.AudioStats, "issue_count": len(prepared.Issues)})
+		writeJSON(w, map[string]any{"config": saved, "status": status, "audio_stats": prepared.AudioStats, "audio_work": prepared.AudioWork, "issue_count": len(prepared.Issues)})
 	}))
 }
