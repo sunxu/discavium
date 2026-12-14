@@ -462,6 +462,18 @@ func capacityMountFixture(t *testing.T, ctx context.Context, s *archive.Store, r
 		must(ctx.Err())
 		must(os.WriteFile(filepath.Join(root, fmt.Sprintf("track-%05d.flac", i)), raw, 0600))
 	}
+	return capacityMountRegister(t, ctx, s, root, count)
+}
+
+// 原 C3 登记过程与保留夹具的新库登记共用；调用者负责只读原件核验。
+func capacityMountRegister(t *testing.T, ctx context.Context, s *archive.Store, root string, count int) ([]int64, map[int64]bool) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	_, err := s.Scan(ctx, root, false)
 	must(err)
 	var files []archive.Entry
@@ -617,4 +629,47 @@ func capacityRSS() uint64 {
 	}
 	n, _ := strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
 	return n * multiplier
+}
+
+func TestV080RetainedOrdinarySeed(t *testing.T) {
+	if os.Getenv("DISCAVIUM_V080_RETAINED_SEED") != "ordinary" {
+		t.Skip("仅在隔离只读保留夹具运行")
+	}
+	ctx := t.Context()
+	root := "/mnt/discavium-capacity-fixture/source"
+	data := "/mnt/discavium-v080-capacity-data"
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := os.ReadDir(data)
+	must(err)
+	if len(entries) != 0 {
+		t.Fatal("不得覆盖已有管理库")
+	}
+	entries, err = os.ReadDir(root)
+	must(err)
+	if len(entries) != 100000 {
+		t.Fatal("历史原件数量不符")
+	}
+	s, err := archive.Open(ctx, data)
+	must(err)
+	defer s.Close()
+	start := time.Now()
+	ids, sources := capacityMountRegister(t, ctx, s, root, 100000)
+	if len(ids) != 100000 || len(sources) != 100000 {
+		t.Fatal("新管理登记不完整")
+	}
+	for i, id := range ids {
+		if id != int64(i+1) {
+			t.Fatal("独立编号不符")
+		}
+	}
+	must(s.Close())
+	raw, err := json.Marshal(ids)
+	must(err)
+	must(os.WriteFile(filepath.Join(data, "release_ids.json"), raw, 0600))
+	t.Logf("V080_RETAINED_SEED_PASS kind=ordinary releases=100000 tracks=100000 source_files=100000 elapsed_ms=%d no_originals_generated=true", time.Since(start).Milliseconds())
 }
