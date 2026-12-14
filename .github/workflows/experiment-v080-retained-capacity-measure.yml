@@ -1,7 +1,7 @@
 name: V080 retained naming and actual mount capacity (isolated)
 on:
   push:
-    branches: [experiment/v080-retained-capacity-measure-mixed]
+    branches: [experiment/v080-retained-capacity-measure-ordinary]
 permissions:
   contents: read
   actions: read
@@ -11,9 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - kind: mixed
-            artifact: 16029159898
-            cold: 16763503784
+          - kind: ordinary
+            artifact: 16030467430
+            cold: 16763474283
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
