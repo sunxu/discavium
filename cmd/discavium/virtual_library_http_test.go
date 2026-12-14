@@ -72,7 +72,7 @@ func TestVirtualLibraryConfigHTTP(t *testing.T) {
 	req("POST", mountAPI+"/config-preview", body(draft), false, 403)
 	w = req("POST", mountAPI+"/config-preview", body(draft), true, 200)
 	var preview struct {
-		ID     string                             `json:"preview_id"`
+		ID     string                              `json:"preview_id"`
 		Impact *archive.VirtualLibraryImpactCounts `json:"impact"`
 	}
 	if err = json.Unmarshal(w.Body.Bytes(), &preview); err != nil || preview.ID == "" || preview.Impact != nil {
