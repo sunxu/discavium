@@ -10,7 +10,7 @@ import (
 )
 
 // 记录格式版本与音频输出算法版本分别失效；快照分页游标在发布时重新分配。
-const frozenProjectionVersion = 1
+const frozenProjectionVersion = 2
 const maxFrozenProjectionBytes = 1 << 20
 
 type projectionObservation struct {
@@ -42,6 +42,7 @@ type frozenProjectionWire struct {
 	Composite            *frozenCompositeEvidence
 	CompositeObservation *projectionObservation
 	PartObservations     []projectionObservation
+	FrameChanges         []string `json:",omitempty"`
 }
 
 func validProjectionObservation(x projectionObservation, version int64) bool {
@@ -68,6 +69,23 @@ func validateFrozenProjection(w frozenProjectionWire, naming string) error {
 		(w.Composite == nil) != (w.CompositeObservation == nil) ||
 		(w.CUE != nil && w.Composite != nil) || (hidden && w.Composite == nil) {
 		return ErrReleaseConflict
+	}
+	if len(w.FrameChanges) != 0 {
+		want := 0
+		if w.CUE != nil {
+			want = 1
+		}
+		if w.Composite != nil {
+			want = len(w.Composite.Parts)
+		}
+		if len(w.FrameChanges) != want {
+			return ErrReleaseConflict
+		}
+		for _, v := range w.FrameChanges {
+			if len(v) == 0 || len(v) > 96 || strings.ContainsAny(v, "\x00\r\n") {
+				return ErrReleaseConflict
+			}
+		}
 	}
 	if w.Cover != nil && (w.Cover.ID <= 0 || w.Cover.ByteLength <= 0 || w.Cover.ByteLength >= f.HeaderSize || !validCUEDigest(w.Cover.SHA256)) {
 		return ErrReleaseConflict
@@ -125,7 +143,7 @@ func encodeFrozenProjection(e frozenVirtualTrack, naming string) ([]byte, [32]by
 	w := frozenProjectionWire{
 		Format: frozenProjectionVersion, Rule: VirtualOutputVersion, Naming: naming,
 		File: file, Observation: freezeProjectionObservation(e.observation),
-		MetadataHash: e.metadataHash, Comments: e.comments, Cover: e.cover, CUE: e.cue, Composite: e.composite,
+		MetadataHash: e.metadataHash, Comments: e.comments, Cover: e.cover, CUE: e.cue, Composite: e.composite, FrameChanges: e.frameChanges,
 	}
 	if e.cue != nil {
 		v := freezeProjectionObservation(e.cue.observed)
@@ -177,5 +195,5 @@ func decodeFrozenProjection(raw []byte, digest [32]byte, naming string) (frozenV
 			w.Composite.Parts[i].observed = w.PartObservations[i].thaw()
 		}
 	}
-	return frozenVirtualTrack{file: w.File, observation: w.Observation.thaw(), metadataHash: w.MetadataHash, comments: w.Comments, cover: w.Cover, cue: w.CUE, composite: w.Composite}, nil
+	return frozenVirtualTrack{file: w.File, observation: w.Observation.thaw(), metadataHash: w.MetadataHash, comments: w.Comments, cover: w.Cover, cue: w.CUE, composite: w.Composite, frameChanges: w.FrameChanges}, nil
 }

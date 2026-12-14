@@ -66,6 +66,7 @@ type frozenVirtualTrack struct {
 	cover        *CoverImage
 	cue          *virtualCUEEvidence
 	composite    *frozenCompositeEvidence
+	frameChanges []string
 }
 
 type VirtualSnapshot struct {
@@ -499,7 +500,9 @@ func (s *Store) prepareVirtualSnapshotLocked(ctx context.Context, releaseIDs []i
 					if err != nil {
 						return nil, err
 					}
-					v.entries[file.Path] = frozenVirtualTrack{file: file, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue, composite: composite}
+					entry := frozenVirtualTrack{file: file, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue, composite: composite}
+					entry.captureFrameChanges(v.resources)
+					v.entries[file.Path] = entry
 					v.files = append(v.files, file)
 					if attr.Reused {
 						v.stats.Reused++
@@ -525,6 +528,7 @@ func (s *Store) prepareVirtualSnapshotLocked(ctx context.Context, releaseIDs []i
 				if err := v.prepareHTOA(ctx, &entry); err != nil {
 					return nil, err
 				}
+				entry.captureFrameChanges(v.resources)
 				v.entries[entry.file.Path] = entry
 				v.files = append(v.files, entry.file)
 				v.stats.Tracks++

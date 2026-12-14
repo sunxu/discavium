@@ -4214,9 +4214,13 @@ async function run() {
     await replacePanel.getByLabel("我已审核当前固定音源及所选曲目的实际新旧对应关系").check();
     const cueReplacementURL="**/api/releases/"+releaseID+"/fixed-source-replacement/cue-confirm";
     let cueFrozen;
-    await cp.route(cueReplacementURL,async route=>{cueFrozen=route.request().postDataJSON();const response=await route.fetch();assert.equal(response.status(),200,await response.text());await route.abort("failed");},{times:1});
+    let finishCueReplacement;
+    const cueResponseFinished=new Promise(resolve=>{finishCueReplacement=resolve;});
+    await cp.route(cueReplacementURL,async route=>{cueFrozen=route.request().postDataJSON();const response=await route.fetch();assert.equal(response.status(),200,await response.text());await route.abort("failed");finishCueReplacement();},{times:1});
     await button(replacePanel,"确认替换所选音源").click();
+    await cueResponseFinished;
     await replacePanel.getByText(/确认结果待核查。只能重试/).waitFor();
+    await eventually(async()=>!(await button(replacePanel,"重试同一替换请求").isDisabled()),"确认响应结束后才核对活动关系");
     const cueAfter=await api("/release-tracks/"+trackID+"/asset-links");
     assert.equal(cueAfter.filter(v=>!v.ended_at).length,1);
     assert.equal(cueAfter.find(v=>!v.ended_at).content_version_id,cueFiles.find(v=>v.relative_path==="additional-cue.flac").version_id);
