@@ -257,6 +257,8 @@ const tabs = ["音乐收藏", "导入音乐", "待办事项", "原始资源", "�
 function App() {
   const [tab, setTab] = useState<typeof tabs[number]>("音乐收藏");
   const [releaseID, setReleaseID] = useState<number | null>(null);
+  const [libraryReturn, setLibraryReturn] = useState(false);
+  const [libraryVisit, setLibraryVisit] = useState(0);
   const [collectionVisit,setCollectionVisit]=useState(0);
   const [pendingOrigin,setPendingOrigin]=useState(false);
   const [pendingVisit,setPendingVisit]=useState(0);
@@ -281,6 +283,10 @@ function App() {
       archivePosition.current=capturePosition();setArchiveOrigin(true);
     }else if(tab!=="原始资源"){setArchiveOrigin(false);}
     setPendingArchiveReturn(false);setResourceReturn(undefined);setPendingOrigin(false);setPendingReleaseFilter(undefined);setReleaseID(id);setCollectionVisit(v=>v+1);setTab("音乐收藏");window.scrollTo(0,0);
+  }
+  function openLibraryIssue(id: number, trackID?: number) {
+    setLibraryReturn(true); openRelease(id);
+    if(trackID) window.setTimeout(()=>document.getElementById("release-detail-tracks-"+id)?.scrollIntoView({block:"start"}),300);
   }
   function openPendingRelease(id: number, filter: PendingReleaseFilter) {
     pendingPosition.current=capturePosition();setPendingOrigin(true);setArchiveOrigin(false);
@@ -318,9 +324,11 @@ function App() {
   return <div className="app-shell">
     <header className="app-sidebar">
       <div className="flex items-center gap-2.5"><span aria-hidden="true" className="grid h-[29px] w-[29px] shrink-0 place-items-center rounded-full border-2 border-primary"><span className="h-[9px] w-[9px] rounded-full border border-primary"/></span><h1 className="text-[21px] font-semibold tracking-tight">Discavium</h1></div>
-      <nav aria-label="管理入口" className="app-nav">{tabs.map(t => <button key={t} type="button" className="app-nav-item" onClick={() => { setPendingOrigin(false);setArchiveOrigin(false);pendingPosition.current=undefined;archivePosition.current=undefined;resourcePosition.current=undefined;setPendingArchiveReturn(false);setCandidateFocus(undefined); setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setStorageFromImport(false); setPendingReleaseFilter(undefined); setReturnCategory(undefined); if(t==="待办事项")setPendingVisit(v=>v+1);if(t==="音乐收藏"){setReleaseID(null);setCollectionVisit(v=>v+1);} if(t==="原始资源"){setReviewArchive(null);setArchiveID(null);setVerificationOpen(false);} setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</button>)}</nav>
+      <nav aria-label="管理入口" className="app-nav">{tabs.map(t => <button key={t} type="button" className="app-nav-item" onClick={() => { setLibraryReturn(false);setPendingOrigin(false);setArchiveOrigin(false);pendingPosition.current=undefined;archivePosition.current=undefined;resourcePosition.current=undefined;setPendingArchiveReturn(false);setCandidateFocus(undefined); setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setStorageFromImport(false); setPendingReleaseFilter(undefined); setReturnCategory(undefined); if(t==="待办事项")setPendingVisit(v=>v+1);if(t==="音乐收藏"){setReleaseID(null);setCollectionVisit(v=>v+1);} if(t==="原始资源"){setReviewArchive(null);setArchiveID(null);setVerificationOpen(false);} setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</button>)}</nav>
     </header>
     <main className="app-main">
+      {tab==="音乐收藏"&&libraryReturn&&<Button variant="outline" className="mb-3" onClick={()=>{setLibraryReturn(false);setLibraryVisit(v=>v+1);setTab("虚拟曲库");}}>返回未输出项</Button>}
+      {(tab==="虚拟曲库"||libraryReturn)&&<div hidden={tab!=="虚拟曲库"}><VirtualMountPage active={tab==="虚拟曲库"} returnRevision={libraryVisit} openRelease={openLibraryIssue}/></div>}
       {((tab === "音乐收藏" && pendingReleaseFilter) || (tab === "导入音乐" && ungroupedPreview) || (tab === "原始资源" && fileReview)) && <div className="mb-3"><Button variant="outline" onClick={returnToPending}>返回待核查业务证据</Button></div>}
       {(tab === "音乐收藏" || resourceReturn !== undefined) && <div hidden={tab!=="音乐收藏"} className="space-y-4"><ReleasesPage openImport={openStorage} openResources={()=>{setReviewArchive(null);setVerificationOpen(false);setArchiveID(null);setFileReview("");setUngroupedPreview(false);setResourceReturn(undefined);setTab("原始资源");}} key={collectionVisit+":"+(pendingReleaseFilter ?? "all") + ":" + (releaseID ?? "browse")} initialID={releaseID} initialFilter={pendingReleaseFilter} openArchive={openAssociatedArchive} /></div>}
       {tab==="音乐收藏"&&archiveOrigin&&<Button className="mb-3" variant="outline" onClick={returnOriginArchive}>返回原始资源</Button>}
@@ -331,7 +339,7 @@ function App() {
       {tab === "待办事项" || tab === "原始资源" || tab === "音乐收藏" ? null
       : tab === "导入音乐" ? <div className="space-y-4">
         {<ImportPage initialFocus={candidateFocus} openStorage={configureStorage} openArchive={openArchive} openRelease={openRelease} openPending={()=>setTab("待办事项")} openCollection={()=>{setReleaseID(null);setTab("音乐收藏");}} />}</div>
-      : tab === "虚拟曲库" ? <div className="space-y-4"><header><h2 className="text-xl font-semibold">虚拟曲库</h2><p className="text-sm text-muted-foreground">准备、预览和挂载已确认固定来源；不改变原始文件。</p></header><VirtualMountPage /></div> : <SettingsPage initialStorage={storageFromImport} returnToImport={storageFromImport ? openStorage : undefined} />}
+      : tab === "虚拟曲库" ? null : <SettingsPage initialStorage={storageFromImport} returnToImport={storageFromImport ? openStorage : undefined} />}
     </main>
   </div>;
 }
