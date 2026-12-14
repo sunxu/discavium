@@ -102,7 +102,7 @@ function Inspector({ value, close, saved }: { value: TrackEvidence; close:()=>vo
     </>)}
   </section>;
 }
-export function ReleaseDetailTracks({releaseID,summary,revision,unassociated,setUnassociated,onChange}:{releaseID:number;summary?:DetailSummary;revision:number;unassociated:boolean;setUnassociated:(v:boolean)=>void;onChange:()=>void}) {
+export function ReleaseDetailTracks({releaseID,initialTrackID,summary,revision,unassociated,setUnassociated,onChange}:{releaseID:number;initialTrackID?:number;summary?:DetailSummary;revision:number;unassociated:boolean;setUnassociated:(v:boolean)=>void;onChange:()=>void}) {
   const [input,setInput]=useState("");
   const [query,setQuery]=useState("");
   const [selected,setSelected]=useState<TrackEvidence>();
@@ -127,6 +127,21 @@ export function ReleaseDetailTracks({releaseID,summary,revision,unassociated,set
   }
   function discsLoaded(ids:number[]){if(restore.current&&!ids.includes(restore.current.discID))noLongerVisible();}
   useEffect(()=>{restore.current=null;setSelected(undefined);},[unassociated,query]);
+  useEffect(()=>{
+    if(!initialTrackID)return;
+    const ctrl=new AbortController();
+    void (async()=>{
+      try{
+        const track=await api<Track>("/release-tracks/"+initialTrackID,"GET",undefined,ctrl.signal);
+        const disc=await api<Disc>("/discs/"+track.disc_id,"GET",undefined,ctrl.signal);
+        if(track.id!==initialTrackID||disc.release_id!==releaseID)throw Error("曲目不再属于此发行");
+        const rows=await api<TrackEvidence[]>("/discs/"+disc.id+"/detail-tracks?"+params("",false)+"&limit=1&after="+(track.id-1),"GET",undefined,ctrl.signal);
+        if(rows[0]?.id!==track.id||rows[0].disc_id!==disc.id)throw Error("当前曲目证据无法核实");
+        if(!ctrl.signal.aborted)setSelected(rows[0]);
+      }catch(e){if(!ctrl.signal.aborted)setFeedback(String(e));}
+    })();
+    return ()=>ctrl.abort();
+  },[releaseID,initialTrackID]);
   return <section id={"release-detail-tracks-"+releaseID} aria-label="分碟曲目" className="rd-tracks-panel">
     <h2 className="text-lg font-semibold">分碟曲目{summary?" · "+summary.track_count+" 首":""}</h2>
     <form className="rd-search" onSubmit={submit}><label className="rd-search-input"><span className="sr-only">搜索曲目标题或编号</span><input ref={search} className="w-full rounded-md border border-border bg-card px-3 py-2 text-sm" placeholder="搜索曲目标题或编号" value={input} onChange={e=>setInput(e.target.value)}/></label><Button type="submit">搜索曲目</Button><Button variant="outline" type="button" onClick={()=>{setInput("");setQuery("");setSelected(undefined);setFeedback("");}}>清除曲目搜索</Button></form>

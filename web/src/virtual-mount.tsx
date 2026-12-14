@@ -173,7 +173,7 @@ export function VirtualMountPage({ openRelease = () => {}, active = true, return
   const saved = configs.find(c => c.id === draft?.id);
   const draftKey = JSON.stringify(draft);
   const [previewKey, setPreviewKey] = useState("");
-  const currentPreview = previewKey === draftKey ? preview : undefined;
+  const currentPreview = previewKey === draftKey && !busy && !calculating ? preview : undefined;
   const mounted = state?.state === "mounted";
   const disabled = busy || calculating || !draft;
   const actual = configs.find(c => c.id === state?.config_id);
@@ -254,7 +254,7 @@ export function VirtualMountPage({ openRelease = () => {}, active = true, return
     if (!saved || saved.id === state?.config_id || !window.confirm("删除所选配置？不会修改原件。")) return;
     void action(async () => { await api(endpoint + "/configs/" + saved.id, "DELETE", { revision: saved.revision }); const next = await configList(); setDraft(next[0]); setNotice("配置已删除。"); });
   }
-  if (!draft || !state) return <div className="vl-workspace"><h2 className="vl-page-title">虚拟曲库</h2>{error ? <p role="alert">{error}</p> : <p role="status">正在读取曲库配置…</p>}</div>;
+  if (!draft || !state) return <div className="vl-workspace"><h2 className="vl-page-title">虚拟曲库</h2>{error ? <p role="alert">{error}</p> : initialized.current && !configs.length ? <><p>没有已保存配置。</p><Button disabled={busy} onClick={()=>void action(async()=>{const out=await api<Config>(endpoint+"/configs","POST",{id:0,revision:0,name:"完整收藏",settings:{strategy:"all",unset:"all",availability:"available",artist_id:0,album_kind:"",album_id:0,release_id:0,holding:"",naming:simple}});await configList();setDraft(out);})}>创建曲库配置</Button></> : <p role="status">正在读取曲库配置…</p>}</div>;
   const n = draft.settings.naming;
   const preset = Object.keys(presets).find(k => equal(presets[k], n)) ?? "custom";
   const nameProblem = !draft.name.trim() ? "请输入配置名称。" : configs.some(c => c.id !== draft.id && c.name.trim().normalize("NFC").toLowerCase() === draft.name.trim().normalize("NFC").toLowerCase()) ? "配置名称已存在。" : "";
