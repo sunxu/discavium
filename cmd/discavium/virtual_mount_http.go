@@ -96,6 +96,7 @@ func writeMountStatus(w http.ResponseWriter, mount *virtualmount.Manager) {
 
 func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *virtualmount.Manager, previews *virtualPreviewCache) {
 	var operation sync.Mutex
+	registerVirtualLibraryRoutes(mux, s, mount, previews, &operation)
 	mux.HandleFunc("GET "+mountAPI, func(w http.ResponseWriter, r *http.Request) {
 		writeMountStatus(w, mount)
 	})

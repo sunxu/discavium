@@ -1,0 +1,85 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/sunxu/discavium/internal/archive"
+	"github.com/sunxu/discavium/internal/virtualmount"
+)
+
+func TestVirtualLibraryConfigHTTP(t *testing.T) {
+	ctx := t.Context()
+	s, err := archive.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	mount := virtualmount.NewManager(s)
+	previews := new(virtualPreviewCache)
+	defer previews.clear()
+	mux := http.NewServeMux()
+	registerVirtualMountRoutes(mux, s, mount, previews)
+	h := localAPIHandler(markMountChanges(mux, mount, previews), "127.0.0.1:18590", "localhost:18590")
+	req := func(method, path, body string, write bool, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Host = "127.0.0.1:18590"
+		if write {
+			r.Header.Set("X-Discavium-Write", "1")
+			r.Header.Set("Content-Type", "application/json")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s got=%d want=%d %s", method, path, w.Code, want, w.Body)
+		}
+		return w
+	}
+	body := func(v any) string {
+		t.Helper()
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	var configs []archive.VirtualLibraryConfig
+	if err = json.Unmarshal(req("GET", libraryConfigAPI+"?limit=10", "", false, 200).Body.Bytes(), &configs); err != nil || len(configs) != 1 {
+		t.Fatal("初始配置错误", configs, err)
+	}
+	cfg := configs[0]
+	req("POST", libraryConfigAPI+"/1/copy", `{"revision":1}`, false, 403)
+	w := req("POST", libraryConfigAPI+"/1/copy", `{"revision":1}`, true, 200)
+	var copied archive.VirtualLibraryConfig
+	if err = json.Unmarshal(w.Body.Bytes(), &copied); err != nil || copied.ID != 2 || copied.Settings != cfg.Settings {
+		t.Fatal("复制失败", copied, err)
+	}
+	cfg.Name = "Renamed"
+	req("PUT", libraryConfigAPI+"/2", body(cfg), true, 400)
+	req("PUT", libraryConfigAPI+"/1", body(cfg), false, 403)
+	w = req("PUT", libraryConfigAPI+"/1", body(cfg), true, 200)
+	var saved archive.VirtualLibraryConfig
+	if err = json.Unmarshal(w.Body.Bytes(), &saved); err != nil || saved.Revision != cfg.Revision+1 {
+		t.Fatal("保存失败", saved, err)
+	}
+	req("PUT", libraryConfigAPI+"/1", body(cfg), true, 409)
+	req("DELETE", libraryConfigAPI+"/2", `{"revision":1}`, false, 403)
+	req("DELETE", libraryConfigAPI+"/2", `{"revision":1}`, true, 204)
+	req("GET", libraryConfigAPI+"/2", "", false, 404)
+	// 空输出不能启动实际会话；合法草稿仍保存。路径记忆保持空。
+	saved.Name = "Draft retained"
+	apply := body(map[string]any{"config": saved, "path": t.TempDir()})
+	req("POST", mountAPI+"/apply", apply, false, 403)
+	req("POST", mountAPI+"/apply", apply, true, 400)
+	actual, err := s.VirtualLibraryConfig(ctx, saved.ID)
+	if err != nil || actual.Name != saved.Name || actual.Revision != saved.Revision+1 || mount.Status().State != "idle" {
+		t.Fatal("失败后配置或实际挂载状态错误", actual, err, mount.Status())
+	}
+	if !strings.Contains(req("GET", mountAPI+"/last-path", "", false, 200).Body.String(), `"path":""`) {
+		t.Fatal("失败更新最近成功路径")
+	}
+}
