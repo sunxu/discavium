@@ -69,3 +69,14 @@ CREATE TABLE virtual_library_last_mount (
 -- 初始空库只有一个合法默认配置，不自动登记、扫描或挂载。
 INSERT INTO virtual_library_config(name,name_key,revision,settings_json)
  VALUES('完整收藏','完整收藏',1,'{"strategy":"all","unset":"all","availability":"available","artist_id":0,"album_kind":"","album_id":0,"release_id":0,"holding":"","naming":{"release_template":"{album_artist.name|\"未知艺术家\"}/{release.title}","disc_template":"Disc {disc.number:02}","track_template":"{track.number:02|\"未知轨号\"} - {track.title|\"未知曲目\"}","layout":"multi"}}');
+
+-- 仅在独立新库中允许切换过程同时保留旧根与拟用根。
+-- slot 2 是临时安全栅栏，不表示第二个实际挂载会话。
+DROP TABLE virtual_mount_reservation;
+CREATE TABLE virtual_mount_reservation (
+    singleton INTEGER PRIMARY KEY CHECK(singleton IN (1,2)),
+    path TEXT NOT NULL UNIQUE,
+    token TEXT NOT NULL UNIQUE,
+    base_key TEXT NOT NULL,
+    absent INTEGER NOT NULL CHECK(absent IN (0,1))
+);
