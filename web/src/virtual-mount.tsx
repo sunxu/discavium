@@ -229,7 +229,7 @@ export function VirtualMountPage({ openRelease = () => {}, openGroup=()=>{}, act
   const [revision, setRevision] = useState(0);
   const [choices, setChoices] = useState<{ artist: Choice | null; album: Choice | null; release: Choice | null }>({ artist: null, album: null, release: null });
   const [notice, setNotice] = useState("");
-  const returningGroup=useRef<{id:number;revision:number}>();
+  const returningGroup=useRef<{id:number;revision:number}|undefined>(undefined);
   const [groupResult,setGroupResult]=useState("");
   const [focus, setFocus] = useState<"release_template" | "disc_template" | "track_template">("release_template");
   const [insertField, setInsertField] = useState("release.title");
@@ -354,11 +354,11 @@ export function VirtualMountPage({ openRelease = () => {}, openGroup=()=>{}, act
   }
   function copy() {
     if (!saved || dirty && !window.confirm("仅复制已保存配置，是否继续？")) return;
-    void action(async () => { const next = await api<Config>(endpoint + "/configs/" + saved.id + "/copy", "POST", { revision: saved.revision }); await configList(); setDraft(next); setNotice("新配置已保存，尚未挂载。"); });
+    void action(async () => { const next = await api<Config>(endpoint + "/configs/" + saved.id + "/copy", "POST", { revision: saved.revision }); await configList(); setDraft(next); setCustomSelected(false); setAdvanced(false); setNotice("新配置已保存，尚未挂载。"); });
   }
   function remove() {
     if (!saved || saved.id === state?.config_id || !window.confirm("删除所选配置？不会修改原件。")) return;
-    void action(async () => { await api(endpoint + "/configs/" + saved.id, "DELETE", { revision: saved.revision }); const next = await configList(); setDraft(next[0]); setNotice("配置已删除。"); });
+    void action(async () => { await api(endpoint + "/configs/" + saved.id, "DELETE", { revision: saved.revision }); const next = await configList(); setDraft(next[0]); setCustomSelected(false); setAdvanced(false); setNotice("配置已删除。"); });
   }
   if (!draft || !state) return <div className="vl-workspace"><h2 className="vl-page-title">虚拟曲库</h2>{error ? <p role="alert">{error}</p> : initialized.current && !configs.length ? <><p>没有已保存配置。</p><Button disabled={busy} onClick={()=>void action(async()=>{const out=await api<Config>(endpoint+"/configs","POST",{id:0,revision:0,name:"完整收藏",settings:{strategy:"all",unset:"all",availability:"available",artist_id:0,album_kind:"",album_id:0,release_id:0,holding:"",naming:simple}});await configList();setDraft(out);})}>创建曲库配置</Button></> : <p role="status">正在读取曲库配置…</p>}</div>;
   const n = draft.settings.naming;
@@ -384,6 +384,7 @@ export function VirtualMountPage({ openRelease = () => {}, openGroup=()=>{}, act
     const el = editors.current[focus]; if (!el) return;
     const field = fields.find(f => f[0] === insertField && f[2] <= scope)?.[0]; if (!field) return;
     const start = el.selectionStart; const end = el.selectionEnd;
+    setCustomSelected(true);
     naming({ [focus]: el.value.slice(0,start) + "{" + field + "}" + el.value.slice(end) });
     requestAnimationFrame(() => { el.focus(); el.setSelectionRange(start+field.length+2,start+field.length+2); });
   }

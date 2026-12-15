@@ -183,7 +183,7 @@ function restorePosition(position:ReturnPosition){
   });
 }
 function ReleasesPage({ initialID, initialTrackID, initialFilter, initialGroupID, openArchive, openImport, openResources }: { initialGroupID?:number; initialID: number | null; initialTrackID?:number; initialFilter?: PendingReleaseFilter; openArchive: (id: number, releaseID: number) => void; openImport:()=>void; openResources:()=>void }) {
-  const [dimension, setDimension] = useState<CollectionDimension>(()=>initialID !== null || initialFilter || hasFrozen("discavium:musicbrainz-import") || hasFrozen("discavium:release-batch-confirm") ? "release" : "album");
+  const [dimension, setDimension] = useState<CollectionDimension>(()=>initialGroupID?"album":initialID !== null || initialFilter || hasFrozen("discavium:musicbrainz-import") || hasFrozen("discavium:release-batch-confirm") ? "release" : "album");
   const [returnDimension, setReturnDimension] = useState<CollectionDimension>();
   const [browseDetail,setBrowseDetail]=useState(false);
   const returnPosition=useRef<ReturnPosition|undefined>(undefined);

@@ -71,6 +71,33 @@ func TestVirtualLibraryConfigHTTP(t *testing.T) {
 	req("PUT", libraryConfigAPI+"/1", body(cfg), true, 409)
 	draft := saved
 	draft.Name = "Unsaved preview"
+	for _, tc := range []struct {
+		field, expression, detail string
+	}{
+		{"track_template", "{track.title}.flac", "音频扩展名"},
+		{"disc_template", "Disc {track.title}", "作用域错误"},
+		{"release_template", "/{release.title}", "相对路径"},
+	} {
+		bad := draft
+		switch tc.field {
+		case "track_template":
+			bad.Settings.Naming.TrackTemplate = tc.expression
+		case "disc_template":
+			bad.Settings.Naming.DiscTemplate = tc.expression
+		case "release_template":
+			bad.Settings.Naming.ReleaseTemplate = tc.expression
+		}
+		for _, endpoint := range []struct{ method, path string }{
+			{"POST", mountAPI + "/config-preview"},
+			{"PUT", libraryConfigAPI + "/1"},
+		} {
+			response := req(endpoint.method, endpoint.path, body(bad), true, 400)
+			if !strings.Contains(response.Body.String(), "命名规则/"+tc.field+": ") || !strings.Contains(response.Body.String(), tc.detail) {
+				t.Fatal("命名错误未保留具体原因或字段", response.Body.String())
+			}
+		}
+	}
+	t.Log("IR080_NAMING_ERROR_HTTP_PASS exact_field=true exact_reason=true preview_and_save=true")
 	req("POST", mountAPI+"/config-preview", body(draft), false, 403)
 	w = req("POST", mountAPI+"/config-preview", body(draft), true, 200)
 	var preview struct {
@@ -84,6 +111,8 @@ func TestVirtualLibraryConfigHTTP(t *testing.T) {
 	req("GET", prefix+"/tree?limit=1", "", false, 200)
 	req("GET", prefix+"/tree?parent=unknown", "", false, 404)
 	req("GET", prefix+"/issues?after=-1", "", false, 400)
+	req("GET", prefix+"/issues?group_id=0", "", false, 400)
+	req("GET", prefix+"/issues?group_id=123", "", false, 200)
 	req("GET", prefix+"/impact", "", false, 409)
 	current, err := s.VirtualLibraryConfig(ctx, saved.ID)
 	if err != nil || current != saved {

@@ -83,7 +83,7 @@ func PlanPaths(r Rules, entries []Entry, retained, published []Reservation) (Pat
 		}
 		rp, err := compiled.ReleasePath(e.Values)
 		if err != nil {
-			return out, fmt.Errorf("发行 %d：%w", e.ReleaseID, err)
+			return out, &RuleError{Field: "release_template", Err: fmt.Errorf("发行 %d：%w", e.ReleaseID, err)}
 		}
 		base := Claim{Kind: ReleaseDirectory, ReleaseID: e.ReleaseID, Path: rp}
 		if existing, ok := releases[e.ReleaseID]; ok && existing.Base != base {
@@ -92,7 +92,7 @@ func PlanPaths(r Rules, entries []Entry, retained, published []Reservation) (Pat
 		releases[e.ReleaseID] = Candidate{Base: base, Suffixes: namingSuffixes(e.Values, "release.edition", "release.year", "release.catalog_number")}
 		d, err := compiled.DiscComponent(e.Values)
 		if err != nil {
-			return out, fmt.Errorf("碟片 %d：%w", e.DiscID, err)
+			return out, &RuleError{Field: "disc_template", Err: fmt.Errorf("碟片 %d：%w", e.DiscID, err)}
 		}
 		if owner, ok := discOwners[e.DiscID]; ok && (owner != e.ReleaseID || discComponents[e.DiscID] != d) {
 			return out, fmt.Errorf("同一碟片展开为多个目录或发行")
@@ -100,7 +100,7 @@ func PlanPaths(r Rules, entries []Entry, retained, published []Reservation) (Pat
 		discOwners[e.DiscID], discComponents[e.DiscID] = e.ReleaseID, d
 		f, err := compiled.TrackComponent(e.Values)
 		if err != nil {
-			return out, fmt.Errorf("曲目 %d/%d：%w", e.TrackID, e.HiddenID, err)
+			return out, &RuleError{Field: "track_template", Err: fmt.Errorf("曲目 %d/%d：%w", e.TrackID, e.HiddenID, err)}
 		}
 		ready = append(ready, prepared{e, d, f})
 	}
