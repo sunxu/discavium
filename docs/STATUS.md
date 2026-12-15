@@ -1,6 +1,14 @@
 # 项目当前状态
 
-**2026-12-14 — v0.8.0 专项已获 Owner 授权；冻结设计记录及 S0 基线核查，生产验收 NOT_RUN。**
+**2026-12-15 — v0.8.0 虚拟曲库专项 S0–S5 CLOSED；最终交付候选已冻结，发布待 Owner 授权。**
+
+- [#468](https://github.com/sunxu/discavium/pull/468) 已完成 V801–V806、V808–V809；V807 按原裁决取消。Owner 转交最终独立产品审核 PASS，IR080-01～05、A080-01～02 7/7 独立复审通过，Owner 七阶段真实使用验收 52/52 完成（人工现场结论，不冒充自动取证）；Linux 真实音乐综合续验及最终固定音源替换安全反例通过，无新增确证产品缺陷、不要求再次现场取证。固定受审 Head `f1395abababb9f7e346bde4f5f4e1d36da64f79e`、Base `3c99b1e006183bd10c19149411d4a4e8b172583f`、Tree `c90effadc7647b473a2ede1bd52fc394efe69440`。私有报告及原始证据独立保存，历史 FAIL/HOLD 保留。
+- [PR L3-Full 49540257425](https://github.com/sunxu/discavium/actions/runs/49540257425)、[main L3-Full 49578127292](https://github.com/sunxu/discavium/actions/runs/49578127292)、[main 冷 L4 49578348335](https://github.com/sunxu/discavium/actions/runs/49578348335) 均首次 13/13 SUCCESS，实际受测 Tree 相同。固定交付构建提交 `833f95a552608d838eecb8df9ab615c973b63974`，父提交为上述 Base/Head；正式冷 L4 实际三平台各唯一候选，Go 1.26.12、CGO=0、embedded_web=true、modified=false，原生启动/重启/备份、二进制漏洞扫描均通过。三个 ZIP CRC、manifest、程序摘要、Go 构建身份及 120/120 第三方许可文件独立核验通过。Linux/Windows 原生真实配置化挂载安全合同实际 PASS；macOS 现场及播放器按 Owner 人工验收与最终独立裁决继承，不以 macOS CI 冒充 FSKit 实挂。
+- V805 普通/混合 CUE 各十万首真实容量及纯命名零新增音频重算独立 T02 PASS；[普通 49313160880](https://github.com/sunxu/discavium/actions/runs/49313160880)、[混合 49312900705](https://github.com/sunxu/discavium/actions/runs/49312900705)、[混合冷 HTTP 49495195009](https://github.com/sunxu/discavium/actions/runs/49495195009)；暖/纯命名/恢复的帧扫描、索引构建、采样视图构建、普通布局构建及新增音频重算均为 0。继承经核验的物理资产和派生证据，不重复生成物理夹具。[独立冻结实挂 v1.1 49526536108](https://github.com/sunxu/discavium/actions/runs/49526536108) 实际 100/100 独立 PCM、原件摘要、四次主操作反馈、改名/忙碌/根切换/正常卸载 PASS；[Navidrome 49494887115](https://github.com/sunxu/discavium/actions/runs/49494887115) 及独立原始扫描证据按实际范围继承。Roon 缺环境未验，不外推为已支持。
+- 冷 L4 原始候选：Linux AMD64 artifact 16899052420，12,588,154 B，SHA-256 `ae4cf086a768c503885d9f750f1e1bec47b6f84a27ecaac45b789995ebdb8324`；macOS ARM64 artifact 16898698039，12,322,756 B，`4cfa853bc33e503d3fdac18963323f60db5ac985b7b0d0c338f70b778cb2f0b8`；Windows AMD64 artifact 16897798950，12,907,308 B，`62bb21a6934d7e13256541fdc32ef5591673bd61469438af92da855a98faa5e8`。保留原 ZIP 字节，不重新编译或打包。后续仅文档记录不改变固定构建提交。
+- Schema 39、application_id=0x44535639，独立空管理目录，不读取、迁移或恢复 Schema 38 及更早库/备份。原程序、管理目录、备份及原件保留；同代重启、备份及隔离恢复按已验范围通过。回退使用原程序及原目录。现有安装文档中的早期验收措辞为历史，最终交付证据以本记录为准。当前未发布、未部署、未切换本地实例，不启动 v0.9.0；公开发布须 Owner 独立批准。
+
+**2026-12-14 — v0.8.0 专项开工历史：冻结设计记录及 S0 基线核查（当时生产验收 NOT_RUN）。**
 
 - Owner 批准专项开发任务书 v1.0、独立产品审核分离及 Virtual Library Design Candidate v0.7 冻结。已从资料库重新核对 ZIP SHA-256 `f1ab1a5dffcbd1432676a031f94ae7193b7044dd78675bc9f9e329ef5bceb2d0`、CRC、HTML 与包内 DESIGN 摘要；ZIP 实际 27 文件（任务书记载 26，字节摘要一致）。稳定原型 [virtual-library.html](design/virtual-library.html) 原字节 SHA-256 `2e547e08ed0cdf92ece7cb40e33fcd46be121e9fa79ee90d0f6cec9f4720596d`、Blob `6568897e3ace1389d9f27f1b0afc92484a2ac441`。仅设计原型入库；离线原型不等于生产验收。
 - 开工基线 main `3c99b1e006183bd10c19149411d4a4e8b172583f`、tree `c482b9647c920df3ed9165b8f2e2a56118087f4c`、开放 PR=0；相对独立受审 2ee13931 仅 STATUS 差异。已核对 v0.7.0-beta.1 正式预览与 L3-Full/冷 L4 各 13/13。S0 源码差距核查明确虚拟 UI 重建、音频属性复用、路径/音频投影解耦、配置及稳定时间扩展。
