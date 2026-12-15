@@ -1,0 +1,170 @@
+name: V090 S0 isolated field evidence
+on:
+  push:
+    branches: [experiment/v090-s0-field-evidence]
+    paths: ['.github/workflows/v090-s0-field-evidence.yml']
+permissions:
+  contents: read
+concurrency:
+  group: v090-s0-field-evidence
+  cancel-in-progress: false
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
+      options: --user 1001:1001
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: d3e12a4595200c66846e119c844fd3346b97dc29
+          persist-credentials: false
+      - name: Verify frozen production identity and build
+        run: |
+          set -euxo pipefail
+          git config --global --add safe.directory "$(pwd -P)"
+          test "$(id -u)" = 1001
+          test ! -w /var/run/docker.sock
+          test "$(git rev-parse HEAD)" = d3e12a4595200c66846e119c844fd3346b97dc29
+          test "$(git rev-parse HEAD^{tree})" = e43f700749276b465ad25685d3bf7e8ce9be03c8
+          test -z "$(git status --porcelain)"
+          test "$(go env GOVERSION)" = go1.26.12
+          test "$(node --version)" = v22.23.5
+          test "$(node -p "require('playwright/package.json').version")" = 1.58.2
+          (cd web && npm ci && npm run build)
+          go mod verify
+          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium" ./cmd/discavium
+          mkdir -p "$RUNNER_TEMP/s0-browser"
+          "$RUNNER_TEMP/discavium" -version | tee "$RUNNER_TEMP/s0-browser/version.json"
+          sha256sum "$RUNNER_TEMP/discavium" | tee "$RUNNER_TEMP/s0-browser/binary.sha256"
+      - name: Capture real baseline browser
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/s0-browser"
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const os = require('node:os');
+          const {spawn} = require('node:child_process');
+          const {chromium} = require('playwright');
+          const output = path.join(process.env.RUNNER_TEMP,'s0-browser');
+          const root = fs.mkdtempSync(path.join(os.tmpdir(),'discavium-s0-'));
+          const port=19725, origin='http://127.0.0.1:'+port;
+          const child = spawn(path.join(process.env.RUNNER_TEMP,'discavium'),['-data-dir',root,'-port',String(port)],{stdio:['ignore','inherit','inherit']});
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          async function request(p,body){
+            const r=await fetch(origin+'/api'+p,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','Origin':origin,'X-Discavium-Write':'1'},body:JSON.stringify(body)});
+            assert(r.ok,p+' '+r.status); return r.json();
+          }
+          (async()=>{
+            let browser, ready=false; const errors=[];
+            try{
+              for(let i=0;i<100;i++){try{ready=(await request('/health')).status==='ok';if(ready)break;}catch{} await sleep(100);}
+              assert(ready);
+              browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+              console.log('BASELINE_BROWSER_VERSION',browser.version());
+              const empty=await request('/collections/summary');
+              assert.equal(empty.registered_artists,0); assert.equal(empty.registered_releases,0);
+              fs.writeFileSync(path.join(output,'empty-summary.json'),JSON.stringify(empty,null,2));
+              for(const width of [1440,1280,390,320]){
+                const page=await browser.newPage({viewport:{width,height:900}});
+                page.on('pageerror',e=>errors.push(String(e)));
+                await page.goto(origin);
+                await page.getByRole('tab',{name:'艺术家',exact:true}).waitFor({state:'visible'});
+                for(const label of ['艺术家','专辑','发行版','曲目']){
+                  await page.getByRole('tab',{name:label,exact:true}).click();
+                  await sleep(350);
+                  await page.screenshot({path:path.join(output,width+'-empty-'+label+'.png'),fullPage:true});
+                }
+                await page.close();
+              }
+              const a=await request('/artists',{name:'S0 同名测试艺术家'});
+              const b=await request('/artists',{name:'S0 同名测试艺术家'});
+              assert.notEqual(a.id,b.id);
+              const summary=await request('/collections/summary');
+              assert.equal(summary.registered_artists,2); assert.equal(summary.registered_releases,0); assert.equal(summary.registered_archives,0);
+              fs.writeFileSync(path.join(output,'synthetic-summary.json'),JSON.stringify(summary,null,2));
+              for(const width of [1440,390,320]){
+                const page=await browser.newPage({viewport:{width,height:900}});
+                page.on('pageerror',e=>errors.push(String(e)));
+                await page.goto(origin);
+                await page.getByRole('tab',{name:'艺术家',exact:true}).click();
+                await page.getByRole('button',{name:'打开艺术家 #'+a.id,exact:true}).waitFor();
+                await page.screenshot({path:path.join(output,width+'-artist-list.png'),fullPage:true});
+                await page.getByRole('button',{name:'打开艺术家 #'+a.id,exact:true}).click();
+                await page.getByRole('heading',{name:'S0 同名测试艺术家',exact:true}).waitFor();
+                await sleep(350);
+                await page.screenshot({path:path.join(output,width+'-artist-detail.png'),fullPage:true});
+                await page.close();
+              }
+              assert.deepEqual(errors,[]);
+              console.log('S0_BASELINE_BROWSER_PASS widths=1440,1280,390,320 synthetic_artists=2 screenshots='+fs.readdirSync(output).filter(x=>x.endsWith('.png')).length);
+            } finally {if(browser)await browser.close();child.kill('SIGINT');}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          NODE
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: v090-s0-browser-${{ github.run_id }}
+          path: ${{ runner.temp }}/s0-browser/
+          if-no-files-found: error
+  musicbrainz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Public response evidence only
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/s0-mb"
+          python3 <<'PY'
+          import json, pathlib, time, os, urllib.request, urllib.parse, urllib.error, datetime
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'s0-mb'
+          root='https://musicbrainz.org/ws/2/'
+          def get(name,path,params):
+              time.sleep(1.3)
+              url=root+path+'?'+urllib.parse.urlencode(dict(params,fmt='json'))
+              req=urllib.request.Request(url,headers={'User-Agent':'Discavium/0.9-S0 (https://github.com/sunxu/discavium/issues)','Accept':'application/json'})
+              try:
+                  with urllib.request.urlopen(req,timeout=30) as r:
+                      code=r.status; body=r.read(4*1024*1024+1)
+              except urllib.error.HTTPError as e:
+                  code=e.code; body=e.read(1024*1024)
+              meta={'url':url,'status':code,'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'bytes':len(body)}
+              (out/(name+'.meta.json')).write_text(json.dumps(meta,ensure_ascii=False,indent=2))
+              (out/(name+'.json')).write_bytes(body)
+              print(name,code,len(body),flush=True)
+              if code!=200 or len(body)>4*1024*1024: raise RuntimeError(meta)
+              return json.loads(body)
+          artists=get('artist-search','artist',{'query':'artist:"陈粒"','limit':10,'offset':0})
+          assert isinstance(artists.get('artists'),list)
+          aid='b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d'
+          detail=get('artist-detail','artist/'+aid,{'inc':'aliases'})
+          assert detail['id']==aid
+          groups=get('group-page-0','release-group',{'artist':aid,'limit':25,'offset':0,'inc':'artist-credits'})
+          groups_next=get('group-page-25','release-group',{'artist':aid,'limit':25,'offset':25,'inc':'artist-credits'})
+          gs=groups['release-groups']
+          assert gs and set(g['id'] for g in gs).isdisjoint(g['id'] for g in groups_next['release-groups'])
+          gid=next(g['id'] for g in gs if g.get('primary-type')=='Album')
+          releases=get('releases-all','release',{'release-group':gid,'limit':25,'offset':0,'inc':'artist-credits+media'})
+          official=get('releases-official','release',{'release-group':gid,'status':'official','limit':25,'offset':0,'inc':'artist-credits+media'})
+          assert releases['releases'] and official['releases']
+          assert all(r.get('status')=='Official' for r in official['releases'])
+          summary={'artist_count':artists.get('count'),'group_count':groups.get('release-group-count'),'groups':[{k:g.get(k) for k in ['id','title','primary-type','secondary-types','first-release-date','disambiguation']} for g in gs+groups_next['release-groups']],'release_statuses':sorted({str(r.get('status')) for r in releases['releases']}),'official_returned':len(official['releases']),'all_count':releases.get('release-count'),'official_count':official.get('release-count')}
+          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
+          print('S0_PUBLIC_MUSICBRAINZ_PASS',json.dumps({k:v for k,v in summary.items() if k!='groups'},ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: v090-s0-musicbrainz-${{ github.run_id }}
+          path: ${{ runner.temp }}/s0-mb/
+          if-no-files-found: error
