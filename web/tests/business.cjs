@@ -3458,6 +3458,70 @@ async function run() {
     assert.equal((await api("/virtual-mount")).state,"idle");
     assert.deepEqual(snap(),before);
     console.log("CUE_HTOA_BROWSER_PASS short_explicit=true no_default=true no_collection_write=true exact_physical_range=true distinct_cursor=true no_publication=true source_unchanged=true");
+    if(process.env.DISCAVIUM_TEST_BROWSER_MOUNT==="1"){
+      const mountA=path.join(tmp,"real-virtual-mount-a"),mountB=path.join(tmp,"real-virtual-mount-b");
+      fs.mkdirSync(mountA);fs.mkdirSync(mountB);
+      const mountedFiles=dir=>fs.readdirSync(dir,{recursive:true,withFileTypes:true}).filter(e=>e.isFile()).map(e=>path.join(e.parentPath,e.name)).sort();
+      const readTree=dir=>mountedFiles(dir).map(p=>({path:path.relative(dir,p),sha:createHash("sha256").update(fs.readFileSync(p)).digest("hex"),mtime:String(fs.statSync(p,{bigint:true}).mtimeNs)}));
+      const hashes=rows=>rows.map(r=>[r.sha,r.mtime].join(":")).sort();
+      const capture=async name=>{for(const size of [evidence.desktop,evidence.narrow])await shot(cp,name,true,size);};
+      let safe=false;
+      try{
+        await lib.getByRole("tab",{name:"曲库配置",exact:true}).click();
+        await lib.getByLabel("目标挂载路径",{exact:true}).fill(mountA);
+        await eventually(async()=>button(lib,"挂载此配置").isEnabled(),"真实挂载主操作就绪");
+        await button(lib,"挂载此配置").click();
+        await eventually(async()=>{const s=await api("/virtual-mount");return s.state==="mounted"&&s.path===mountA&&s.file_count===2;},"真实 FUSE 已挂载两首");
+        await lib.getByText("当前挂载内容已与所选配置同步。",{exact:true}).waitFor();
+        const beforeMount=readTree(mountA);assert.equal(beforeMount.length,2);
+        for(const p of mountedFiles(mountA))execFileSync("flac",["--silent","--test",p]);
+        await capture("virtual-real-mounted");
+        await lib.getByRole("tab",{name:"命名模板",exact:true}).click();
+        await lib.getByLabel("命名预设",{exact:true}).selectOption("artistflat");
+        await lib.getByText("需要应用刷新",{exact:true}).waitFor();
+        await eventually(async()=>await lib.locator(".vl-impact > div").filter({hasText:"改名"}).getByText("2",{exact:true}).count()===1,"真实拟输出改名影响");
+        assert.deepEqual(readTree(mountA),beforeMount,"未应用时旧实际挂载不改变");
+        await lib.getByText("查看变化详情",{exact:true}).click();
+        await eventually(async()=>await lib.locator(".vl-impact-list > div").count()===2,"真实两条影响明细");
+        await capture("virtual-real-impact");
+        await button(lib,"应用配置并刷新").click();
+        await lib.getByText("当前挂载内容已与所选配置同步。",{exact:true}).waitFor();
+        const renamed=readTree(mountA);
+        assert.equal(renamed.length,2);
+        assert.notDeepEqual(renamed.map(v=>v.path),beforeMount.map(v=>v.path));
+        assert.deepEqual(hashes(renamed),hashes(beforeMount),"纯改名保持实际字节及文件时间");
+        await lib.getByRole("tab",{name:"曲库配置",exact:true}).click();
+        await lib.getByLabel("目标挂载路径",{exact:true}).fill(mountB);
+        await lib.getByText("拟挂载路径："+mountB+"（尚未应用）",{exact:true}).waitFor();
+        assert.deepEqual(readTree(mountA),renamed);
+        await capture("virtual-real-path-pending");
+        await button(lib,"应用并更换挂载路径").click();
+        await eventually(async()=>{const s=await api("/virtual-mount");return s.state==="mounted"&&s.path===mountB;},"真实切换挂载根");
+        await lib.getByText("当前挂载内容已与所选配置同步。",{exact:true}).waitFor();
+        assert.equal(fs.readdirSync(mountA).length,0);
+        assert.deepEqual(readTree(mountB),renamed);
+        await capture("virtual-real-path-switched");
+        await button(lib,"卸载").click();
+        await eventually(async()=> (await api("/virtual-mount")).state==="idle","UI 正常卸载");
+        assert.equal(fs.readdirSync(mountB).length,0);
+        assert.equal((await api("/virtual-mount/last-path")).path,mountB);
+        safe=true;
+        console.log("V808_REAL_MOUNT_BROWSER_PASS real_fuse=true htoa=true impact=true old_mount_unchanged=true rename_bytes_time=true path_switch=true last_path=true clean_unmount=true");
+      }finally{
+        if(!safe){
+          // 仅正常卸载。若驱动未确认解除，不删除临时根，不强制终止进程。
+          try{
+            const status=await api("/virtual-mount");
+            if(status.state!=="idle"){
+              const response=await cp.request.post(origin+"/api/virtual-mount/unmount",{headers:{"X-Discavium-Write":"1","Content-Type":"application/json"},data:{}});
+              assert.equal(response.status(),200,await response.text());
+            }
+            assert.equal((await api("/virtual-mount")).state,"idle");
+            safe=true;
+          }finally{if(!safe)process.env.DISCAVIUM_UNSAFE_MOUNT="1";}
+        }
+      }
+    }
     cp.once("dialog",d=>d.accept());
   }
   {
@@ -6655,6 +6719,7 @@ async function run() {
 }
 run().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   if (browser) await browser.close();
+  if(process.env.DISCAVIUM_UNSAFE_MOUNT==="1"){console.error("HOLD: actual mount not safely released; retain isolated roots");process.exitCode=1;return;}
   await stop();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
