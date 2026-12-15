@@ -3490,6 +3490,57 @@ async function run() {
     assert.equal((await api("/virtual-mount")).state,"idle");
     assert.deepEqual(snap(),before);
     console.log("CUE_HTOA_BROWSER_PASS short_explicit=true no_default=true no_collection_write=true exact_physical_range=true distinct_cursor=true no_publication=true source_unchanged=true");
+    // IR080-05：真实生产 POST，利用安全拒绝的非空隔离目标，不依赖宿主 FUSE。
+    // 延迟真实响应只为确定可观察的操作中状态，不伪造返回内容或成功挂载。
+    await lib.getByRole("tab",{name:"曲库配置",exact:true}).click();
+    const blockedRoot=path.join(tmp,"ir080-05-nonempty");
+    fs.mkdirSync(blockedRoot);
+    fs.writeFileSync(path.join(blockedRoot,"sentinel.txt"),"retain");
+    await lib.getByLabel("目标挂载路径",{exact:true}).fill(blockedRoot);
+    await eventually(()=>button(lib,"挂载此配置").isEnabled(),"真实两首拟输出可发起主操作");
+    let requestArrived, releaseResponse;
+    const requestSeen=new Promise(resolve=>{requestArrived=resolve;});
+    const responseGate=new Promise(resolve=>{releaseResponse=resolve;});
+    const applyURL="**/api/virtual-mount/apply";
+    let realResponse;
+    await cp.route(applyURL,async route=>{
+      requestArrived();
+      try{
+        realResponse=await route.fetch();
+        await responseGate;
+        await route.fulfill({response:realResponse});
+      }catch(e){await route.abort().catch(()=>{});throw e;}
+    },{times:1});
+    try{
+      await button(lib,"挂载此配置").click();
+      await requestSeen;
+      await lib.getByRole("status",{name:"挂载操作进度"}).getByText("正在准备并挂载此配置…",{exact:true}).waitFor();
+      const actualRegion=lib.getByRole("region",{name:"当前挂载状态"});
+      await actualRegion.getByRole("heading",{name:"未挂载",exact:true}).waitFor();
+      await actualRegion.getByText("最近确认的实际状态",{exact:true}).waitFor();
+      assert.equal(await lib.getByText(/^无法挂载：/).count(),0);
+      assert.equal(await lib.getByText("当前预览及未输出项无法计算",{exact:true}).count(),0);
+      assert.equal(await button(lib,"挂载此配置").isDisabled(),true);
+      assert.equal(await button(lib,"卸载").isDisabled(),true);
+      assert.equal(await lib.getByText(/挂载操作未完成：/).count(),0);
+      await shot(cp,"ir080-05-applying",true);
+      await eventually(()=>!!realResponse,"实际生产主操作响应已取得");
+      assert.equal(realResponse.status(),409);
+      assert.match(await realResponse.text(),/虚拟挂载路径不安全或已保留/);
+    }finally{
+      releaseResponse();
+      await cp.unroute(applyURL).catch(()=>{});
+    }
+    await lib.getByRole("alert").filter({hasText:/挂载操作未完成：.*虚拟挂载路径不安全或已保留/}).waitFor();
+    await lib.getByText("当前预览 2 首 · 未输出 0 项",{exact:true}).waitFor();
+    assert.equal(await lib.getByRole("status",{name:"挂载操作进度"}).count(),0);
+    assert.equal(await button(lib,"挂载此配置").isEnabled(),true);
+    assert.equal((await api("/virtual-mount")).state,"idle");
+    assert.equal(fs.readFileSync(path.join(blockedRoot,"sentinel.txt"),"utf8"),"retain");
+    assert.deepEqual(snap(),before);
+    await shot(cp,"ir080-05-failed",true);
+    console.log("IR080_05_BROWSER_PASS real_post=true held_real_response=true pending_not_failure=true last_confirmed_state=true terminal_reason=true retry=true source_unchanged=true");
+
     cp.once("dialog",d=>d.accept());
   }
   {
