@@ -1582,6 +1582,23 @@ async function run() {
   assert.equal(await workspace.getByRole("heading",{name:"配置与输出规则",exact:true}).count(),1);
   assert.equal(await workspace.getByRole("heading",{name:"收藏范围",exact:true}).count(),1);
   assert.equal(await workspace.getByRole("heading",{name:"挂载位置",exact:true}).count(),1);
+  // 真实慢请求可由用户取消；不把取消误报为模板错误，不写入配置。
+  let finishPreviewRequest;
+  const heldPreviewRequest=new Promise(resolve=>{finishPreviewRequest=resolve;});
+  await page.route("**/api/virtual-mount/config-preview",async route=>{
+    finishPreviewRequest(route);
+  },{times:1});
+  await workspace.getByRole("button",{name:"更新预览",exact:true}).last().click();
+  const heldRoute=await heldPreviewRequest;
+  await workspace.getByRole("button",{name:"取消预览",exact:true}).click();
+  await heldRoute.abort("aborted").catch(()=>{});
+  await workspace.getByRole("button",{name:"重试预览",exact:true}).waitFor();
+  assert.equal(await workspace.getByRole("button",{name:"修正命名规则",exact:true}).count(),0);
+  assert.equal(await workspace.getByRole("button",{name:"保存配置",exact:true}).isDisabled(),false);
+  await workspace.getByRole("button",{name:"重试预览",exact:true}).click();
+  await workspace.getByText("当前预览 0 首 · 未输出 2 项",{exact:true}).waitFor();
+  console.log("V808_LONG_PREVIEW_CANCEL_PASS retry=true no_template_misreport=true save_available=true");
+
   const currentRelease=await api("/releases/"+firstID);
   const cfgBefore=(await api("/virtual-mount/configs"))[0];
   await button(workspace,"发行版：全部").click();
