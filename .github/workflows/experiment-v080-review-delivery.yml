@@ -1,0 +1,163 @@
+name: V080 fixed independent review delivery (isolated)
+on:
+  push:
+    branches: [experiment/v080-review-2d045706]
+permissions:
+  contents: read
+jobs:
+  review-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux/amd64
+            label: linux-amd64
+          - runner: macos-15
+            platform: darwin/arm64
+            label: darwin-arm64
+          - runner: windows-2025
+            platform: windows/amd64
+            label: windows-amd64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_WEB: '1'
+      FIXED_HEAD: 2d0457063e7336a0bd1dbef2c61ae4978cb6e048
+      FIXED_BASE: 3c99b1e006183bd10c19149411d4a4e8b172583f
+      FIXED_TREE: 383779ca8e9c082e50417342370d56d577a81f07
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 2d0457063e7336a0bd1dbef2c61ae4978cb6e048
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22.23.5'
+      - name: Fixed source identity and review build
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$FIXED_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$FIXED_TREE"
+          git merge-base --is-ancestor "$FIXED_BASE" HEAD
+          test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.platform }}"
+          test "$(go env GOVERSION)" = go1.26.12
+          go mod verify
+          npm ci --prefix web
+          npm --prefix web run build
+          test -z "$(git status --porcelain --untracked-files=all)"
+          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium.exe" ./cmd/discavium
+          go version -m "$RUNNER_TEMP/discavium.exe" | tee "$RUNNER_TEMP/build-info.txt"
+          grep -F "vcs.revision=$FIXED_HEAD" "$RUNNER_TEMP/build-info.txt"
+          grep -F 'vcs.modified=false' "$RUNNER_TEMP/build-info.txt"
+          GITHUB_SHA="$FIXED_HEAD" node scripts/package-candidate.cjs "$RUNNER_TEMP/discavium.exe" "$RUNNER_TEMP/review-native"
+          cp "$RUNNER_TEMP/build-info.txt" "$RUNNER_TEMP/review-native/"
+          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -mode=binary "$RUNNER_TEMP/discavium.exe" | tee "$RUNNER_TEMP/review-native/govulncheck.txt"
+          printf 'head=%s\nbase=%s\ntree=%s\nreview_only=true\n' "$FIXED_HEAD" "$FIXED_BASE" "$FIXED_TREE" > "$RUNNER_TEMP/review-native/identity.txt"
+          cd "$RUNNER_TEMP/review-native"
+          node -e 'const fs=require("node:fs"),h=require("node:crypto");const files=fs.readdirSync(".").filter(x=>fs.statSync(x).isFile()).sort();fs.writeFileSync("SHA256SUMS",files.map(f=>h.createHash("sha256").update(fs.readFileSync(f)).digest("hex")+"  "+f).join("\n")+"\n")'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: v080-review-${{ matrix.label }}-2d045706
+          path: ${{ runner.temp }}/review-native/
+          if-no-files-found: error
+          retention-days: 30
+  review-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 2d0457063e7336a0bd1dbef2c61ae4978cb6e048
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Archive exact source and independently reconstruct every blob
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 2d0457063e7336a0bd1dbef2c61ae4978cb6e048
+          test "$(git rev-parse HEAD^{tree})" = 383779ca8e9c082e50417342370d56d577a81f07
+          dest="$RUNNER_TEMP/review-source"
+          mkdir -p "$dest/source"
+          git archive HEAD | tar -xf - -C "$dest/source"
+          git ls-tree -r HEAD > "$dest/git-tree.txt"
+          git cat-file commit HEAD > "$dest/git-commit.txt"
+          git diff --stat 3c99b1e006183bd10c19149411d4a4e8b172583f HEAD > "$dest/diff-stat.txt"
+          git diff --name-status 3c99b1e006183bd10c19149411d4a4e8b172583f HEAD > "$dest/diff-files.txt"
+          python3 - "$dest" <<'PY'
+          import hashlib,pathlib,sys
+          root=pathlib.Path(sys.argv[1])
+          entries=(root/'git-tree.txt').read_text().splitlines()
+          for row in entries:
+              meta,name=row.split('\t',1)
+              mode,typ,sha=meta.split()
+              p=root/'source'/name
+              assert typ=='blob',row
+              assert p.is_file(),row
+              body=p.read_bytes()
+              assert hashlib.sha1(b'blob '+str(len(body)).encode()+b'\0'+body).hexdigest()==sha,name
+          print('SOURCE_BLOB_RECONSTRUCTION_PASS',len(entries))
+          PY
+          cd "$dest"
+          find . -type f -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/source-sha"
+          mv "$RUNNER_TEMP/source-sha" SHA256SUMS
+          sha256sum -c SHA256SUMS >/dev/null
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: v080-review-source-2d045706
+          path: ${{ runner.temp }}/review-source/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+  review-runtime:
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
+      options: --user 1001:1001
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Copy fixed runtime tools and exercise relocated runtime
+        run: |
+          set -euxo pipefail
+          test "$(id -u)" = 1001
+          test ! -w /var/run/docker.sock
+          test "$(node --version)" = v22.23.5
+          test "$(node -p "require('playwright/package.json').version")" = 1.58.2
+          test "$(flac --version)" = 'flac 1.4.3'
+          dest="$RUNNER_TEMP/review-runtime"
+          mkdir -p "$dest/bin" "$dest/lib" "$dest/browsers"
+          cp -L "$(command -v node)" "$(command -v flac)" "$dest/bin/"
+          cp -a /opt/discavium-browser/node_modules "$dest/"
+          cp -a "$PLAYWRIGHT_BROWSERS_PATH"/. "$dest/browsers/"
+          for exe in "$dest/bin/flac" "$dest/bin/node"; do
+            ldd "$exe" | awk '/=> \//{print $3}' | while read -r lib; do
+              case "$(basename "$lib")" in libc.so.*|libm.so.*|libpthread.so.*|libdl.so.*|librt.so.*) ;; *) cp -L "$lib" "$dest/lib/";; esac
+            done
+          done
+          export NODE_PATH="$dest/node_modules" PLAYWRIGHT_BROWSERS_PATH="$dest/browsers" LD_LIBRARY_PATH="$dest/lib"
+          "$dest/bin/flac" --version
+          "$dest/bin/node" -e 'const {chromium}=require("playwright");(async()=>{for(const channel of [undefined,"chromium"]){const b=await chromium.launch({headless:true,channel});const p=await b.newPage();await p.setContent("<h1>offline</h1>");if(await p.locator("h1").innerText()!=="offline")throw Error("runtime");await b.close()}})().catch(e=>{console.error(e);process.exitCode=1})'
+          printf '%s\n' 'Linux AMD64; Ubuntu 24.04 host browser system dependencies required; no npm install for normal browser use.' 'Node 22.23.5; Playwright 1.58.2; Chromium 1208; FLAC 1.4.3' > "$dest/RUNTIME.txt"
+          cd "$dest"
+          find . -type f -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/runtime-sha"
+          mv "$RUNNER_TEMP/runtime-sha" SHA256SUMS
+          sha256sum -c SHA256SUMS >/dev/null
+          tar -czf "$RUNNER_TEMP/v080-review-runtime-linux-amd64.tar.gz" .
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: v080-review-runtime-linux-amd64
+          path: ${{ runner.temp }}/v080-review-runtime-linux-amd64.tar.gz
+          if-no-files-found: error
+          retention-days: 30
