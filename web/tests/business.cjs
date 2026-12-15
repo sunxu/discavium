@@ -3498,19 +3498,25 @@ async function run() {
     fs.writeFileSync(path.join(blockedRoot,"sentinel.txt"),"retain");
     await lib.getByLabel("目标挂载路径",{exact:true}).fill(blockedRoot);
     await eventually(()=>button(lib,"挂载此配置").isEnabled(),"真实两首拟输出可发起主操作");
-    let requestArrived, releaseResponse;
+    let requestArrived, releaseResponse, finishResponse;
     const requestSeen=new Promise(resolve=>{requestArrived=resolve;});
     const responseGate=new Promise(resolve=>{releaseResponse=resolve;});
+    const responseFinished=new Promise(resolve=>{finishResponse=resolve;});
     const applyURL="**/api/virtual-mount/apply";
     let realResponse;
-    await cp.route(applyURL,async route=>{
+    const holdApplyResponse=async route=>{
       requestArrived();
       try{
         realResponse=await route.fetch();
         await responseGate;
         await route.fulfill({response:realResponse});
-      }catch(e){await route.abort().catch(()=>{});throw e;}
-    },{times:1});
+        finishResponse({ok:true});
+      }catch(e){
+        await route.abort().catch(()=>{});
+        finishResponse({ok:false,error:e});
+      }
+    };
+    await cp.route(applyURL,holdApplyResponse);
     try{
       await button(lib,"挂载此配置").click();
       await requestSeen;
@@ -3529,7 +3535,10 @@ async function run() {
       assert.match(await realResponse.text(),/虚拟挂载路径不安全或已保留/);
     }finally{
       releaseResponse();
-      await cp.unroute(applyURL).catch(()=>{});
+      // 等待响应真正交还 Chromium，再解除拦截；保留任何实际传输错误。
+      const outcome=await Promise.race([responseFinished,sleep(10000).then(()=>({ok:false,error:new Error("未完成主操作响应交付")}))]);
+      await cp.unroute(applyURL,holdApplyResponse);
+      if(!outcome.ok)throw outcome.error;
     }
     await lib.getByRole("alert").filter({hasText:/挂载操作未完成：.*虚拟挂载路径不安全或已保留/}).waitFor();
     await lib.getByText("当前预览 2 首 · 未输出 0 项",{exact:true}).waitFor();
