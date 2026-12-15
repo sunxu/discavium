@@ -12,7 +12,6 @@ jobs:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
       DISCAVIUM_TEST_BROWSER_MOUNT: '1'
-      DISCAVIUM_SCREENSHOT_DIR: ${{ runner.temp }}/v080-mounted-ui
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -45,6 +44,8 @@ jobs:
           go build -mod=readonly -buildvcs=true -o discavium.exe ./cmd/discavium
           go version -m discavium.exe | grep -F "vcs.revision=$GITHUB_SHA"
       - name: Actual browser against real native mount
+        env:
+          DISCAVIUM_SCREENSHOT_DIR: ${{ runner.temp }}/v080-mounted-ui
         run: |
           set -euxo pipefail
           node web/tests/business.cjs ./discavium.exe | tee "$RUNNER_TEMP/v080-mounted-browser.log"
