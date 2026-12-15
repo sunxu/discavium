@@ -20,7 +20,8 @@ import (
 // This opt-in test exercises the actual OS mount, not a simulated backend.
 // Linux and Windows CI explicitly enable it; FSKit permission is a local test.
 func TestRealMountAcceptance(t *testing.T) {
-	testRealMountAcceptance(t, false)
+	t.Run("legacy", func(t *testing.T) { testRealMountAcceptance(t, false) })
+	t.Run("configured", func(t *testing.T) { testRealMountAcceptance(t, true) })
 }
 
 func TestRealConfiguredMountAcceptance(t *testing.T) {
@@ -409,5 +410,9 @@ func testRealMountAcceptance(t *testing.T, configured bool) {
 	_, release, err := s.ReserveVirtualMount(ctx, point)
 	must(err)
 	must(release())
-	t.Logf("D03_REAL_MOUNT_ACCEPTANCE_PASS os=%s independent_decode=true exact_size=true random_read=true file_busy=true directory_busy=true old_session=true refresh=true read_only=true scan_guard=true source_unchanged=true normal_unmount=true", runtime.GOOS)
+	marker := "D03_REAL_MOUNT_ACCEPTANCE_PASS"
+	if configured {
+		marker = "V080_CONFIGURED_NATIVE_SAFETY_PASS"
+	}
+	t.Logf("%s os=%s independent_decode=true exact_size=true random_read=true file_busy=true directory_busy=true old_session=true refresh=true read_only=true scan_guard=true source_unchanged=true normal_unmount=true", marker, runtime.GOOS)
 }
