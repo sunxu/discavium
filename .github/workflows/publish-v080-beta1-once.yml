@@ -1,0 +1,145 @@
+name: Publish frozen v0.8.0-beta.1 once
+on:
+  push:
+    branches: [release/v080-beta1-once]
+    paths: ['.github/workflows/publish-v080-beta1-once.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify frozen artifacts, draft, publish and verify release
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_REPOSITORY" = sunxu/discavium
+          test "$GITHUB_REF_NAME" = release/v080-beta1-once
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          repo="$GITHUB_REPOSITORY"
+          tag=v0.8.0-beta.1
+          target=833f95a552608d838eecb8df9ab615c973b63974
+          tree=c90effadc7647b473a2ede1bd52fc394efe69440
+          mkdir release-assets
+          cd release-assets
+          gh api "repos/$repo/git/commits/$target" | jq -e --arg t "$tree" '.tree.sha == $t' >/dev/null
+          for run in 49540257425 49578127292 49578348335; do
+            gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" | jq -e '.total_count == 13 and ([.jobs[].conclusion]|all(. == "success"))' >/dev/null
+          done
+          gh api "repos/$repo/actions/runs/49578348335" | jq -e --arg t "$target" '.head_sha == $t and .event == "workflow_dispatch" and .status == "completed" and .conclusion == "success" and .run_attempt == 1' >/dev/null
+          gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[].tag_name' > existing-releases.txt
+          if grep -Fx "$tag" existing-releases.txt; then echo "Release already exists; stop"; exit 1; fi
+          gh api "repos/$repo/git/matching-refs/tags/$tag" | jq -e 'length == 0' >/dev/null
+          cat > expected.tsv <<'EOF'
+          darwin-arm64 16898698039 12322756 4cfa853bc33e503d3fdac18963323f60db5ac985b7b0d0c338f70b778cb2f0b8
+          linux-amd64 16899052420 12588154 ae4cf086a768c503885d9f750f1e1bec47b6f84a27ecaac45b789995ebdb8324
+          windows-amd64 16897798950 12907308 62bb21a6934d7e13256541fdc32ef5591673bd61469438af92da855a98faa5e8
+          EOF
+          while read -r platform id size hash; do
+            file="discavium-$platform-$tag.zip"
+            gh api "repos/$repo/actions/artifacts/$id" | jq -e --arg h "sha256:$hash" --argjson size "$size" --arg t "$target" --arg platform "$platform" '.expired == false and .size_in_bytes == $size and .digest == $h and .name == ("discavium-candidate-"+$platform+"-"+$t) and .workflow_run.id == 49578348335' >/dev/null
+            gh api "repos/$repo/actions/artifacts/$id/zip" > "$file"
+            test "$(stat -c %s "$file")" = "$size"
+            printf '%s  %s\n' "$hash" "$file" >> SHA256SUMS.txt
+          done < expected.tsv
+          sha256sum -c SHA256SUMS.txt
+          python3 - <<'PY'
+          import zipfile,hashlib,json,pathlib
+          target='833f95a552608d838eecb8df9ab615c973b63974'
+          for p in pathlib.Path('.').glob('discavium-*.zip'):
+              with zipfile.ZipFile(p) as z:
+                  assert z.testzip() is None
+                  m=json.loads(z.read('manifest.json'))
+                  assert m['revision']==target and m['modified'] is False and m['embedded_web'] is True
+                  assert m['go_version']=='go1.26.12' and str(m['cgo_enabled'])=='0'
+                  assert p.name.startswith('discavium-'+m['os']+'-'+m['arch']+'-')
+                  b=z.read(m['filename'])
+                  assert len(b)==m['bytes'] and hashlib.sha256(b).hexdigest()==m['sha256']
+                  print('CANDIDATE_PASS',p.name,m['sha256'],m['revision'])
+          PY
+          cat > notes.md <<'NOTES'
+          本版是 Discavium 的公开预览，聚焦虚拟曲库的产品化管理、命名规则、固定音源替换及安全挂载。原始音乐文件保持不变，管理数据与虚拟输出独立保存。
+          
+          ## 本版功能
+          
+          - 支持发行组明确首选发行与可用性策略，保留人工选择和历史，不因同名或首选音源离线自动替代。
+          - 支持经过审核的固定音源替换，覆盖普通分轨及整轨 CUE 等来源，保留旧关系历史、未选曲目与原件保护。
+          - 提供五种命名预设及自定义规则，支持单碟、多碟及平铺布局，明确处理命名冲突、目录边界及拟输出问题。
+          - 支持多个虚拟曲库配置、范围选择、分页预览、未输出项定位及刷新影响比较；保存配置不自动刷新实际挂载。
+          - 实现安全只读挂载、刷新、路径切换、正常卸载、忙碌保护与最近成功路径记忆；增量投影使纯命名变化不新增音频重算，操作进度与实际发布状态分离。
+          
+          ## 支持范围与下载
+          
+          | 平台 | 支持状态 | 挂载依赖 | 下载 |
+          | --- | --- | --- | --- |
+          | macOS ARM64 | 有限实际使用 | 兼容 FSKit 的 macFUSE | [ZIP](https://github.com/sunxu/discavium/releases/download/v0.8.0-beta.1/discavium-darwin-arm64-v0.8.0-beta.1.zip) |
+          | Linux AMD64 | 工程预览 | FUSE3 | [ZIP](https://github.com/sunxu/discavium/releases/download/v0.8.0-beta.1/discavium-linux-amd64-v0.8.0-beta.1.zip) |
+          | Windows AMD64 | 工程预览 | WinFsp | [ZIP](https://github.com/sunxu/discavium/releases/download/v0.8.0-beta.1/discavium-windows-amd64-v0.8.0-beta.1.zip) |
+          
+          [SHA256SUMS.txt](https://github.com/sunxu/discavium/releases/download/v0.8.0-beta.1/SHA256SUMS.txt)。自行安装并授权相应驱动，macOS 优先使用 APFS 挂载点；Linux 确认 /dev/fuse 及普通用户权限，Windows 遵循 WinFsp 路径规则。不要自动升级驱动或默认以管理员权限运行。
+          
+          ## 安装、升级与回退
+          
+          Schema 39，application_id=0x44535639。必须使用独立空管理目录、端口与挂载点；拒绝 Schema 38 及更早管理库和备份，不读取、迁移或覆盖旧库。首次启动为空库，仅由用户主动登记目录及扫描。升级前使用旧程序验证并独立保存旧备份，保留旧程序和原管理目录。回退时正常卸载、停止新版，重新使用旧程序及原目录；管理库备份不替代原件备份。
+          
+          下载后核对 ZIP SHA-256、包内 manifest、二进制摘要及版本，参见[本版安装、升级及回退说明](https://github.com/sunxu/discavium/blob/v0.8.0-beta.1/docs/INSTALL_UPGRADE.md)（其中建设中的早期验收措辞由本发布及最终验收记录取代）。未签名或 macOS 公证；SHA-256 不等于数字签名。不自动更新、部署或切换现有实例。
+          
+          ## 构建与验收
+          
+          固定构建提交 [833f95a55260](https://github.com/sunxu/discavium/commit/833f95a552608d838eecb8df9ab615c973b63974)，Go 1.26.12、CGO=0、embedded_web=true、modified=false。[PR L3-Full](https://github.com/sunxu/discavium/actions/runs/49540257425)、[主线 L3-Full](https://github.com/sunxu/discavium/actions/runs/49578127292) 与 [最终冷 L4](https://github.com/sunxu/discavium/actions/runs/49578348335) 均 13/13 SUCCESS，实际受测源码树一致。
+          
+          独立产品审核最终 PASS，七项确证缺陷独立复审通过，Owner 七阶段真实使用验收 52/52 完成（人工现场结论），Linux 真实音乐综合续验及最终固定音源替换安全反例通过。Linux/Windows 原生实挂通过；macOS 实挂与播放器结论依据现场验收，不以 CI 冒充。独立冻结 [100 首连续实挂](https://github.com/sunxu/discavium/actions/runs/49526536108) 100/100 独立 PCM、原件保护与刷新操作通过；Navidrome 初扫及增量扫描通过。
+          
+          V805 普通及混合 CUE 各十万首容量专项独立 T02 PASS，纯命名变化零新增音频重算：[普通](https://github.com/sunxu/discavium/actions/runs/49313160880)、[混合](https://github.com/sunxu/discavium/actions/runs/49312900705)、[混合冷 HTTP](https://github.com/sunxu/discavium/actions/runs/49495195009)。继承已核验物理资产及专项证据，不将专项实验等同于最终 ZIP 十万首重测或生产性能保证。
+          
+          三平台最终冷 L4 原生候选启动、重启、备份通过；三个原始 ZIP、manifest、实际二进制摘要与 120/120 第三方许可文件核验通过；三平台实际二进制 Go 漏洞扫描均报告未发现漏洞（非全面安全审计）。发布附件沿用冷 L4 原始字节。
+          
+          ## 已知限制
+          
+          - 本版仍为预览；有限真实样本、合成容量实验及受控反例不代表任意收藏的匹配准确率、长期性能或所有物理介质和故障域。首次准备仍有实际耗时；不能使用可靠变更证据时保守重新核验。
+          - Roon 未取得现场证据，不宣称已验证；不扩大其他架构、平台或播放器支持范围。
+          - 仅支持符合现有 FLAC/CUE 安全合同的授权音源，不自动选择未经确认的音源，不新增附属文件虚拟输出。未知或冲突保留待审核；无内置播放器或自动更新。
+          - 旧库不兼容；MusicBrainz 查询依赖网络和实际资料，不保证唯一匹配。
+          
+          ## 许可与反馈
+          
+          项目采用 [PolyForm Noncommercial 1.0.0](https://github.com/sunxu/discavium/blob/v0.8.0-beta.1/LICENSE)，第三方组件遵循包内原许可证及 THIRD_PARTY_NOTICES.md；商业用途按适用条款另获授权。请通过 [Issues](https://github.com/sunxu/discavium/issues) 提交脱敏复现证据，不上传私人音乐、路径、标签或管理数据库。
+          NOTES
+          gh release create "$tag" --repo "$repo" --target "$target" --title "Discavium $tag" --notes-file notes.md --draft --prerelease --latest=false
+          gh release upload "$tag" --repo "$repo" discavium-*.zip SHA256SUMS.txt
+          rid="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.tag_name=="v0.8.0-beta.1") | .id')"
+          test -n "$rid"
+          gh api "repos/$repo/releases/$rid" > draft.json
+          python3 - <<'PY'
+          import json,pathlib,hashlib
+          d=json.load(open('draft.json')); assert d['draft'] is True and d['prerelease'] is True
+          assert d['tag_name']=='v0.8.0-beta.1' and d['target_commitish']=='833f95a552608d838eecb8df9ab615c973b63974'
+          assert d['name']=='Discavium v0.8.0-beta.1'
+          files=sorted(pathlib.Path('.').glob('discavium-*.zip'))+[pathlib.Path('SHA256SUMS.txt')]
+          assert len(d['assets'])==len(files)==4
+          for f in files:
+              a=next(a for a in d['assets'] if a['name']==f.name)
+              assert a['state']=='uploaded' and a['size']==f.stat().st_size
+              assert a['digest']=='sha256:'+hashlib.sha256(f.read_bytes()).hexdigest()
+              print('DRAFT_ASSET_PASS',a['id'],a['name'],a['size'],a['digest'])
+          PY
+          mkdir remote
+          gh release download "$tag" --repo "$repo" --dir remote --pattern '*.zip' --pattern SHA256SUMS.txt
+          for file in discavium-*.zip SHA256SUMS.txt; do cmp "$file" "remote/$file"; done
+          (cd remote && sha256sum -c SHA256SUMS.txt)
+          gh release edit "$tag" --repo "$repo" --draft=false --prerelease --latest=false
+          gh api "repos/$repo/releases/$rid" > published.json
+          gh api "repos/$repo/git/ref/tags/$tag" > tag.json
+          python3 - <<'PY'
+          import json
+          a=json.load(open('draft.json')); b=json.load(open('published.json')); t=json.load(open('tag.json'))
+          assert a['id']==b['id'] and b['draft'] is False and b['prerelease'] is True and b['published_at']
+          assert b['tag_name']=='v0.8.0-beta.1' and b['target_commitish']=='833f95a552608d838eecb8df9ab615c973b63974'
+          assert t['object']['type']=='commit' and t['object']['sha']=='833f95a552608d838eecb8df9ab615c973b63974'
+          assert [(x['id'],x['name'],x['size'],x['digest']) for x in a['assets']]==[(x['id'],x['name'],x['size'],x['digest']) for x in b['assets']]
+          print('RELEASE_PUBLICATION_PASS',b['id'],b['published_at'],b['html_url'])
+          PY
