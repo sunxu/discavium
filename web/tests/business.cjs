@@ -6774,6 +6774,126 @@ async function run() {
       assert.ok(Math.abs(await rp.evaluate(()=>scrollY)-pendingScroll)<=2,"恢复待办滚动");
       console.log("P301_DETAIL_ENTRY_CONTEXT_BROWSER_PASS artist=true album=true release_page=true pending_page=true resource=true focus=true scroll=true");
     }
+    // A080: isolated production service and real FLAC, no reused or modified capacity fixtures.
+    {
+      await stop();
+      const boundaryData=path.join(tmp,"a080-boundary-data");
+      fs.mkdirSync(boundaryData);
+      await start(port,boundaryData);
+      await rp.reload();
+      const music=path.join(tmp,"a080-boundary-music");
+      fs.mkdirSync(music);
+      for(let n=1;n<=3;n++)fixture("a080-"+n,["TITLE=Song","TRACKNUMBER=1"],40+n,undefined,music);
+      const hashes=()=>fs.readdirSync(music).sort().map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(music,name))).digest("hex")]);
+      const originals=hashes();
+      await button(rp,"系统设置").click();await button(rp,"存储管理").click();
+      const storagePanel=card(rp,"存储状态");
+      await storagePanel.getByLabel("授权根绝对路径").fill(music);
+      rp.once("dialog",d=>d.accept());await button(storagePanel,"授权登记并扫描").click();
+      await storagePanel.getByText(/扫描完成：观察 3，未变化 0，新观察 3/).waitFor();
+      const storage=(await api("/storages?limit=500")).find(v=>v.root_path===music);
+      const files=await api("/files?storage_id="+storage.id+"&dir=.");
+      assert.equal(files.length,3);
+      const releases=[];
+      for(const [i,title,edition] of [[1,"A",""],[2,"A-foo",""],[3,"A","B"]]){
+        const source=files.find(f=>f.relative_path==="a080-"+i+".flac");
+        assert.ok(source);
+        const r=await write("POST","/releases",{title,edition});
+        releases.push(r);
+        const d=await write("POST","/discs",{release_id:r.id,number:1});
+        const tr=await write("POST","/release-tracks",{disc_id:d.id,number:1,title:"Song"});
+        const ar=await write("POST","/archives",{name:"A080 source "+i});
+        await write("POST","/archives/"+ar.id+"/members",{original_file_ids:[source.original_file_id]},204);
+        const member=(await api("/archives/"+ar.id+"/members"))[0];
+        const link=await write("POST","/releases/"+r.id+"/archive-links",{archive_id:ar.id,coverage:"partial"},200);
+        await write("POST","/release-tracks/"+tr.id+"/asset-links",{archive_release_link_id:link.id,archive_member_id:member.id,content_version_id:source.version_id},200);
+      }
+      const cfg=(await api("/virtual-mount/configs"))[0];
+      const conflict="{release.title}/{?release.edition}{release.edition}{/}";
+      const repaired="{release.title}{?release.edition} [{release.edition}]{/}";
+      const draft=structuredClone(cfg);
+      draft.settings.naming.release_template=conflict;
+      for(const r of releases){
+        draft.settings.release_id=r.id;
+        assert.equal((await write("POST","/virtual-mount/config-preview",draft,200)).stats.ready,1);
+      }
+      draft.settings.release_id=0;
+      const rejected=await fetch(origin+"/api/virtual-mount/config-preview",{method:"POST",headers:{"Content-Type":"application/json","X-Discavium-Write":"1"},body:JSON.stringify(draft)});
+      assert.equal(rejected.status,400);
+      assert.match(await rejected.text(),/命名规则\/release_template: 独立发行目录相互嵌套或混合：A \/ A\/B/);
+      assert.deepEqual((await api("/virtual-mount/configs"))[0],cfg);
+      await button(rp,"虚拟曲库").click();
+      const library=rp.locator(".vl-workspace");
+      await library.getByText("当前预览 3 首 · 未输出 0 项",{exact:true}).waitFor();
+      await library.getByRole("tab",{name:"命名模板",exact:true}).click();
+      await library.getByLabel("命名预设",{exact:true}).selectOption("custom");
+      const field=library.getByLabel("发行目录模板",{exact:true});
+      await field.fill(conflict);
+      await button(library,"修正命名规则").waitFor();
+      await library.getByText(/无法挂载：独立发行目录相互嵌套或混合：A \/ A\/B/).waitFor();
+      assert.equal(await button(library,"挂载此配置").isDisabled(),true);
+      assert.equal(await button(library,"保存配置").isDisabled(),true);
+      await shot(rp,"a080-01-dynamic-conflict",true);
+      await library.getByRole("tab",{name:"未输出项",exact:true}).click();
+      await library.getByRole("alert").filter({hasText:/无法计算未输出项：独立发行目录相互嵌套或混合/}).waitFor();
+      assert.equal(await library.getByText("没有未输出项。",{exact:true}).count(),0);
+      assert.equal(await library.getByText("等待拟输出结果。",{exact:true}).count(),0);
+      await button(library,"修正命名规则").click();
+      await eventually(()=>field.evaluate(el=>document.activeElement===el),"定位实际发行目录表达式");
+      assert.equal(await field.getAttribute("aria-invalid"),"true");
+      await field.fill(repaired);
+      await library.getByText("当前预览 3 首 · 未输出 0 项",{exact:true}).waitFor();
+      await library.getByText("当前命名规则有效。",{exact:true}).waitFor();
+      assert.deepEqual((await api("/virtual-mount/configs"))[0],cfg);
+      assert.deepEqual(hashes(),originals);
+      await shot(rp,"a080-01-recovered",true);
+      console.log("A080_01_BROWSER_PASS real_http=true controls=true ancestor_rejected=true exact_field_focus=true unknown_not_empty=true recovery=true no_write=true originals_unchanged=true");
+
+      const target=await write("POST","/releases",{title:"A080 missing tracks"});
+      const other=await write("POST","/releases",{title:"A080 missing tracks",edition:"Other"});
+      const discs=[];
+      for(let n=1;n<=5;n++)discs.push(await write("POST","/discs",{release_id:target.id,number:n}));
+      const foreignDisc=await write("POST","/discs",{release_id:other.id,number:1});
+      const foreign=await write("POST","/release-tracks",{disc_id:foreignDisc.id,number:1,title:"Same missing title"});
+      const first=await write("POST","/release-tracks",{disc_id:discs[0].id,number:1,title:"Same missing title"});
+      assert.equal(first.id-1,foreign.id);
+      for(let n=1;n<=3;n++)await write("POST","/release-tracks",{disc_id:discs[n].id,number:1,title:"Middle disc "+n});
+      for(let n=1;n<=51;n++)await write("POST","/release-tracks",{disc_id:discs[4].id,number:n,title:"Other track "+n});
+      const late=await write("POST","/release-tracks",{disc_id:discs[4].id,number:100,title:"Same missing title"});
+      // 未输出列表通过真实范围定位；不改变保存配置，也不依赖曲目编号或顺序。
+      await library.getByRole("tab",{name:"曲库配置",exact:true}).click();
+      await button(library,"发行版：全部").click();
+      await library.getByLabel("搜索发行版",{exact:true}).fill(target.title);
+      await library.locator(".vl-picker-results button").filter({hasText:new RegExp("发行版 #"+target.id+"$")}).click();
+      await library.getByText("当前预览 0 首 · 未输出 56 项",{exact:true}).waitFor();
+      await button(library,"查看未输出项").click();
+      const verifyRoute=async tr=>{
+        const row=library.locator(".vl-issue").filter({hasText:new RegExp("曲目 ID："+tr.id+"；")});
+        await library.locator(".vl-issue").first().waitFor();
+        if(!(await row.count()))await button(library,"加载更多").click();
+        await row.waitFor();
+        const response=rp.waitForResponse(r=>r.url().endsWith("/api/releases/"+target.id+"/detail-tracks/"+tr.id));
+        await button(row,"查看发行版").click();
+        const actual=await response;
+        assert.equal(actual.status(),200);
+        const exact=await actual.json();
+        assert.equal(exact.id,tr.id);assert.equal(exact.disc_id,tr.disc_id);
+        await rp.locator('[aria-label="发行详情头部"][data-release-id="'+target.id+'"]').waitFor();
+        const inspector=rp.getByRole("region",{name:"曲目详情检查器"});
+        await inspector.getByRole("heading",{name:tr.title,exact:true}).waitFor();
+        await inspector.getByText("#"+tr.id,{exact:true}).waitFor();
+        if(tr.id===late.id)assert.equal(await rp.locator("#rd-disc-"+tr.disc_id).count(),0,"非首页碟不需要伪造游标");
+        await shot(rp,"a080-02-"+(tr.id===first.id?"first":"late")+"-exact-track",true);
+        await button(rp,"返回未输出项").click();
+        await library.getByText("当前预览 0 首 · 未输出 56 项",{exact:true}).waitFor();
+        assert.equal(await library.getByRole("tab",{name:"未输出项",exact:true}).getAttribute("aria-selected"),"true");
+      };
+      await verifyRoute(first);await verifyRoute(late);
+      assert.deepEqual((await api("/virtual-mount/configs"))[0],cfg);
+      assert.deepEqual(hashes(),originals);
+      console.log("A080_02_BROWSER_PASS exact_release_track=true gap_foreign=true first=true nonfirst_disc_track=true same_title=true returned_scope=true no_write=true");
+    }
+
 
 
 
