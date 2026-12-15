@@ -37,9 +37,12 @@ jobs:
           set -euxo pipefail
           npm ci --prefix web
           npm --prefix web run build
-          cd web
-          npx playwright install --with-deps chromium
-          cd ..
+          npm install --prefix "$RUNNER_TEMP/discavium-browser" --no-audit --no-fund --save-exact playwright@1.58.2
+          export NODE_PATH="$RUNNER_TEMP/discavium-browser/node_modules"
+          test "$(node -p "require('playwright/package.json').version")" = 1.58.2
+          "$RUNNER_TEMP/discavium-browser/node_modules/.bin/playwright" install --with-deps chromium
+          node -e 'const b=require("playwright-core/browsers.json");for(const n of ["chromium","chromium-headless-shell"])if(b.browsers.find(x=>x.name===n)?.revision!=="1208")process.exit(1)'
+          echo "NODE_PATH=$NODE_PATH" >> "$GITHUB_ENV"
           go mod verify
           go build -mod=readonly -buildvcs=true -o discavium.exe ./cmd/discavium
           go version -m discavium.exe | grep -F "vcs.revision=$GITHUB_SHA"
