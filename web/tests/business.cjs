@@ -6798,7 +6798,7 @@ async function run() {
       for(const [i,title,edition] of [[1,"A",""],[2,"A-foo",""],[3,"A","B"]]){
         const source=files.find(f=>f.relative_path==="a080-"+i+".flac");
         assert.ok(source);
-        const r=await write("POST","/releases",{title,edition});
+        const r=await write("POST","/releases",{title,edition:edition||null});
         releases.push(r);
         const d=await write("POST","/discs",{release_id:r.id,number:1});
         const tr=await write("POST","/release-tracks",{disc_id:d.id,number:1,title:"Song"});
