@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sunxu/discavium/internal/archive"
 	"github.com/sunxu/discavium/internal/virtualmount"
@@ -102,5 +104,29 @@ func TestVirtualLibraryConfigHTTP(t *testing.T) {
 	}
 	if !strings.Contains(req("GET", mountAPI+"/last-path", "", false, 200).Body.String(), `"path":""`) {
 		t.Fatal("失败更新最近成功路径")
+	}
+}
+
+func TestLibraryMountColdBudgetAndCancellation(t *testing.T) {
+	parent, cancelParent := context.WithCancel(t.Context())
+	defer cancelParent()
+	r := httptest.NewRequest(http.MethodPost, mountAPI+"/apply", nil).WithContext(parent)
+	ctx, cancel := libraryMountContext(httptest.NewRecorder(), r)
+	defer cancel()
+	deadline, ok := ctx.Deadline()
+	if !ok || time.Until(deadline) < 29*time.Minute || time.Until(deadline) > 30*time.Minute {
+		t.Fatal("配置化冷准备预算不足或无界", deadline)
+	}
+	legacy, stop := mountContext(httptest.NewRecorder(), r)
+	defer stop()
+	oldDeadline, ok := legacy.Deadline()
+	if !ok || time.Until(oldDeadline) < 4*time.Minute || time.Until(oldDeadline) > 5*time.Minute {
+		t.Fatal("旧入口预算被意外修改")
+	}
+	cancelParent()
+	<-ctx.Done()
+	<-legacy.Done()
+	if ctx.Err() != context.Canceled || legacy.Err() != context.Canceled {
+		t.Fatal("客户端取消未传入准备操作")
 	}
 }

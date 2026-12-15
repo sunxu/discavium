@@ -67,7 +67,19 @@ func virtualMountError(w http.ResponseWriter, err error) {
 const mountWorkTimeout = 5 * time.Minute
 
 func mountContext(w http.ResponseWriter, r *http.Request) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithTimeout(r.Context(), mountWorkTimeout)
+	return mountContextWithBudget(w, r, mountWorkTimeout)
+}
+
+// 配置化操作包含首次冷准备。实测混合十万首冷准备约 863 秒，
+// 旧5分钟仅适用于旧入口。保留有界同步请求、取消及唯一准备槽。
+const libraryWorkTimeout = 30 * time.Minute
+
+func libraryMountContext(w http.ResponseWriter, r *http.Request) (context.Context, context.CancelFunc) {
+	return mountContextWithBudget(w, r, libraryWorkTimeout)
+}
+
+func mountContextWithBudget(w http.ResponseWriter, r *http.Request, budget time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(r.Context(), budget)
 	deadline, _ := ctx.Deadline()
 	_ = http.NewResponseController(w).SetWriteDeadline(deadline.Add(5 * time.Second))
 	return ctx, cancel

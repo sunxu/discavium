@@ -135,7 +135,7 @@ func registerLibraryPreviewRoutes(mux *http.ServeMux, s *archive.Store, mount *v
 			virtualMountError(w, archive.ErrInvalidReleaseData)
 			return
 		}
-		ctx, cancel := mountContext(w, r)
+		ctx, cancel := libraryMountContext(w, r)
 		defer cancel()
 		generation := previews.clear()
 		var view *libraryPreviewView
