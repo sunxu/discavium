@@ -1,0 +1,120 @@
+name: V080 fixed independent review delivery (isolated)
+on:
+  push:
+    branches: [experiment/v080-review-5cd9abc2]
+permissions:
+  contents: read
+jobs:
+  review-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux/amd64
+            label: linux-amd64
+          - runner: macos-15
+            platform: darwin/arm64
+            label: darwin-arm64
+          - runner: windows-2025
+            platform: windows/amd64
+            label: windows-amd64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_REQUIRE_WEB: '1'
+      FIXED_HEAD: 5cd9abc2f5bf612dea9597c57fd80ff2404c13da
+      FIXED_BASE: 3c99b1e006183bd10c19149411d4a4e8b172583f
+      FIXED_TREE: e38e379918a91f3aeb8eb8c41f13b9ffbf7465e5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 5cd9abc2f5bf612dea9597c57fd80ff2404c13da
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22.23.5'
+      - name: Fixed source identity and review build
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$FIXED_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$FIXED_TREE"
+          git merge-base --is-ancestor "$FIXED_BASE" HEAD
+          test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.platform }}"
+          test "$(go env GOVERSION)" = go1.26.12
+          go mod verify
+          npm ci --prefix web
+          npm --prefix web run build
+          test -z "$(git status --porcelain --untracked-files=all)"
+          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium.exe" ./cmd/discavium
+          go version -m "$RUNNER_TEMP/discavium.exe" | tee "$RUNNER_TEMP/build-info.txt"
+          grep -F "vcs.revision=$FIXED_HEAD" "$RUNNER_TEMP/build-info.txt"
+          grep -F 'vcs.modified=false' "$RUNNER_TEMP/build-info.txt"
+          GITHUB_SHA="$FIXED_HEAD" node scripts/package-candidate.cjs "$RUNNER_TEMP/discavium.exe" "$RUNNER_TEMP/review-native"
+          cp "$RUNNER_TEMP/build-info.txt" "$RUNNER_TEMP/review-native/"
+          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -mode=binary "$RUNNER_TEMP/discavium.exe" | tee "$RUNNER_TEMP/review-native/govulncheck.txt"
+          printf 'head=%s\nbase=%s\ntree=%s\nreview_only=true\n' "$FIXED_HEAD" "$FIXED_BASE" "$FIXED_TREE" > "$RUNNER_TEMP/review-native/identity.txt"
+          cd "$RUNNER_TEMP/review-native"
+          node -e 'const fs=require("node:fs"),h=require("node:crypto");const files=fs.readdirSync(".").filter(x=>fs.statSync(x).isFile()).sort();fs.writeFileSync("SHA256SUMS",files.map(f=>h.createHash("sha256").update(fs.readFileSync(f)).digest("hex")+"  "+f).join("\n")+"\n")'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: v080-review-${{ matrix.label }}-5cd9abc2
+          path: ${{ runner.temp }}/review-native/
+          if-no-files-found: error
+          retention-days: 30
+  review-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 5cd9abc2f5bf612dea9597c57fd80ff2404c13da
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Archive exact source and independently reconstruct every blob
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 5cd9abc2f5bf612dea9597c57fd80ff2404c13da
+          test "$(git rev-parse HEAD^{tree})" = e38e379918a91f3aeb8eb8c41f13b9ffbf7465e5
+          dest="$RUNNER_TEMP/review-source"
+          mkdir -p "$dest/source"
+          git archive HEAD | tar -xf - -C "$dest/source"
+          git ls-tree -r HEAD > "$dest/git-tree.txt"
+          git cat-file commit HEAD > "$dest/git-commit.txt"
+          git diff --stat 3c99b1e006183bd10c19149411d4a4e8b172583f HEAD > "$dest/diff-stat.txt"
+          git diff --name-status 3c99b1e006183bd10c19149411d4a4e8b172583f HEAD > "$dest/diff-files.txt"
+          python3 - "$dest" <<'PY'
+          import hashlib,pathlib,sys
+          root=pathlib.Path(sys.argv[1])
+          entries=(root/'git-tree.txt').read_text().splitlines()
+          for row in entries:
+              meta,name=row.split('\t',1)
+              mode,typ,sha=meta.split()
+              p=root/'source'/name
+              assert typ=='blob',row
+              assert p.is_file(),row
+              body=p.read_bytes()
+              assert hashlib.sha1(b'blob '+str(len(body)).encode()+b'\0'+body).hexdigest()==sha,name
+          print('SOURCE_BLOB_RECONSTRUCTION_PASS',len(entries))
+          PY
+          cd "$dest"
+          find . -type f -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/source-sha"
+          mv "$RUNNER_TEMP/source-sha" SHA256SUMS
+          sha256sum -c SHA256SUMS >/dev/null
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: v080-review-source-5cd9abc2
+          path: ${{ runner.temp }}/review-source/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
