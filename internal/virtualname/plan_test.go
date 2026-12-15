@@ -1,8 +1,10 @@
 package virtualname
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -68,6 +70,35 @@ func TestPlanPathsFlatHiddenAndConflicts(t *testing.T) {
 	if _, err := PlanPaths(r, []Entry{a, b}, nil, nil); err == nil {
 		t.Fatal("接受独立发行祖先混合")
 	}
+}
+
+func TestDynamicReleaseAncestorConflictDiagnostic(t *testing.T) {
+	r, _ := Preset("simple")
+	r.ReleaseTemplate = "{release.title}/{?release.edition}{release.edition}{/}"
+	entries := []Entry{
+		namingEntry(1, 1, 1, "A", "", "Song"),
+		namingEntry(2, 2, 2, "A-foo", "", "Song"),
+		namingEntry(3, 3, 3, "A", "B", "Song"),
+	}
+	for _, entry := range entries {
+		p, err := PlanPaths(r, []Entry{entry}, nil, nil)
+		if err != nil || len(p.Files) != 1 {
+			t.Fatal("单独发行应合法", p, err)
+		}
+	}
+	p, err := PlanPaths(r, entries, nil, nil)
+	var rule *RuleError
+	if !errors.As(err, &rule) || rule.Field != "release_template" ||
+		!strings.Contains(rule.Error(), "独立发行目录相互嵌套或混合") ||
+		!strings.Contains(rule.Error(), "A / A/B") || len(p.Files) != 0 {
+		t.Fatal("全局冲突必须拒绝并定位命名字段", p, err)
+	}
+	r.ReleaseTemplate = "{release.title}{?release.edition} [{release.edition}]{/}"
+	p, err = PlanPaths(r, entries, nil, nil)
+	if err != nil || len(p.Files) != 3 {
+		t.Fatal("修正表达式后应恢复完整计划", p, err)
+	}
+	t.Log("A080_01_PATH_DIAGNOSTIC_PASS ancestor_rejected=true field=true relative_paths=true controls=true recovery=true")
 }
 
 func TestPlanPathsLargeNoOrdinaryReservations(t *testing.T) {

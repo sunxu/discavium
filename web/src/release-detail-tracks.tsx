@@ -109,8 +109,12 @@ export function ReleaseDetailTracks({releaseID,initialTrackID,summary,revision,u
   const [feedback,setFeedback]=useState("");
   const restore=useRef<{id:number;discID:number}|null>(null);
   const search=useRef<HTMLInputElement>(null);
+  const initialLookup=useRef<AbortController|null>(null);
+  const [lookupRetry,setLookupRetry]=useState(0);
+  const [lookupFailed,setLookupFailed]=useState(false);
+  function cancelLookup(){initialLookup.current?.abort();initialLookup.current=null;setLookupFailed(false);}
   function close(){const id=selected?.id;setSelected(undefined);const row=id?document.getElementById("rd-track-"+id):null;if(row&&row.getClientRects().length)row.focus();else search.current?.focus();}
-  function submit(e:FormEvent){e.preventDefault();restore.current=null;setSelected(undefined);setQuery(input.trim());setFeedback("");}
+  function submit(e:FormEvent){e.preventDefault();cancelLookup();restore.current=null;setSelected(undefined);setQuery(input.trim());setFeedback("");}
   function saved(){
     if(selected)restore.current={id:selected.id,discID:selected.disc_id};
     setSelected(undefined);setFeedback("曲目已保存，正在刷新当前列表。");onChange();search.current?.focus();
@@ -130,24 +134,20 @@ export function ReleaseDetailTracks({releaseID,initialTrackID,summary,revision,u
   useEffect(()=>{
     if(!initialTrackID)return;
     const ctrl=new AbortController();
-    void (async()=>{
-      try{
-        const track=await api<Track>("/release-tracks/"+initialTrackID,"GET",undefined,ctrl.signal);
-        const disc=await api<Disc>("/discs/"+track.disc_id,"GET",undefined,ctrl.signal);
-        if(track.id!==initialTrackID||disc.release_id!==releaseID)throw Error("曲目不再属于此发行");
-        const rows=await api<TrackEvidence[]>("/discs/"+disc.id+"/detail-tracks?"+params("",false)+"&limit=1&after="+(track.id-1),"GET",undefined,ctrl.signal);
-        if(rows[0]?.id!==track.id||rows[0].disc_id!==disc.id)throw Error("当前曲目证据无法核实");
-        if(!ctrl.signal.aborted)setSelected(rows[0]);
-      }catch(e){if(!ctrl.signal.aborted)setFeedback(String(e));}
-    })();
-    return ()=>ctrl.abort();
-  },[releaseID,initialTrackID]);
+    initialLookup.current=ctrl;setLookupFailed(false);
+    void api<TrackEvidence>("/releases/"+releaseID+"/detail-tracks/"+initialTrackID,"GET",undefined,ctrl.signal).then(value=>{
+      if(ctrl.signal.aborted)return;
+      if(value.id!==initialTrackID||value.disc_id<=0)throw Error("当前曲目证据无法核实");
+      setSelected(value);setFeedback("");
+    }).catch(e=>{if(!ctrl.signal.aborted){setFeedback("无法定位目标曲目："+String(e));setLookupFailed(true);}});
+    return ()=>{ctrl.abort();if(initialLookup.current===ctrl)initialLookup.current=null;};
+  },[releaseID,initialTrackID,lookupRetry]);
   return <section id={"release-detail-tracks-"+releaseID} aria-label="分碟曲目" className="rd-tracks-panel">
     <h2 className="text-lg font-semibold">分碟曲目{summary?" · "+summary.track_count+" 首":""}</h2>
-    <form className="rd-search" onSubmit={submit}><label className="rd-search-input"><span className="sr-only">搜索曲目标题或编号</span><input ref={search} className="w-full rounded-md border border-border bg-card px-3 py-2 text-sm" placeholder="搜索曲目标题或编号" value={input} onChange={e=>setInput(e.target.value)}/></label><Button type="submit">搜索曲目</Button><Button variant="outline" type="button" onClick={()=>{setInput("");setQuery("");setSelected(undefined);setFeedback("");}}>清除曲目搜索</Button></form>
-    <div className="flex flex-wrap gap-2"><Button variant={!unassociated?"default":"outline"} type="button" aria-pressed={!unassociated} onClick={()=>setUnassociated(false)}>全部曲目</Button><Button variant={unassociated?"default":"outline"} type="button" aria-pressed={unassociated} onClick={()=>setUnassociated(true)}>未关联{summary?" "+summary.unassociated_tracks+" 首":""}</Button></div>
-    {feedback&&<p role="status" className="text-sm">{feedback}</p>}
-    <DiscPageList key={query+":"+unassociated} releaseID={releaseID} query={query} unassociated={unassociated} revision={revision} loaded={loaded} discsLoaded={discsLoaded} select={v=>{restore.current=null;setFeedback("");setSelected(v);}}/>
+    <form className="rd-search" onSubmit={submit}><label className="rd-search-input"><span className="sr-only">搜索曲目标题或编号</span><input ref={search} className="w-full rounded-md border border-border bg-card px-3 py-2 text-sm" placeholder="搜索曲目标题或编号" value={input} onChange={e=>setInput(e.target.value)}/></label><Button type="submit">搜索曲目</Button><Button variant="outline" type="button" onClick={()=>{cancelLookup();setInput("");setQuery("");setSelected(undefined);setFeedback("");}}>清除曲目搜索</Button></form>
+    <div className="flex flex-wrap gap-2"><Button variant={!unassociated?"default":"outline"} type="button" aria-pressed={!unassociated} onClick={()=>{cancelLookup();setUnassociated(false);}}>全部曲目</Button><Button variant={unassociated?"default":"outline"} type="button" aria-pressed={unassociated} onClick={()=>{cancelLookup();setUnassociated(true);}}>未关联{summary?" "+summary.unassociated_tracks+" 首":""}</Button></div>
+    {feedback&&<p role={lookupFailed?"alert":"status"} className="text-sm">{feedback}</p>}{lookupFailed&&<Button type="button" variant="outline" onClick={()=>setLookupRetry(v=>v+1)}>重新定位目标曲目</Button>}
+    <DiscPageList key={query+":"+unassociated} releaseID={releaseID} query={query} unassociated={unassociated} revision={revision} loaded={loaded} discsLoaded={discsLoaded} select={v=>{cancelLookup();restore.current=null;setFeedback("");setSelected(v);}}/>
     {selected && <Inspector key={selected.id} value={selected} close={close} saved={saved}/>}
   </section>;
 }

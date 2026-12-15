@@ -169,6 +169,18 @@ func (c Claim) identity() (claimIdentity, error) {
 	return claimIdentity{c.Kind, c.ReleaseID, c.DiscID, c.TrackID, c.HiddenID}, nil
 }
 
+// pathConflict exposes only the naming domain's relative output-path diagnostics.
+func pathConflict(kind ClaimKind, format string, args ...any) error {
+	field := "release_template"
+	switch kind {
+	case DiscDirectory:
+		field = "disc_template"
+	case AudioFile:
+		field = "track_template"
+	}
+	return &RuleError{Field: field, Err: fmt.Errorf(format, args...)}
+}
+
 // ValidateClaims 检查全局路径（包括当前仍有效的稀疏占位），而非仅比较相邻排序行。
 // 复杂度按总路径组件数；不读取文件、音频，也不写入分配记录。
 func ValidateClaims(claims []Claim) error {
@@ -214,13 +226,13 @@ func ValidateClaims(claims []Claim) error {
 			return fmt.Errorf("同一对象声明多个路径：%s / %s", old, c.Path)
 		}
 		if old, ok := paths[key]; ok && old != c {
-			return fmt.Errorf("全局路径冲突：%s / %s", old.Path, c.Path)
+			return pathConflict(max(old.Kind, c.Kind), "全局路径冲突：%s / %s", old.Path, c.Path)
 		}
 		rawParts, keyParts := strings.Split(c.Path, "/"), strings.Split(key, "/")
 		for i := 1; i < len(rawParts); i++ {
 			prefix, raw := strings.Join(keyParts[:i], "/"), strings.Join(rawParts[:i], "/")
 			if old, ok := spellings[prefix]; ok && old != raw {
-				return fmt.Errorf("公共目录拼写冲突：%s / %s", old, raw)
+				return pathConflict(ReleaseDirectory, "公共目录拼写冲突：%s / %s", old, raw)
 			}
 			spellings[prefix] = raw
 		}
@@ -229,7 +241,7 @@ func ValidateClaims(claims []Claim) error {
 	}
 	for key, c := range paths {
 		if old, ok := spellings[key]; ok && old != c.Path {
-			return fmt.Errorf("显式目录与隐式目录拼写冲突：%s / %s", c.Path, old)
+			return pathConflict(c.Kind, "显式目录与隐式目录拼写冲突：%s / %s", c.Path, old)
 		}
 		parent := key
 		for {
@@ -244,14 +256,14 @@ func ValidateClaims(claims []Claim) error {
 			}
 			switch a.Kind {
 			case AudioFile:
-				return fmt.Errorf("文件成为其他路径祖先：%s / %s", a.Path, c.Path)
+				return pathConflict(AudioFile, "文件成为其他路径祖先：%s / %s", a.Path, c.Path)
 			case ReleaseDirectory:
 				if c.Kind == ReleaseDirectory || a.ReleaseID != c.ReleaseID {
-					return fmt.Errorf("独立发行目录相互嵌套或混合：%s / %s", a.Path, c.Path)
+					return pathConflict(ReleaseDirectory, "独立发行目录相互嵌套或混合：%s / %s", a.Path, c.Path)
 				}
 			case DiscDirectory:
 				if c.Kind != AudioFile || a.ReleaseID != c.ReleaseID || a.DiscID != c.DiscID {
-					return fmt.Errorf("独立碟目录相互嵌套或混合：%s / %s", a.Path, c.Path)
+					return pathConflict(DiscDirectory, "独立碟目录相互嵌套或混合：%s / %s", a.Path, c.Path)
 				}
 			}
 		}

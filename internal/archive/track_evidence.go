@@ -24,7 +24,7 @@ type DiscTrackEvidence struct {
 }
 
 func (s *Store) DiscTrackEvidencePage(ctx context.Context, discID, after int64, limit int) ([]DiscTrackEvidence, error) {
-	return s.discTrackEvidencePage(ctx, discID, after, limit, "", false, false)
+	return s.discTrackEvidencePage(ctx, discID, after, limit, "", false, false, 0, 0)
 }
 
 // DetailDiscTrackEvidencePage 按登记轨号和稳定 ID 分页；旧接口保持 ID 顺序。
@@ -32,11 +32,26 @@ func (s *Store) DetailDiscTrackEvidencePage(ctx context.Context, discID, after i
 	if !validDetailTrackSearch(query) {
 		return nil, ErrInvalidReleaseData
 	}
-	return s.discTrackEvidencePage(ctx, discID, after, limit, query, unassociated, true)
+	return s.discTrackEvidencePage(ctx, discID, after, limit, query, unassociated, true, 0, 0)
 }
 
-func (s *Store) discTrackEvidencePage(ctx context.Context, discID, after int64, limit int, search string, unassociated, ordered bool) ([]DiscTrackEvidence, error) {
-	if discID <= 0 || !validReleasePage(after, limit) {
+// ReleaseDetailTrackEvidence 按真实发行及曲目身份读取单项；不推算分页游标。
+func (s *Store) ReleaseDetailTrackEvidence(ctx context.Context, releaseID, trackID int64) (DiscTrackEvidence, error) {
+	if releaseID <= 0 || trackID <= 0 {
+		return DiscTrackEvidence{}, ErrInvalidReleaseData
+	}
+	rows, err := s.discTrackEvidencePage(ctx, 0, 0, 1, "", false, false, releaseID, trackID)
+	if err != nil {
+		return DiscTrackEvidence{}, err
+	}
+	if len(rows) != 1 || rows[0].ID != trackID {
+		return DiscTrackEvidence{}, sql.ErrNoRows
+	}
+	return rows[0], nil
+}
+
+func (s *Store) discTrackEvidencePage(ctx context.Context, discID, after int64, limit int, search string, unassociated, ordered bool, exactRelease, exactTrack int64) ([]DiscTrackEvidence, error) {
+	if (discID <= 0 && exactTrack == 0) || !validReleasePage(after, limit) {
 		return nil, ErrInvalidReleaseData
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -45,13 +60,22 @@ func (s *Store) discTrackEvidencePage(ctx context.Context, discID, after int64, 
 	}
 	defer tx.Rollback()
 	var releaseID int64
-	if err = tx.QueryRowContext(ctx, "SELECT release_id FROM disc WHERE id=?", discID).Scan(&releaseID); err != nil {
+	if exactTrack != 0 {
+		// 发行、碟、曲目的归属及后续证据读取处于同一只读事务。
+		err = tx.QueryRowContext(ctx, "SELECT t.disc_id,d.release_id FROM release_track t JOIN disc d ON d.id=t.disc_id WHERE t.id=? AND d.release_id=?", exactTrack, exactRelease).Scan(&discID, &releaseID)
+	} else {
+		err = tx.QueryRowContext(ctx, "SELECT release_id FROM disc WHERE id=?", discID).Scan(&releaseID)
+	}
+	if err != nil {
 		return nil, err
 	}
 	page := `SELECT id,disc_id,number,raw_number,title FROM release_track WHERE disc_id=? AND id>? ORDER BY id LIMIT ?`
 	pageArgs := []any{discID, after, limit}
 	order := "p.id"
-	if ordered {
+	if exactTrack != 0 {
+		page = `SELECT id,disc_id,number,raw_number,title FROM release_track WHERE disc_id=? AND id=? LIMIT ?`
+		pageArgs = []any{discID, exactTrack, limit}
+	} else if ordered {
 		condition, args := detailTrackCondition(search, unassociated)
 		page = "SELECT t.id,t.disc_id,t.number,t.raw_number,t.title FROM release_track t WHERE t.disc_id=?" + condition
 		pageArgs = append([]any{discID}, args...)
