@@ -27,6 +27,24 @@ type VirtualResourceStats struct {
 	IndexReservedBytes int64 `json:"index_reserved_bytes"`
 }
 
+// VirtualPreparationWork 记录真实计算入口，不把投影命中数冒充零重算。
+// 计数不包含后续播放器 Open/ReadAt；不改变任何验证门槛。
+type VirtualPreparationWork struct {
+	FrameScanAttempts    int `json:"frame_scan_attempts"`
+	FrameIndexBuilds     int `json:"frame_index_builds"`
+	SampleViewBuilds     int `json:"sample_view_builds"`
+	OrdinaryLayoutBuilds int `json:"ordinary_layout_builds"`
+	FrozenSiteChecks     int `json:"frozen_site_checks"`
+}
+
+func (w *VirtualPreparationWork) add(other VirtualPreparationWork) {
+	w.FrameScanAttempts += other.FrameScanAttempts
+	w.FrameIndexBuilds += other.FrameIndexBuilds
+	w.SampleViewBuilds += other.SampleViewBuilds
+	w.OrdinaryLayoutBuilds += other.OrdinaryLayoutBuilds
+	w.FrozenSiteChecks += other.FrozenSiteChecks
+}
+
 type cachedVirtualCover struct {
 	image CoverImage
 	body  *flac.PreparedCover
@@ -36,6 +54,7 @@ type cachedVirtualCover struct {
 
 type virtualResources struct {
 	mu                        sync.Mutex
+	work                      VirtualPreparationWork
 	builders                  chan struct{}
 	images                    map[int64]*cachedVirtualCover
 	indexes                   map[virtualFrameIndexKey]*cachedVirtualFrameIndex
@@ -52,6 +71,12 @@ type virtualResources struct {
 
 func newVirtualResources(config VirtualConfig) *virtualResources {
 	return &virtualResources{builders: make(chan struct{}, config.Builders), images: make(map[int64]*cachedVirtualCover), indexes: make(map[virtualFrameIndexKey]*cachedVirtualFrameIndex), maxImages: int64(config.ImageMiB) << 20, maxHeaders: int64(config.HeaderMiB) << 20, maxHandles: config.MaxHandles}
+}
+
+func (v *virtualResources) preparationWork() VirtualPreparationWork {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.work
 }
 
 func (v *virtualResources) stats() VirtualResourceStats {

@@ -92,36 +92,46 @@ func mountAncestorKeys(path string, absent bool) (map[string]bool, error) {
 	}
 }
 
-func readMountReservation(ctx context.Context, tx *sql.Tx) (virtualMountReservation, error) {
-	var r virtualMountReservation
-	err := tx.QueryRowContext(ctx, "SELECT path,token,base_key,absent FROM virtual_mount_reservation WHERE singleton=1").Scan(&r.path, &r.token, &r.key, &r.absent)
-	return r, err
+func readMountReservations(ctx context.Context, db metadataQuerier) ([]virtualMountReservation, error) {
+	rows, err := db.QueryContext(ctx, "SELECT path,token,base_key,absent FROM virtual_mount_reservation ORDER BY singleton")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []virtualMountReservation
+	for rows.Next() {
+		var r virtualMountReservation
+		if err := rows.Scan(&r.path, &r.token, &r.key, &r.absent); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // 必须与扫描登记/重绑在同一事务检查；跨进程竞争由 SQLite 写事务
 // 拒绝升级或保留冲突。额外观察当前挂载根设备，拒绝明显的挂载别名。
 // 不将设备/路径观察宣传为任意恶意别名检测。
 func rejectVirtualMountOverlap(ctx context.Context, tx *sql.Tx, path, key string) error {
-	r, err := readMountReservation(ctx, tx)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
+	reservations, err := readMountReservations(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if Overlap(path, r.path) {
-		return ErrVirtualMountPath
-	}
-	current, err := directoryKey(r.path)
-	if r.absent && os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		// 挂载状态不明时不允许扫描登记新根。
-		return errors.Join(ErrVirtualMountPath, err)
-	}
-	if (r.absent || current != r.key) && deviceKey(current) == deviceKey(key) {
-		return ErrVirtualMountPath
+	for _, r := range reservations {
+		if Overlap(path, r.path) {
+			return ErrVirtualMountPath
+		}
+		current, err := directoryKey(r.path)
+		if r.absent && os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			// 任何挂载栅栏状态不明时禁止登记新根。
+			return errors.Join(ErrVirtualMountPath, err)
+		}
+		if (r.absent || current != r.key) && deviceKey(current) == deviceKey(key) {
+			return ErrVirtualMountPath
+		}
 	}
 	return nil
 }
@@ -130,6 +140,19 @@ func rejectVirtualMountOverlap(ctx context.Context, tx *sql.Tx, path, key string
 // 仅在确认正常卸载、原空目录身份恢复（或 Windows 路径消失）后释放。
 // 进程异常退出留下安全栅栏，不自动猜测挂载是否已经消失。
 func (s *Store) ReserveVirtualMount(ctx context.Context, path string) (string, func() error, error) {
+	return s.reserveVirtualMount(ctx, "", path)
+}
+
+// ReserveVirtualMountTransition 仅由拥有旧实际会话的 Manager 在操作锁内调用。
+// 保留拟用根先于卸载；普通首挂载仍拒绝库内任何已有栅栏。
+func (s *Store) ReserveVirtualMountTransition(ctx context.Context, oldPath, path string) (string, func() error, error) {
+	if oldPath == "" || Overlap(oldPath, path) {
+		return "", nil, ErrVirtualMountPath
+	}
+	return s.reserveVirtualMount(ctx, oldPath, path)
+}
+
+func (s *Store) reserveVirtualMount(ctx context.Context, oldPath, path string) (string, func() error, error) {
 	absent := runtime.GOOS == "windows"
 	canonical, key, err := inspectMountPath(path, absent)
 	if err != nil {
@@ -156,8 +179,27 @@ func (s *Store) ReserveVirtualMount(ctx context.Context, path string) (string, f
 		return "", nil, err
 	}
 	defer tx.Rollback()
-	// 写入优先取得写锁；若根检查失败，事务回滚，不留下保留记录。
-	if _, err = tx.ExecContext(ctx, "INSERT INTO virtual_mount_reservation VALUES(1,?,?,?,?)", r.path, r.token, r.key, r.absent); err != nil {
+	// 首次挂载只允许空栅栏。切换仅允许一条确切旧根记录。
+	// INSERT 在同一写事务获取锁，失败不得改变旧根保留。
+	reservations, err := readMountReservations(ctx, tx)
+	if err != nil {
+		return "", nil, err
+	}
+	slot := 1
+	if oldPath == "" {
+		if len(reservations) != 0 {
+			return "", nil, ErrVirtualMountPath
+		}
+	} else {
+		if len(reservations) != 1 || reservations[0].path != oldPath || Overlap(canonical, oldPath) {
+			return "", nil, ErrVirtualMountPath
+		}
+		if err := rejectVirtualMountOverlap(ctx, tx, canonical, key); err != nil {
+			return "", nil, err
+		}
+		slot = 2
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO virtual_mount_reservation VALUES(?,?,?,?,?)", slot, r.path, r.token, r.key, r.absent); err != nil {
 		return "", nil, errors.Join(ErrVirtualMountPath, err)
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT root_path,root_key FROM storage_location")
@@ -192,11 +234,23 @@ func (s *Store) ReserveVirtualMount(ctx context.Context, path string) (string, f
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		res, err := s.db.ExecContext(ctx, "DELETE FROM virtual_mount_reservation WHERE singleton=1 AND token=?", r.token)
+		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
-		return exactlyOne(res)
+		defer tx.Rollback()
+		res, err := tx.ExecContext(ctx, "DELETE FROM virtual_mount_reservation WHERE token=?", r.token)
+		if err != nil {
+			return err
+		}
+		if err = exactlyOne(res); err != nil {
+			return err
+		}
+		// 旧根安全解除后才把拟用根提升为当前唯一根。
+		if _, err = tx.ExecContext(ctx, "UPDATE virtual_mount_reservation SET singleton=1 WHERE singleton=2 AND NOT EXISTS(SELECT 1 FROM virtual_mount_reservation WHERE singleton=1)"); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}, nil
 }
 
@@ -215,7 +269,8 @@ func (s *Store) CheckReservedVirtualMount(ctx context.Context, path string) erro
 		return err
 	}
 	defer tx.Rollback()
-	r, err := readMountReservation(ctx, tx)
+	var r virtualMountReservation
+	err = tx.QueryRowContext(ctx, "SELECT path,token,base_key,absent FROM virtual_mount_reservation WHERE singleton=1").Scan(&r.path, &r.token, &r.key, &r.absent)
 	if err != nil || r.path != path {
 		return errors.Join(ErrVirtualMountPath, err)
 	}

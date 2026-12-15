@@ -11,6 +11,7 @@ import (
 
 	"github.com/sunxu/discavium/internal/archive"
 	"github.com/sunxu/discavium/internal/virtualmount"
+	"github.com/sunxu/discavium/internal/virtualname"
 )
 
 const mountAPI = "/api/virtual-mount"
@@ -50,7 +51,11 @@ func markMountChanges(next http.Handler, mount *virtualmount.Manager, previews *
 }
 
 func virtualMountError(w http.ResponseWriter, err error) {
+	var rule *virtualname.RuleError
 	switch {
+	case errors.As(err, &rule):
+		// Only the naming compiler's domain errors cross this boundary.
+		http.Error(w, "命名规则/"+rule.Field+": "+rule.Error(), http.StatusBadRequest)
 	case errors.Is(err, archive.ErrVirtualPreparationBusy):
 		http.Error(w, "已有虚拟快照准备任务，请重试", http.StatusConflict)
 	case errors.Is(err, virtualmount.ErrBusy), errors.Is(err, virtualmount.ErrState), errors.Is(err, virtualmount.ErrUncertain), errors.Is(err, archive.ErrVirtualMountPath), errors.Is(err, archive.ErrReleaseConflict):
@@ -67,7 +72,19 @@ func virtualMountError(w http.ResponseWriter, err error) {
 const mountWorkTimeout = 5 * time.Minute
 
 func mountContext(w http.ResponseWriter, r *http.Request) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithTimeout(r.Context(), mountWorkTimeout)
+	return mountContextWithBudget(w, r, mountWorkTimeout)
+}
+
+// 配置化操作包含首次冷准备。实测混合十万首冷准备约 863 秒，
+// 旧5分钟仅适用于旧入口。保留有界同步请求、取消及唯一准备槽。
+const libraryWorkTimeout = 30 * time.Minute
+
+func libraryMountContext(w http.ResponseWriter, r *http.Request) (context.Context, context.CancelFunc) {
+	return mountContextWithBudget(w, r, libraryWorkTimeout)
+}
+
+func mountContextWithBudget(w http.ResponseWriter, r *http.Request, budget time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(r.Context(), budget)
 	deadline, _ := ctx.Deadline()
 	_ = http.NewResponseController(w).SetWriteDeadline(deadline.Add(5 * time.Second))
 	return ctx, cancel
@@ -96,6 +113,7 @@ func writeMountStatus(w http.ResponseWriter, mount *virtualmount.Manager) {
 
 func registerVirtualMountRoutes(mux *http.ServeMux, s *archive.Store, mount *virtualmount.Manager, previews *virtualPreviewCache) {
 	var operation sync.Mutex
+	registerVirtualLibraryRoutes(mux, s, mount, previews, &operation)
 	mux.HandleFunc("GET "+mountAPI, func(w http.ResponseWriter, r *http.Request) {
 		writeMountStatus(w, mount)
 	})

@@ -42,6 +42,7 @@ type LocalMatchReceipt struct {
 	Mappings    []LocalMatchTrackReceipt `json:"mappings"`
 	ConfirmedAt string                   `json:"confirmed_at"`
 	AddedTracks []LocalTrackAddition     `json:"added_tracks,omitempty"`
+	Replaced    []FixedSourceState       `json:"replaced,omitempty"`
 }
 
 // ConfirmLocalMatch 只接受明确审核后的归属与逐项选定映射，不自动选择音频。
@@ -64,7 +65,14 @@ func confirmLocalMatchTx(ctx context.Context, tx *sql.Tx, archiveID int64, input
 }
 
 func confirmLocalMatchTxBounded(ctx context.Context, tx *sql.Tx, archiveID int64, input ReviewedLocalMatch, limit int) (LocalMatchReceipt, error) {
+	return confirmLocalMatchTxAuthorized(ctx, tx, archiveID, input, limit, nil)
+}
+
+func confirmLocalMatchTxAuthorized(ctx context.Context, tx *sql.Tx, archiveID int64, input ReviewedLocalMatch, limit int, replacement *localReplacementAuthorization) (LocalMatchReceipt, error) {
 	var out LocalMatchReceipt
+	if replacement != nil && (!replacement.Acknowledged || len(replacement.PreviewToken) != 64 || !validLocalReplacementInput(input)) {
+		return out, ErrInvalidReleaseData
+	}
 	if archiveID <= 0 || input.ReleaseID <= 0 || len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey ||
 		len(input.EvidenceKey) != 64 || len(input.Sources) == 0 || len(input.Sources) > limit || len(input.Mappings)+len(input.Additions) > len(input.Sources) ||
 		(len(input.Additions) > 0 && len(input.AdditionKey) != 64) || (len(input.Additions) == 0 && input.AdditionKey != "") ||
@@ -95,7 +103,14 @@ func confirmLocalMatchTxBounded(ctx context.Context, tx *sql.Tx, archiveID int64
 		}
 		usedMembers[addition.MemberID] = true
 	}
-	raw, err := json.Marshal(input)
+	var request any = input
+	if replacement != nil {
+		request = struct {
+			Match       ReviewedLocalMatch
+			Replacement localReplacementAuthorization
+		}{input, *replacement}
+	}
+	raw, err := json.Marshal(request)
 	if err != nil {
 		return out, err
 	}
@@ -155,9 +170,24 @@ func confirmLocalMatchTxBounded(ctx context.Context, tx *sql.Tx, archiveID int64
 			return out, ErrReleaseConflict
 		}
 		for _, fixed := range candidate.ActiveTracks {
-			if usedTracks[fixed.TrackID] {
+			if usedTracks[fixed.TrackID] && replacement == nil {
 				return out, ErrReleaseConflict
 			}
+		}
+	}
+	var replaced []FixedSourceState
+	if replacement != nil {
+		frozen, err := readLocalFixedReplacementPreview(ctx, tx, archiveID, input, candidate)
+		if err != nil {
+			return out, err
+		}
+		if frozen.Token != replacement.PreviewToken {
+			return out, ErrReleaseConflict
+		}
+		replaced = frozen.Previous
+		// 全部校验完成后才结束明确选择的旧关系；后续确认失败则整个事务回滚。
+		if err = endFixedSourceStates(ctx, tx, replaced); err != nil {
+			return out, err
 		}
 	}
 	var additions []LocalTrackAddition
@@ -185,7 +215,7 @@ func confirmLocalMatchTxBounded(ctx context.Context, tx *sql.Tx, archiveID int64
 	}
 	out = LocalMatchReceipt{
 		RequestKey: input.RequestKey, ArchiveID: archiveID, ReleaseID: release.ID, LinkID: link, Coverage: input.Coverage,
-		Evidence: candidate, Mappings: []LocalMatchTrackReceipt{}, ConfirmedAt: associationStamp(),
+		Evidence: candidate, Mappings: []LocalMatchTrackReceipt{}, ConfirmedAt: associationStamp(), Replaced: replaced,
 	}
 	mappings := append([]ReviewedLocalTrack(nil), input.Mappings...)
 	for _, addition := range additions {

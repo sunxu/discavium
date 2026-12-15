@@ -338,3 +338,71 @@ func TestNamedIdentitySearchHTTP(t *testing.T) {
 		req("GET", v.path+"?q="+strings.Repeat("x", 4097), "", 400)
 	}
 }
+
+func TestReleaseDetailExactTrackHTTP(t *testing.T) {
+	ctx := t.Context()
+	s, err := archive.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	mux := http.NewServeMux()
+	registerReleaseRoutes(mux, s)
+	h := localAPIHandler(mux, "127.0.0.1:18590", "localhost:18590")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := s.CreateRelease(ctx, archive.Release{Title: "Target"})
+	must(err)
+	other, err := s.CreateRelease(ctx, archive.Release{Title: "Target"})
+	must(err)
+	d, err := s.CreateDisc(ctx, archive.Disc{ReleaseID: r.ID})
+	must(err)
+	d2, err := s.CreateDisc(ctx, archive.Disc{ReleaseID: other.ID})
+	must(err)
+	makeTrack := func(discID, number int64) archive.ReleaseTrack {
+		t.Helper()
+		title := "Same title"
+		v, err := s.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: discID, Number: &number, Title: &title})
+		must(err)
+		return v
+	}
+	first := makeTrack(d.ID, 1)
+	foreign := makeTrack(d2.ID, 1)
+	last := makeTrack(d.ID, 100)
+	for n := int64(2); n < 60; n++ {
+		makeTrack(d.ID, n)
+	}
+	if last.ID-1 != foreign.ID {
+		t.Fatal("fixture did not reproduce invalid arithmetic cursor")
+	}
+	req := func(path string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = "127.0.0.1:18590"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s: got %d want %d: %s", path, w.Code, want, w.Body)
+		}
+		return w
+	}
+	for _, track := range []archive.ReleaseTrack{first, last} {
+		w := req(fmt.Sprintf("/api/releases/%d/detail-tracks/%d", r.ID, track.ID), 200)
+		var actual archive.DiscTrackEvidence
+		must(json.Unmarshal(w.Body.Bytes(), &actual))
+		if actual.ID != track.ID || actual.DiscID != d.ID || actual.Title == nil || *actual.Title != "Same title" || actual.SourceState != "unassociated" {
+			t.Fatal(actual)
+		}
+	}
+	req(fmt.Sprintf("/api/releases/%d/detail-tracks/%d", r.ID, foreign.ID), 404)
+	req(fmt.Sprintf("/api/releases/%d/detail-tracks/%d", other.ID, last.ID), 404)
+	req(fmt.Sprintf("/api/releases/%d/detail-tracks/999999", r.ID), 404)
+	req(fmt.Sprintf("/api/releases/%d/detail-tracks/0", r.ID), 400)
+	req(fmt.Sprintf("/api/releases/%d/detail-tracks/%d?after=0", r.ID, first.ID), 400)
+	req(fmt.Sprintf("/api/discs/%d/detail-tracks?after=%d&limit=1", d.ID, foreign.ID), 404)
+	t.Log("A080_02_EXACT_TRACK_HTTP_PASS first=true nonconsecutive=true nonfirst_page=true same_title=true foreign_rejected=true old_cursor_contract=true")
+}

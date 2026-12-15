@@ -33,6 +33,7 @@ type VirtualFile struct {
 	Dependency         string             `json:"dependency"`
 	HTOAConfirmationID int64              `json:"htoa_confirmation_id,omitempty"`
 	CursorID           int64              `json:"cursor_id,omitempty"`
+	MtimeNS            int64              `json:"mtime_ns,string,omitempty"`
 }
 
 type VirtualIssue struct {
@@ -65,6 +66,7 @@ type frozenVirtualTrack struct {
 	cover        *CoverImage
 	cue          *virtualCUEEvidence
 	composite    *frozenCompositeEvidence
+	frameChanges []string
 }
 
 type VirtualSnapshot struct {
@@ -81,6 +83,8 @@ type VirtualSnapshot struct {
 	stats          VirtualSnapshotStats
 	resources      *virtualResources
 	projection     *projectionPublication
+	library        *libraryPublication
+	directoryTimes map[string]int64
 }
 
 func (v *VirtualSnapshot) ID() string { return v.id }
@@ -496,7 +500,9 @@ func (s *Store) prepareVirtualSnapshotLocked(ctx context.Context, releaseIDs []i
 					if err != nil {
 						return nil, err
 					}
-					v.entries[file.Path] = frozenVirtualTrack{file: file, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue, composite: composite}
+					entry := frozenVirtualTrack{file: file, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue, composite: composite}
+					entry.captureFrameChanges(v.resources)
+					v.entries[file.Path] = entry
 					v.files = append(v.files, file)
 					if attr.Reused {
 						v.stats.Reused++
@@ -522,6 +528,7 @@ func (s *Store) prepareVirtualSnapshotLocked(ctx context.Context, releaseIDs []i
 				if err := v.prepareHTOA(ctx, &entry); err != nil {
 					return nil, err
 				}
+				entry.captureFrameChanges(v.resources)
 				v.entries[entry.file.Path] = entry
 				v.files = append(v.files, entry.file)
 				v.stats.Tracks++
@@ -544,10 +551,11 @@ func (v *VirtualSnapshot) finalize() error {
 	slices.SortFunc(v.files, func(a, b VirtualFile) int { return strings.Compare(a.Path, b.Path) })
 	v.buildPageIndexes()
 	raw, err := json.Marshal(struct {
-		Releases []int64
-		Files    []VirtualFile
-		Issues   []VirtualIssue
-	}{v.releaseIDs, v.files, v.issues})
+		Releases       []int64
+		Files          []VirtualFile
+		Issues         []VirtualIssue
+		DirectoryTimes map[string]int64 `json:"directory_times,omitempty"`
+	}{v.releaseIDs, v.files, v.issues, v.directoryTimes})
 	if err != nil {
 		return err
 	}
@@ -559,6 +567,9 @@ func (v *VirtualSnapshot) finalize() error {
 // Validate 核对准备时的完整集合及实际输出依赖；供正式发布前复用。
 // 后续管理编辑不修改旧快照。实际源现场由每次 Open/ReadAt 独立核查。
 func (v *VirtualSnapshot) Validate(ctx context.Context) error {
+	if v.library != nil {
+		return v.validateLibraryPublication(ctx)
+	}
 	if v.projection != nil {
 		if v.projection.naming != v.store.virtualConfig.Naming || v.projection.rule != VirtualOutputVersion {
 			return ErrReleaseConflict
@@ -699,3 +710,8 @@ func (v *VirtualSnapshot) Open(ctx context.Context, path string) (*VirtualTrack,
 }
 
 func (v *VirtualSnapshot) ResourceStats() VirtualResourceStats { return v.resources.stats() }
+
+func (v *VirtualSnapshot) DirectoryMtime(path string) (int64, bool) {
+	stamp, ok := v.directoryTimes[path]
+	return stamp, ok
+}

@@ -28,6 +28,7 @@ func detailTrackFilters(r *http.Request) (string, bool, bool) {
 }
 
 func registerReleaseDetailRoutes(mux *http.ServeMux, s *archive.Store) {
+	registerFixedSourceReplacementRoutes(mux, s)
 	registerChildList(mux, "/api/releases/{id}/detail-archives", s.ReleaseDetailSourcePage)
 	mux.HandleFunc("GET /api/releases/{id}/detail-archive-link", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
@@ -77,6 +78,23 @@ func registerReleaseDetailRoutes(mux *http.ServeMux, s *archive.Store) {
 		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.ReleaseDetailDisc, error) {
 			return s.ReleaseDetailDiscPage(ctx, id, after, limit, q, unassociated)
 		}, func(err error) { managementError(w, err) })
+	})
+	mux.HandleFunc("GET /api/releases/{id}/detail-tracks/{track_id}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		trackID, err := strconv.ParseInt(r.PathValue("track_id"), 10, 64)
+		if err != nil || trackID <= 0 || r.URL.RawQuery != "" {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		value, err := s.ReleaseDetailTrackEvidence(r.Context(), id, trackID)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, value)
 	})
 	mux.HandleFunc("GET /api/discs/{id}/detail-tracks", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)

@@ -180,6 +180,9 @@ func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virt
 		if !reflect.DeepEqual(m, *p.detail.Metadata) {
 			return out, ErrReleaseConflict
 		}
+		resources.mu.Lock()
+		resources.work.OrdinaryLayoutBuilds++
+		resources.mu.Unlock()
 		out.Layout, err = virtualLayout(p, comments)
 		if err != nil {
 			return out, fmt.Errorf("%w: %v", ErrVirtualLayout, err)

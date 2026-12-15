@@ -1,5 +1,13 @@
 # 项目当前状态
 
+**2026-12-14 — v0.8.0 专项已获 Owner 授权；冻结设计记录及 S0 基线核查，生产验收 NOT_RUN。**
+
+- Owner 批准专项开发任务书 v1.0、独立产品审核分离及 Virtual Library Design Candidate v0.7 冻结。已从资料库重新核对 ZIP SHA-256 `f1ab1a5dffcbd1432676a031f94ae7193b7044dd78675bc9f9e329ef5bceb2d0`、CRC、HTML 与包内 DESIGN 摘要；ZIP 实际 27 文件（任务书记载 26，字节摘要一致）。稳定原型 [virtual-library.html](design/virtual-library.html) 原字节 SHA-256 `2e547e08ed0cdf92ece7cb40e33fcd46be121e9fa79ee90d0f6cec9f4720596d`、Blob `6568897e3ace1389d9f27f1b0afc92484a2ac441`。仅设计原型入库；离线原型不等于生产验收。
+- 开工基线 main `3c99b1e006183bd10c19149411d4a4e8b172583f`、tree `c482b9647c920df3ed9165b8f2e2a56118087f4c`、开放 PR=0；相对独立受审 2ee13931 仅 STATUS 差异。已核对 v0.7.0-beta.1 正式预览与 L3-Full/冷 L4 各 13/13。S0 源码差距核查明确虚拟 UI 重建、音频属性复用、路径/音频投影解耦、配置及稳定时间扩展。
+- 八份既有容量资产已下载核验：普通/混合冷暖 16030467430/16030747114/16029159898/16030985406（Schema 35）；保留管理库 16146670301/16147101243/16148146176/16149106379（Schema 37、application_id=0x44535635）。与 Schema 38 正式基线不兼容。Owner 追加批准必要隔离测试管理库及派生投影重建，禁止重新生成物理音频、改库头或放宽身份检查。实际本代管理夹具与 V805 验收尚 NOT_RUN。
+- 按 [ROADMAP](ROADMAP.md#v080-虚拟曲库专项approved2026-12-14) 自主施工、独立审核及完整技术验收；不自动发布、部署、切换实例或启动下一版本。既有 v0.7 收口记录以下保持历史。
+
+
 **2026-12-14 — TF v0.7 独立生产验收 CLOSED；v0.7.0-beta.1 已公开发布。**
 
 - Owner 批准冻结 TF v0.7（设计 D01–09 9/9 PASS），生产建设 [#466](https://github.com/sunxu/discavium/pull/466) 经多轮独立真实生产审核及定向整改。最终独立裁决 PTF01–09 9/9 PASS，PTF08-P2-01、PG01–07 独立 7/7 PASS，未关闭 P0/P1/P2 均 0。普通分轨、CUE、真实公网 MusicBrainz 资料采用、身份、封面、冻结请求与事务恢复、收藏及分页定向验收按实际范围通过；继承未受影响八项，保留历史 FAIL、工具故障及私有证据，不入库。固定受审 Head `2ee139317d6f36b30bdf849c0a9cf2fdae4187f1`、Base `0f40ba9e5e7c0a882cb42fdc41925c8982f3697b`、Tree `3ff684e68ed76bbb0fccd4c6b3d18b2b679f6f70`。

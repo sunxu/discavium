@@ -5,6 +5,7 @@ import { useLoad, Status, Table } from "./common";
 import type { TableLayout } from "./common";
 import { Button, Input, Card } from "./ui";
 import { TrackDetail } from "./release-operations";
+import { ReleasePreference } from "./release-preference";
 
 export type CollectionDimension = "artist" | "album" | "release" | "track";
 const dimensions: { key: CollectionDimension; label: string }[] = [
@@ -175,6 +176,7 @@ function AlbumDetail({kind,id,revision,openRelease,back,backLabel="返回专辑�
           {album.cover_release_id&&<p className="text-xs text-muted-foreground">代表封面来自发行版 #{album.cover_release_id}，不改变各版本封面。</p>}
         </div>
       </header>
+      {kind==="group"&&<ReleasePreference key={id} groupID={id}/>}
       <RelatedVersionPanel title="发行版本" label="专辑收藏筛选" holding={holding} change={setHolding}>
         <RelatedReleases path={path} openRelease={openRelease} revision={revision}/>
       </RelatedVersionPanel>
@@ -184,7 +186,7 @@ function AlbumDetail({kind,id,revision,openRelease,back,backLabel="返回专辑�
 function releaseCredit(v:CollectionTrack){return v.release_credit_mode==="cleared"?"已清除":v.release_credit_text||"未知";}
 function trackCredit(v:CollectionTrack){return v.track_credit_mode==="cleared"?"已清除":v.track_credit_mode==="inherit"?"继承发行署名（"+releaseCredit(v)+"）":v.track_credit_text||"未知";}
 
-export function CollectionBrowse({ dimension, revision, openRelease, onChange, empty, onDetailChange }: { dimension: CollectionDimension; revision: number; openRelease: (id: number) => void; onChange: () => void; empty?:ReactNode; onDetailChange?:(detail:boolean)=>void }) {
+export function CollectionBrowse({ dimension, revision, openRelease, onChange, empty, onDetailChange, initialGroupID }: { initialGroupID?:number; dimension: CollectionDimension; revision: number; openRelease: (id: number) => void; onChange: () => void; empty?:ReactNode; onDetailChange?:(detail:boolean)=>void }) {
   const [visited, setVisited] = useState<CollectionDimension[]>([]);
   const [artist, setArtist] = useState<CollectionArtist>();
   const [artistSort, setArtistSort] = useState("name");
@@ -197,7 +199,7 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange, e
     const position=artistReturn.current;artistReturn.current=undefined;setArtist(undefined);
     if(position)requestAnimationFrame(()=>{if(position.element?.isConnected&&position.element.getClientRects().length)position.element.focus({preventScroll:true});window.scrollTo({left:position.left,top:position.top,behavior:"instant"});});
   }
-  const [album, setAlbum] = useState<Pick<CollectionAlbum,"kind"|"id">>();
+  const [album, setAlbum] = useState<Pick<CollectionAlbum,"kind"|"id">|undefined>(()=>initialGroupID?{kind:"group",id:initialGroupID}:undefined);
   const [albumHolding,setAlbumHolding]=useState("");
   const albumReturn=useRef<{element:HTMLElement|null;left:number;top:number}|undefined>(undefined);
   function openAlbum(v:CollectionAlbum){

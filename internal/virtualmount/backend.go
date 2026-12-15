@@ -20,9 +20,11 @@ func NewPlatformBackend(store *archive.Store) *PlatformBackend {
 }
 
 func NewManager(store *archive.Store) *Manager {
-	return New(func(ctx context.Context, ids []int64) (Snapshot, error) {
+	m := New(func(ctx context.Context, ids []int64) (Snapshot, error) {
 		return store.PrepareMountSnapshot(ctx, ids)
 	}, store.ReserveVirtualMount, NewPlatformBackend(store))
+	m.reserveTransition = store.ReserveVirtualMountTransition
+	return m
 }
 
 type platformSession struct {

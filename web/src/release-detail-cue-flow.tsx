@@ -5,6 +5,7 @@ import {Button} from "./ui";
 import {Status,coverageLabel} from "./common";
 import {CUEReview,cueStorageKey,receiptMatches,requestEqual,sampleDuration,type Mapping,type Preview,type Reviewed,type Receipt} from "./cue-review";
 import {reviewStorage} from "./recovery-storage";
+import {assertReplacementClear} from "./fixed-source-pending";
 
 export type FrozenCUE={archiveID:number;payload:Reviewed};
 export function pendingDetailCUE(releaseID:number):FrozenCUE[]{
@@ -63,6 +64,7 @@ export function ReleaseDetailCUEFlow({release,archiveID,link,recovery,close,back
     running.current=true;setBusy(true);setError("");setAck(false);setPlan(undefined);
     const read=new AbortController();controller.current=read;
     try{
+      assertReplacementClear(archiveID,release.id);
       if(otherPending(archiveID,release.id)||reviewStorage.getItem(cueStorageKey(archiveID))!==null)throw Error("档案已有未决确认，请先恢复");
       // 返回的是未提交草稿；以同一请求重新核验实际 CUE 字节、采样、目标及归属。
       const next=await api<Preview>("/archives/"+archiveID+"/cue-preview","POST",p.request,read.signal);
@@ -83,6 +85,7 @@ export function ReleaseDetailCUEFlow({release,archiveID,link,recovery,close,back
       const old=reviewStorage.getItem(k);
       if(retry){if(old===null||JSON.stringify(JSON.parse(old))!==raw)throw Error("冻结请求不存在或变化，禁止另建");}
       else{
+        assertReplacementClear(archiveID,release.id);
         if(old!==null||otherPending(archiveID,release.id)||pendingDetailCUE(release.id).length)throw Error("存在未决请求，禁止覆盖");
         reviewStorage.setItem(k,raw);
       }

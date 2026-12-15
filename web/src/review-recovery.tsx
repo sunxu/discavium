@@ -10,6 +10,7 @@ const kinds = [
   ["cue-confirm", "archive", "CUE 分轨确认"],
   ["tag-confirm", "archive", "原始标签录入"],
   ["local-match", "archive", "归属及固定音频确认"],
+  ["fixed-source-replacement", "release", "固定音源替换"],
   ["batch-confirm", "release", "发行版元数据批次"],
   ["collection-reference", "release", "收藏适用参考"],
   ["musicbrainz-binding", "release", "MusicBrainz 发行身份绑定"],

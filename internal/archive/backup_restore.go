@@ -240,14 +240,14 @@ func restoreBackup(ctx context.Context, backupDir, parentDir, expectedSHA256 str
 	}
 	// 保守处理旧挂载栅栏：只有原路径已确认无挂载且身份仍一致时，
 	// 才可在恢复副本中移除；不卸载、不清除原数据库的保留。
-	var reservation virtualMountReservation
-	err = db.QueryRowContext(ctx, "SELECT path,token,base_key,absent FROM virtual_mount_reservation").Scan(&reservation.path, &reservation.token, &reservation.key, &reservation.absent)
-	if err == nil {
+	reservations, err := readMountReservations(ctx, db)
+	if err != nil {
+		return "", err
+	}
+	for _, reservation := range reservations {
 		if Overlap(parent, reservation.path) || reservation.check() != nil {
 			return "", errors.New("备份旧挂载状态未安全确认，拒绝恢复")
 		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
 	}
 	stage, err := os.MkdirTemp(parent, "restore-")
 	if err != nil {
@@ -306,13 +306,14 @@ func prepareRestoredDatabase(ctx context.Context, path, stage string) error {
 		return err
 	}
 	defer tx.Rollback()
-	r, err := readMountReservation(ctx, tx)
-	if err == nil {
+	reservations, err := readMountReservations(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for _, r := range reservations {
 		if Overlap(stage, r.path) || r.check() != nil {
 			return errors.New("恢复时旧挂载状态变化")
 		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return err
 	}
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
 	// 不将备份中的进行中任务视为真实运行，也不推断任何未观察文件缺失。

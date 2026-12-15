@@ -1,4 +1,5 @@
 import { reviewStorage } from "./recovery-storage";
+import { assertReplacementClear } from "./fixed-source-pending";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, APIError } from "./api";
@@ -172,7 +173,7 @@ function ArchiveMemberPicker({ archiveID, disabled, onSubmit }: { archiveID: num
   </Card>;
 }
 
-export function TagReviewWorkflow({ archiveID, openRelease, detail }: { archiveID: number; openRelease: (id: number) => void; detail?: {releaseID:number; coverage?:string; onReturn:(draft:LocalReviewDraft)=>void} }) {
+export function TagReviewWorkflow({ archiveID, openRelease, detail }: { archiveID: number; openRelease: (id: number) => void; detail?: {releaseID:number; coverage?:string; replacement?:boolean; onReturn:(draft:LocalReviewDraft)=>void} }) {
   const reviewPrefix = useId();
   const [member, setMember] = useState<Member | null>(null);
   const [memberRevision, setMemberRevision] = useState(0);
@@ -206,7 +207,7 @@ export function TagReviewWorkflow({ archiveID, openRelease, detail }: { archiveI
     let received = false;
     const key = localMatchStorageKey(archiveID);
     try {
-      if (!retrying) reviewStorage.setItem(key, JSON.stringify(payload));
+      if (!retrying) { assertReplacementClear(archiveID,payload.release_id); reviewStorage.setItem(key, JSON.stringify(payload)); }
       setLocalPending(payload);
       const value = await api<LocalMatchReceipt>("/archives/" + archiveID + "/local-match-confirm", "POST", payload);
       received = true;
@@ -305,7 +306,7 @@ export function TagReviewWorkflow({ archiveID, openRelease, detail }: { archiveI
     const retrying = original !== null;
     try {
       // 发送前固化请求；网络/服务端结果不确定时只能重试同一份内容。
-      if (!retrying) reviewStorage.setItem(storageKey, JSON.stringify(payload));
+      if (!retrying) { assertReplacementClear(archiveID); reviewStorage.setItem(storageKey, JSON.stringify(payload)); }
       setPending(payload);
       const result = await api<{ release_id: number }>("/archives/" + archiveID + "/tag-confirm", "POST", payload);
       confirmed = true;

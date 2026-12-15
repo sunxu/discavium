@@ -20,10 +20,11 @@ func frameIndexKey(source verifySource) virtualFrameIndexKey {
 }
 
 type cachedVirtualFrameIndex struct {
-	index *flac.FrameIndex
-	ready chan struct{}
-	refs  int
-	used  uint64
+	index  *flac.FrameIndex
+	change string
+	ready  chan struct{}
+	refs   int
+	used   uint64
 }
 
 // 以下预算方法由持有 virtualResources.mu 的调用方使用。
@@ -87,6 +88,10 @@ func (v *virtualResources) acquireFrameIndex(ctx context.Context, observed *veri
 					return nil, nil, ctx.Err()
 				}
 			}
+			if x.change != "" && frameChangeToken(observed.file) != x.change {
+				v.mu.Unlock()
+				return nil, nil, ErrReleaseConflict
+			}
 			x.refs++
 			v.tick++
 			x.used = v.tick
@@ -128,12 +133,14 @@ func (v *virtualResources) acquireFrameIndex(ctx context.Context, observed *veri
 		x := &cachedVirtualFrameIndex{ready: make(chan struct{})}
 		v.indexes[key] = x
 		v.indexReserved += budget
+		v.work.FrameScanAttempts++
 		v.mu.Unlock()
+		change := frameChangeToken(observed.file)
 		idx, err := flac.BuildFrameIndex(ctx, observed.file, observed.source.size, budget)
 		if err == nil {
 			err = ctx.Err()
 		}
-		if err == nil && !virtualObservationStable(observed) {
+		if err == nil && (!virtualObservationStable(observed) || change != "" && frameChangeToken(observed.file) != change) {
 			err = ErrReleaseConflict
 		}
 		v.mu.Lock()
@@ -147,7 +154,8 @@ func (v *virtualResources) acquireFrameIndex(ctx context.Context, observed *veri
 			}
 			return nil, nil, err
 		}
-		x.index, x.refs = idx, 1
+		v.work.FrameIndexBuilds++
+		x.index, x.refs, x.change = idx, 1, change
 		v.tick++
 		x.used = v.tick
 		v.indexBytes += idx.RetainedBytes()
@@ -156,4 +164,14 @@ func (v *virtualResources) acquireFrameIndex(ctx context.Context, observed *veri
 		v.mu.Unlock()
 		return idx, release, nil
 	}
+}
+
+// 已完整验证的索引才可提供观察值；不额外保留索引或无界来源集合。
+func (v *virtualResources) frameChangeWitness(source verifySource) string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if x := v.indexes[frameIndexKey(source)]; x != nil && x.index != nil {
+		return x.change
+	}
+	return ""
 }

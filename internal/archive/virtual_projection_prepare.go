@@ -11,8 +11,24 @@ import (
 // 冻结命中只核查当前源，不重新生成标签、布局或完整业务计划。
 // 仍保留完整CUE/帧证据及既有资源限制；不能替代发布前管理一致性核查。
 func (s *Store) verifyProjectionSite(ctx context.Context, resources *virtualResources, entry frozenVirtualTrack) error {
+	resources.mu.Lock()
+	resources.work.FrozenSiteChecks++
+	resources.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if len(entry.frameChanges) > 0 {
+		// 对已验证源复用帧证据；仍检查根、固定身份、头部、CUE 正文及变化观察。
+		// 完整索引及逐帧内容校验继续保留在实际读取路径。
+		unchanged, err := s.verifyFrameChangeWitness(ctx, resources, entry)
+		if err != nil {
+			return err
+		}
+		if unchanged {
+			return nil
+		}
+		// 已有观察变化不能沿用旧记录；完整冷准备重新验证并保存新证据。
+		return ErrReleaseConflict
 	}
 	if entry.composite != nil {
 		l, err := s.acquireComposite(ctx, resources, entry)
@@ -60,6 +76,7 @@ func (s *Store) verifyProjectionSite(ctx context.Context, resources *virtualReso
 type projectionPreparationStats struct {
 	ReusedReleases  int
 	RebuiltReleases int
+	Work            VirtualPreparationWork
 }
 
 // prepareProjectedSnapshot 是正式增量准备的内部实现。
@@ -75,6 +92,12 @@ func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64
 	default:
 		return nil, stats, ErrVirtualPreparationBusy
 	}
+	return s.prepareProjectedSnapshotLocked(ctx, releaseIDs)
+}
+
+// 调用方持有唯一准备槽；保存配置的正式准备可在同一槽内完成选版、音频和命名。
+func (s *Store) prepareProjectedSnapshotLocked(ctx context.Context, releaseIDs []int64) (*VirtualSnapshot, projectionPreparationStats, error) {
+	var stats projectionPreparationStats
 	releases, err := normalizeVirtualReleases(releaseIDs, MaxVirtualSnapshotReleases)
 	if err != nil {
 		return nil, stats, err
@@ -119,6 +142,7 @@ func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64
 			item.records = nil
 		}
 	}
+	stats.Work.add(resources.preparationWork())
 	if r := resources.stats(); r.ActiveHandles != 0 || r.HeaderBytes != 0 || r.IndexReservedBytes != 0 {
 		return nil, stats, ErrReleaseConflict
 	}
@@ -131,7 +155,7 @@ func (s *Store) prepareProjectedSnapshot(ctx context.Context, releaseIDs []int64
 		}
 		end := projectionColdBatchEnd(misses, start, batch)
 		chunk := misses[start:end]
-		cs, err := s.prepareAndStoreProjectionChunk(ctx, chunk, batch, records)
+		cs, err := s.prepareAndStoreProjectionChunk(ctx, chunk, batch, records, &stats.Work)
 		if err != nil {
 			return nil, stats, err
 		}
@@ -181,6 +205,13 @@ func (s *Store) validatePreparedProjectionGenerations(ctx context.Context, relea
 		return err
 	}
 	defer tx.Rollback()
+	if err = validatePreparedProjectionGenerationsTx(ctx, tx, releases, expected); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func validatePreparedProjectionGenerationsTx(ctx context.Context, tx *sql.Tx, releases []int64, expected map[int64]projectionStamp) error {
 	const batchSize = 256
 	for start := 0; start < len(releases); start += batchSize {
 		ids := releases[start:min(start+batchSize, len(releases))]
@@ -222,7 +253,7 @@ func (s *Store) validatePreparedProjectionGenerations(ctx context.Context, relea
 			return ErrReleaseConflict
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // 仅保存发布核查需要的冻结标记。外部原件仍由准备现场及 Open/ReadAt 独立保护。
@@ -252,10 +283,13 @@ func (s *Store) PrepareMountSnapshot(ctx context.Context, releaseIDs []int64) (*
 }
 
 // 预先准备和挂载共用完整冷路径、拆分、代际事务及记录编码。
-func (s *Store) prepareAndStoreProjectionChunk(ctx context.Context, chunk []int64, batch map[int64]*releaseProjectionBatch, records map[int64][]projectionRecord) (VirtualSnapshotStats, error) {
+func (s *Store) prepareAndStoreProjectionChunk(ctx context.Context, chunk []int64, batch map[int64]*releaseProjectionBatch, records map[int64][]projectionRecord, work ...*VirtualPreparationWork) (VirtualSnapshotStats, error) {
 	cold, err := s.prepareVirtualSnapshotLocked(ctx, chunk, MaxVirtualSnapshotReleases, MaxVirtualSnapshotTracks)
 	if err != nil {
 		return VirtualSnapshotStats{}, err
+	}
+	for _, count := range work {
+		count.add(cold.resources.preparationWork())
 	}
 	rr, err := projectionRecordsForSnapshot(cold)
 	if err != nil {

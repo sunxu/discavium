@@ -32,7 +32,7 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 	for _, name := range strings.Fields("release disc release_track release_group_change release_artist_credit track_artist_credit metadata_change metadata_mode_change cover_change metadata_batch metadata_batch_item metadata_batch_parent tag_import tag_import_source external_confirmation metadata_release_batch_member") {
 		tables[name] = "release"
 	}
-	for _, name := range strings.Fields("schema_migrations collection_reference copy_confirmation virtual_track_attribute virtual_mount_reservation metadata_release_batch virtual_projection_epoch virtual_projection_release virtual_projection_manifest virtual_projection_record") {
+	for _, name := range strings.Fields("schema_migrations collection_reference copy_confirmation virtual_track_attribute virtual_mount_reservation metadata_release_batch virtual_projection_epoch virtual_projection_release virtual_projection_manifest virtual_projection_record release_preference_change virtual_library_config virtual_library_name_reservation virtual_library_last_mount virtual_library_file_stamp virtual_library_directory_stamp") {
 		tables[name] = "excluded"
 	}
 	rows, err := s.db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
@@ -66,8 +66,9 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 		check(t, e)
 		return id
 	}
-	a := exec("INSERT INTO release(title) VALUES('A')")
-	b := exec("INSERT INTO release(title) VALUES('B')")
+	g := exec("INSERT INTO release_group(title) VALUES('Preference group')")
+	a := exec("INSERT INTO release(title,group_id) VALUES('A',?)", g)
+	b := exec("INSERT INTO release(title,group_id) VALUES('B',?)", g)
 	c := exec("INSERT INTO release(title) VALUES('C')")
 	da := exec("INSERT INTO disc(release_id,number) VALUES(?,1)", a)
 	db := exec("INSERT INTO disc(release_id,number) VALUES(?,1)", b)
@@ -79,6 +80,16 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 		t.Fatal("真实元数据编辑失效范围错误")
 	}
 	ea = na
+	// 首选只改变拟输出选择；共享音频投影不因偏好设置、切换或清除而失效。
+	preference, err := s.ChangeReleasePreference(ctx, g, 0, &a)
+	check(t, err)
+	preference, err = s.ChangeReleasePreference(ctx, g, preference.Revision, &b)
+	check(t, err)
+	_, err = s.ChangeReleasePreference(ctx, g, preference.Revision, nil)
+	check(t, err)
+	if readProjectionTestEpoch(t, s.db, a) != ea || readProjectionTestEpoch(t, s.db, b) != eb || readProjectionTestEpoch(t, s.db, c) != ec {
+		t.Fatal("首选变更使共享音频投影失效")
+	}
 	// 收藏参考仅影响收藏事实，不影响虚拟输出。实际写入必须不改变投影代际。
 	exec("INSERT INTO collection_reference(release_id,request_key,preview_json,confirmed_at) VALUES(?,'projection-neutral-reference','{}','now')", a)
 	if readProjectionTestEpoch(t, s.db, a) != ea || readProjectionTestEpoch(t, s.db, b) != eb || readProjectionTestEpoch(t, s.db, c) != ec {
@@ -151,5 +162,9 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 	if recursive != 1 || readProjectionTestEpoch(t, reopened.db, a) != ea {
 		t.Fatal("重启后配置或代际丢失")
 	}
-	t.Logf("PROJECTION_GENERATION_PASS tables=%d scoped=%d global=%d excluded=%d rollback=true old_new_release=true replace=true batch_local=true revoked=true derived_write_neutral=true restart=true", count, 18, 25, 9)
+	counts := map[string]int{}
+	for _, kind := range tables {
+		counts[kind]++
+	}
+	t.Logf("PROJECTION_GENERATION_PASS tables=%d scoped=%d global=%d excluded=%d rollback=true old_new_release=true replace=true batch_local=true revoked=true derived_write_neutral=true preference_neutral=true restart=true", count, counts["release"], counts["global"], counts["excluded"])
 }
