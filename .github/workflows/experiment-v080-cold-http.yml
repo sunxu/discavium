@@ -1,0 +1,111 @@
+name: V080 mixed cold HTTP apply (isolated)
+on:
+  push:
+    branches: [experiment/v080-cold-http-mixed]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: mixed
+            artifact: 16029159898
+            cold: 16763503784
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_V080_RETAINED_MEASURE: ${{ matrix.kind }}
+      FIXTURE_ROOT: /mnt/discavium-capacity-fixture
+      DATA: /mnt/discavium-v080-capacity-data
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ matrix.artifact }}
+          run-id: 47750199241
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/retained
+      - name: Verify exact retained sources and mount read-only
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/retained"
+          test "$(find . -name fixture.img.zst -type f | wc -l)" = 1
+          cd "$(dirname "$(find . -name fixture.img.zst -type f)")"
+          sha256sum -c SHA256SUMS
+          grep -Fx "kind=$DISCAVIUM_V080_RETAINED_MEASURE" fixture.txt
+          grep -Fx 'state=cold' fixture.txt
+          grep -Fx 'schema=35' fixture.txt
+          zstd -q -d fixture.img.zst -o "$RUNNER_TEMP/retained.img"
+          sudo modprobe loop
+          test ! -e /dev/loop63 || ! sudo losetup /dev/loop63
+          test -b /dev/loop63 || sudo mknod -m 0600 /dev/loop63 b 7 63
+          sudo mkdir -p "$FIXTURE_ROOT"
+          sudo losetup --read-only /dev/loop63 "$RUNNER_TEMP/retained.img"
+          sudo mount -o ro,noload /dev/loop63 "$FIXTURE_ROOT"
+          test "$(stat -c %d "$FIXTURE_ROOT")" = "$((7*256+63))"
+          test "$(sudo blockdev --getro /dev/loop63)" = 1
+          sudo python3 "$GITHUB_WORKSPACE/scripts/experiment-v080-retained-source.py" "$FIXTURE_ROOT" "$DISCAVIUM_V080_RETAINED_MEASURE" | tee "$RUNNER_TEMP/source-before.log"
+          sudo mkdir "$DATA"
+          sudo chown "$(id -u):$(id -g)" "$DATA"
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ matrix.cold }}
+          run-id: 49310142826
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/db
+      - name: Restore exact new Schema 39 management-only cold asset
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/db"
+          test "$(find . -name discavium.db -type f | wc -l)" = 1
+          cd "$(dirname "$(find . -name discavium.db -type f)")"
+          sha256sum -c SHA256SUMS
+          grep -Fx 'schema=39' fixture.txt
+          grep -Fx "kind=$DISCAVIUM_V080_RETAINED_MEASURE" fixture.txt
+          grep -Fx "source_artifact=${{ matrix.artifact }}" fixture.txt
+          grep -Fx 'state=cold' fixture.txt
+          cp discavium.db release_ids.json "$DATA/"
+          cd "$GITHUB_WORKSPACE"
+          python3 scripts/experiment-v080-retained-db.py "$DISCAVIUM_V080_RETAINED_MEASURE" cold | tee "$RUNNER_TEMP/cold-db.log"
+          sudo mkdir /mnt/discavium-v080-mount-point
+          sudo chown "$(id -u):$(id -g)" /mnt/discavium-v080-mount-point
+          sudo apt-get update
+          sudo apt-get install -y flac fuse3
+      - name: Build fixed production service and exercise real HTTP cold apply
+        run: |
+          set -euxo pipefail
+          go build -mod=readonly -o "$RUNNER_TEMP/discavium" ./cmd/discavium
+          python3 scripts/experiment-v080-cold-http.py "$RUNNER_TEMP/discavium" "$DATA" /mnt/discavium-v080-mount-point | tee "$RUNNER_TEMP/cold-http.log"
+          grep -q 'V080_COLD_HTTP_APPLY_PASS tracks=100000' "$RUNNER_TEMP/cold-http.log"
+      - name: Verify unchanged originals and safely detach
+        if: always()
+        run: |
+          set -euxo pipefail
+          if mountpoint -q /mnt/discavium-v080-mount-point; then
+            echo 'HOLD virtual mount still active; do not forcibly remove'
+            exit 1
+          fi
+          if mountpoint -q "$FIXTURE_ROOT"; then
+            sudo python3 "$GITHUB_WORKSPACE/scripts/experiment-v080-retained-source.py" "$FIXTURE_ROOT" "$DISCAVIUM_V080_RETAINED_MEASURE" | tee "$RUNNER_TEMP/source-after.log"
+            sed -E 's/elapsed_ms=[0-9]+ /elapsed_ms=IGNORED /' "$RUNNER_TEMP/source-before.log" > "$RUNNER_TEMP/before-stable"
+            sed -E 's/elapsed_ms=[0-9]+ /elapsed_ms=IGNORED /' "$RUNNER_TEMP/source-after.log" > "$RUNNER_TEMP/after-stable"
+            cmp "$RUNNER_TEMP/before-stable" "$RUNNER_TEMP/after-stable"
+            sudo umount "$FIXTURE_ROOT"
+          fi
+          if sudo losetup /dev/loop63 | grep -F "$RUNNER_TEMP/retained.img"; then sudo losetup -d /dev/loop63; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: discavium-v080-measure-${{ matrix.kind }}-logs
+          path: ${{ runner.temp }}/*.log
+          retention-days: 30
+          if-no-files-found: warn
