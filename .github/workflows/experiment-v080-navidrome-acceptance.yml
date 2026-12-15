@@ -1,0 +1,49 @@
+name: V080 Navidrome configured mount acceptance (isolated)
+on:
+  push:
+    branches: [experiment/v080-navidrome-acceptance]
+permissions:
+  contents: read
+jobs:
+  navidrome:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_TEST_MOUNT: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: go.sum
+      - name: Prepare actual FUSE and pinned independent player
+        run: |
+          set -euxo pipefail
+          if ! command -v flac || ! command -v fusermount3 || ! command -v ffmpeg; then
+            sudo apt-get update
+            sudo apt-get install -y flac fuse3 ffmpeg
+          fi
+          sudo modprobe fuse
+          test -c /dev/fuse
+          mkdir "$RUNNER_TEMP/navidrome-bin"
+          curl --fail --location --retry 3 'https://github.com/navidrome/navidrome/releases/download/v0.65.0/navidrome_0.65.0_linux_amd64.tar.gz' -o "$RUNNER_TEMP/navidrome.tar.gz"
+          echo '27a0509daa301c42a8e2b72acbec5152ac549b53f34f882eb48354c68ee7a3e8  '"$RUNNER_TEMP/navidrome.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/navidrome.tar.gz" -C "$RUNNER_TEMP/navidrome-bin"
+          test -x "$RUNNER_TEMP/navidrome-bin/navidrome"
+          "$RUNNER_TEMP/navidrome-bin/navidrome" --version
+      - name: Actual configured mount, initial scan and incremental rescans
+        run: |
+          set -euxo pipefail
+          DISCAVIUM_TEST_NAVIDROME="$RUNNER_TEMP/navidrome-bin/navidrome" go test -mod=readonly -count=1 -v -timeout 10m ./internal/virtualmount -run '^TestRealConfiguredMountAcceptance$' | tee "$RUNNER_TEMP/navidrome-evidence.log"
+          test "$(grep -c 'V080_NAVIDROME_SCAN_PASS' "$RUNNER_TEMP/navidrome-evidence.log")" = 3
+          grep -q 'V080_CONFIGURED_REAL_MOUNT_PASS' "$RUNNER_TEMP/navidrome-evidence.log"
+          grep -q 'D03_REAL_MOUNT_ACCEPTANCE_PASS' "$RUNNER_TEMP/navidrome-evidence.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v080-navidrome-evidence
+          path: ${{ runner.temp }}/navidrome-evidence.log
+          if-no-files-found: warn
+          retention-days: 30
