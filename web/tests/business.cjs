@@ -3522,7 +3522,8 @@ async function run() {
         }
       }
     }
-    cp.once("dialog",d=>d.accept());
+    // 实挂分支已应用并保存草稿，正常卸载后不再有离开确认。
+    if(process.env.DISCAVIUM_TEST_BROWSER_MOUNT!=="1")cp.once("dialog",d=>d.accept());
   }
   {
     // 真实登记 WAV 与缺失 FILE，复用前面独立编码产生的 WAV，不增加格式能力。
