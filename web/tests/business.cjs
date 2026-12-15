@@ -3420,10 +3420,27 @@ async function run() {
     await lib.getByLabel("搜索发行版",{exact:true}).fill(rel.title);
     await lib.locator(".vl-picker-results button").filter({hasText:new RegExp("发行版 #"+rel.id+"$")}).click();
     await lib.getByText("当前预览 2 首 · 未输出 0 项",{exact:true}).waitFor();
+    const fullTree=lib.getByLabel("拟输出目录树",{exact:true});
+    await fullTree.locator(".vl-tree-folder").first().waitFor();
+    await shot(cp,"virtual-directory-ready",true);
     await lib.getByRole("tab",{name:"命名模板",exact:true}).click();
-    await lib.getByText(/00 - HTOA/).waitFor();
-    await lib.getByText(/HTOA（确认 /).waitFor();
+    const sampleTree=lib.getByLabel("命名样本目录树",{exact:true});
+    await sampleTree.locator(".vl-tree-folder").first().waitFor();
+    assert.equal(await sampleTree.locator(".vl-tree-file").count(),0);
+    await button(lib,"展开当前层").click();
+    await sampleTree.locator(".vl-tree-folder[aria-expanded=true]").first().waitFor();
+    for(let depth=0;depth<12;depth++){
+      const closed=sampleTree.locator(".vl-tree-folder[aria-expanded=false]");
+      if(!await closed.count())break;
+      await closed.first().click();
+    }
+    assert.equal(await sampleTree.locator(".vl-tree-file").count(),2);
+    await sampleTree.getByText(/00 - HTOA/).waitFor();
+    await sampleTree.getByText(/HTOA（确认 /).waitFor();
     await shot(cp,"virtual-htoa-naming",true);
+    await button(lib,"折叠全部").click();
+    assert.equal(await sampleTree.locator(".vl-tree-file").count(),0);
+    console.log("V808_NAMING_SAMPLE_TREE_PASS real=true bounded=true expandable=true collapsed=true htoa=true");
     const legacyPreview=await cp.request.post(origin+"/api/virtual-mount/preview",{headers:{"X-Discavium-Write":"1","Content-Type":"application/json"},data:{release_ids:[rel.id]}});
     assert.equal(legacyPreview.status(),200);
     const result=await legacyPreview.json();

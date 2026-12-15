@@ -127,16 +127,49 @@ function TreeBranch({ base, parent, expanded, toggle }: { base: string; parent: 
     {page.error && <p role="alert">{page.error}</p>}{page.loading && <p role="status">正在读取目录…</p>}{!page.loading && !page.rows.length && !page.error && <p className="vl-muted">没有拟输出曲目。</p>}
     {page.more && !page.loading && <Button variant="outline" onClick={() => void page.next()}>加载更多（已显示 {page.rows.length} 项）</Button>}</div>;
 }
+// 命名样本只使用服务端提供的至多八首真实输出；其目录计数不是全库计数。
+type SampleNode = {name:string;path:string;count:number;children:Map<string,SampleNode>;file?:VirtualFile};
+function sampleTree(files: VirtualFile[]): SampleNode {
+  const root: SampleNode={name:"",path:"",count:0,children:new Map()};
+  for(const file of files.slice(0,8)){
+    let parent=root;
+    const parts=file.path.split("/");
+    parent.count++;
+    for(const [i,name] of parts.entries()){
+      let child=parent.children.get(name);
+      if(!child){
+        child={name,path:parent.path?parent.path+"/"+name:name,count:0,children:new Map()};
+        parent.children.set(name,child);
+      }
+      child.count++;
+      if(i===parts.length-1)child.file=file;
+      parent=child;
+    }
+  }
+  return root;
+}
+function SampleBranch({node,expanded,toggle}:{node:SampleNode;expanded:Set<string>;toggle:(p:string)=>void}){
+  const children=[...node.children.values()].sort((a,b)=>Number(!!a.file)-Number(!!b.file)||a.name.localeCompare(b.name));
+  return <div className="vl-tree-branch">{children.map(child=>child.file?
+    <div className="vl-tree-file" key={child.path}><span aria-hidden>♪</span><span>{child.name}{child.file.htoa_confirmation_id&&<small> · HTOA（确认 {child.file.htoa_confirmation_id}）</small>}</span></div>:
+    <div key={child.path}><button className="vl-tree-folder" aria-expanded={expanded.has(child.path)} onClick={()=>toggle(child.path)}><span aria-hidden>{expanded.has(child.path)?"▾":"▸"}</span><span aria-hidden>▱</span><span>{child.name}</span><small>{child.count} 首</small></button>{expanded.has(child.path)&&<div className="vl-tree-children"><SampleBranch node={child} expanded={expanded} toggle={toggle}/></div>}</div>)}</div>;
+}
 function Directory({ preview, sample }: { preview: Preview; sample: boolean }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const base = previewBase(preview.preview_id);
+  const root=sampleTree(sample?preview.naming_sample??[]:[]);
   function toggle(p: string) { setExpanded(old => { const next = new Set(old); if (next.has(p)) next.delete(p); else next.add(p); return next; }); }
   async function expand() {
+    if(sample){
+      setExpanded(old=>new Set([...old,...[...root.children.values()].filter(n=>!n.file).map(n=>n.path)]));
+      return;
+    }
     const roots = await api<TreeRow[]>(base + "/tree?limit=50");
     setExpanded(old => new Set([...old, ...roots.filter(v => v.directory).map(v => v.path)]));
   }
   const [error, setError] = useState("");
-  return <>{sample ? <div className="vl-tree">{(preview.naming_sample ?? []).map(f => <div key={f.path} className="vl-tree-file"><span aria-hidden>♪</span><span>{f.path}{f.htoa_confirmation_id && <small> · HTOA（确认 {f.htoa_confirmation_id}）</small>}</span></div>)}</div> : <><div className="vl-row"><Button variant="outline" onClick={() => void expand().catch(e => setError(String(e)))}>展开当前层</Button><Button variant="outline" onClick={() => setExpanded(new Set())}>折叠全部</Button></div>{error && <p role="alert">{error}</p>}<div className="vl-tree" aria-label="拟输出目录树"><TreeBranch base={base} parent="" expanded={expanded} toggle={toggle} /></div></>}</>;
+  const empty=sample?root.count===0:preview.stats.ready===0;
+  return <><div className="vl-row"><Button variant="outline" disabled={empty} onClick={() => void expand().catch(e => setError(String(e)))}>展开当前层</Button><Button variant="outline" disabled={empty} onClick={() => setExpanded(new Set())}>折叠全部</Button></div>{error && <p role="alert">{error}</p>}<div className="vl-tree" aria-label={sample?"命名样本目录树":"拟输出目录树"}>{sample?root.count?<SampleBranch node={root} expanded={expanded} toggle={toggle}/>:<p className="vl-muted">没有可输出路径</p>:<TreeBranch base={base} parent="" expanded={expanded} toggle={toggle}/>}</div></>;
 }
 function Issues({ preview, openRelease }: { preview: Preview; openRelease: (releaseID: number, trackID?: number) => void }) {
   const data = usePages<Issue>(previewBase(preview.preview_id) + "/issues");
@@ -322,7 +355,7 @@ export function VirtualMountPage({ openRelease = () => {}, active = true, return
     </>}
     {tab === "naming" && <section className="vl-card"><div className="vl-row vl-between"><h2>命名模板</h2><span className="vl-small">{draft.name}</span></div><div className="vl-fields"><Select title="命名预设" value={preset} options={Object.entries(presetLabels).map(([k,v])=>[k,v])} change={v=> { if(presets[v]) naming(presets[v]); }} disabled={busy}/><Select title="碟片布局" value={n.layout} options={[["multi","仅多碟建立子目录"],["always","全部碟片建立子目录"],["flat","平铺"]]} change={layout=>naming({layout})} disabled={busy}/></div><div className="vl-notice"><small>组织方式</small><p>{presetDescriptions[preset]}</p></div><p className="vl-notice" role="status">{previewError ? (previewInvalid ? "模板或路径错误：" : "预览尚未完成：") + previewError : currentPreview ? "当前命名规则有效。" : "等待服务端校验。"}</p><details className="vl-advanced"><summary>高级编辑 · 自定义命名表达式</summary><div className="vl-advanced-body">{editor("release_template","发行目录模板")}<div className="vl-fields">{editor("disc_template","碟片目录模板")}{editor("track_template","曲目文件名模板（不含扩展名）")}</div><div className="vl-row"><Select title="插入字段（当前编辑框）" value={insertField} options={fields.filter(f=>f[2]<=scope).map(f=>[f[0],f[1]+" · "+f[0]])} change={setInsertField}/><Button variant="outline" disabled={busy} onClick={insert}>插入</Button></div><p className="vl-small">字段支持补零、默认值和单层可选区段。模板只生成名称，不更改标签。</p></div></details><div className="vl-row"><Button variant="outline" disabled={disabled || previewInvalid || !!nameProblem} onClick={() => void save()}>保存配置</Button><Button variant="outline" disabled={busy} onClick={() => saved && naming(saved.settings.naming)}>还原已保存命名规则</Button></div></section>}
     {tab === "issues" && <section className="vl-card"><div className="vl-row vl-between"><h2>未输出项</h2><div className="vl-row"><small>{currentPreview?.issue_count ?? "—"} 项</small><Button variant="outline" disabled={disabled} onClick={()=>setRevision(v=>v+1)}>更新预览</Button></div></div>{currentPreview ? <Issues key={currentPreview.preview_id} preview={currentPreview} openRelease={openRelease}/> : <p className="vl-small">等待拟输出结果。</p>}</section>}
-    {tab !== "issues" && <section className="vl-card"><div className="vl-row vl-between"><div className="vl-title"><h2>{tab==="naming" ? "命名样本" : "拟输出目录"}</h2><p>{tab==="naming" ? "最多展示 8 首实际输出样本。" : "完整拟输出范围，按需展开，不代表已挂载内容。"}</p></div><span className="vl-small">{currentPreview ? tab==="naming" ? "样本 "+(currentPreview.naming_sample?.length ?? 0)+" / "+currentPreview.stats.ready+" 首" : currentPreview.stats.ready+" 首拟输出 · "+currentPreview.issue_count+" 项未输出" : "—"}</span></div>
+    {tab !== "issues" && <section className="vl-card"><div className="vl-row vl-between"><div className="vl-title"><h2>{tab==="naming" ? "命名样本预览" : "拟输出目录"}</h2><p>{tab==="naming" ? "有限样本（最多 8 首），用于快速检查命名效果。" : "完整拟输出范围，按需展开，不代表已挂载内容。"}</p></div><span className="vl-small">{currentPreview ? tab==="naming" ? "样本 "+(currentPreview.naming_sample?.length ?? 0)+" / "+currentPreview.stats.ready+" 首" : currentPreview.stats.ready+" 首拟输出 · "+currentPreview.issue_count+" 项未输出" : "—"}</span></div>
       {currentPreview ? <Directory key={currentPreview.preview_id+":"+tab} preview={currentPreview} sample={tab==="naming"}/> : <div className="vl-tree"><p className="vl-muted">{calculating ? "正在准备拟输出…" : previewError ? "无法计算拟输出范围。" : "等待预览。"}</p></div>}
       <div className="vl-row vl-between"><p className="vl-small">挂载时自动完成必要校验及准备。</p><Button variant="outline" disabled={disabled} onClick={()=>setRevision(v=>v+1)}>更新预览</Button></div>
     </section>}
