@@ -1,0 +1,120 @@
+name: IR080 frozen independent mount evidence v1.1
+on:
+  push:
+    branches: [experiment/ir080-frozen-mount-v11-a4e5c7e1]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  frozen-mount:
+    name: IR080 frozen mount execution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '0'
+      FIXED_HEAD: a4e5c7e17b2b42d68ed2260927df1fa7fb815a1f
+      FIXED_TREE: 05e040a6b756c11f889d13001abf706103c359ff
+      FROZEN_SHA: 4768df9968d120d0d8465127e51c8391b710e754dec77ef48d937ddf6c8e5540
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: a4e5c7e17b2b42d68ed2260927df1fa7fb815a1f
+          path: fixed
+          persist-credentials: false
+      - name: Verify exact frozen input, production binary and original runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          mkdir "$RUNNER_TEMP/ir080-meta"
+          exec > >(tee "$RUNNER_TEMP/ir080-meta/preflight.log") 2>&1
+          printf 'run=%s\nattempt=%s\njob=%s\nworkflow_sha=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "$GITHUB_SHA" | tee "$RUNNER_TEMP/ir080-meta/identity.txt"
+          uname -a; id
+          test "$(id -u)" != 0
+          test "$(git -C fixed rev-parse HEAD)" = "$FIXED_HEAD"
+          test "$(git -C fixed rev-parse HEAD^{tree})" = "$FIXED_TREE"
+          test -z "$(git -C fixed status --porcelain --untracked-files=all)"
+          zip="$GITHUB_WORKSPACE/control/independent-ir080/Discavium_IR080_a4e5c7e1_Frozen_Mount_Review_v1.1.zip"
+          echo "$FROZEN_SHA  $zip" | sha256sum -c -
+          unzip -t "$zip"
+          mkdir "$RUNNER_TEMP/ir080-frozen" "$RUNNER_TEMP/ir080-binary" "$RUNNER_TEMP/ir080-runtime"
+          unzip -q "$zip" -d "$RUNNER_TEMP/ir080-frozen"
+          (cd "$RUNNER_TEMP/ir080-frozen"; sha256sum -c SHA256SUMS)
+          curl --fail --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/16868607219/zip" -o "$RUNNER_TEMP/ir080-linux.zip"
+          curl --fail --location --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/16859360354/zip" -o "$RUNNER_TEMP/ir080-runtime.zip"
+          echo "0234dbbc776bf141bc8faa792f1721209d4bb634f56d9da7d0a51dfffff59e69  $RUNNER_TEMP/ir080-linux.zip" | sha256sum -c -
+          echo "1dfa34448a2f6c38d4ef6d0f661ac4891c8b33660de2bdf4f309ac493dd05377  $RUNNER_TEMP/ir080-runtime.zip" | sha256sum -c -
+          unzip -t "$RUNNER_TEMP/ir080-linux.zip"
+          unzip -t "$RUNNER_TEMP/ir080-runtime.zip"
+          unzip -q "$RUNNER_TEMP/ir080-linux.zip" -d "$RUNNER_TEMP/ir080-binary"
+          (cd "$RUNNER_TEMP/ir080-binary"; sha256sum -c SHA256SUMS)
+          chmod +x "$RUNNER_TEMP/ir080-binary/discavium"
+          echo "5c04bd72e83f8b1c484293599dcceca081e50979d4bc3f7ce3bbd026d90ef12f  $RUNNER_TEMP/ir080-binary/discavium" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/ir080-runtime.zip" v080-review-runtime-linux-amd64.tar.gz > "$RUNNER_TEMP/ir080-runtime.tar.gz"
+          tar -xzf "$RUNNER_TEMP/ir080-runtime.tar.gz" -C "$RUNNER_TEMP/ir080-runtime"
+          (cd "$RUNNER_TEMP/ir080-runtime"; sha256sum -c SHA256SUMS > "$RUNNER_TEMP/ir080-meta/runtime-preflight-sha.log")
+          test "$(wc -l < "$RUNNER_TEMP/ir080-meta/runtime-preflight-sha.log")" = 1154
+          "$RUNNER_TEMP/ir080-binary/discavium" -version
+      - name: Prepare FUSE3 and verified Chromium host dependencies only
+        run: |
+          set -Eeuo pipefail
+          exec > >(tee "$RUNNER_TEMP/ir080-meta/environment.log") 2>&1
+          if ! command -v flac || ! command -v fusermount3; then
+            sudo apt-get update
+            sudo apt-get install -y flac fuse3
+          fi
+          sudo modprobe fuse
+          test -c /dev/fuse && test -r /dev/fuse && test -w /dev/fuse
+          flac --version; fusermount3 --version
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/ir080-runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          "$RUNNER_TEMP/ir080-runtime/bin/node" "$RUNNER_TEMP/ir080-runtime/node_modules/playwright/cli.js" install-deps chromium
+      - name: Execute frozen run.sh exactly once
+        run: |
+          set -uo pipefail
+          set +e
+          export CHECKOUT="$GITHUB_WORKSPACE/fixed"
+          export BINARY="$RUNNER_TEMP/ir080-binary/discavium"
+          export RUNTIME="$RUNNER_TEMP/ir080-runtime"
+          export OUTPUT="$RUNNER_TEMP/ir080-output"
+          test ! -e "$OUTPUT" || exit 2
+          bash "$RUNNER_TEMP/ir080-frozen/run.sh" 2>&1 | tee "$RUNNER_TEMP/ir080-meta/full-stdout-stderr.log"
+          codes=("${PIPESTATUS[@]}")
+          rc=${codes[0]}
+          printf '%s\n' "$rc" > "$RUNNER_TEMP/ir080-meta/frozen-exit-status.txt" || exit 4
+          printf 'frozen_exit=%s tee_exit=%s\n' "$rc" "${codes[1]}"
+          if [[ ${codes[1]} != 0 ]]; then exit 4; fi
+          exit "$rc"
+      - name: Preserve raw top-level evidence and identities, never clean mounts
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          dest="$RUNNER_TEMP/ir080-evidence"
+          mkdir -p "$dest/metadata" "$dest/output"
+          if test -d "$RUNNER_TEMP/ir080-meta"; then cp -a "$RUNNER_TEMP/ir080-meta/." "$dest/metadata/"; fi
+          if test -d "$RUNNER_TEMP/ir080-output"; then
+            find "$RUNNER_TEMP/ir080-output" -maxdepth 1 -type f -exec cp -p {} "$dest/output/" \;
+          fi
+          if test -f "$dest/output/SHA256SUMS"; then (cd "$dest/output"; sha256sum -c SHA256SUMS) > "$dest/metadata/frozen-output-sha-check.log" 2>&1 || echo "Frozen output checksum verification failed" >> "$dest/metadata/frozen-output-sha-check.log"; fi
+          if test ! -f "$dest/metadata/frozen-exit-status.txt"; then echo 'NOT_RUN or runner interrupted before exit status' > "$dest/metadata/frozen-exit-status.txt"; fi
+          printf 'run=%s\nattempt=%s\njob=%s\nworkflow_sha=%s\nfixed_head=%s\nfixed_tree=%s\nfrozen_zip_sha256=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "$GITHUB_SHA" "$FIXED_HEAD" "$FIXED_TREE" "$FROZEN_SHA" > "$dest/metadata/execution-identity.txt"
+          curl --fail -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" -o "$dest/metadata/jobs.json" || echo 'Job API metadata unavailable' > "$dest/metadata/jobs-api-error.txt"
+          if test -d "$GITHUB_WORKSPACE/fixed/.git"; then git -C "$GITHUB_WORKSPACE/fixed" rev-parse HEAD HEAD^{tree} > "$dest/metadata/checkout.txt"; git -C "$GITHUB_WORKSPACE/fixed" status --porcelain --untracked-files=all > "$dest/metadata/checkout-status.txt"; fi
+          findmnt -rn -o TARGET,FSTYPE > "$dest/metadata/mounts-final.txt"
+          (cd "$dest"; find . -type f -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/ir080-final-sums"; mv "$RUNNER_TEMP/ir080-final-sums" SHA256SUMS; sha256sum -c SHA256SUMS; zip -q -r "$RUNNER_TEMP/IR080-Frozen-Mount-Evidence.zip" .)
+          (cd "$RUNNER_TEMP"; sha256sum IR080-Frozen-Mount-Evidence.zip > IR080-Frozen-Mount-Evidence.zip.sha256)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: ir080-frozen-mount-v11-a4e5c7e1-evidence
+          path: |
+            ${{ runner.temp }}/IR080-Frozen-Mount-Evidence.zip
+            ${{ runner.temp }}/IR080-Frozen-Mount-Evidence.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
