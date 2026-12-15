@@ -173,6 +173,7 @@ async function run() {
   await evidence.prototype(browser);
   await evidence.cueWorkspacePrototype(browser);
   await evidence.releaseDetailPrototype(browser);
+  await evidence.virtualLibraryPrototype(browser);
   const page = await browser.newPage();
   page.setDefaultTimeout(15000);
   const pageErrors = [];

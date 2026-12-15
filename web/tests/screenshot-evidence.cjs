@@ -62,7 +62,7 @@ async function prototype(browser) {
       await page.locator("[data-view="+JSON.stringify(view)+"]").click();await shot("collection-"+name);
     }
     await page.locator('[data-view="albums"]').click();await shot("collection-albums",narrow,true);
-    for(const [n,name] of [["待处理","pending"],["原始资源","resources"],["虚拟曲库","virtual"],["设置","settings"]]){
+    for(const [n,name] of [["待处理","pending"],["原始资源","resources"],["设置","settings"]]){
       await nav(n).click();await shot(name,desktop,true);await shot(name,narrow,true);
     }
   } finally {await page.close();}
@@ -115,4 +115,31 @@ async function releaseDetailPrototype(browser) {
     }
   }finally{await page.close();}
 }
-module.exports={capture,prototype,cueWorkspacePrototype,releaseDetailPrototype,desktop,narrow};
+// v0.8 专项不再以 v0.9 通用原型的虚拟曲库占位页作为对照。
+async function virtualLibraryPrototype(browser) {
+  if(!dir)return;
+  const page=await browser.newPage({viewport:desktop});
+  try {
+    await page.route(/^https?:\/\//,route=>route.abort());
+    const file=path.resolve(__dirname,"../../docs/design/virtual-library.html");
+    if(createHash("sha256").update(fs.readFileSync(file)).digest("hex")!=="2e547e08ed0cdf92ece7cb40e33fcd46be121e9fa79ee90d0f6cec9f4720596d")throw Error("虚拟曲库冻结原型身份不符");
+    await page.goto(pathToFileURL(file).href);
+    await page.locator("#configSelect").waitFor({state:"visible"});
+    const sizes=[{width:1440,height:900},desktop,narrow,{width:320,height:900}];
+    const shot=async name=>{for(const size of sizes)await capture(page,"prototype",name,size,true);};
+    await shot("virtual");
+    await page.locator("#artistFilterOpen").click();await shot("virtual-picker");
+    await page.keyboard.press("Escape");
+    await page.locator("#goNaming").click();await shot("virtual-naming");
+    await page.locator("#advanced summary").click();await shot("virtual-advanced");
+    await page.locator("#trackTemplate").fill("{track.title}.flac");await shot("virtual-blocked");
+    await page.locator("#reset").click();
+    await page.locator("#publish").click();await shot("virtual-mounted");
+    await page.locator("#goNaming").click();
+    await page.locator("#preset").selectOption("year");
+    await page.locator('[data-tab=config]').click();await shot("virtual-impact");
+    await page.locator("#impactDetails summary").click();await shot("virtual-impact-detail");
+    await page.locator('[data-tab=issues]').click();await shot("virtual-issues");
+  }finally{await page.close();}
+}
+module.exports={capture,prototype,cueWorkspacePrototype,releaseDetailPrototype,virtualLibraryPrototype,desktop,narrow};

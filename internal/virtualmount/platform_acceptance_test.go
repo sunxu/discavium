@@ -20,6 +20,15 @@ import (
 // This opt-in test exercises the actual OS mount, not a simulated backend.
 // Linux and Windows CI explicitly enable it; FSKit permission is a local test.
 func TestRealMountAcceptance(t *testing.T) {
+	testRealMountAcceptance(t, false)
+}
+
+func TestRealConfiguredMountAcceptance(t *testing.T) {
+	testRealMountAcceptance(t, true)
+}
+
+func testRealMountAcceptance(t *testing.T, configured bool) {
+	t.Helper()
 	if os.Getenv("DISCAVIUM_TEST_MOUNT") != "1" {
 		t.Skip("真实挂载需显式 DISCAVIUM_TEST_MOUNT=1 与平台驱动")
 	}
@@ -83,8 +92,22 @@ func TestRealMountAcceptance(t *testing.T) {
 	oldComment := "old comment"
 	must(s.SetMetadataFields(ctx, "track", track.ID, archive.MetadataFields{Comment: &oldComment}))
 	ids := []int64{r.ID}
-	snapshot, err := s.PrepareVirtualSnapshot(ctx, ids)
-	must(err)
+	var cfg archive.VirtualLibraryConfig
+	var snapshot *archive.VirtualSnapshot
+	if configured {
+		configs, err := s.VirtualLibraryConfigs(ctx, 0, 10)
+		must(err)
+		cfg = configs[0]
+		cfg.Settings.Naming.Layout = "flat"
+		cfg, err = s.SaveVirtualLibraryConfig(ctx, cfg)
+		must(err)
+		prepared, err := s.PrepareVirtualLibrarySnapshot(ctx, cfg.ID, cfg.Revision, nil)
+		must(err)
+		snapshot = prepared.Snapshot
+	} else {
+		snapshot, err = s.PrepareVirtualSnapshot(ctx, ids)
+		must(err)
+	}
 	if len(snapshot.Files()) != 1 || len(snapshot.Issues()) != 0 {
 		t.Fatal(snapshot.Stats(), snapshot.Issues())
 	}
@@ -108,7 +131,20 @@ func TestRealMountAcceptance(t *testing.T) {
 			t.Errorf("正常卸载清理失败（未强制卸载）: %v", err)
 		}
 	}()
-	must(m.Mount(ctx, point, ids))
+	apply := func(c context.Context, target string) error {
+		return m.ApplyConfigured(c, target, cfg.ID, func(c context.Context, old Snapshot) (Snapshot, error) {
+			previous, _ := old.(*archive.VirtualSnapshot)
+			p, err := s.PrepareVirtualLibrarySnapshot(c, cfg.ID, cfg.Revision, previous)
+			return p.Snapshot, err
+		})
+	}
+	refresh := m.Refresh
+	if configured {
+		must(apply(ctx, point))
+		refresh = func(c context.Context) error { return apply(c, point) }
+	} else {
+		must(m.Mount(ctx, point, ids))
+	}
 	if status := m.Status(); status.State != "mounted" || status.Published != snapshot.ID() {
 		t.Fatal(status)
 	}
@@ -156,6 +192,9 @@ func TestRealMountAcceptance(t *testing.T) {
 	}
 	info, err := os.Stat(path)
 	must(err)
+	if configured && (entry.MtimeNS <= 0 || info.ModTime().UnixNano() != entry.MtimeNS) {
+		t.Fatal("初次实际挂载 mtime 不符", info.ModTime(), entry.MtimeNS)
+	}
 	if info.Size() != entry.Size {
 		t.Fatal("文件属性不一致", info.Size(), entry.Size)
 	}
@@ -222,12 +261,24 @@ func TestRealMountAcceptance(t *testing.T) {
 	}
 	t.Log("E03_SCAN_READ_REGRESSION_PASS scan_retry_identity=true published_read_bytes=true")
 	changed := "new comment after explicit publication"
-	must(s.SetMetadataFields(ctx, "track", track.ID, archive.MetadataFields{Comment: &changed}))
-	must(m.CheckPending(ctx))
-	if !m.Status().Pending {
-		t.Fatal("依赖变化未发现")
+	if configured {
+		// 特意等长：不允许以 size 改变掩盖播放器增量扫描缺陷。
+		changed = "new comment"
+		checkNavidromeScan(t, ctx, temp, point, entry.Path, oldComment, true)
 	}
-	if err = m.Refresh(ctx); !errors.Is(err, ErrBusy) || m.Status().Published != snapshot.ID() {
+	must(s.SetMetadataFields(ctx, "track", track.ID, archive.MetadataFields{Comment: &changed}))
+	if configured {
+		m.MarkDirty()
+		if !m.Status().CheckNeeded {
+			t.Fatal("配置化会话未标记待检查")
+		}
+	} else {
+		must(m.CheckPending(ctx))
+		if !m.Status().Pending {
+			t.Fatal("依赖变化未发现")
+		}
+	}
+	if err = refresh(ctx); !errors.Is(err, ErrBusy) || m.Status().Published != snapshot.ID() {
 		t.Fatal("忙碌刷新未保留旧会话", err, m.Status())
 	}
 	if !bytes.Equal(read(), expected) {
@@ -243,7 +294,7 @@ func TestRealMountAcceptance(t *testing.T) {
 	if got := m.Diagnostics(); got.Activity.DirectoryHandles < 1 {
 		t.Fatalf("目录句柄分类缺失: %+v", got.Activity)
 	}
-	if err = m.Refresh(ctx); !errors.Is(err, ErrBusy) || m.Status().Published != snapshot.ID() {
+	if err = refresh(ctx); !errors.Is(err, ErrBusy) || m.Status().Published != snapshot.ID() {
 		t.Fatal("真实目录句柄没有阻止刷新或旧会话未保留", err)
 	}
 	if !bytes.Equal(read(), expected) {
@@ -259,14 +310,14 @@ func TestRealMountAcceptance(t *testing.T) {
 			t.Fatal("无法模拟残留目录引用")
 		}
 		defer release()
-		must(waitDrain(m.Refresh))
+		must(waitDrain(refresh))
 		if oldGate.Activity().DirectoryHandles < 1 {
 			t.Fatal("旧目录引用被提前清零")
 		}
 		release()
 		t.Log("E04_FSKIT_DIRECTORY_DRAIN_PASS real_fd_busy=true old_snapshot_preserved=true residual_directory_refresh=true")
 	} else {
-		must(waitDrain(m.Refresh))
+		must(waitDrain(refresh))
 	}
 	newStatus := m.Status()
 	if newStatus.State != "mounted" || newStatus.Published == snapshot.ID() || newStatus.Pending {
@@ -283,6 +334,43 @@ func TestRealMountAcceptance(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("重挂载未发布新标签", meta.Comments)
+	}
+	if configured {
+		next, err := os.Stat(path)
+		must(err)
+		if next.Size() != info.Size() || !next.ModTime().After(info.ModTime()) {
+			t.Fatal("同尺寸标签变化未反映真实文件时间", next.Size(), next.ModTime(), info.Size(), info.ModTime())
+		}
+		checkNavidromeScan(t, ctx, temp, point, entry.Path, changed, false)
+		oldPath := path
+		cfg.Settings.Naming.ReleaseTemplate = "Catalog/" + cfg.Settings.Naming.ReleaseTemplate
+		cfg, err = s.SaveVirtualLibraryConfig(ctx, cfg)
+		must(err)
+		must(waitDrain(refresh))
+		path = filepath.Join(point, "Catalog", filepath.FromSlash(entry.Path))
+		renamed, err := os.Stat(path)
+		must(err)
+		if renamed.Size() != next.Size() || !renamed.ModTime().Equal(next.ModTime()) || !bytes.Equal(read(), output) {
+			t.Fatal("纯命名修改改变实际音频/mtime")
+		}
+		if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
+			t.Fatal("旧路径仍存在", err)
+		}
+		checkNavidromeScan(t, ctx, temp, point, "Catalog/"+entry.Path, changed, false)
+		target := filepath.Join(temp, "next-mount")
+		if runtime.GOOS != "windows" {
+			must(os.Mkdir(target, 0700))
+		}
+		must(waitDrain(func(c context.Context) error { return apply(c, target) }))
+		if st := m.Status(); st.State != "mounted" || st.Path != target || st.ConfigID != cfg.ID {
+			t.Fatal("实际挂载位置切换失败", st)
+		}
+		path = filepath.Join(target, "Catalog", filepath.FromSlash(entry.Path))
+		point = target
+		if !bytes.Equal(read(), output) {
+			t.Fatal("实际切换后内容变化")
+		}
+		t.Logf("V080_CONFIGURED_REAL_MOUNT_PASS os=%s same_size_mtime=true pure_rename=true actual_path_switch=true", runtime.GOOS)
 	}
 	for _, flags := range []int{os.O_RDWR, os.O_WRONLY | os.O_TRUNC} {
 		if h, err := os.OpenFile(path, flags, 0600); err == nil {
