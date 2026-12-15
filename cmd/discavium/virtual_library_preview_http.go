@@ -193,7 +193,20 @@ func registerLibraryPreviewRoutes(mux *http.ServeMux, s *archive.Store, mount *v
 			return
 		}
 		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]libraryIssueItem, error) {
-			items := slices.Clone(previewPage(view.issues, after, limit))
+			rows := view.issues
+			if raw := r.URL.Query().Get("group_id"); raw != "" {
+				id, err := strconv.ParseInt(raw, 10, 64)
+				if err != nil || id <= 0 {
+					return nil, archive.ErrInvalidReleaseData
+				}
+				rows = []libraryIssueItem{}
+				for _, item := range view.issues {
+					if item.GroupID == id {
+						rows = append(rows, item)
+					}
+				}
+			}
+			items := slices.Clone(previewPage(rows, after, limit))
 			issues := []archive.VirtualIssue{}
 			for _, item := range items {
 				if item.TrackID > 0 {

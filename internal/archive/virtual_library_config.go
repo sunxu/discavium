@@ -55,7 +55,7 @@ func (v VirtualLibrarySettings) validate() error {
 		return ErrInvalidReleaseData
 	}
 	if _, err := virtualname.CompileRules(v.Naming); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidReleaseData, err)
+		return fmt.Errorf("%w: %w", ErrInvalidReleaseData, err)
 	}
 	return nil
 }

@@ -74,22 +74,31 @@ type CompiledRules struct {
 	layout               string
 }
 
+// RuleError preserves the precise expression rejected by the authoritative compiler.
+type RuleError struct {
+	Field string
+	Err   error
+}
+
+func (e *RuleError) Error() string { return e.Err.Error() }
+func (e *RuleError) Unwrap() error { return e.Err }
+
 func CompileRules(r Rules) (*CompiledRules, error) {
 	if r.Layout != "multi" && r.Layout != "always" && r.Layout != "flat" {
-		return nil, fmt.Errorf("未知碟片布局")
+		return nil, &RuleError{Field: "layout", Err: fmt.Errorf("未知碟片布局")}
 	}
 	reg := RegistryOfManagedFields()
 	a, err := Compile(reg, Release, r.ReleaseTemplate)
 	if err != nil {
-		return nil, fmt.Errorf("发行目录：%w", err)
+		return nil, &RuleError{Field: "release_template", Err: fmt.Errorf("发行目录：%w", err)}
 	}
 	d, err := Compile(reg, Disc, r.DiscTemplate)
 	if err != nil {
-		return nil, fmt.Errorf("碟片目录：%w", err)
+		return nil, &RuleError{Field: "disc_template", Err: fmt.Errorf("碟片目录：%w", err)}
 	}
 	t, err := Compile(reg, Track, r.TrackTemplate)
 	if err != nil {
-		return nil, fmt.Errorf("文件名：%w", err)
+		return nil, &RuleError{Field: "track_template", Err: fmt.Errorf("文件名：%w", err)}
 	}
 	return &CompiledRules{release: a, disc: d, track: t, layout: r.Layout}, nil
 }

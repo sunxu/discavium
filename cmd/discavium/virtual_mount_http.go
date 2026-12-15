@@ -11,6 +11,7 @@ import (
 
 	"github.com/sunxu/discavium/internal/archive"
 	"github.com/sunxu/discavium/internal/virtualmount"
+	"github.com/sunxu/discavium/internal/virtualname"
 )
 
 const mountAPI = "/api/virtual-mount"
@@ -50,7 +51,11 @@ func markMountChanges(next http.Handler, mount *virtualmount.Manager, previews *
 }
 
 func virtualMountError(w http.ResponseWriter, err error) {
+	var rule *virtualname.RuleError
 	switch {
+	case errors.As(err, &rule):
+		// Only the naming compiler's domain errors cross this boundary.
+		http.Error(w, "命名规则/"+rule.Field+": "+rule.Error(), http.StatusBadRequest)
 	case errors.Is(err, archive.ErrVirtualPreparationBusy):
 		http.Error(w, "已有虚拟快照准备任务，请重试", http.StatusConflict)
 	case errors.Is(err, virtualmount.ErrBusy), errors.Is(err, virtualmount.ErrState), errors.Is(err, virtualmount.ErrUncertain), errors.Is(err, archive.ErrVirtualMountPath), errors.Is(err, archive.ErrReleaseConflict):
