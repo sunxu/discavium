@@ -112,13 +112,7 @@ func previewGroupCandidate(ctx context.Context, tx *sql.Tx, in GroupCandidateCha
 		if v.ID != 0 || in.CandidateID != 0 || in.LinkID != 0 {
 			return p, ErrReleaseConflict
 		}
-		var active bool
-		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM archive_release_link WHERE archive_id=? AND ended_at IS NULL)", in.ArchiveID).Scan(&active); err != nil {
-			return p, err
-		}
-		if active {
-			return p, ErrReleaseConflict
-		}
+
 		p.After = "pending"
 	case "exclude":
 		if v.ID == 0 || v.ID != in.CandidateID || v.State != "pending" || in.LinkID != 0 {

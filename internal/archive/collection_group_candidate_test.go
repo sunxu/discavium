@@ -138,3 +138,48 @@ func TestIndependentGroupCandidateLifecycle(t *testing.T) {
 		t.Fatal("原件变化")
 	}
 }
+
+// 已有归属不能成为整个档案只能关联一个专辑的隐式约束。
+func TestGroupCandidateDoesNotRestrictArchiveReleaseMultiplicity(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	check(t, os.WriteFile(filepath.Join(root, "box.flac"), tagFixture(t, []string{"TITLE=box"}), 0600))
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	_, err = s.Scan(ctx, root, true)
+	check(t, err)
+	files, err := s.List(ctx, 0, 10)
+	check(t, err)
+	a, err := s.CreateGroup(ctx, "共享档案")
+	check(t, err)
+	check(t, s.AddMember(ctx, a.ID, files[0].OriginalFileID))
+	g1, err := s.CreateReleaseGroup(ctx, ReleaseGroup{Title: "专辑一"})
+	check(t, err)
+	g2, err := s.CreateReleaseGroup(ctx, ReleaseGroup{Title: "专辑二"})
+	check(t, err)
+	r, err := s.CreateRelease(ctx, Release{Title: "已归属版本", GroupID: &g1.ID})
+	check(t, err)
+	link, err := s.ConfirmArchiveRelease(ctx, a.ID, r.ID, "partial")
+	check(t, err)
+	for i, g := range []ReleaseGroup{g1, g2} {
+		change := GroupCandidateChange{GroupID: g.ID, ArchiveID: a.ID, Action: "register"}
+		preview, e := s.PreviewGroupCandidate(ctx, change)
+		check(t, e)
+		if i == 0 && (len(preview.Before.Links) != 1 || preview.Before.Links[0].ID != link) {
+			t.Fatal("已有归属未呈现", preview)
+		}
+		_, e = s.ConfirmGroupCandidate(ctx, change, preview.EvidenceKey, fmt.Sprintf("multi-group-candidate-%d", i))
+		check(t, e)
+		result, e := s.GroupCandidates(ctx, g.ID, 0, 10)
+		check(t, e)
+		if len(result) != 1 || result[0].State != "pending" {
+			t.Fatal(result)
+		}
+	}
+	existing, err := s.ArchiveReleaseLinks(ctx, r.ID, 0, 10)
+	check(t, err)
+	if len(existing) != 1 || existing[0].ID != link {
+		t.Fatal("候选改动现有归属", existing)
+	}
+}
