@@ -110,8 +110,9 @@ func (s *Store) ConfirmCatalogArtist(ctx context.Context, snapshot musicbrainz.S
 	if err != nil {
 		return ConfirmCatalogArtistResult{}, err
 	}
+	sourceSum := sha256.Sum256(raw)
 	receipt, err := tx.ExecContext(ctx, `INSERT INTO catalog_identity_receipt(object_type,external_id,artist_id,source_json,source_hash,fetched_at,confirmed_at,license)
- VALUES('artist',?,?,?,?,?,?,'CC0-1.0')`, in.MBID, artist.ID, string(raw), preview.EvidenceKey, snapshot.FetchedAt, time.Now().UTC().Format(time.RFC3339Nano))
+ VALUES('artist',?,?,?,?,?,?,'CC0-1.0')`, in.MBID, artist.ID, string(raw), hex.EncodeToString(sourceSum[:]), snapshot.FetchedAt, time.Now().UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return ConfirmCatalogArtistResult{}, err
 	}

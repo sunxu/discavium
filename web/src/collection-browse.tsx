@@ -230,7 +230,7 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange, e
             objectRow={v=><div className="grid gap-3 px-2 md:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] md:items-center">
               <div className="flex items-center gap-3"><span aria-hidden="true" className="grid h-12 w-12 shrink-0 place-items-center rounded-md bg-primary/10 text-primary text-lg">{Array.from(v.name)[0] || "♪"}</span>
                 <div className="min-w-0 flex-1"><button type="button" className="text-left font-semibold text-primary hover:underline break-words" aria-label={"打开艺术家 #"+v.id} onClick={()=>openArtist(v)}>{v.name}</button>
-                  <p className="text-xs text-muted-foreground">{[v.source_country,v.source_type].filter(Boolean).join(" · ") || "地区与类型未知"}</p><p className="text-xs text-muted-foreground">{v.profile_name}</p>
+                  <p className="text-xs text-muted-foreground">{[v.source_country,v.source_type,v.source_disambiguation].filter(Boolean).join(" · ") || "地区与类型未知"}</p><p className="text-xs text-muted-foreground">{v.profile_name} · 身份 #{v.id}</p>
                 </div>
               </div>
               <div className="text-sm space-y-1"><p>{v.directory_groups==null?"目录未获取 · 分母未知":"已知目录 "+v.directory_groups+" 项"}</p><p className="text-muted-foreground">本地已声明持有 {v.held_albums??0} · 登记发行版 {v.registered_releases}</p></div>

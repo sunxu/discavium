@@ -1,0 +1,85 @@
+package archive
+
+import (
+	"context"
+	"database/sql"
+)
+
+// IndependentCollectionEvidence 是一份明确的音频归属证据，不是发行版或曲目的单一 pending 标志。
+// 普通关系以自身 ID 标识，复合 CUE 同一确认组中的同一逻辑轨以首个物理关系 ID 标识。
+type IndependentCollectionEvidence struct {
+	EvidenceID           int64  `json:"evidence_id"`
+	ReleaseID            int64  `json:"release_id"`
+	TrackID              int64  `json:"track_id"`
+	ArchiveID            int64  `json:"archive_id"`
+	ArchiveReleaseLinkID int64  `json:"archive_release_link_id"`
+	CUEConfirmationID    *int64 `json:"cue_confirmation_id"`
+	CUETrackNumber       *int64 `json:"cue_track_number"`
+	CollectionState      string `json:"collection_state"`
+	State                string `json:"state"`
+	PhysicalLinks        int64  `json:"physical_links"`
+	ActiveLinks          int64  `json:"active_links"`
+	CoveredLinks         int64  `json:"covered_links"`
+}
+
+// ReleaseIndependentCollectionEvidence 对每项独立证据计算现状（含历史），不读取原件。
+// 另一份证据的有效覆盖、当前离线状态或档案持有意愿不能将这份证据的未决关系抹去。
+// 未归版候选属于其他作用域，不通过本查询推断或修改。
+func (s *Store) ReleaseIndependentCollectionEvidence(ctx context.Context, releaseID, after int64, limit int) ([]IndependentCollectionEvidence, error) {
+	if releaseID <= 0 || !validReleasePage(after, limit) {
+		return nil, ErrInvalidReleaseData
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var found int64
+	if err = tx.QueryRowContext(ctx, "SELECT id FROM release WHERE id=?", releaseID).Scan(&found); err != nil {
+		return nil, err
+	}
+	query := `WITH valid_links AS (` + registeredValidLinks() + `),
+ covered_links AS (` + collectionCoveredLinks + `),
+ raw_evidence AS (
+ SELECT coalesce(anchor.track_asset_link_id,l.id) AS evidence_id,l.track_id,ar.archive_id,ar.id AS archive_link,a.collection_state,
+ ct.confirmation_id,ct.cue_track_number,l.id AS link_id,
+ CASE WHEN l.ended_at IS NULL AND ar.ended_at IS NULL THEN 1 ELSE 0 END AS active_link,
+ CASE WHEN cv.id IS NOT NULL THEN 1 ELSE 0 END AS covered_link
+ FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id
+ JOIN track_asset_link l ON l.archive_release_link_id=ar.id
+ LEFT JOIN cue_confirmation_track ct ON ct.track_asset_link_id=l.id
+ LEFT JOIN cue_confirmation_track anchor ON anchor.confirmation_id=ct.confirmation_id
+ AND anchor.cue_track_number=ct.cue_track_number AND anchor.physical_position=0
+ LEFT JOIN covered_links cv ON cv.id=l.id
+ WHERE ar.release_id=?
+ ), grouped AS (
+ SELECT evidence_id,track_id,archive_id,archive_link,collection_state,confirmation_id,cue_track_number,
+ count(*) AS physical_links,sum(active_link) AS active_links,sum(covered_link) AS covered_links
+ FROM raw_evidence WHERE evidence_id>? GROUP BY evidence_id,track_id,archive_id,archive_link,collection_state,confirmation_id,cue_track_number
+ )
+ SELECT evidence_id,track_id,archive_id,archive_link,collection_state,confirmation_id,cue_track_number,
+ physical_links,active_links,covered_links,
+ CASE WHEN active_links=0 THEN 'ended'
+ WHEN covered_links=physical_links THEN 'confirmed' ELSE 'needs_review' END
+ FROM grouped ORDER BY evidence_id LIMIT ?`
+	rows, err := tx.QueryContext(ctx, query, releaseID, releaseID, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]IndependentCollectionEvidence, 0, limit)
+	for rows.Next() {
+		v := IndependentCollectionEvidence{ReleaseID: releaseID}
+		if err = rows.Scan(&v.EvidenceID, &v.TrackID, &v.ArchiveID, &v.ArchiveReleaseLinkID, &v.CollectionState, &v.CUEConfirmationID, &v.CUETrackNumber, &v.PhysicalLinks, &v.ActiveLinks, &v.CoveredLinks, &v.State); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	return out, tx.Commit()
+}

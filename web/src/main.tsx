@@ -28,6 +28,7 @@ import { VirtualMountPage } from "./virtual-mount";
 import { CollectionPanel, ReleaseCollectionPanel } from "./collection";
 import { ResourceBrowse, ResourceSummary } from "./resource-browse";
 import { SystemDiagnostics } from "./system-diagnostics";
+import { CollectionScopeSettings } from "./collection-scope-settings";
 import { StoragePage } from "./storage-page";
 import { VerificationPanel } from "./verification-panel";
 import type { FileReviewFilter } from "./verification-panel";
@@ -254,9 +255,10 @@ function ReleasesPage({ initialID, initialTrackID, initialFilter, initialGroupID
     {related&&relatedVisit!==undefined&&<div hidden={relatedShowing} className="space-y-3"><Button variant="outline" onClick={()=>{setRelatedShowing(true);if(relatedPosition.current)restorePosition(relatedPosition.current);}}>返回关联发行列表</Button><ReleaseDetail key={relatedVisit} id={relatedVisit} onChange={()=>setRevision(v=>v+1)} openArchive={openArchive} openRelated={target=>{relatedPosition.current=undefined;setRelated({...related,target});setRelatedShowing(true);setRelatedVisit(undefined);window.scrollTo(0,0);}}/></div>}{selected!==null && !create && !related && <Button variant="outline" aria-expanded={showExternal} onClick={()=>setShowExternal(v=>!v)}>查询 MusicBrainz 外部资料</Button>}{(!related&& (showExternal || hasFrozen("discavium:musicbrainz-import"))) && <section aria-label="主动外部资料审核" className="space-y-2"><Button variant="outline" disabled={hasFrozen("discavium:musicbrainz-import")} onClick={()=>setShowExternal(false)}>关闭外部资料审核</Button><MusicBrainzQuery openRelease={updated} selectedReleaseID={!create ? selected : null} selectBinding={mbid => { if (selected !== null && !create) setBindingCandidate({ releaseID: selected, mbid }); }} /></section>}</div></div></div>;
 }
 function SettingsPage({ initialStorage = false, returnToImport }: { initialStorage?: boolean; returnToImport?: () => void }) {
-  const [storage, setStorage] = useState(initialStorage);
-  return <div className="space-y-4"><header><h2 className="text-xl font-semibold">系统设置</h2><p className="text-sm text-muted-foreground">管理存储目录、运行配置、备份与诊断。</p></header>{returnToImport && <Button variant="outline" onClick={returnToImport}>返回导入音乐</Button>}<div className="flex flex-wrap gap-2" aria-label="系统设置分类"><Button variant={storage ? "outline" : "default"} onClick={() => setStorage(false)}>诊断与备份</Button><Button variant={storage ? "default" : "outline"} onClick={() => setStorage(true)}>存储管理</Button></div>{storage ? <StoragePage /> : <SystemDiagnostics />}</div>;
+  const [category, setCategory] = useState<"diagnostics"|"storage"|"scope">(initialStorage?"storage":"diagnostics");
+  return <div className="space-y-4"><header><h2 className="text-xl font-semibold">系统设置</h2><p className="text-sm text-muted-foreground">管理存储目录、收藏范围、运行配置、备份与诊断。</p></header>{returnToImport && <Button variant="outline" onClick={returnToImport}>返回导入音乐</Button>}<div className="flex flex-wrap gap-2" aria-label="系统设置分类"><Button variant={category==="diagnostics"?"default":"outline"} onClick={() => setCategory("diagnostics")}>诊断与备份</Button><Button variant={category==="storage"?"default":"outline"} onClick={() => setCategory("storage")}>存储管理</Button><Button variant={category==="scope"?"default":"outline"} onClick={()=>setCategory("scope")}>收藏范围</Button></div>{category==="storage"?<StoragePage/>:category==="scope"?<CollectionScopeSettings/>:<SystemDiagnostics/>}</div>;
 }
+
 const tabs = ["音乐收藏", "导入音乐", "待办事项", "原始资源", "虚拟曲库", "系统设置"] as const;
 function App() {
   const [tab, setTab] = useState<typeof tabs[number]>("音乐收藏");

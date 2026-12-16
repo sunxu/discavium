@@ -155,7 +155,7 @@ export function AddArtist({ cancel, done }: { cancel: () => void; done: (artist:
 }
 
 type DirectoryEntry = { group_id: number; title: string; source: { id: string; title: string; "first-release-date"?: string; "primary-type"?: string; "secondary-types"?: string[] }; suspected_missing: boolean };
-type DirectoryPage = { state: "unknown" | "known"; fetched_at?: string; known_groups: number; items: DirectoryEntry[] };
+type DirectoryPage = { state: "unknown" | "known"; fetched_at?: string; known_groups: number; items: DirectoryEntry[]; has_more: boolean };
 type DirectoryChange = { mbid: string; group_id?: number; current_title?: string; source_title?: string; state: "new" | "known" | "keep_local_title" | "suspected_missing" };
 type DirectoryReview = { token: string; preview: { artist_id: number; fetched_at: string; known_count: number; changes: DirectoryChange[]; evidence_key: string } };
 
@@ -234,7 +234,7 @@ export function ArtistDirectoryWorkspace({ id, revision, openAlbum, onChange }: 
           <div className="min-w-0 space-y-1">
             <p className="font-medium">收藏范围：{state.data.profile_name}</p>
             <p className="text-sm">{state.data.dynamic_enabled ? "动态收藏目标已开启" : "动态收藏目标未开启"}</p>
-            <p className="text-sm text-muted-foreground break-all">{state.data.musicbrainz_id ? "MusicBrainz 身份已关联 · " + state.data.musicbrainz_id : "未明确关联唯一 MusicBrainz 身份"}</p>
+            <p className="text-sm text-muted-foreground break-all">{state.data.musicbrainz_id ? "MusicBrainz 身份已关联 · " + state.data.musicbrainz_id : "本地登记身份 #" + state.data.id + " · 未明确关联唯一 MusicBrainz 身份"}</p>
             <p className="text-sm text-muted-foreground">最近成功：{page?.fetched_at ? new Date(page.fetched_at).toLocaleString() : "未获取"}</p>
           </div>
           {state.data.musicbrainz_id && <div className="flex flex-wrap gap-2"><Button disabled={fetching} onClick={() => void fetchDirectory()}>{page?.state === "known" ? "更新目录" : "获取目录"}</Button>{fetching && <Button variant="outline" onClick={cancelFetch}>取消获取</Button>}</div>}
@@ -247,7 +247,7 @@ export function ArtistDirectoryWorkspace({ id, revision, openAlbum, onChange }: 
     {page?.state === "known" && <section aria-label="发行目录" className="space-y-3">
       <div className="flex flex-wrap justify-between gap-2 items-center"><h3 className="text-lg font-semibold">发行目录</h3><span className="text-sm text-muted-foreground">已知 {page.known_groups} 个发行组</span></div>
       <p className="text-sm text-muted-foreground">目录资料不等同于实际收藏；发行正式性与完整性尚需核查。</p>
-      {page.items.length === 0 && <p className="text-sm text-muted-foreground">本次完整查询未返回发行组。</p>}
+      {page.items.length === 0 && <p className="text-sm text-muted-foreground">{page.known_groups===0?"本次完整查询未返回发行组。":"已到最后一页。"}</p>}
       <div className="divide-y divide-border rounded-lg border border-border bg-card">
       {page.items.map(item => <div key={item.group_id} className="p-3 flex gap-3 flex-wrap items-center">
         <span aria-hidden="true" className="h-12 w-12 rounded-md bg-muted grid place-items-center text-muted-foreground">♪</span>
@@ -256,7 +256,7 @@ export function ArtistDirectoryWorkspace({ id, revision, openAlbum, onChange }: 
       </div>
       <div className="flex flex-wrap gap-2 items-center">
         {history.length > 1 && <Button variant="outline" onClick={() => setHistory(h => h.slice(0, -1))}>上一页</Button>}
-        {page.items.length === directoryPagesize && <Button variant="outline" onClick={() => setHistory(h => [...h, page.items[page.items.length - 1].group_id])}>下一页</Button>}
+        {page.has_more && <Button variant="outline" onClick={() => setHistory(h => [...h, page.items[page.items.length - 1].group_id])}>下一页</Button>}
       </div>
     </section>}
     {review && <DirectoryPreviewDialog review={review} cancel={() => setReview(undefined)} confirm={confirm}/>}

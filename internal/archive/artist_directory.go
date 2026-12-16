@@ -162,6 +162,18 @@ func (s *Store) ConfirmArtistDirectory(ctx context.Context, id int64, snapshot m
 		return err
 	}
 	defer tx.Rollback()
+	// 同一已提交冻结请求可重试；重放不覆盖后来成功目录。
+	var priorHash, priorFetched, priorMBID string
+	err = tx.QueryRowContext(ctx, "SELECT source_hash,fetched_at,source_mbid FROM artist_directory_snapshot WHERE artist_id=? AND evidence_key=?", id, evidenceKey).Scan(&priorHash, &priorFetched, &priorMBID)
+	if err == nil {
+		if priorHash != hash || priorFetched != snapshot.FetchedAt || priorMBID != snapshot.Value.ArtistID {
+			return ErrReleaseConflict
+		}
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	preview, err := directoryPreviewTx(ctx, tx, id, snapshot, hash)
 	if err != nil {
 		return err
@@ -170,8 +182,8 @@ func (s *Store) ConfirmArtistDirectory(ctx context.Context, id int64, snapshot m
 		return ErrReleaseConflict
 	}
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
-	res, err := tx.ExecContext(ctx, `INSERT INTO artist_directory_snapshot(artist_id,source_mbid,source_json,source_hash,fetched_at,confirmed_at,license)
- VALUES(?,?,?,?,?,?,'CC0-1.0')`, id, preview.ArtistMBID, string(raw), hash, snapshot.FetchedAt, stamp)
+	res, err := tx.ExecContext(ctx, `INSERT INTO artist_directory_snapshot(artist_id,source_mbid,source_json,source_hash,evidence_key,fetched_at,confirmed_at,license)
+ VALUES(?,?,?,?,?,?,?,'CC0-1.0')`, id, preview.ArtistMBID, string(raw), hash, evidenceKey, snapshot.FetchedAt, stamp)
 	if err != nil {
 		return err
 	}
@@ -237,6 +249,7 @@ type ArtistDirectoryPage struct {
 	FetchedAt   string                 `json:"fetched_at,omitempty"`
 	KnownGroups int64                  `json:"known_groups"`
 	Items       []ArtistDirectoryEntry `json:"items"`
+	HasMore     bool                   `json:"has_more"`
 }
 
 func (s *Store) ArtistDirectory(ctx context.Context, id, after int64, limit int) (ArtistDirectoryPage, error) {
@@ -265,7 +278,7 @@ func (s *Store) ArtistDirectory(ctx context.Context, id, after int64, limit int)
 		return out, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT g.id,g.title,a.source_json,a.suspected_missing FROM artist_catalog_group a JOIN release_group g ON g.id=a.group_id
- WHERE a.artist_id=? AND g.id>? ORDER BY g.id LIMIT ?`, id, after, limit)
+ WHERE a.artist_id=? AND g.id>? ORDER BY g.id LIMIT ?`, id, after, limit+1)
 	if err != nil {
 		return out, err
 	}
@@ -279,9 +292,16 @@ func (s *Store) ArtistDirectory(ctx context.Context, id, after int64, limit int)
 		if err = json.Unmarshal([]byte(raw), &item.Source); err != nil {
 			return out, err
 		}
+		if len(out.Items) == limit {
+			out.HasMore = true
+			break
+		}
 		out.Items = append(out.Items, item)
 	}
 	if err = rows.Err(); err != nil {
+		return out, err
+	}
+	if err = rows.Close(); err != nil {
 		return out, err
 	}
 	return out, tx.Commit()

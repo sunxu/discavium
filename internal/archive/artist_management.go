@@ -10,9 +10,10 @@ import (
 
 // CollectionScopeProfile 是共享引用而非每位艺术家的独立范围副本。
 type CollectionScopeProfile struct {
-	ID    int64    `json:"id"`
-	Name  string   `json:"name"`
-	Types []string `json:"types"`
+	ID                int64    `json:"id"`
+	Name              string   `json:"name"`
+	Types             []string `json:"types"`
+	ReferencedArtists int64    `json:"referenced_artists"`
 }
 
 type CollectionScopeProfiles struct {
@@ -56,7 +57,7 @@ func collectionScopeNames(mask int) []string {
 
 func (s *Store) CollectionScopeProfiles(ctx context.Context) (CollectionScopeProfiles, error) {
 	out := CollectionScopeProfiles{Profiles: []CollectionScopeProfile{}}
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,p.type_mask,d.profile_id
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,p.type_mask,d.profile_id,(SELECT count(*) FROM artist_management a WHERE a.profile_id=p.id)
  FROM collection_scope_profile p CROSS JOIN collection_scope_default d ORDER BY p.id`)
 	if err != nil {
 		return out, err
@@ -65,7 +66,7 @@ func (s *Store) CollectionScopeProfiles(ctx context.Context) (CollectionScopePro
 	for rows.Next() {
 		var profile CollectionScopeProfile
 		var mask int
-		if err := rows.Scan(&profile.ID, &profile.Name, &mask, &out.DefaultProfileID); err != nil {
+		if err := rows.Scan(&profile.ID, &profile.Name, &mask, &out.DefaultProfileID, &profile.ReferencedArtists); err != nil {
 			return out, err
 		}
 		profile.Types = collectionScopeNames(mask)
@@ -108,12 +109,26 @@ func (s *Store) CreateCollectionScopeProfile(ctx context.Context, name string, t
 	return CollectionScopeProfile{ID: id, Name: name, Types: collectionScopeNames(mask)}, nil
 }
 
-func (s *Store) SetDefaultCollectionScopeProfile(ctx context.Context, id int64) error {
+func (s *Store) SetDefaultCollectionScopeProfile(ctx context.Context, id, expected int64) error {
+	if id <= 0 || expected <= 0 {
+		return ErrInvalidReleaseData
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE collection_scope_default SET profile_id=? WHERE singleton=1 AND profile_id=?
+ AND EXISTS(SELECT 1 FROM collection_scope_profile WHERE id=?)`, id, expected, id)
+	if err != nil {
+		return err
+	}
+	return releaseUpdateResult(res)
+}
+
+// 只删除未被使用且非默认的明确配置；不隐式迁移引用。
+func (s *Store) DeleteCollectionScopeProfile(ctx context.Context, id int64) error {
 	if id <= 0 {
 		return ErrInvalidReleaseData
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE collection_scope_default SET profile_id=? WHERE singleton=1
- AND EXISTS(SELECT 1 FROM collection_scope_profile WHERE id=?)`, id, id)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM collection_scope_profile WHERE id=?
+ AND NOT EXISTS(SELECT 1 FROM collection_scope_default WHERE profile_id=?)
+ AND NOT EXISTS(SELECT 1 FROM artist_management WHERE profile_id=?)`, id, id, id)
 	if err != nil {
 		return err
 	}

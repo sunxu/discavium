@@ -90,6 +90,11 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	}
 	// 音频来源登记与持有事实分离。
 	assertTrackEvidence("registered_covered", p.Tracks[0].Samples, int64(p.Rate))
+	independent, err := s.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
+	check(t, err)
+	if len(independent) != 1 || independent[0].EvidenceID != receipt.Mappings[0].LinkID || independent[0].PhysicalLinks != 2 || independent[0].State != "confirmed" || independent[0].CUEConfirmationID == nil {
+		t.Fatal("CUE 物理成员未合并为同一明确证据", independent)
+	}
 	zero := int64(0)
 	_, err = s.SetArchiveCollection(ctx, g.ID, CollectionUpdate{SourceKind: "rip", CollectionState: "held", ExpectedRevision: &zero})
 	check(t, err)
@@ -160,6 +165,11 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	}
 	assertCoverage(0, 1)
 	assertTrackEvidence("needs_review", 0, 0)
+	independent, err = s.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
+	check(t, err)
+	if len(independent) != 1 || independent[0].EvidenceID != receipt.Mappings[0].LinkID || independent[0].PhysicalLinks != 2 || independent[0].State != "needs_review" || independent[0].CoveredLinks != 0 {
+		t.Fatal("CUE 单物理成员失效未保留同一逻辑证据", independent)
+	}
 	assertConflict(!revoke)
 	if epoch == readProjectionTestEpoch(t, s.db, r.ID) {
 		t.Fatal("来源失效未改变代际")
@@ -206,6 +216,11 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	_, err = s.SetArchiveCollection(ctx, other.ID, CollectionUpdate{SourceKind: "digital", CollectionState: "held", ExpectedRevision: &zero})
 	check(t, err)
 	assertCoverage(1, 2)
+	independent, err = s.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
+	check(t, err)
+	if len(independent) != 2 || independent[0].State != "ended" || independent[0].PhysicalLinks != 2 || independent[1].State != "confirmed" || independent[1].PhysicalLinks != 1 {
+		t.Fatal("新独立来源隐藏或复制 CUE 历史", independent)
+	}
 	detail, err := s.VersionDetail(ctx, versionID)
 	check(t, err)
 	assertTrackEvidence("registered_covered", int64(detail.Metadata.TotalSamples), int64(detail.Metadata.SampleRate))

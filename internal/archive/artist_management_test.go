@@ -67,7 +67,7 @@ func TestArtistManagementDefaultReferenceNotCopied(t *testing.T) {
 	check(t, err)
 	next, err := s.CreateCollectionScopeProfile(ctx, "EP 与单曲", []string{"ep", "single"})
 	check(t, err)
-	check(t, s.SetDefaultCollectionScopeProfile(ctx, next.ID))
+	check(t, s.SetDefaultCollectionScopeProfile(ctx, next.ID, defaults.DefaultProfileID))
 	second, err := s.CreateArtist(ctx, Artist{Name: "后建立"})
 	check(t, err)
 	explicit, err := s.CreateLocalManagedArtist(ctx, LocalManagedArtistRequest{Name: "主动换选", ProfileID: defaults.DefaultProfileID})
@@ -86,6 +86,21 @@ func TestArtistManagementDefaultReferenceNotCopied(t *testing.T) {
 	check(t, err)
 	if len(empty.Types) != 0 || empty.Types == nil {
 		t.Fatal("空配置未正确保留", empty)
+	}
+	if err := s.DeleteCollectionScopeProfile(ctx, defaults.DefaultProfileID); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("不能删除仍有引用的配置", err)
+	}
+	if err := s.DeleteCollectionScopeProfile(ctx, next.ID); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("不能删除默认配置", err)
+	}
+	if err := s.SetDefaultCollectionScopeProfile(ctx, empty.ID, defaults.DefaultProfileID); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("陈旧默认指针修改未拒绝", err)
+	}
+	check(t, s.DeleteCollectionScopeProfile(ctx, empty.ID))
+	latest, err := s.CollectionScopeProfiles(ctx)
+	check(t, err)
+	if len(latest.Profiles) != 2 || latest.DefaultProfileID != next.ID || latest.Profiles[0].ReferencedArtists != 2 || latest.Profiles[1].ReferencedArtists != 1 {
+		t.Fatal("共享引用计数或默认配置变化", latest)
 	}
 	if _, err := s.CreateCollectionScopeProfile(ctx, "无效类型", []string{"unknown"}); !errors.Is(err, ErrInvalidReleaseData) {
 		t.Fatal("未知类型可被自动纳入", err)

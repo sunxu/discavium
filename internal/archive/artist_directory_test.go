@@ -56,7 +56,7 @@ func TestArtistDirectoryFreezeAndPreserve(t *testing.T) {
 	}
 	page, err := s.ArtistDirectory(ctx, id, 0, 1)
 	check(t, err)
-	if page.State != "known" || page.KnownGroups != 2 || len(page.Items) != 1 || page.FetchedAt != stamp {
+	if page.State != "known" || page.KnownGroups != 2 || len(page.Items) != 1 || page.FetchedAt != stamp || !page.HasMore {
 		t.Fatal(page)
 	}
 	state, err := s.ArtistManagement(ctx, id)
@@ -65,6 +65,11 @@ func TestArtistDirectoryFreezeAndPreserve(t *testing.T) {
 		t.Fatal(state)
 	}
 	first := page.Items[0]
+	last, err := s.ArtistDirectory(ctx, id, first.GroupID, 1)
+	check(t, err)
+	if last.HasMore || len(last.Items) != 1 {
+		t.Fatal("最后一页不应提示还有数据", last)
+	}
 	check(t, s.UpdateReleaseGroup(ctx, ReleaseGroup{ID: first.GroupID, Title: "人工标题"}))
 	g1.Title = "来源变化"
 	newSnapshot := snapshot
@@ -83,6 +88,8 @@ func TestArtistDirectoryFreezeAndPreserve(t *testing.T) {
 	updated, err := s.PreviewArtistDirectory(ctx, id, newSnapshot)
 	check(t, err)
 	check(t, s.ConfirmArtistDirectory(ctx, id, newSnapshot, updated.EvidenceKey))
+	// 重放第一次确认不得覆盖更新后的成功目录。
+	check(t, s.ConfirmArtistDirectory(ctx, id, snapshot, preview.EvidenceKey))
 	out, err := s.ArtistDirectory(ctx, id, 0, 50)
 	check(t, err)
 	if len(out.Items) != 2 || out.Items[0].Title != "更新人工标题" || out.Items[0].SuspectedMissing || !out.Items[1].SuspectedMissing || out.FetchedAt != newSnapshot.FetchedAt {

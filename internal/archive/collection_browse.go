@@ -195,14 +195,15 @@ func readAlbumMusicSummary(ctx context.Context, tx *sql.Tx, page []CollectionAlb
 // CollectionArtist 汇总明确的发行署名身份，不将同名或历史署名视为同一对象。
 type CollectionArtist struct {
 	Artist
-	RegisteredReleases int64   `json:"registered_releases"`
-	ProfileName        string  `json:"profile_name"`
-	DirectoryGroups    *int64  `json:"directory_groups"`
-	DirectoryFetchedAt *string `json:"directory_fetched_at"`
-	DynamicEnabled     bool    `json:"dynamic_enabled"`
-	HeldAlbums         int64   `json:"held_albums"`
-	SourceCountry      string  `json:"source_country"`
-	SourceType         string  `json:"source_type"`
+	RegisteredReleases   int64   `json:"registered_releases"`
+	ProfileName          string  `json:"profile_name"`
+	DirectoryGroups      *int64  `json:"directory_groups"`
+	DirectoryFetchedAt   *string `json:"directory_fetched_at"`
+	DynamicEnabled       bool    `json:"dynamic_enabled"`
+	HeldAlbums           int64   `json:"held_albums"`
+	SourceCountry        string  `json:"source_country"`
+	SourceType           string  `json:"source_type"`
+	SourceDisambiguation string  `json:"source_disambiguation"`
 }
 
 func (s *Store) CollectionArtists(ctx context.Context, query, sort string, after int64, limit int) ([]CollectionArtist, error) {
@@ -241,7 +242,8 @@ func (s *Store) CollectionArtists(ctx context.Context, query, sort string, after
   WHERE EXISTS(SELECT 1 FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id
     WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state='held')),
  coalesce((SELECT json_extract(source_json,'$.country') FROM catalog_identity_receipt WHERE artist_id=c.id ORDER BY id DESC LIMIT 1),''),
- coalesce((SELECT json_extract(source_json,'$.type') FROM catalog_identity_receipt WHERE artist_id=c.id ORDER BY id DESC LIMIT 1),'')
+ coalesce((SELECT json_extract(source_json,'$.type') FROM catalog_identity_receipt WHERE artist_id=c.id ORDER BY id DESC LIMIT 1),''),
+ coalesce((SELECT json_extract(source_json,'$.disambiguation') FROM catalog_identity_receipt WHERE artist_id=c.id ORDER BY id DESC LIMIT 1),'')
  FROM candidates c LEFT JOIN candidates k ON k.id=?
  JOIN artist_management m ON m.artist_id=c.id JOIN collection_scope_profile p ON p.id=m.profile_id
  WHERE (?=0 OR (k.id IS NOT NULL AND `+boundary+`)) ORDER BY `+order+` LIMIT ?`, q, q, q, q, q, q, after, after, limit)
@@ -252,7 +254,7 @@ func (s *Store) CollectionArtists(ctx context.Context, query, sort string, after
 	out := make([]CollectionArtist, 0, limit)
 	for rows.Next() {
 		var v CollectionArtist
-		if err = rows.Scan(&v.ID, &v.Name, &v.RegisteredReleases, &v.ProfileName, &v.DirectoryGroups, &v.DirectoryFetchedAt, &v.DynamicEnabled, &v.HeldAlbums, &v.SourceCountry, &v.SourceType); err != nil {
+		if err = rows.Scan(&v.ID, &v.Name, &v.RegisteredReleases, &v.ProfileName, &v.DirectoryGroups, &v.DirectoryFetchedAt, &v.DynamicEnabled, &v.HeldAlbums, &v.SourceCountry, &v.SourceType, &v.SourceDisambiguation); err != nil {
 			return nil, err
 		}
 		out = append(out, v)

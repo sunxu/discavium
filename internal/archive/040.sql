@@ -29,12 +29,14 @@ CREATE TABLE artist_directory_snapshot (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  artist_id INTEGER NOT NULL REFERENCES artist(id),
  source_mbid TEXT NOT NULL,
- source_json TEXT NOT NULL CHECK(json_valid(source_json)),
- source_hash TEXT NOT NULL CHECK(length(source_hash)=64),
+ source_json TEXT NOT NULL CHECK(json_valid(source_json) AND coalesce(json_extract(source_json,'$.artist_id'),'')=source_mbid),
+ source_hash TEXT NOT NULL CHECK(length(source_hash)=64 AND source_hash NOT GLOB '*[^0-9a-f]*'),
+ evidence_key TEXT NOT NULL CHECK(length(evidence_key)=64 AND evidence_key NOT GLOB '*[^0-9a-f]*'),
  fetched_at TEXT NOT NULL,
  confirmed_at TEXT NOT NULL,
  license TEXT NOT NULL CHECK(license='CC0-1.0'),
- UNIQUE(artist_id,id)
+ UNIQUE(artist_id,id),
+ UNIQUE(artist_id,evidence_key)
 );
 CREATE INDEX artist_directory_latest ON artist_directory_snapshot(artist_id,id);
 CREATE TRIGGER artist_directory_snapshot_fixed BEFORE UPDATE ON artist_directory_snapshot

@@ -2,6 +2,8 @@ package main
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/sunxu/discavium/internal/archive"
 )
@@ -15,6 +17,51 @@ func registerArtistManagementRoutes(mux *http.ServeMux, s *archive.Store) {
 		}
 		writeJSON(w, out)
 	})
+	mux.HandleFunc("POST /api/collection-scope/profiles", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Name  string    `json:"name"`
+			Types *[]string `json:"types"`
+		}
+		if !decodeManagementJSON(w, r, &in) {
+			return
+		}
+		if in.Types == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		out, err := s.CreateCollectionScopeProfile(r.Context(), in.Name, *in.Types)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("PUT /api/collection-scope/default", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ProfileID         int64 `json:"profile_id"`
+			ExpectedDefaultID int64 `json:"expected_default_id"`
+		}
+		if !decodeManagementJSON(w, r, &in) {
+			return
+		}
+		if err := s.SetDefaultCollectionScopeProfile(r.Context(), in.ProfileID, in.ExpectedDefaultID); err != nil {
+			managementError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("DELETE /api/collection-scope/profiles/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		if err := s.DeleteCollectionScopeProfile(r.Context(), id); err != nil {
+			managementError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("GET /api/artist-management/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {
@@ -39,4 +86,24 @@ func registerArtistManagementRoutes(mux *http.ServeMux, s *archive.Store) {
 		}
 		writeJSON(w, out)
 	})
+}
+
+// 这些入口只新增未关联原件的资料或操作共享配置指针，不修改已有音频依赖。
+func isCollectionMetadataOnlyWrite(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodPost:
+		switch r.URL.Path {
+		case "/api/artist-management/local", "/api/musicbrainz/artist-confirm", "/api/musicbrainz/artist-directory-confirm", "/api/collection-scope/profiles":
+			return true
+		}
+	case http.MethodPut:
+		return r.URL.Path == "/api/collection-scope/default"
+	case http.MethodDelete:
+		const prefix = "/api/collection-scope/profiles/"
+		if strings.HasPrefix(r.URL.Path, prefix) {
+			id, err := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, prefix), 10, 64)
+			return err == nil && id > 0
+		}
+	}
+	return false
 }
