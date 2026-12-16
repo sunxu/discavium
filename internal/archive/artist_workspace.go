@@ -36,7 +36,16 @@ type ArtistWorkspaceResult struct {
 	Total       int                   `json:"total"`
 }
 
+type ArtistWorkspaceFilter struct{ State, Query, Scope, Type, Sort string }
+
 func (s *Store) ArtistWorkspace(ctx context.Context, artistID int64, filter, query string, offset, limit int) (ArtistWorkspaceResult, error) {
+	return s.FilteredArtistWorkspace(ctx, artistID, ArtistWorkspaceFilter{State: filter, Query: query}, offset, limit)
+}
+func (s *Store) FilteredArtistWorkspace(ctx context.Context, artistID int64, options ArtistWorkspaceFilter, offset, limit int) (ArtistWorkspaceResult, error) {
+	filter, query := options.State, options.Query
+	if !slices.Contains([]string{"", "all", "inside", "outside", "unknown"}, options.Scope) || !slices.Contains([]string{"", "all", "studio", "ep", "single", "live", "compilation", "other", "unknown"}, options.Type) || !slices.Contains([]string{"", "name", "date_asc", "date_desc"}, options.Sort) {
+		return ArtistWorkspaceResult{}, ErrInvalidReleaseData
+	}
 	if artistID <= 0 || offset < 0 || limit < 1 || limit > 200 || filter != "" && filter != "all" && !slices.Contains([]string{"complete", "partial", "held_unknown", "needs_review", "not_held", "unknown_date", "future", "outside", "local_held"}, filter) {
 		return ArtistWorkspaceResult{}, ErrInvalidReleaseData
 	}
@@ -45,13 +54,16 @@ func (s *Store) ArtistWorkspace(ctx context.Context, artistID int64, filter, que
 		return ArtistWorkspaceResult{}, err
 	}
 	defer tx.Rollback()
-	out, err := readArtistWorkspace(ctx, tx, artistID, filter, query, offset, limit, true)
+	out, err := readArtistWorkspaceFiltered(ctx, tx, artistID, filter, query, offset, limit, true, options)
 	if err != nil {
 		return out, err
 	}
 	return out, tx.Commit()
 }
 func readArtistWorkspace(ctx context.Context, tx *sql.Tx, artistID int64, filter, query string, offset, limit int, includeTargets bool) (ArtistWorkspaceResult, error) {
+	return readArtistWorkspaceFiltered(ctx, tx, artistID, filter, query, offset, limit, includeTargets, ArtistWorkspaceFilter{})
+}
+func readArtistWorkspaceFiltered(ctx context.Context, tx *sql.Tx, artistID int64, filter, query string, offset, limit int, includeTargets bool, options ArtistWorkspaceFilter) (ArtistWorkspaceResult, error) {
 	out := ArtistWorkspaceResult{Counts: map[string]int{"complete": 0, "partial": 0, "held_unknown": 0, "needs_review": 0, "not_held": 0, "unknown_date": 0, "future": 0, "outside": 0, "local_held": 0, "pending": 0}, Items: []ArtistWorkspaceItem{}}
 	var err error
 	var exists int64
@@ -137,7 +149,11 @@ func readArtistWorkspace(ctx context.Context, tx *sql.Tx, artistID int64, filter
 		for _, c := range categories {
 			out.Counts[c]++
 		}
-		if (filter == "" || filter == "all" || slices.Contains(categories, filter)) && (query == "" || strings.Contains(releaseComparisonText(row.Title), releaseComparisonText(query))) {
+		typ := row.ScopeType
+		if typ == "" {
+			typ = "unknown"
+		}
+		if (filter == "" || filter == "all" || slices.Contains(categories, filter)) && (query == "" || strings.Contains(releaseComparisonText(row.Title), releaseComparisonText(query))) && (options.Scope == "" || options.Scope == "all" || options.Scope == row.ScopeState) && (options.Type == "" || options.Type == "all" || options.Type == typ) {
 			all = append(all, row)
 		}
 	}
@@ -153,6 +169,20 @@ func readArtistWorkspace(ctx context.Context, tx *sql.Tx, artistID int64, filter
 		out.Counts["pending"] = targets.Total
 	}
 	slices.SortFunc(all, func(a, b ArtistWorkspaceItem) int {
+		if options.Sort == "date_asc" || options.Sort == "date_desc" {
+			if a.Date == "" && b.Date != "" {
+				return 1
+			}
+			if b.Date == "" && a.Date != "" {
+				return -1
+			}
+			if v := strings.Compare(a.Date, b.Date); v != 0 {
+				if options.Sort == "date_desc" {
+					return -v
+				}
+				return v
+			}
+		}
 		if v := strings.Compare(releaseComparisonText(a.Title), releaseComparisonText(b.Title)); v != 0 {
 			return v
 		}

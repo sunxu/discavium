@@ -34,7 +34,7 @@ func registerArtistDirectoryRoutes(mux *http.ServeMux, source musicBrainzDirecto
 			managementError(w, archive.ErrInvalidReleaseData)
 			return
 		}
-		out, err := s.ArtistWorkspace(r.Context(), id, q.Get("filter"), q.Get("q"), offset, limit)
+		out, err := s.FilteredArtistWorkspace(r.Context(), id, archive.ArtistWorkspaceFilter{State: q.Get("filter"), Query: q.Get("q"), Scope: q.Get("scope"), Type: q.Get("type"), Sort: q.Get("sort")}, offset, limit)
 		if err != nil {
 			managementError(w, err)
 			return

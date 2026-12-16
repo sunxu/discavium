@@ -48,6 +48,19 @@ func TestCollectionManualTargetsFrozen(t *testing.T) {
 	if work.Denominator == nil || *work.Denominator != 1 || work.Counts["not_held"] != 1 || work.Counts["pending"] != 1 || work.Total != 1 || work.Items[0].Key != gkey {
 		t.Fatal(work)
 	}
+	inside, e := s.FilteredArtistWorkspace(ctx, ids[0], ArtistWorkspaceFilter{State: "not_held", Scope: "inside", Type: "studio", Sort: "date_desc", Query: "共同"}, 0, 1)
+	check(t, e)
+	if inside.Total != 1 || len(inside.Items) != 1 || inside.Items[0].Key != gkey || !reflect.DeepEqual(work.Counts, inside.Counts) || *work.Denominator != *inside.Denominator {
+		t.Fatal(inside)
+	}
+	outside, e := s.FilteredArtistWorkspace(ctx, ids[0], ArtistWorkspaceFilter{Scope: "outside", Type: "studio", Sort: "date_asc"}, 0, 1)
+	check(t, e)
+	if outside.Total != 0 || !reflect.DeepEqual(outside.Counts, work.Counts) || *outside.Denominator != *work.Denominator {
+		t.Fatal(outside)
+	}
+	if _, e = s.FilteredArtistWorkspace(ctx, ids[0], ArtistWorkspaceFilter{Sort: "invalid"}, 0, 1); !errors.Is(e, ErrInvalidReleaseData) {
+		t.Fatal(e)
+	}
 	unknown, e := s.CreateLocalManagedArtist(ctx, LocalManagedArtistRequest{Name: "未知目录", ProfileID: 1})
 	check(t, e)
 	work, e = s.ArtistWorkspace(ctx, unknown.ID, "all", "", 0, 20)
