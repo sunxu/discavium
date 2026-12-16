@@ -1,4 +1,5 @@
-name: V090 scope and manual wish frozen impact
+<stdin>:6: SyntaxWarning: invalid escape sequence '\/'
+name: V090 workspaces scope and manual wish
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 4e9e95c79301c7377e4b5f1b1f4908baac9fc0dc
+          ref: 97accbc0650739f58aa97ccb1b4d85855f5a46cd
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +33,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = 4e9e95c79301c7377e4b5f1b1f4908baac9fc0dc
-          test "$(git rev-parse HEAD^{tree})" = c32a6ff117b09c46d50b6f532890c99a6b66999e
+          test "$(git rev-parse HEAD)" = 97accbc0650739f58aa97ccb1b4d85855f5a46cd
+          test "$(git rev-parse HEAD^{tree})" = dc359f1b208fa67016b0ff44ba0d73956d691777
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -241,6 +242,14 @@ jobs:
               const paused=await request('/artist-management/'+rows[0].id);
               assert(paused.dynamic_enabled&&paused.paused);
               await screen(page,'12-paused-390');
+              const workspace=await request('/artist-management/'+rows[0].id+'/workspace?filter=local_held');
+              assert.equal(workspace.denominator,null);assert.equal(workspace.total,0);assert.equal(workspace.counts.pending,0);
+              await page.getByRole('button',{name:/待收藏\/待核查目标/}).click();
+              await page.getByText('当前艺术家身份 #'+rows[0].id,{exact:true}).waitFor();
+              await screen(page,'12a-artist-wish-390');
+              await page.getByRole('button',{name:'返回音乐收藏',exact:true}).click();
+              await page.getByRole('button',{name:'恢复目录管理',exact:true}).waitFor();
+
               await stop();await start();
               assert.deepEqual(await request('/artist-management/'+rows[0].id),paused);
               assert.deepEqual(await request('/collections/summary'),finalSummary);
@@ -295,6 +304,8 @@ jobs:
               await page.getByLabel('状态',{exact:true}).selectOption('cancelled');
               await page.getByText('共 2 项',{exact:false}).waitFor();
               await screen(page,'16-wishlist-cancelled-390');
+              await page.setViewportSize({width:320,height:900});await screen(page,'17-wishlist-cancelled-320');
+              await page.setViewportSize({width:1440,height:1000});await screen(page,'18-wishlist-cancelled-1440');
               console.log('V090_MANUAL_WISH_CHROMIUM_PASS group=true edition=true restart=true fixed_remove=true collection_unchanged=true');
               console.log('V090_SCOPE_IMPACT_CHROMIUM_PASS preview_cancel=true lost_response_reload_replay=true batch=true unknown=true pause_restart=true');
               console.log('V090_S1_LOCAL_CHROMIUM_PASS default_profile=true same_name_distinct=true unknown_directory=true restart=true widths=1440,1280,390,320');
@@ -307,3 +318,58 @@ jobs:
           name: v090-s1-browser-${{ github.run_id }}
           path: ${{ runner.temp }}/s1-browser/
           if-no-files-found: error
+  musicbrainz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Public response evidence only
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/s1-mb"
+          python3 <<'PY'
+          import json, pathlib, time, os, urllib.request, urllib.parse, urllib.error, datetime
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'s1-mb'
+          root='https://musicbrainz.org/ws/2/'
+          def get(name,path,params):
+              time.sleep(1.3)
+              url=root+path+'?'+urllib.parse.urlencode(dict(params,fmt='json'))
+              req=urllib.request.Request(url,headers={'User-Agent':'Discavium/0.9-S1 (https://github.com/sunxu/discavium/issues)','Accept':'application/json'})
+              try:
+                  with urllib.request.urlopen(req,timeout=30) as r:
+                      code=r.status; body=r.read(4*1024*1024+1)
+              except urllib.error.HTTPError as e:
+                  code=e.code; body=e.read(1024*1024)
+              meta={'url':url,'status':code,'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'bytes':len(body)}
+              (out/(name+'.meta.json')).write_text(json.dumps(meta,ensure_ascii=False,indent=2))
+              (out/(name+'.json')).write_bytes(body)
+              print(name,code,len(body),flush=True)
+              if code!=200 or len(body)>4*1024*1024: raise RuntimeError(meta)
+              return json.loads(body)
+          artists=get('artist-search','artist',{'query':'artist:"陈粒"','limit':10,'offset':0})
+          assert isinstance(artists.get('artists'),list)
+          aid='b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d'
+          detail=get('artist-detail','artist/'+aid,{'inc':'aliases'})
+          assert detail['id']==aid
+          groups=get('group-page-0','release-group',{'artist':aid,'limit':25,'offset':0,'inc':'artist-credits','release-group-status':'all'})
+          groups_next=get('group-page-25','release-group',{'artist':aid,'limit':25,'offset':25,'inc':'artist-credits','release-group-status':'all'})
+          official_groups=get('group-official-search','release-group',{'query':'arid:'+aid+' AND status:official','limit':25,'offset':0})
+          assert isinstance(official_groups.get('release-groups'),list)
+          gs=groups['release-groups']
+          assert gs and set(g['id'] for g in gs).isdisjoint(g['id'] for g in groups_next['release-groups'])
+          gid=next(g['id'] for g in gs if g.get('primary-type')=='Album')
+          releases=get('releases-all','release',{'release-group':gid,'limit':25,'offset':0,'inc':'artist-credits+media'})
+          official=get('releases-official','release',{'release-group':gid,'status':'official','limit':25,'offset':0,'inc':'artist-credits+media'})
+          assert releases['releases'] and official['releases']
+          assert all(r.get('status')=='Official' for r in official['releases'])
+          summary={'artist_count':artists.get('count'),'group_count':groups.get('release-group-count'),'groups':[{k:g.get(k) for k in ['id','title','primary-type','secondary-types','first-release-date','disambiguation']} for g in gs+groups_next['release-groups']],'release_statuses':sorted({str(r.get('status')) for r in releases['releases']}),'official_returned':len(official['releases']),'all_count':releases.get('release-count'),'official_count':official.get('release-count')}
+          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
+          print('S1_PUBLIC_MUSICBRAINZ_PASS',json.dumps({k:v for k,v in summary.items() if k!='groups'},ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: v090-s1-musicbrainz-${{ github.run_id }}
+          path: ${{ runner.temp }}/s1-mb/
+          if-no-files-found: error
+
