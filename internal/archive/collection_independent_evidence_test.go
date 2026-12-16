@@ -95,7 +95,18 @@ func TestIndependentCollectionEvidenceConcurrentReview(t *testing.T) {
 	if !reflect.DeepEqual(rows, off) {
 		t.Fatal("离线改变独立证据", rows, off)
 	}
-	check(t, s.EndTrackAsset(ctx, links[0]))
+	stale := rows[0]
+	stale.CoveredLinks++
+	if _, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, stale); err != ErrReleaseConflict {
+		t.Fatal("陈旧证据未拒绝", err)
+	}
+	if _, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, rows[2]); err != ErrInvalidReleaseData {
+		t.Fatal("有效证据不应被排除", err)
+	}
+	_, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, rows[0])
+	check(t, err)
+	_, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, rows[0])
+	check(t, err)
 	out, err := s.ReleaseIndependentCollectionEvidence(ctx, release.ID, 0, 10)
 	check(t, err)
 	if len(out) != 3 || out[0].State != "ended" || out[1].State != "needs_review" || out[2].State != "confirmed" {

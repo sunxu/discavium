@@ -3,6 +3,7 @@ package archive
 import (
 	"context"
 	"database/sql"
+	"reflect"
 )
 
 // IndependentCollectionEvidence 是一份明确的音频归属证据，不是发行版或曲目的单一 pending 标志。
@@ -59,16 +60,25 @@ func (s *Store) ReleaseIndependentCollectionEvidence(ctx context.Context, releas
 		return nil, err
 	}
 	defer tx.Rollback()
+	out, err := readIndependentCollectionEvidence(ctx, tx, releaseID, after, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	return out, tx.Commit()
+}
+
+// readIndependentCollectionEvidence reads the candidate in the same transaction as a mutation.
+func readIndependentCollectionEvidence(ctx context.Context, tx *sql.Tx, releaseID, after int64, limit int) ([]IndependentCollectionEvidence, error) {
 	var found int64
-	if err = tx.QueryRowContext(ctx, "SELECT id FROM release WHERE id=?", releaseID).Scan(&found); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM release WHERE id=?", releaseID).Scan(&found); err != nil {
 		return nil, err
 	}
 	query := independentEvidenceCTE() + ` SELECT evidence_id,track_id,archive_id,archive_link,collection_state,confirmation_id,cue_track_number,
  physical_links,active_links,covered_links,
  coalesce((SELECT title FROM release_track t WHERE t.id=grouped.track_id),''),
  coalesce((SELECT name FROM archive a WHERE a.id=grouped.archive_id),''),
- CASE WHEN active_links=0 THEN 'ended'
- WHEN covered_links=physical_links THEN 'confirmed' ELSE 'needs_review' END
+ CASE WHEN active_links=0 THEN 'ended' WHEN covered_links=physical_links THEN 'confirmed' ELSE 'needs_review' END
  FROM grouped ORDER BY evidence_id LIMIT ?`
 	rows, err := tx.QueryContext(ctx, query, releaseID, releaseID, after, limit)
 	if err != nil {
@@ -83,11 +93,54 @@ func (s *Store) ReleaseIndependentCollectionEvidence(ctx context.Context, releas
 		}
 		out = append(out, v)
 	}
-	if err = rows.Err(); err != nil {
-		return nil, err
+	return out, rows.Err()
+}
+
+// ExcludeIndependentCollectionEvidence ends only the exact pending relationship reviewed by the user.
+func (s *Store) ExcludeIndependentCollectionEvidence(ctx context.Context, releaseID int64, expected IndependentCollectionEvidence) (IndependentCollectionEvidence, error) {
+	if releaseID <= 0 || expected.ReleaseID != releaseID || expected.EvidenceID <= 0 || expected.State != "needs_review" {
+		return IndependentCollectionEvidence{}, ErrInvalidReleaseData
 	}
-	if err = rows.Close(); err != nil {
-		return nil, err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return IndependentCollectionEvidence{}, err
 	}
-	return out, tx.Commit()
+	defer tx.Rollback()
+	rows, err := readIndependentCollectionEvidence(ctx, tx, releaseID, expected.EvidenceID-1, 1)
+	if err != nil {
+		return IndependentCollectionEvidence{}, err
+	}
+	if len(rows) != 1 || rows[0].EvidenceID != expected.EvidenceID {
+		return IndependentCollectionEvidence{}, ErrReleaseConflict
+	}
+	current := rows[0]
+	if current.State == "ended" {
+		// Replay is safe only for the same fixed identity.
+		if current.ReleaseID != expected.ReleaseID || current.TrackID != expected.TrackID || current.ArchiveID != expected.ArchiveID || current.ArchiveReleaseLinkID != expected.ArchiveReleaseLinkID || current.PhysicalLinks != expected.PhysicalLinks || !reflect.DeepEqual(current.CUEConfirmationID, expected.CUEConfirmationID) || !reflect.DeepEqual(current.CUETrackNumber, expected.CUETrackNumber) {
+			return IndependentCollectionEvidence{}, ErrReleaseConflict
+		}
+		return current, tx.Commit()
+	}
+	if !reflect.DeepEqual(current, expected) {
+		return IndependentCollectionEvidence{}, ErrReleaseConflict
+	}
+	if current.PhysicalLinks > 1 {
+		err = endCUECompositeTrackTx(ctx, tx, current.EvidenceID)
+	} else {
+		err = endTrackAssetWith(ctx, tx, current.EvidenceID)
+	}
+	if err != nil {
+		return IndependentCollectionEvidence{}, err
+	}
+	result, err := readIndependentCollectionEvidence(ctx, tx, releaseID, expected.EvidenceID-1, 1)
+	if err != nil {
+		return IndependentCollectionEvidence{}, err
+	}
+	if len(result) != 1 || result[0].State != "ended" {
+		return IndependentCollectionEvidence{}, ErrReleaseConflict
+	}
+	if err = tx.Commit(); err != nil {
+		return IndependentCollectionEvidence{}, err
+	}
+	return result[0], nil
 }

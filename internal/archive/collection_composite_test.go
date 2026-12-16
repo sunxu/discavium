@@ -209,7 +209,12 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 		t.Fatal("拒绝后的代际变化")
 	}
 	assertCoverage(0, 1)
-	check(t, s.EndCUECompositeTrack(ctx, receipt.Mappings[0].LinkID))
+	if revoke {
+		_, err = s.ExcludeIndependentCollectionEvidence(ctx, r.ID, independent[0])
+		check(t, err)
+	} else {
+		check(t, s.EndCUECompositeTrack(ctx, receipt.Mappings[0].LinkID))
+	}
 	assertTrackEvidence("unassociated", 0, 0)
 	_, err = s.ConfirmTrackAsset(ctx, track.ID, link, otherMembers[0].ID, versionID)
 	check(t, err)
