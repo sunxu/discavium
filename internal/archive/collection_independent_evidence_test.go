@@ -58,6 +58,20 @@ func TestIndependentCollectionEvidenceConcurrentReview(t *testing.T) {
 	if collection.KnownTracks != 1 || collection.CoveredKnownTracks != 1 {
 		t.Fatal("独立覆盖应保持", collection)
 	}
+	state, err := s.ReleaseCollectionState(ctx, release.ID)
+	check(t, err)
+	if state.State != "held_unknown" || state.ReviewEvidence != 2 || state.ReferenceTracks != nil {
+		t.Fatal("无完整参考不得宣称完整收藏，且保留独立待核查", state)
+	}
+	preview, err := s.PreviewCollectionReference(ctx, release.ID)
+	check(t, err)
+	_, err = s.ConfirmCollectionReference(ctx, release.ID, CollectionReferenceRequest{RequestKey: "v090-independent-reference", Token: preview.Token, Confirmed: true})
+	check(t, err)
+	state, err = s.ReleaseCollectionState(ctx, release.ID)
+	check(t, err)
+	if state.State != "complete" || state.ReviewEvidence != 2 || state.CoveredTracks == nil || *state.CoveredTracks != 1 {
+		t.Fatal("有效参考及独立覆盖未同时保持", state)
+	}
 	rows, err := s.ReleaseIndependentCollectionEvidence(ctx, release.ID, 0, 10)
 	check(t, err)
 	if len(rows) != 3 || rows[0].EvidenceID != links[0] || rows[1].EvidenceID != links[1] || rows[2].EvidenceID != links[2] ||
@@ -86,6 +100,11 @@ func TestIndependentCollectionEvidenceConcurrentReview(t *testing.T) {
 	check(t, err)
 	if len(out) != 3 || out[0].State != "ended" || out[1].State != "needs_review" || out[2].State != "confirmed" {
 		t.Fatal("解除一项影响独立证据", out)
+	}
+	state, err = s.ReleaseCollectionState(ctx, release.ID)
+	check(t, err)
+	if state.State != "complete" || state.ReviewEvidence != 1 {
+		t.Fatal("解除单个证据不改变其他待核查或完整收藏", state)
 	}
 	after, afterSize, err := sampleSnapshot(offline)
 	check(t, err)

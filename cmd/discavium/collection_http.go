@@ -99,6 +99,27 @@ func registerCollectionRoutes(mux *http.ServeMux, s *archive.Store) {
 			return s.HeldArchiveCoveragePage(ctx, id, after, limit)
 		}, func(err error) { managementError(w, err) })
 	})
+	mux.HandleFunc("GET /api/releases/{id}/collection-state", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		out, err := s.ReleaseCollectionState(r.Context(), id)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("GET /api/releases/{id}/collection-evidence", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.IndependentCollectionEvidence, error) {
+			return s.ReleaseIndependentCollectionEvidence(ctx, id, after, limit)
+		}, func(err error) { managementError(w, err) })
+	})
 	mux.HandleFunc("GET /api/releases/{id}/collection-reference-preview", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {

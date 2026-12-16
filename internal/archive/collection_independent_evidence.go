@@ -12,6 +12,8 @@ type IndependentCollectionEvidence struct {
 	ReleaseID            int64  `json:"release_id"`
 	TrackID              int64  `json:"track_id"`
 	ArchiveID            int64  `json:"archive_id"`
+	ArchiveName          string `json:"archive_name"`
+	TrackTitle           string `json:"track_title"`
 	ArchiveReleaseLinkID int64  `json:"archive_release_link_id"`
 	CUEConfirmationID    *int64 `json:"cue_confirmation_id"`
 	CUETrackNumber       *int64 `json:"cue_track_number"`
@@ -22,23 +24,8 @@ type IndependentCollectionEvidence struct {
 	CoveredLinks         int64  `json:"covered_links"`
 }
 
-// ReleaseIndependentCollectionEvidence 对每项独立证据计算现状（含历史），不读取原件。
-// 另一份证据的有效覆盖、当前离线状态或档案持有意愿不能将这份证据的未决关系抹去。
-// 未归版候选属于其他作用域，不通过本查询推断或修改。
-func (s *Store) ReleaseIndependentCollectionEvidence(ctx context.Context, releaseID, after int64, limit int) ([]IndependentCollectionEvidence, error) {
-	if releaseID <= 0 || !validReleasePage(after, limit) {
-		return nil, ErrInvalidReleaseData
-	}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	var found int64
-	if err = tx.QueryRowContext(ctx, "SELECT id FROM release WHERE id=?", releaseID).Scan(&found); err != nil {
-		return nil, err
-	}
-	query := `WITH valid_links AS (` + registeredValidLinks() + `),
+func independentEvidenceCTE() string {
+	return `WITH valid_links AS (` + registeredValidLinks() + `),
  covered_links AS (` + collectionCoveredLinks + `),
  raw_evidence AS (
  SELECT coalesce(anchor.track_asset_link_id,l.id) AS evidence_id,l.track_id,ar.archive_id,ar.id AS archive_link,a.collection_state,
@@ -57,8 +44,29 @@ func (s *Store) ReleaseIndependentCollectionEvidence(ctx context.Context, releas
  count(*) AS physical_links,sum(active_link) AS active_links,sum(covered_link) AS covered_links
  FROM raw_evidence WHERE evidence_id>? GROUP BY evidence_id,track_id,archive_id,archive_link,collection_state,confirmation_id,cue_track_number
  )
- SELECT evidence_id,track_id,archive_id,archive_link,collection_state,confirmation_id,cue_track_number,
+`
+}
+
+// ReleaseIndependentCollectionEvidence 对每项独立证据计算现状（含历史），不读取原件。
+// 另一份证据的有效覆盖、当前离线状态或档案持有意愿不能将这份证据的未决关系抹去。
+// 未归版候选属于其他作用域，不通过本查询推断或修改。
+func (s *Store) ReleaseIndependentCollectionEvidence(ctx context.Context, releaseID, after int64, limit int) ([]IndependentCollectionEvidence, error) {
+	if releaseID <= 0 || !validReleasePage(after, limit) {
+		return nil, ErrInvalidReleaseData
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var found int64
+	if err = tx.QueryRowContext(ctx, "SELECT id FROM release WHERE id=?", releaseID).Scan(&found); err != nil {
+		return nil, err
+	}
+	query := independentEvidenceCTE() + ` SELECT evidence_id,track_id,archive_id,archive_link,collection_state,confirmation_id,cue_track_number,
  physical_links,active_links,covered_links,
+ coalesce((SELECT title FROM release_track t WHERE t.id=grouped.track_id),''),
+ coalesce((SELECT name FROM archive a WHERE a.id=grouped.archive_id),''),
  CASE WHEN active_links=0 THEN 'ended'
  WHEN covered_links=physical_links THEN 'confirmed' ELSE 'needs_review' END
  FROM grouped ORDER BY evidence_id LIMIT ?`
@@ -70,7 +78,7 @@ func (s *Store) ReleaseIndependentCollectionEvidence(ctx context.Context, releas
 	out := make([]IndependentCollectionEvidence, 0, limit)
 	for rows.Next() {
 		v := IndependentCollectionEvidence{ReleaseID: releaseID}
-		if err = rows.Scan(&v.EvidenceID, &v.TrackID, &v.ArchiveID, &v.ArchiveReleaseLinkID, &v.CollectionState, &v.CUEConfirmationID, &v.CUETrackNumber, &v.PhysicalLinks, &v.ActiveLinks, &v.CoveredLinks, &v.State); err != nil {
+		if err = rows.Scan(&v.EvidenceID, &v.TrackID, &v.ArchiveID, &v.ArchiveReleaseLinkID, &v.CollectionState, &v.CUEConfirmationID, &v.CUETrackNumber, &v.PhysicalLinks, &v.ActiveLinks, &v.CoveredLinks, &v.TrackTitle, &v.ArchiveName, &v.State); err != nil {
 			return nil, err
 		}
 		out = append(out, v)

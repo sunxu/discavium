@@ -151,7 +151,7 @@ function ReleaseDetail({ id, initialTrackID, bindingCandidate, onChange, openArc
       {!replacement&&sourceFlow&&<ReleaseDetailOrdinaryFlow release={release} initialArchiveID={sourceFlow.archiveID} close={()=>setSourceFlow(null)} changed={refresh}/>}
       <ReleaseDetailTracks releaseID={id} initialTrackID={initialTrackID} summary={summary.data} revision={revision} unassociated={unassociated} setUnassociated={setUnassociated} onChange={refresh}/>
       <Disclosure title="收藏证据与确认历史" lazy initialOpen={hasFrozen("discavium:collection-reference:" + id)}>
-        <ReleaseCollectionPanel releaseID={id}/>
+        <ReleaseCollectionPanel releaseID={id} revision={revision} openArchive={openArchive}/>
       </Disclosure>
       <Disclosure title="外部资料与字段来源" reveal={bindingCandidate??signal("external")} focusOnReveal initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-track-map:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)} lazy>
         <MusicBrainzImportHistory releaseID={id} onChange={refresh}/>
