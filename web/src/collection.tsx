@@ -134,7 +134,7 @@ type CollectionState = {state:string; reference_state:string; reference_tracks:n
 const collectionStateLabels:Record<string,string>={complete:"已完整收藏",held_unknown:"已收藏·完整性未知",partial:"部分收藏",needs_review:"待确认",not_held:"未确认当前持有"};
 type IndependentEvidence = Evidence;
 const evidenceLabels: Record<string,string> = {confirmed:"有效归属",needs_review:"待核查",ended:"已解除"};
-export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive }: { releaseID: number; revision?: number; openArchive?: (id: number, releaseID: number) => void }) {
+export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive, reviewSource }: { releaseID: number; revision?: number; openArchive?: (id: number, releaseID: number) => void; reviewSource?: (archiveID:number)=>void }) {
   const state = useLoad<ReleaseCollection>("/releases/" + releaseID + "/collection");
   const facts=useLoad<CollectionState>("/releases/"+releaseID+"/collection-state");
   useEffect(()=>{if(revision){state.reload();facts.reload();}},[revision]);
@@ -171,7 +171,7 @@ export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive }:
         cells={v=>[
           <div className="space-y-1"><p>{v.track_title||"曲名未知"} · 曲目 #{v.track_id}</p><p className="text-xs text-muted-foreground">证据 #{v.evidence_id}{v.cue_confirmation_id!==null?" · 复合 CUE":""}</p></div>,
           <div className="space-y-1">{openArchive?<button type="button" className="rd-link text-left" onClick={()=>openArchive(v.archive_id,releaseID)}>{v.archive_name||"原始档案"} #{v.archive_id}</button>:<p>{v.archive_name||"原始档案"} #{v.archive_id}</p>}<p className="text-xs text-muted-foreground">{holdingLabel(v.collection_state)} · 归属 #{v.archive_release_link_id}</p></div>,
-          <div><p>{evidenceLabels[v.state]??"未知"}</p><p className="text-xs text-muted-foreground">有效物理关系 {v.covered_links} / {v.physical_links}</p>{v.state==="needs_review"&&<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>setExcludeEvidence(v)}>排除此待核查归属</Button>}</div>
+          <div><p>{evidenceLabels[v.state]??"未知"}</p><p className="text-xs text-muted-foreground">有效物理关系 {v.covered_links} / {v.physical_links}</p>{v.state==="needs_review"&&<div className="flex flex-wrap gap-2">{reviewSource&&<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>reviewSource(v.archive_id)}>审核该档案归属</Button>}<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>setExcludeEvidence(v)}>排除此待核查归属</Button></div>}</div>
         ]}/>
     </section>}
     {excludeEvidence&&<EvidenceReview evidence={excludeEvidence} cancel={()=>setExcludeEvidence(undefined)} done={()=>{setExcludeEvidence(undefined);setEvidenceRevision(v=>v+1);facts.reload();state.reload()}}/>}
