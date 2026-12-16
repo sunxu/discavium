@@ -196,7 +196,7 @@ func testRejectSameSchemaGeneration(t *testing.T, oldID uint32, marker string) {
 	path := filepath.Join(dir, "discavium.db")
 	data, err := os.ReadFile(path)
 	check(t, err)
-	if len(data) < 100 || len(schemaMigrations()) != 40 {
+	if len(data) < 100 || len(schemaMigrations()) != 41 {
 		t.Fatal("测试库 Schema 或文件头无效")
 	}
 	binary.BigEndian.PutUint32(data[68:72], oldID)

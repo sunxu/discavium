@@ -9,6 +9,7 @@ import (
 )
 
 func registerArtistManagementRoutes(mux *http.ServeMux, s *archive.Store) {
+	registerCollectionTargetRoutes(mux, s)
 	mux.HandleFunc("GET /api/collection-scope/profiles", func(w http.ResponseWriter, r *http.Request) {
 		out, err := s.CollectionScopeProfiles(r.Context())
 		if err != nil {
@@ -121,7 +122,7 @@ func isCollectionMetadataOnlyWrite(r *http.Request) bool {
 	switch r.Method {
 	case http.MethodPost:
 		switch r.URL.Path {
-		case "/api/artist-management/local", "/api/musicbrainz/artist-confirm", "/api/musicbrainz/artist-directory-confirm", "/api/collection-scope/profiles", "/api/collection-scope/preview", "/api/collection-scope/confirm":
+		case "/api/artist-management/local", "/api/musicbrainz/artist-confirm", "/api/musicbrainz/artist-directory-confirm", "/api/collection-scope/profiles", "/api/collection-scope/preview", "/api/collection-scope/confirm", "/api/collection-targets/preview", "/api/collection-targets/confirm":
 			return true
 		}
 	case http.MethodPut:

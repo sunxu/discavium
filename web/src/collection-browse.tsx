@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CollectionSummary, CollectionArtist, CollectionArtistSummary, CollectionAlbum, CollectionTrack, CollectionRelease } from "./api";
+import { ManualTargetDialog, TargetControl, hasFrozenManual } from "./collection-wishlist";
 import { ScopeChangeDialog, hasFrozenScope } from "./collection-intent-scope";
 import { useLoad, Status, Table } from "./common";
 import type { TableLayout } from "./common";
@@ -16,13 +17,13 @@ const dimensions: { key: CollectionDimension; label: string }[] = [
 ];
 
 export type CollectionSummaryState = ReturnType<typeof useLoad<CollectionSummary>>;
-export function CollectionHeader({ result, openImport, openResources }: { result: CollectionSummaryState; openImport:()=>void; openResources:()=>void }) {
+export function CollectionHeader({ result, openImport, openResources, openWish }: { result: CollectionSummaryState; openImport:()=>void; openResources:()=>void; openWish:()=>void }) {
   const stats = [
     ["已登记艺术家", result.data?.registered_artists], ["专辑（已登记）", result.data?.registered_albums],
     ["已登记发行", result.data?.registered_releases], ["已登记原始资源", result.data?.registered_archives],
   ] as const;
   return <header className="space-y-3">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-[26px] font-semibold tracking-tight">音乐收藏</h2><p className="mt-1 text-sm text-muted-foreground">浏览已登记的音乐资料及关联原始资源。登记不等同于当前持有或可播放。</p></div>{result.data?.registered_releases===0&&result.data.registered_archives>0?<Button onClick={openResources}>继续识别已有资源</Button>:<Button aria-label="开始导入音乐" onClick={openImport}>导入音乐</Button>}</div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-[26px] font-semibold tracking-tight">音乐收藏</h2><p className="mt-1 text-sm text-muted-foreground">浏览已登记的音乐资料及关联原始资源。登记不等同于当前持有或可播放。</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={openWish}>愿望清单</Button>{result.data?.registered_releases===0&&result.data.registered_archives>0?<Button onClick={openResources}>继续识别已有资源</Button>:<Button aria-label="开始导入音乐" onClick={openImport}>导入音乐</Button>}</div></div>
     <div aria-label="全库登记统计" className="grid grid-cols-2 gap-3 sm:grid-cols-4">{stats.map(([label, value]) =>
       <div className="min-w-0 rounded-lg border border-border bg-card px-4 py-3.5" key={label}><strong className="block text-[25px] font-semibold tabular-nums">{value ?? "—"}</strong><span className="text-sm">{label}</span></div>)}</div>
     <Status error={result.error} loading={!result.data} />
@@ -179,7 +180,7 @@ function AlbumDetail({kind,id,revision,openRelease,back,backLabel="返回专辑�
           {album.cover_release_id&&<p className="text-xs text-muted-foreground">代表封面来自发行版 #{album.cover_release_id}，不改变各版本封面。</p>}
         </div>
       </header>
-      {kind==="group"&&<ReleasePreference key={id} groupID={id}/>}
+      {kind==="group"&&<><TargetControl targetKey={"g:"+id} revision={revision}/><ReleasePreference key={id} groupID={id}/></>}
       <RelatedVersionPanel title="发行版本" label="专辑收藏筛选" holding={holding} change={setHolding}>
         <RelatedReleases path={path} openRelease={openRelease} revision={revision}/>
       </RelatedVersionPanel>
@@ -207,6 +208,8 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange, e
   }
   const [album, setAlbum] = useState<Pick<CollectionAlbum,"kind"|"id">|undefined>(()=>initialGroupID?{kind:"group",id:initialGroupID}:undefined);
   const [albumHolding,setAlbumHolding]=useState("");
+  const [selectedGroups,setSelectedGroups]=useState<string[]>([]);
+  const [manualGroups,setManualGroups]=useState<string[]>();
   const albumReturn=useRef<{element:HTMLElement|null;left:number;top:number}|undefined>(undefined);
   function openAlbum(v:CollectionAlbum){
     albumReturn.current={element:document.activeElement instanceof HTMLElement?document.activeElement:null,left:window.scrollX,top:window.scrollY};
@@ -248,7 +251,8 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange, e
       {artist && <ArtistDetail key={artist.id} id={artist.id} revision={revision} openRelease={openRelease} back={closeArtist} onChange={onChange}/>}
     </div>}
     {show("album") && <div hidden={dimension !== "album"} role="tabpanel" id="collection-panel-album" aria-labelledby="collection-tab-album" className="space-y-3">
-      <div hidden={!!album}><Card title="专辑浏览" className="border-0 p-0" headingClassName="sr-only"><label className="mb-3 flex items-center gap-2 text-sm"><span>专辑持有筛选</span><select value={albumHolding} onChange={e=>setAlbumHolding(e.target.value)}><option value="">全部</option><option value="held">已声明持有</option><option value="not_held">尚无当前持有声明</option></select></label><BrowseList<CollectionAlbum> empty={albumHolding?undefined:empty} path={"/collections/albums"+(albumHolding?"?holding="+albumHolding:"")} label="搜索专辑" revision={revision} cursor={v => ({ id: v.id, kind: v.kind })} objectRow={v=><div className="flex flex-wrap items-center gap-3"><AlbumCover album={v}/><div className="min-w-0 flex-1"><button type="button" className="text-left font-semibold text-primary hover:underline break-words" aria-label={(v.kind==="group"?"打开发行组 #":"打开独立专辑 #")+v.id} onClick={()=>openAlbum(v)}>{v.title}</button><AlbumMusic album={v}/><p className="text-xs text-muted-foreground">{v.kind==="group"?"发行组 #":"独立发行 #"}{v.id} · <span>登记 {v.registered_releases} 版</span> · <span>关联 {v.related_archives} 份原始资源</span></p><p className="text-xs text-muted-foreground">已声明持有 {v.held_releases} 版</p></div>{v.kind==="group"&&<Button variant="outline" aria-label={"查看发行组各版本 #"+v.id} onClick={()=>openAlbum(v)}>查看各版本</Button>}</div>} /></Card></div>
+      <div hidden={!!album}><Card title="专辑浏览" className="border-0 p-0" headingClassName="sr-only"><label className="mb-3 flex items-center gap-2 text-sm"><span>专辑持有筛选</span><select value={albumHolding} onChange={e=>setAlbumHolding(e.target.value)}><option value="">全部</option><option value="held">已声明持有</option><option value="not_held">尚无当前持有声明</option></select></label><div className="flex flex-wrap items-center gap-2 mb-3"><span className="text-sm">已选 {selectedGroups.length} 个专辑</span><Button variant="outline" disabled={!selectedGroups.length||hasFrozenScope()||hasFrozenManual()} onClick={()=>setManualGroups([...selectedGroups])}>批量加入任意完整版本愿望</Button>{selectedGroups.length>0&&<Button variant="outline" onClick={()=>setSelectedGroups([])}>清除选择</Button>}</div><BrowseList<CollectionAlbum> empty={albumHolding?undefined:empty} path={"/collections/albums"+(albumHolding?"?holding="+albumHolding:"")} label="搜索专辑" revision={revision} cursor={v => ({ id: v.id, kind: v.kind })} objectRow={v=><div className="flex flex-wrap items-center gap-3">{v.kind==="group"&&<input type="checkbox" aria-label={"选择专辑 "+v.title+" #"+v.id} checked={selectedGroups.includes("g:"+v.id)} onChange={e=>setSelectedGroups(old=>e.target.checked?[...old,"g:"+v.id]:old.filter(k=>k!=="g:"+v.id))}/>}<AlbumCover album={v}/><div className="min-w-0 flex-1"><button type="button" className="text-left font-semibold text-primary hover:underline break-words" aria-label={(v.kind==="group"?"打开发行组 #":"打开独立专辑 #")+v.id} onClick={()=>openAlbum(v)}>{v.title}</button><AlbumMusic album={v}/><p className="text-xs text-muted-foreground">{v.kind==="group"?"发行组 #":"独立发行 #"}{v.id} · <span>登记 {v.registered_releases} 版</span> · <span>关联 {v.related_archives} 份原始资源</span></p><p className="text-xs text-muted-foreground">已声明持有 {v.held_releases} 版</p></div>{v.kind==="group"&&<Button variant="outline" aria-label={"查看发行组各版本 #"+v.id} onClick={()=>openAlbum(v)}>查看各版本</Button>}</div>} /></Card></div>
+      {manualGroups&&<ManualTargetDialog change={{keys:manualGroups,enable:true}} cancel={()=>setManualGroups(undefined)} done={()=>{setManualGroups(undefined);setSelectedGroups([]);onChange();}}/>}
       {album && <AlbumDetail key={album.kind+":"+album.id} kind={album.kind} id={album.id} revision={revision} openRelease={openRelease} back={closeAlbum}/>}
     </div>}
     {show("track") && <div hidden={dimension !== "track"} role="tabpanel" id="collection-panel-track" aria-labelledby="collection-tab-track" className="space-y-3">

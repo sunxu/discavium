@@ -98,7 +98,7 @@ export function ScopeChangeDialog({change,profile,cancel,done}:{change?:ScopeCha
       <Status error={storageError||error} loading={busy}/>
       <div className="flex flex-wrap gap-2 justify-end">
         <Button variant="outline" disabled={busy||!!frozen} onClick={cancel}>取消</Button>
-        {preview?<>{!frozen&&<Button variant="outline" disabled={busy} onClick={()=>setPreview(undefined)}>返回修改</Button>}<Button disabled={busy||!!storageError} onClick={()=>void send()}>{frozen?"重试同一确认":"确认变更"}</Button></>:<Button disabled={busy||!!invalid||!!storageError} onClick={()=>void review()}>预览影响</Button>}
+        {preview?<>{!frozen&&<Button variant="outline" disabled={busy} onClick={()=>setPreview(undefined)}>返回修改</Button>}<Button disabled={busy||!!storageError} onClick={()=>void send()}>{busy&&frozen?"正在确认…":frozen?"重试同一确认":"确认变更"}</Button></>:<Button disabled={busy||!!invalid||!!storageError} onClick={()=>void review()}>预览影响</Button>}
       </div>
     </div>
   </dialog>

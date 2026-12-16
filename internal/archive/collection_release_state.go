@@ -28,6 +28,15 @@ func (s *Store) ReleaseCollectionState(ctx context.Context, id int64) (ReleaseCo
 		return out, err
 	}
 	defer tx.Rollback()
+	out, err = readReleaseCollectionState(ctx, tx, id)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func readReleaseCollectionState(ctx context.Context, tx *sql.Tx, id int64) (ReleaseCollectionState, error) {
+	out := ReleaseCollectionState{ReleaseID: id}
 	ref, err := readCollectionReferenceStatus(ctx, tx, id)
 	if err != nil {
 		return out, err
@@ -59,5 +68,5 @@ func (s *Store) ReleaseCollectionState(ctx context.Context, id int64) (ReleaseCo
 	default:
 		out.State = "not_held"
 	}
-	return out, tx.Commit()
+	return out, nil
 }
