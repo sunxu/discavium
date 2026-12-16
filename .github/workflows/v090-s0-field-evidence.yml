@@ -1,4 +1,4 @@
-name: V090 independent evidence recovery baseline
+name: V090 independent group candidate browser
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 8179484da9713c87e81732f05f588261057125ed
+          ref: 5c162856a918577a00fb98e68a4c272f7201f2cf
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = 8179484da9713c87e81732f05f588261057125ed
-          test "$(git rev-parse HEAD^{tree})" = defd3a8407cd6cd9602e08ec4029f289e40d5cdf
+          test "$(git rev-parse HEAD)" = 5c162856a918577a00fb98e68a4c272f7201f2cf
+          test "$(git rev-parse HEAD^{tree})" = b3641ce4e2809967a6d831af64df5c558e9d60d0
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -47,9 +47,9 @@ jobs:
       - name: Verify focused service contracts
         run: |
           set -euxo pipefail
-          go test ./internal/archive -run '^(TestArtistProfileFrozenAdoption|TestCatalogVersionImportIdentityAndIntent|TestReviewedMusicBrainzImport|TestCollectionManualTargets|TestCollectionScope|TestIndependentCollectionEvidence|TestCompositeCollectionCoverage|TestArtistManagement|TestCatalogArtistIdentity|TestArtistDirectory|TestProjectionGenerationCoverage|TestProjectionPublicationGuard|TestCollectionArtist|TestFreshDatabaseBoundary|TestRejectLegacyDatabaseWithoutWrites)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/archive.log"
+          go test ./internal/archive -run '^(TestArtistProfileFrozenAdoption|TestCatalogVersionImportIdentityAndIntent|TestReviewedMusicBrainzImport|TestCollectionManualTargets|TestCollectionScope|TestIndependentCollectionEvidence|TestIndependentGroupCandidateLifecycle|TestCompositeCollectionCoverage|TestArtistManagement|TestCatalogArtistIdentity|TestArtistDirectory|TestProjectionGenerationCoverage|TestProjectionPublicationGuard|TestCollectionArtist|TestFreshDatabaseBoundary|TestRejectLegacyDatabaseWithoutWrites)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/archive.log"
           go test ./internal/musicbrainz -run '^(TestArtist|TestGroupVersionBrowseIdentity)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/source-fixtures.log"
-          go test ./cmd/discavium -run '^(TestArtistCatalogDirectoryHTTP|TestArtistManagementHTTP|TestCollectionScopeProfileHTTP|TestCollectionTargetsHTTP|TestCollectionMetadataWriteClassification)$' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/http-fixtures.log"
+          go test ./cmd/discavium -run '^(TestArtistCatalogDirectoryHTTP|TestArtistManagementHTTP|TestCollectionScopeProfileHTTP|TestCollectionTargetsHTTP|TestCollectionMetadataWriteClassification|TestIndependentEvidenceHTTPReceipt)$' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/http-fixtures.log"
       - name: Browser empty library to local artist and restart
         run: |
           set -euo pipefail
@@ -261,6 +261,16 @@ jobs:
               }
               const g=await write('/release-groups',{title:'愿望目标核验专辑'});
               const edition=await write('/releases',{title:'愿望目标核验指定版',group_id:g.id,release_date:'2020',edition:'核验版本'});
+              const music=fs.mkdtempSync(path.join(os.tmpdir(),'v090-evidence-music-'));
+              const tinyFLAC=Buffer.from('664c614380000022024c024c0000000000000ac442f0000006e400000000000000000000000000000000fff8701000024b1100000100ffffd197fff8701001024b7a00000200fffe6036fff8701002024bc700000300fffde2d3','hex');
+              fs.writeFileSync(path.join(music,'one.flac'),tinyFLAC);fs.writeFileSync(path.join(music,'two.flac'),tinyFLAC);
+              const scan=await write('/storages/scan',{path:music,authorized:true,full:true});assert(scan.ok);
+              const sourceFiles=await request('/archives/ungrouped-files');assert.equal(sourceFiles.length,2);
+              const testArchives=[];
+              for(let i=0;i<2;i++){
+                const a=await write('/archives',{name:['候选档案一','候选档案二'][i]});testArchives.push(a);
+                const resp=await fetch(origin+'/api/archives/'+a.id+'/members',{method:'POST',headers:{'Content-Type':'application/json','X-Discavium-Write':'1'},body:JSON.stringify({original_file_ids:[sourceFiles[i].original_file_id]})});assert.equal(resp.status,204);
+              }
               const frozenSummary=await request('/collections/summary');
               await page.reload();
               await page.getByRole('tab',{name:'专辑',exact:true}).click();
@@ -278,6 +288,44 @@ jobs:
               await screen(page,'14-wishlist-390');
               await page.getByRole('button',{name:'返回音乐收藏',exact:true}).click();
               await page.getByRole('button',{name:'打开发行组 #'+g.id,exact:true}).click();
+              let groupRegion=page.getByRole('region',{name:'未归版证据',exact:true});
+              await groupRegion.getByRole('button',{name:'登记未归版候选',exact:true}).click();
+              let candidate=page.getByRole('dialog',{name:'选择未归版档案',exact:true});
+              await candidate.getByRole('listitem').filter({hasText:'候选档案一'}).getByRole('button',{name:'选择此档案'}).click();
+              candidate=page.getByRole('dialog',{name:'登记未归版候选',exact:true});
+              await candidate.getByText('尚无独立候选 → 待核查',{exact:true}).waitFor();
+              let lostCandidate=false;
+              await page.route('**/api/collection-group-candidates/confirm',async route=>{const actual=await route.fetch();assert.equal(actual.status(),200);lostCandidate=true;await route.abort()},{times:1});
+              await candidate.getByRole('button',{name:'确认变更',exact:true}).click();
+              await candidate.getByRole('button',{name:'重试同一确认',exact:true}).waitFor();assert(lostCandidate);
+              await screen(page,'25-group-candidate-lost-390');
+              await stop();await start();await page.reload();
+              candidate=page.getByRole('dialog',{name:'登记未归版候选',exact:true});
+              await candidate.getByRole('button',{name:'重试同一确认',exact:true}).click();
+              await page.getByRole('dialog',{name:'候选证据变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              await page.getByRole('tab',{name:'专辑',exact:true}).click();
+              await page.getByRole('button',{name:'打开发行组 #'+g.id,exact:true}).click();
+              groupRegion=page.getByRole('region',{name:'未归版证据',exact:true});
+              await groupRegion.getByText('候选档案一 · 档案 #'+testArchives[0].id,{exact:true}).waitFor();
+              await groupRegion.getByRole('button',{name:'登记未归版候选',exact:true}).click();
+              candidate=page.getByRole('dialog',{name:'选择未归版档案',exact:true});
+              await candidate.getByRole('listitem').filter({hasText:'候选档案二'}).getByRole('button',{name:'选择此档案'}).click();
+              candidate=page.getByRole('dialog',{name:'登记未归版候选',exact:true});
+              await candidate.getByRole('button',{name:'确认变更',exact:true}).click();
+              await page.getByRole('dialog',{name:'候选证据变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              let candidateRows=await request('/release-groups/'+g.id+'/collection-candidates');assert.equal(candidateRows.length,2);assert(candidateRows.every(v=>v.state==='pending'));
+              assert.equal((await request('/collection-targets/g:'+g.id)).review_evidence,2);
+              await screen(page,'26-group-two-pending-390');
+              await groupRegion.getByRole('listitem').filter({hasText:'候选档案一'}).getByRole('button',{name:'排除此候选',exact:true}).click();
+              candidate=page.getByRole('dialog',{name:'排除此候选',exact:true});
+              await candidate.getByRole('button',{name:'确认变更',exact:true}).click();
+              await page.getByRole('dialog',{name:'候选证据变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              candidateRows=await request('/release-groups/'+g.id+'/collection-candidates');assert.equal(candidateRows[0].state,'rejected');assert.equal(candidateRows[1].state,'pending');
+              assert.equal((await request('/collection-targets/g:'+g.id)).review_evidence,1);
+              assert.deepEqual(fs.readFileSync(path.join(music,'one.flac')),tinyFLAC);assert.deepEqual(fs.readFileSync(path.join(music,'two.flac')),tinyFLAC);
+              await page.setViewportSize({width:320,height:900});await screen(page,'27-group-one-excluded-320');await page.setViewportSize({width:390,height:900});
+              console.log('V090_GROUP_CANDIDATE_CHROMIUM_PASS real_scan=true independent=true lost_response_restart_replay=true selected_exclusion=true original_unchanged=true');
+
               await page.getByRole('button',{name:'打开发行版 #'+edition.id,exact:true}).click();
               await page.getByRole('button',{name:'加入指定版愿望',exact:true}).click();
               manual=page.getByRole('dialog',{name:'加入任意完整版本或指定版愿望',exact:true});
