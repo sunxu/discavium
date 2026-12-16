@@ -1,5 +1,4 @@
-<stdin>:6: SyntaxWarning: invalid escape sequence '\/'
-name: V090 workspaces scope and manual wish
+name: V090 workspaces wishes and catalog versions
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -25,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 97accbc0650739f58aa97ccb1b4d85855f5a46cd
+          ref: f5968b38d9519c129c4f71236a7908764ce66835
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -33,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = 97accbc0650739f58aa97ccb1b4d85855f5a46cd
-          test "$(git rev-parse HEAD^{tree})" = dc359f1b208fa67016b0ff44ba0d73956d691777
+          test "$(git rev-parse HEAD)" = f5968b38d9519c129c4f71236a7908764ce66835
+          test "$(git rev-parse HEAD^{tree})" = 8f139131a0446a94f7c7e2b4153a1da214e7148d
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -48,8 +47,8 @@ jobs:
       - name: Verify focused service contracts
         run: |
           set -euxo pipefail
-          go test ./internal/archive -run '^(TestCollectionManualTargets|TestCollectionScope|TestIndependentCollectionEvidence|TestCompositeCollectionCoverage|TestArtistManagement|TestCatalogArtistIdentity|TestArtistDirectory|TestProjectionGenerationCoverage|TestProjectionPublicationGuard|TestCollectionArtist|TestFreshDatabaseBoundary|TestRejectLegacyDatabaseWithoutWrites)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/archive.log"
-          go test ./internal/musicbrainz -run '^TestArtist' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/source-fixtures.log"
+          go test ./internal/archive -run '^(TestCatalogVersionImportIdentityAndIntent|TestReviewedMusicBrainzImport|TestCollectionManualTargets|TestCollectionScope|TestIndependentCollectionEvidence|TestCompositeCollectionCoverage|TestArtistManagement|TestCatalogArtistIdentity|TestArtistDirectory|TestProjectionGenerationCoverage|TestProjectionPublicationGuard|TestCollectionArtist|TestFreshDatabaseBoundary|TestRejectLegacyDatabaseWithoutWrites)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/archive.log"
+          go test ./internal/musicbrainz -run '^(TestArtist|TestGroupVersionBrowseIdentity)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/source-fixtures.log"
           go test ./cmd/discavium -run '^(TestArtistCatalogDirectoryHTTP|TestArtistManagementHTTP|TestCollectionScopeProfileHTTP|TestCollectionTargetsHTTP|TestCollectionMetadataWriteClassification)$' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/http-fixtures.log"
       - name: Browser empty library to local artist and restart
         run: |
@@ -351,14 +350,14 @@ jobs:
           aid='b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d'
           detail=get('artist-detail','artist/'+aid,{'inc':'aliases'})
           assert detail['id']==aid
-          groups=get('group-page-0','release-group',{'artist':aid,'limit':25,'offset':0,'inc':'artist-credits','release-group-status':'all'})
-          groups_next=get('group-page-25','release-group',{'artist':aid,'limit':25,'offset':25,'inc':'artist-credits','release-group-status':'all'})
           official_groups=get('group-official-search','release-group',{'query':'arid:'+aid+' AND status:official','limit':25,'offset':0})
           assert isinstance(official_groups.get('release-groups'),list)
+          groups=get('group-page-0','release-group',{'artist':aid,'limit':25,'offset':0,'inc':'artist-credits','release-group-status':'all'})
+          groups_next=get('group-page-25','release-group',{'artist':aid,'limit':25,'offset':25,'inc':'artist-credits','release-group-status':'all'})
           gs=groups['release-groups']
           assert gs and set(g['id'] for g in gs).isdisjoint(g['id'] for g in groups_next['release-groups'])
           gid=next(g['id'] for g in gs if g.get('primary-type')=='Album')
-          releases=get('releases-all','release',{'release-group':gid,'limit':25,'offset':0,'inc':'artist-credits+media'})
+          releases=get('releases-all','release',{'release-group':gid,'limit':20,'offset':0,'inc':'artist-credits+labels+media+release-groups'})
           official=get('releases-official','release',{'release-group':gid,'status':'official','limit':25,'offset':0,'inc':'artist-credits+media'})
           assert releases['releases'] and official['releases']
           assert all(r.get('status')=='Official' for r in official['releases'])
