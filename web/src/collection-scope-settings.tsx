@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Status, useLoad } from "./common";
 import { Button, Card, Input } from "./ui";
+import { ScopeChangeDialog, hasFrozenScope } from "./collection-intent-scope";
 
 type Profile = { id: number; name: string; types: string[]; referenced_artists: number };
 type Profiles = { default_profile_id: number; profiles: Profile[] };
@@ -57,8 +58,9 @@ function ProfileDialog({ action, defaultID, close, done }: { action: Action; def
 export function CollectionScopeSettings() {
   const data = useLoad<Profiles>("/collection-scope/profiles");
   const [action, setAction] = useState<Action>();
+  const [editing,setEditing]=useState<Profile>();
   return <Card title="收藏范围配置">
-    <div className="flex flex-wrap justify-between gap-3 items-center"><p className="text-sm text-muted-foreground">配置由艺术家共享引用，默认配置仅用于以后新增艺术家。</p><Button onClick={() => setAction({ kind: "create" })}>新建配置</Button></div>
+    <div className="flex flex-wrap justify-between gap-3 items-center"><p className="text-sm text-muted-foreground">配置由艺术家共享引用，默认配置仅用于以后新增艺术家。</p><Button disabled={hasFrozenScope()||!data.data} onClick={() => setAction({ kind: "create" })}>新建配置</Button></div>
     <Status error={data.error} loading={!data.data && !data.error}/>
     {data.error && <Button variant="outline" onClick={data.reload}>重新读取配置</Button>}
     {data.data?.profiles.map(profile => {
@@ -66,12 +68,14 @@ export function CollectionScopeSettings() {
       return <div key={profile.id} className="flex flex-wrap justify-between gap-3 items-start border-b border-border pb-3">
         <div className="min-w-0 space-y-1"><p className="font-medium [overflow-wrap:anywhere]">{profile.name}{isDefault && <span className="ml-2 rounded bg-muted px-2 py-1 text-xs text-muted-foreground">默认</span>}</p><p className="text-sm text-muted-foreground">{profile.types.map(t => typeNames[t]).filter(Boolean).join("、") || "空范围"} · {profile.referenced_artists} 位艺术家引用</p></div>
         <div className="flex flex-wrap gap-2">
-          {!isDefault && <Button variant="outline" onClick={() => setAction({ kind: "default", profile })}>设为默认</Button>}
-          {!isDefault && profile.referenced_artists === 0 && <Button variant="outline" onClick={() => setAction({ kind: "delete", profile })}>删除</Button>}
+          <Button variant="outline" disabled={hasFrozenScope()} onClick={()=>setEditing(profile)}>编辑配置</Button>
+          {!isDefault && <Button variant="outline" disabled={hasFrozenScope()} onClick={() => setAction({ kind: "default", profile })}>设为默认</Button>}
+          {!isDefault && profile.referenced_artists === 0 && <Button variant="outline" disabled={hasFrozenScope()} onClick={() => setAction({ kind: "delete", profile })}>删除</Button>}
           {(isDefault || profile.referenced_artists > 0) && <span className="self-center text-xs text-muted-foreground">不可删除</span>}
         </div>
       </div>;
     })}
+    {editing&&<ScopeChangeDialog change={{mode:"edit_profile",profile_id:editing.id}} profile={editing} cancel={()=>setEditing(undefined)} done={()=>{setEditing(undefined);data.reload();}}/>}
     {action && data.data && <ProfileDialog action={action} defaultID={data.data.default_profile_id} close={() => setAction(undefined)} done={() => { setAction(undefined); data.reload(); }}/>}
   </Card>;
 }

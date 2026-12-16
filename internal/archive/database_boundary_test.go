@@ -32,7 +32,7 @@ func TestFreshDatabaseBoundary(t *testing.T) {
 	check(t, checkCurrentDatabaseHeader(filepath.Join(dir, "discavium.db")))
 	header, err := os.ReadFile(filepath.Join(dir, "discavium.db"))
 	check(t, err)
-	if len(header) < 100 || binary.BigEndian.Uint32(header[68:72]) != 0x44535640 || len(schemaMigrations()) != 40 {
+	if len(header) < 100 || binary.BigEndian.Uint32(header[68:72]) != 0x44535641 || len(schemaMigrations()) != 41 {
 		t.Fatal("v0.9 空库格式或 Schema 不符")
 	}
 	s, err = Open(ctx, dir)
@@ -65,7 +65,7 @@ func TestFreshDatabaseBoundary(t *testing.T) {
 
 func TestRejectLegacyDatabaseWithoutWrites(t *testing.T) {
 	// 以当前初始化脚本的不同前缀构造无新版格式标识的库；不宣称 028 之后是历史精确 Schema。
-	for _, version := range []int{1, 4, 8, 9, 24, 33, 37, 38, 39, len(schemaMigrations())} {
+	for _, version := range []int{1, 4, 8, 9, 24, 33, 37, 38, 39, 40, len(schemaMigrations())} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			ctx := t.Context()
 			dir := t.TempDir()
@@ -89,6 +89,10 @@ func TestRejectLegacyDatabaseWithoutWrites(t *testing.T) {
 			}
 			_, err = tx.ExecContext(ctx, "INSERT INTO archive(name,created_at) VALUES('旧档案','fixture')")
 			check(t, err)
+			if version == 40 {
+				_, err = tx.ExecContext(ctx, "PRAGMA application_id=0x44535640")
+				check(t, err)
+			}
 			if version == 37 || version == 38 || version == 39 {
 				_, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA application_id=%d", 0x44535637+version-37))
 				check(t, err)

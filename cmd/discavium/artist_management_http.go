@@ -62,6 +62,34 @@ func registerArtistManagementRoutes(mux *http.ServeMux, s *archive.Store) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	mux.HandleFunc("POST /api/collection-scope/preview", func(w http.ResponseWriter, r *http.Request) {
+		var in archive.CollectionScopeChange
+		if !decodeManagementJSON(w, r, &in) {
+			return
+		}
+		out, err := s.PreviewCollectionScopeChange(r.Context(), in)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("POST /api/collection-scope/confirm", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Change      archive.CollectionScopeChange `json:"change"`
+			EvidenceKey string                        `json:"evidence_key"`
+			RequestKey  string                        `json:"request_key"`
+		}
+		if !decodeManagementJSON(w, r, &in) {
+			return
+		}
+		out, err := s.ConfirmCollectionScopeChange(r.Context(), in.Change, in.EvidenceKey, in.RequestKey)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
 	mux.HandleFunc("GET /api/artist-management/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {
@@ -93,7 +121,7 @@ func isCollectionMetadataOnlyWrite(r *http.Request) bool {
 	switch r.Method {
 	case http.MethodPost:
 		switch r.URL.Path {
-		case "/api/artist-management/local", "/api/musicbrainz/artist-confirm", "/api/musicbrainz/artist-directory-confirm", "/api/collection-scope/profiles":
+		case "/api/artist-management/local", "/api/musicbrainz/artist-confirm", "/api/musicbrainz/artist-directory-confirm", "/api/collection-scope/profiles", "/api/collection-scope/preview", "/api/collection-scope/confirm":
 			return true
 		}
 	case http.MethodPut:

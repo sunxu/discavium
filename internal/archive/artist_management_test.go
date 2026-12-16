@@ -2,6 +2,7 @@ package archive
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 )
 
@@ -51,7 +52,7 @@ func TestArtistManagementSharedScopeAndLocalIdentity(t *testing.T) {
 	defer s.Close()
 	reopened, err := s.ArtistManagement(ctx, first.ID)
 	check(t, err)
-	if reopened != first {
+	if !reflect.DeepEqual(reopened, first) {
 		t.Fatal("重启后明确身份或默认引用变化", first, reopened)
 	}
 }

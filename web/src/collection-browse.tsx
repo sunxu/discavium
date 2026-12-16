@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CollectionSummary, CollectionArtist, CollectionArtistSummary, CollectionAlbum, CollectionTrack, CollectionRelease } from "./api";
+import { ScopeChangeDialog, hasFrozenScope } from "./collection-intent-scope";
 import { useLoad, Status, Table } from "./common";
 import type { TableLayout } from "./common";
 import { Button, Input, Card } from "./ui";
@@ -193,6 +194,8 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange, e
   const [addingArtist, setAddingArtist] = useState(false);
   const [artist, setArtist] = useState<CollectionArtist>();
   const [artistSort, setArtistSort] = useState("name");
+  const [selectedArtists,setSelectedArtists]=useState<number[]>([]);
+  const [bulkScope,setBulkScope]=useState<number[]>();
   const artistReturn=useRef<{element:HTMLElement|null;left:number;top:number}|undefined>(undefined);
   function openArtist(v:CollectionArtist){
     artistReturn.current={element:document.activeElement instanceof HTMLElement?document.activeElement:null,left:window.scrollX,top:window.scrollY};
@@ -223,12 +226,13 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange, e
         <Card title="艺术家浏览" className="border-0 p-0" headingClassName="sr-only">
           <div className="flex flex-wrap justify-between items-center gap-3"><h2 className="text-lg font-semibold">艺术家</h2><Button onClick={()=>setAddingArtist(true)}>添加艺术家</Button></div>
           <div className="flex justify-end"><label className="flex items-center gap-2 text-sm"><span>排序</span><select aria-label="艺术家排序" value={artistSort} onChange={e => setArtistSort(e.target.value)}><option value="name">名称升序</option><option value="count">发行版数量</option></select></label></div>
-          <BrowseList<CollectionArtist>
+          <div className="flex flex-wrap items-center gap-2"><span className="text-sm">已选 {selectedArtists.length} 位艺术家</span><Button variant="outline" disabled={!selectedArtists.length||hasFrozenScope()} onClick={()=>setBulkScope([...selectedArtists])}>批量更换配置</Button>{selectedArtists.length>0&&<Button variant="outline" onClick={()=>setSelectedArtists([])}>清空选择</Button>}</div>
+            <BrowseList<CollectionArtist>
             empty={empty}
             path={"/collections/artists?sort=" + artistSort} label="搜索艺术家（名称、别名、地区）" revision={revision} cursor={v => ({ id: v.id })}
             objectHeader={<div className="grid grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3 bg-muted px-2 py-2 text-sm font-medium text-muted-foreground"><span>艺术家</span><span>目录与收藏</span><span>收藏意愿</span><span>最近成功更新</span></div>}
             objectRow={v=><div className="grid gap-3 px-2 md:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] md:items-center">
-              <div className="flex items-center gap-3"><span aria-hidden="true" className="grid h-12 w-12 shrink-0 place-items-center rounded-md bg-primary/10 text-primary text-lg">{Array.from(v.name)[0] || "♪"}</span>
+              <div className="flex items-center gap-3"><input type="checkbox" aria-label={"选择艺术家 "+v.name+" #"+v.id} checked={selectedArtists.includes(v.id)} onChange={e=>setSelectedArtists(old=>e.target.checked?[...old,v.id]:old.filter(id=>id!==v.id))}/><span aria-hidden="true" className="grid h-12 w-12 shrink-0 place-items-center rounded-md bg-primary/10 text-primary text-lg">{Array.from(v.name)[0] || "♪"}</span>
                 <div className="min-w-0 flex-1"><button type="button" className="text-left font-semibold text-primary hover:underline break-words" aria-label={"打开艺术家 #"+v.id} onClick={()=>openArtist(v)}>{v.name}</button>
                   <p className="text-xs text-muted-foreground">{[v.source_country,v.source_type,v.source_disambiguation].filter(Boolean).join(" · ") || "地区与类型未知"}</p><p className="text-xs text-muted-foreground">{v.profile_name} · 身份 #{v.id}</p>
                 </div>
@@ -239,6 +243,7 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange, e
             </div>}/>
         </Card>
       </div>
+      {bulkScope&&<ScopeChangeDialog change={{mode:"switch_profile",artist_ids:bulkScope}} cancel={()=>setBulkScope(undefined)} done={()=>{setBulkScope(undefined);setSelectedArtists([]);onChange();}}/>}
       {addingArtist && <AddArtist cancel={()=>setAddingArtist(false)} done={v=>{setAddingArtist(false);onChange();openArtist({...v,registered_releases:0});}}/>}
       {artist && <ArtistDetail key={artist.id} id={artist.id} revision={revision} openRelease={openRelease} back={closeArtist} onChange={onChange}/>}
     </div>}

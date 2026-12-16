@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Status, useLoad } from "./common";
 import { Button, Input } from "./ui";
+import { ScopeChangeDialog, hasFrozenScope, scopeTypeNames, type ScopeChange } from "./collection-intent-scope";
 
-export type ArtistManagement = { id: number; name: string; profile_id: number; profile_name: string; dynamic_enabled: boolean; directory_state: "unknown" | "known"; musicbrainz_id?: string };
+export type ArtistManagement = { id: number; name: string; profile_id: number; profile_name: string; dynamic_enabled: boolean; paused:boolean; profile_types:string[]; directory_state: "unknown" | "known"; musicbrainz_id?: string };
 type ProfileList = { default_profile_id: number; profiles: { id: number; name: string; types: string[] }[] };
 type SourceArtist = { id: string; name: string; "sort-name": string; disambiguation: string; country: string; type: string; "life-span"?: { begin?: string; end?: string; ended?: boolean }; aliases?: { name: string; locale?: string }[] };
 type SearchPage = { value: { artists: SourceArtist[]; count: number; offset: number }; fetched_at: string; cached: boolean };
@@ -154,7 +155,7 @@ export function AddArtist({ cancel, done }: { cancel: () => void; done: (artist:
   </dialog>;
 }
 
-type DirectoryEntry = { group_id: number; title: string; source: { id: string; title: string; "first-release-date"?: string; "primary-type"?: string; "secondary-types"?: string[] }; suspected_missing: boolean };
+type DirectoryEntry = { group_id: number; title: string; source: { id: string; title: string; "first-release-date"?: string; "primary-type"?: string; "secondary-types"?: string[] }; suspected_missing: boolean; official_evidence_at?:string; scope_type:string; excluded:boolean };
 type DirectoryPage = { state: "unknown" | "known"; fetched_at?: string; known_groups: number; items: DirectoryEntry[]; has_more: boolean };
 type DirectoryChange = { mbid: string; group_id?: number; current_title?: string; source_title?: string; state: "new" | "known" | "keep_local_title" | "suspected_missing" };
 type DirectoryReview = { token: string; preview: { artist_id: number; fetched_at: string; known_count: number; changes: DirectoryChange[]; evidence_key: string } };
@@ -205,6 +206,7 @@ export function ArtistDirectoryWorkspace({ id, revision, openAlbum, onChange }: 
   const [fetching, setFetching] = useState(false);
   const [error, setError] = useState("");
   const [review, setReview] = useState<DirectoryReview>();
+  const [scope,setScope]=useState<ScopeChange>();
   useEffect(() => () => request.current?.abort(), []);
   async function fetchDirectory() {
     const current = new AbortController();
@@ -232,12 +234,17 @@ export function ArtistDirectoryWorkspace({ id, revision, openAlbum, onChange }: 
       {state.data && <>
         <div className="flex flex-wrap gap-3 justify-between items-start">
           <div className="min-w-0 space-y-1">
-            <p className="font-medium">收藏范围：{state.data.profile_name}</p>
-            <p className="text-sm">{state.data.dynamic_enabled ? "动态收藏目标已开启" : "动态收藏目标未开启"}</p>
+            <p className="font-medium">收藏范围：{state.data.profile_name} · {state.data.profile_types.map(t=>scopeTypeNames[t]).join("、")||"空范围"}</p>
+            <p className="text-sm">{state.data.paused?"目录管理已暂停 · ":""}{state.data.dynamic_enabled ? "动态收藏目标已开启" : "动态收藏目标未开启"}</p>
             <p className="text-sm text-muted-foreground break-all">{state.data.musicbrainz_id ? "MusicBrainz 身份已关联 · " + state.data.musicbrainz_id : "本地登记身份 #" + state.data.id + " · 未明确关联唯一 MusicBrainz 身份"}</p>
             <p className="text-sm text-muted-foreground">最近成功：{page?.fetched_at ? new Date(page.fetched_at).toLocaleString() : "未获取"}</p>
           </div>
-          {state.data.musicbrainz_id && <div className="flex flex-wrap gap-2"><Button disabled={fetching} onClick={() => void fetchDirectory()}>{page?.state === "known" ? "更新目录" : "获取目录"}</Button>{fetching && <Button variant="outline" onClick={cancelFetch}>取消获取</Button>}</div>}
+          {state.data.musicbrainz_id && <div className="flex flex-wrap gap-2"><Button disabled={fetching||state.data.paused||hasFrozenScope()} onClick={() => void fetchDirectory()}>{page?.state === "known" ? "更新目录" : "获取目录"}</Button>{fetching && <Button variant="outline" onClick={cancelFetch}>取消获取</Button>}</div>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" disabled={hasFrozenScope()} onClick={()=>setScope({mode:"switch_profile",artist_ids:[id],profile_id:state.data!.profile_id})}>更换配置</Button>
+          <Button variant="outline" disabled={hasFrozenScope()} onClick={()=>setScope({mode:"set_dynamic",artist_ids:[id],enabled:!state.data!.dynamic_enabled})}>{state.data.dynamic_enabled?"关闭动态目标":"开启动态目标"}</Button>
+          <Button variant="outline" disabled={hasFrozenScope()} onClick={()=>setScope({mode:"set_paused",artist_ids:[id],enabled:!state.data!.paused})}>{state.data.paused?"恢复目录管理":"暂停目录管理"}</Button>
         </div>
         {page?.state === "unknown" && <p className="text-sm text-muted-foreground">目录范围未知，暂无完整性分母。</p>}
         {fetching && <p role="status" className="text-sm">正在获取完整 MusicBrainz 目录…</p>}
@@ -251,7 +258,8 @@ export function ArtistDirectoryWorkspace({ id, revision, openAlbum, onChange }: 
       <div className="divide-y divide-border rounded-lg border border-border bg-card">
       {page.items.map(item => <div key={item.group_id} className="p-3 flex gap-3 flex-wrap items-center">
         <span aria-hidden="true" className="h-12 w-12 rounded-md bg-muted grid place-items-center text-muted-foreground">♪</span>
-        <div className="min-w-0 flex-1"><button type="button" className="text-left font-semibold text-primary hover:underline [overflow-wrap:anywhere]" aria-label={"打开目录专辑 " + item.title} onClick={() => openAlbum(item.group_id)}>{item.title}</button><p className="text-sm text-muted-foreground">{item.source["first-release-date"] || "发行日期未知"} · {item.suspected_missing ? "疑似消失，已保留" : "正式性待核查"}</p></div>
+        <div className="min-w-0 flex-1"><button type="button" className="text-left font-semibold text-primary hover:underline [overflow-wrap:anywhere]" aria-label={"打开目录专辑 " + item.title} onClick={() => openAlbum(item.group_id)}>{item.title}</button><p className="text-sm text-muted-foreground">{item.source["first-release-date"] || "发行日期未知"} · {item.suspected_missing ? "疑似消失，已保留" : item.official_evidence_at ? "有正式发行来源证据" : "正式性待核查"} · {scopeTypeNames[item.scope_type]||"类型未知"}</p></div>
+        {state.data&&<Button variant="outline" disabled={hasFrozenScope()} onClick={()=>setScope({mode:"set_exception",artist_ids:[id],group_id:item.group_id,enabled:!item.excluded})}>{item.excluded?"恢复此动态来源":"排除此动态来源"}</Button>}
       </div>)}
       </div>
       <div className="flex flex-wrap gap-2 items-center">
@@ -259,6 +267,7 @@ export function ArtistDirectoryWorkspace({ id, revision, openAlbum, onChange }: 
         {page.has_more && <Button variant="outline" onClick={() => setHistory(h => [...h, page.items[page.items.length - 1].group_id])}>下一页</Button>}
       </div>
     </section>}
+    {scope&&<ScopeChangeDialog change={scope} cancel={()=>setScope(undefined)} done={()=>{setScope(undefined);state.reload();directory.reload();onChange?.();}}/>}
     {review && <DirectoryPreviewDialog review={review} cancel={() => setReview(undefined)} confirm={confirm}/>}
   </>;
 }

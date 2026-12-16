@@ -14,6 +14,7 @@ type CatalogReleaseGroup struct {
 	ReleaseGroup
 	FirstReleaseDate *string  `json:"first-release-date"`
 	ArtistCredit     []Credit `json:"artist-credit"`
+	OfficialEvidence bool     `json:"official_evidence"`
 }
 
 type ArtistDirectory struct {
@@ -78,7 +79,7 @@ func (c *Client) BrowseArtistDirectory(ctx context.Context, id string) (ArtistDi
 	seen := make(map[string]bool)
 	for {
 		offset := len(result.Groups)
-		q := url.Values{"fmt": {"json"}, "artist": {id}, "inc": {"artist-credits"}, "limit": {strconv.Itoa(directoryPageSize)}, "offset": {strconv.Itoa(offset)}}
+		q := url.Values{"fmt": {"json"}, "artist": {id}, "inc": {"artist-credits"}, "release-group-status": {"all"}, "limit": {strconv.Itoa(directoryPageSize)}, "offset": {strconv.Itoa(offset)}}
 		var page groupBrowsePage
 		if err := c.get(ctx, endpoint+"release-group?"+q.Encode(), &page); err != nil {
 			return ArtistDirectory{}, err
@@ -93,6 +94,7 @@ func (c *Client) BrowseArtistDirectory(ctx context.Context, id string) (ArtistDi
 			return ArtistDirectory{}, &Error{Kind: Malformed}
 		}
 		for _, group := range page.Groups {
+			group.OfficialEvidence = false // 来源组类型或未经约定的字段不能证明正式发行。
 			if !group.validForArtist(id) || seen[group.ID] {
 				return ArtistDirectory{}, &Error{Kind: Malformed}
 			}
@@ -108,6 +110,58 @@ func (c *Client) BrowseArtistDirectory(ctx context.Context, id string) (ArtistDi
 			result.Groups = append(result.Groups, group)
 		}
 		if len(result.Groups) == count {
+			break
+		}
+	}
+	// 独立的官方状态检索以发行组索引中任一发行的状态为依据。
+	// 仅采用与完整目录交集的正向证据；不把搜索中缺失的组推断为非正式。
+	if len(result.Groups) > 0 {
+		official, err := c.officialArtistGroups(ctx, id)
+		if err != nil {
+			return ArtistDirectory{}, err
+		}
+		for i := range result.Groups {
+			result.Groups[i].OfficialEvidence = official[result.Groups[i].ID]
+		}
+	}
+	return result, nil
+
+}
+
+// MusicBrainz release-group search 的 status 字段是组内任一发行的状态；
+// browse 的 release-group-status=website-default 不是 official 的等价过滤。
+func (c *Client) officialArtistGroups(ctx context.Context, id string) (map[string]bool, error) {
+	result := map[string]bool{}
+	count := -1
+	for {
+		offset := len(result)
+		q := url.Values{"fmt": {"json"}, "query": {"arid:" + id + " AND status:official"}, "limit": {strconv.Itoa(directoryPageSize)}, "offset": {strconv.Itoa(offset)}}
+		var page struct {
+			Count  *int `json:"count"`
+			Offset *int `json:"offset"`
+			Groups []struct {
+				ID string `json:"id"`
+			} `json:"release-groups"`
+		}
+		if err := c.get(ctx, endpoint+"release-group?"+q.Encode(), &page); err != nil {
+			return nil, err
+		}
+		if page.Count == nil || *page.Count < 0 || *page.Count > maxDirectoryGroups || page.Offset == nil || *page.Offset != offset || page.Groups == nil || len(page.Groups) > directoryPageSize {
+			return nil, &Error{Kind: Malformed}
+		}
+		if count < 0 {
+			count = *page.Count
+		}
+		if *page.Count != count || len(page.Groups) > count-offset || len(page.Groups) == 0 && offset < count {
+			return nil, &Error{Kind: Malformed}
+		}
+		for _, g := range page.Groups {
+			if !validID(g.ID) || result[g.ID] {
+				return nil, &Error{Kind: Malformed}
+			}
+			result[g.ID] = true
+		}
+		if len(result) == count {
 			return result, nil
 		}
 	}

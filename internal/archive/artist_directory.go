@@ -58,7 +58,11 @@ func artistDirectoryMBID(ctx context.Context, db artistManagementReader, id int6
 	if err != nil {
 		return "", err
 	}
-	if count != 1 {
+	var paused bool
+	if err = db.QueryRowContext(ctx, "SELECT paused FROM artist_management WHERE artist_id=?", id).Scan(&paused); err != nil {
+		return "", err
+	}
+	if count != 1 || paused {
 		return "", ErrReleaseConflict
 	}
 	return mbid, nil
@@ -228,9 +232,13 @@ func (s *Store) ConfirmArtistDirectory(ctx context.Context, id int64, snapshot m
 				return err
 			}
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO artist_catalog_group(artist_id,group_id,observed_snapshot_id,source_json,suspected_missing)
- VALUES(?,?,?,?,0) ON CONFLICT(artist_id,group_id) DO UPDATE SET observed_snapshot_id=excluded.observed_snapshot_id,source_json=excluded.source_json,suspected_missing=0`,
-			id, groupID, snapshotID, string(source)); err != nil {
+		var officialAt *string
+		if group.OfficialEvidence {
+			officialAt = &snapshot.FetchedAt
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO artist_catalog_group(artist_id,group_id,observed_snapshot_id,source_json,suspected_missing,official_evidence_at)
+ VALUES(?,?,?,?,0,?) ON CONFLICT(artist_id,group_id) DO UPDATE SET observed_snapshot_id=excluded.observed_snapshot_id,source_json=excluded.source_json,suspected_missing=0,official_evidence_at=coalesce(excluded.official_evidence_at,artist_catalog_group.official_evidence_at)`,
+			id, groupID, snapshotID, string(source), officialAt); err != nil {
 			return err
 		}
 	}
@@ -238,10 +246,13 @@ func (s *Store) ConfirmArtistDirectory(ctx context.Context, id int64, snapshot m
 }
 
 type ArtistDirectoryEntry struct {
-	GroupID          int64                           `json:"group_id"`
-	Title            string                          `json:"title"`
-	Source           musicbrainz.CatalogReleaseGroup `json:"source"`
-	SuspectedMissing bool                            `json:"suspected_missing"`
+	GroupID            int64                           `json:"group_id"`
+	Title              string                          `json:"title"`
+	Source             musicbrainz.CatalogReleaseGroup `json:"source"`
+	SuspectedMissing   bool                            `json:"suspected_missing"`
+	OfficialEvidenceAt string                          `json:"official_evidence_at,omitempty"`
+	ScopeType          string                          `json:"scope_type"`
+	Excluded           bool                            `json:"excluded"`
 }
 
 type ArtistDirectoryPage struct {
@@ -277,7 +288,7 @@ func (s *Store) ArtistDirectory(ctx context.Context, id, after int64, limit int)
 	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM artist_catalog_group WHERE artist_id=?", id).Scan(&out.KnownGroups); err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT g.id,g.title,a.source_json,a.suspected_missing FROM artist_catalog_group a JOIN release_group g ON g.id=a.group_id
+	rows, err := tx.QueryContext(ctx, `SELECT g.id,g.title,a.source_json,a.suspected_missing,coalesce(a.official_evidence_at,''),EXISTS(SELECT 1 FROM artist_scope_exception e WHERE e.artist_id=a.artist_id AND e.group_id=a.group_id) FROM artist_catalog_group a JOIN release_group g ON g.id=a.group_id
  WHERE a.artist_id=? AND g.id>? ORDER BY g.id LIMIT ?`, id, after, limit+1)
 	if err != nil {
 		return out, err
@@ -286,12 +297,13 @@ func (s *Store) ArtistDirectory(ctx context.Context, id, after int64, limit int)
 	for rows.Next() {
 		var item ArtistDirectoryEntry
 		var raw string
-		if err = rows.Scan(&item.GroupID, &item.Title, &raw, &item.SuspectedMissing); err != nil {
+		if err = rows.Scan(&item.GroupID, &item.Title, &raw, &item.SuspectedMissing, &item.OfficialEvidenceAt, &item.Excluded); err != nil {
 			return out, err
 		}
 		if err = json.Unmarshal([]byte(raw), &item.Source); err != nil {
 			return out, err
 		}
+		item.ScopeType = catalogScopeType(item.Source)
 		if len(out.Items) == limit {
 			out.HasMore = true
 			break

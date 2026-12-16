@@ -28,6 +28,7 @@ import { VirtualMountPage } from "./virtual-mount";
 import { CollectionPanel, ReleaseCollectionPanel } from "./collection";
 import { ResourceBrowse, ResourceSummary } from "./resource-browse";
 import { SystemDiagnostics } from "./system-diagnostics";
+import { ScopeRecovery } from "./collection-intent-scope";
 import { CollectionScopeSettings } from "./collection-scope-settings";
 import { StoragePage } from "./storage-page";
 import { VerificationPanel } from "./verification-panel";
@@ -341,6 +342,7 @@ function App() {
       <nav aria-label="管理入口" className="app-nav">{tabs.map(t => <button key={t} type="button" className="app-nav-item" onClick={() => { if(tab==="虚拟曲库"&&t!=="虚拟曲库"&&libraryDirty.current&&!window.confirm("配置或目标路径尚未应用。离开页面并保留草稿？"))return; if(t==="虚拟曲库")setLibraryVisited(true);setLibraryReturn(false);setPendingOrigin(false);setArchiveOrigin(false);pendingPosition.current=undefined;archivePosition.current=undefined;resourcePosition.current=undefined;setPendingArchiveReturn(false);setCandidateFocus(undefined); setResourceReturn(undefined); setFileReview(""); setUngroupedPreview(false); setStorageFromImport(false); setPendingReleaseFilter(undefined); setReturnCategory(undefined); if(t==="待办事项")setPendingVisit(v=>v+1);if(t==="音乐收藏"){setReleaseID(null);setCollectionVisit(v=>v+1);} if(t==="原始资源"){setReviewArchive(null);setArchiveID(null);setVerificationOpen(false);} setTab(t); }} aria-current={tab === t ? "page" : undefined}>{t}</button>)}</nav>
     </header>
     <main className="app-main">
+      <ScopeRecovery done={()=>window.location.reload()}/>
       {tab==="音乐收藏"&&libraryReturn&&<Button variant="outline" className="mb-3" onClick={()=>{setLibraryReturn(false);setLibraryVisit(v=>v+1);setTab("虚拟曲库");}}>返回未输出项</Button>}
       {(libraryVisited||tab==="虚拟曲库"||libraryReturn)&&<div hidden={tab!=="虚拟曲库"}><VirtualMountPage active={tab==="虚拟曲库"} returnRevision={libraryVisit} openRelease={openLibraryIssue} openGroup={openLibraryGroup} onDraftState={recordLibraryDirty}/></div>}
       {((tab === "音乐收藏" && pendingReleaseFilter) || (tab === "导入音乐" && ungroupedPreview) || (tab === "原始资源" && fileReview)) && <div className="mb-3"><Button variant="outline" onClick={returnToPending}>返回待核查业务证据</Button></div>}

@@ -137,11 +137,13 @@ func (s *Store) DeleteCollectionScopeProfile(ctx context.Context, id int64) erro
 
 type ArtistManagement struct {
 	Artist
-	ProfileID      int64  `json:"profile_id"`
-	ProfileName    string `json:"profile_name"`
-	DynamicEnabled bool   `json:"dynamic_enabled"`
-	DirectoryState string `json:"directory_state"`
-	MusicBrainzID  string `json:"musicbrainz_id,omitempty"`
+	ProfileID      int64    `json:"profile_id"`
+	ProfileName    string   `json:"profile_name"`
+	DynamicEnabled bool     `json:"dynamic_enabled"`
+	Paused         bool     `json:"paused"`
+	ProfileTypes   []string `json:"profile_types"`
+	DirectoryState string   `json:"directory_state"`
+	MusicBrainzID  string   `json:"musicbrainz_id,omitempty"`
 }
 
 func (s *Store) ArtistManagement(ctx context.Context, id int64) (ArtistManagement, error) {
@@ -158,12 +160,14 @@ type artistManagementReader interface {
 func readArtistManagement(ctx context.Context, db artistManagementReader, id int64) (ArtistManagement, error) {
 	var out ArtistManagement
 	var known bool
-	err := db.QueryRowContext(ctx, `SELECT a.id,a.name,m.profile_id,p.name,m.dynamic_enabled,
+	var mask int
+	err := db.QueryRowContext(ctx, `SELECT a.id,a.name,m.profile_id,p.name,m.dynamic_enabled,m.paused,p.type_mask,
  coalesce((SELECT CASE WHEN count(*)=1 THEN min(external_id) ELSE '' END FROM external_identity WHERE namespace='musicbrainz' AND object_type='artist' AND artist_id=a.id AND ended_at IS NULL),''),
  EXISTS(SELECT 1 FROM artist_directory_snapshot WHERE artist_id=a.id)
  FROM artist a JOIN artist_management m ON m.artist_id=a.id
  JOIN collection_scope_profile p ON p.id=m.profile_id WHERE a.id=?`, id).
-		Scan(&out.ID, &out.Name, &out.ProfileID, &out.ProfileName, &out.DynamicEnabled, &out.MusicBrainzID, &known)
+		Scan(&out.ID, &out.Name, &out.ProfileID, &out.ProfileName, &out.DynamicEnabled, &out.Paused, &mask, &out.MusicBrainzID, &known)
+	out.ProfileTypes = collectionScopeNames(mask)
 	// 尚未获取目录：不可将未知解释为零发行、未收藏或已完成。
 	out.DirectoryState = "unknown"
 	if known {

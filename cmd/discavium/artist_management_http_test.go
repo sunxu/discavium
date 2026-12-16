@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -51,7 +52,7 @@ func TestArtistManagementHTTP(t *testing.T) {
 	if err := json.Unmarshal(request("GET", fmt.Sprintf("/api/artist-management/%d", a.ID), "", "", 200), &c); err != nil {
 		t.Fatal(err)
 	}
-	if a.ID == b.ID || a != c || a.DirectoryState != "unknown" || a.DynamicEnabled {
+	if a.ID == b.ID || !reflect.DeepEqual(a, c) || a.DirectoryState != "unknown" || a.DynamicEnabled {
 		t.Fatal(a, b, c)
 	}
 	request("GET", "/api/artist-management/9999", "", "", 404)
@@ -113,6 +114,24 @@ func TestCollectionScopeProfileHTTP(t *testing.T) {
 	var empty archive.CollectionScopeProfile
 	request("POST", "/api/collection-scope/profiles", `{"name":"空范围","types":[]}`, 200, &empty)
 	request("DELETE", fmt.Sprintf("/api/collection-scope/profiles/%d", empty.ID), "", 204, nil)
+	draft := fmt.Sprintf(`{"mode":"switch_profile","profile_id":%d,"artist_ids":[%d]}`, profile.ID, first.ID)
+	var preview archive.CollectionScopePreview
+	request("POST", "/api/collection-scope/preview", draft, 200, &preview)
+	if len(preview.Artists) != 1 || preview.Artists[0].ArtistID != first.ID || preview.Artists[0].BeforeReleased != nil {
+		t.Fatal(preview)
+	}
+	request("GET", fmt.Sprintf("/api/artist-management/%d", first.ID), "", 200, &first)
+	if first.ProfileID != 1 {
+		t.Fatal("预览改变引用", first)
+	}
+	body := fmt.Sprintf(`{"change":%s,"evidence_key":%q,"request_key":"http-scope-fixed-key"}`, draft, preview.EvidenceKey)
+	request("POST", "/api/collection-scope/confirm", body, 200, &preview)
+	request("POST", "/api/collection-scope/confirm", body, 200, &preview)
+	request("GET", fmt.Sprintf("/api/artist-management/%d", first.ID), "", 200, &first)
+	if first.ProfileID != profile.ID {
+		t.Fatal(first)
+	}
+	request("DELETE", "/api/collection-scope/profiles/1", "", 204, nil)
 	t.Log("V090_SCOPE_DEFAULT_HTTP_PASS shared_reference=true stale_default_rejected=true empty_allowed=true protected_delete=true")
 }
 
@@ -123,7 +142,7 @@ func TestCollectionMetadataWriteClassification(t *testing.T) {
 	}{
 		{"POST", "/api/artist-management/local", true}, {"POST", "/api/musicbrainz/artist-confirm", true},
 		{"POST", "/api/musicbrainz/artist-directory-confirm", true}, {"POST", "/api/collection-scope/profiles", true},
-		{"PUT", "/api/collection-scope/default", true}, {"DELETE", "/api/collection-scope/profiles/1", true},
+		{"POST", "/api/collection-scope/preview", true}, {"POST", "/api/collection-scope/confirm", true}, {"PUT", "/api/collection-scope/default", true}, {"DELETE", "/api/collection-scope/profiles/1", true},
 		{"PUT", "/api/artists/1", false}, {"PUT", "/api/collection-scope/profiles/1", false},
 		{"POST", "/api/musicbrainz/import-confirm", false}, {"DELETE", "/api/collection-scope/profiles/1/other", false},
 	} {
