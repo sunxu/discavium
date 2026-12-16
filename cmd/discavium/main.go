@@ -323,6 +323,8 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer externalSource.Disable()
 	registerMusicBrainzRoutes(mux, externalSource)
+	registerArtistCatalogRoutes(mux, externalSource, s)
+	registerArtistDirectoryRoutes(mux, externalSource, s)
 	registerMusicBrainzImportRoutes(mux, externalSource, s)
 	mount := virtualmount.NewManager(s)
 	previews := new(virtualPreviewCache)

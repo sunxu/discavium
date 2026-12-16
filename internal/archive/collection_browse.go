@@ -195,7 +195,14 @@ func readAlbumMusicSummary(ctx context.Context, tx *sql.Tx, page []CollectionAlb
 // CollectionArtist 汇总明确的发行署名身份，不将同名或历史署名视为同一对象。
 type CollectionArtist struct {
 	Artist
-	RegisteredReleases int64 `json:"registered_releases"`
+	RegisteredReleases int64   `json:"registered_releases"`
+	ProfileName        string  `json:"profile_name"`
+	DirectoryGroups    *int64  `json:"directory_groups"`
+	DirectoryFetchedAt *string `json:"directory_fetched_at"`
+	DynamicEnabled     bool    `json:"dynamic_enabled"`
+	HeldAlbums         int64   `json:"held_albums"`
+	SourceCountry      string  `json:"source_country"`
+	SourceType         string  `json:"source_type"`
 }
 
 func (s *Store) CollectionArtists(ctx context.Context, query, sort string, after int64, limit int) ([]CollectionArtist, error) {
@@ -219,9 +226,25 @@ func (s *Store) CollectionArtists(ctx context.Context, query, sort string, after
  SELECT a.id,a.name,discavium_release_text(a.name) AS sort_name,
  (SELECT count(DISTINCT c.release_id) FROM release_artist_credit c WHERE c.artist_id=a.id AND c.ended_at IS NULL) AS registered_releases
  FROM artist a WHERE (?='' OR instr(discavium_release_text(a.name),?)>0
- OR EXISTS(SELECT 1 FROM release_artist_credit c WHERE c.artist_id=a.id AND c.ended_at IS NULL AND instr(discavium_release_text(c.credited_name),?)>0)))
- SELECT c.id,c.name,c.registered_releases FROM candidates c LEFT JOIN candidates k ON k.id=?
- WHERE (?=0 OR (k.id IS NOT NULL AND `+boundary+`)) ORDER BY `+order+` LIMIT ?`, q, q, q, after, after, limit)
+ OR EXISTS(SELECT 1 FROM release_artist_credit c WHERE c.artist_id=a.id AND c.ended_at IS NULL AND instr(discavium_release_text(c.credited_name),?)>0)
+ OR EXISTS(SELECT 1 FROM catalog_identity_receipt r WHERE r.artist_id=a.id AND (
+ instr(discavium_release_text(coalesce(json_extract(r.source_json,'$.country'),'')),?)>0
+ OR instr(discavium_release_text(coalesce(json_extract(r.source_json,'$."sort-name"'),'')),?)>0
+ OR EXISTS(SELECT 1 FROM json_each(r.source_json,'$.aliases') alias WHERE instr(discavium_release_text(coalesce(json_extract(alias.value,'$.name'),'')),?)>0)))))
+ SELECT c.id,c.name,c.registered_releases,p.name,
+ CASE WHEN EXISTS(SELECT 1 FROM artist_directory_snapshot WHERE artist_id=c.id)
+ THEN (SELECT count(*) FROM artist_catalog_group WHERE artist_id=c.id) ELSE NULL END,
+ (SELECT fetched_at FROM artist_directory_snapshot WHERE artist_id=c.id ORDER BY id DESC LIMIT 1),
+ m.dynamic_enabled,
+ (SELECT count(DISTINCT CASE WHEN r.group_id IS NOT NULL THEN 'g:'||r.group_id ELSE 'r:'||r.id END)
+  FROM release r JOIN release_artist_credit ac ON ac.release_id=r.id AND ac.artist_id=c.id AND ac.ended_at IS NULL
+  WHERE EXISTS(SELECT 1 FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id
+    WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state='held')),
+ coalesce((SELECT json_extract(source_json,'$.country') FROM catalog_identity_receipt WHERE artist_id=c.id ORDER BY id DESC LIMIT 1),''),
+ coalesce((SELECT json_extract(source_json,'$.type') FROM catalog_identity_receipt WHERE artist_id=c.id ORDER BY id DESC LIMIT 1),'')
+ FROM candidates c LEFT JOIN candidates k ON k.id=?
+ JOIN artist_management m ON m.artist_id=c.id JOIN collection_scope_profile p ON p.id=m.profile_id
+ WHERE (?=0 OR (k.id IS NOT NULL AND `+boundary+`)) ORDER BY `+order+` LIMIT ?`, q, q, q, q, q, q, after, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +252,7 @@ func (s *Store) CollectionArtists(ctx context.Context, query, sort string, after
 	out := make([]CollectionArtist, 0, limit)
 	for rows.Next() {
 		var v CollectionArtist
-		if err = rows.Scan(&v.ID, &v.Name, &v.RegisteredReleases); err != nil {
+		if err = rows.Scan(&v.ID, &v.Name, &v.RegisteredReleases, &v.ProfileName, &v.DirectoryGroups, &v.DirectoryFetchedAt, &v.DynamicEnabled, &v.HeldAlbums, &v.SourceCountry, &v.SourceType); err != nil {
 			return nil, err
 		}
 		out = append(out, v)

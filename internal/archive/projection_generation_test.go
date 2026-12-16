@@ -29,10 +29,12 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 	for _, name := range strings.Fields("storage_location original_file content_version file_location scan_run location_binding archive archive_member file_verification file_move storage_rebind artist release_group recording archive_release_link audio_asset track_asset_link track_recording_link cover_image archive_collection_change archive_creation local_match_confirmation external_identity cue_confirmation cue_confirmation_track") {
 		tables[name] = "global"
 	}
+	// 新身份尚未关联音轨：插入不改已存在输出；既有身份修改/删除仍保守失效。
+	tables["artist"], tables["release_group"] = "global_update_delete", "global_update_delete"
 	for _, name := range strings.Fields("release disc release_track release_group_change release_artist_credit track_artist_credit metadata_change metadata_mode_change cover_change metadata_batch metadata_batch_item metadata_batch_parent tag_import tag_import_source external_confirmation metadata_release_batch_member") {
 		tables[name] = "release"
 	}
-	for _, name := range strings.Fields("schema_migrations collection_reference copy_confirmation virtual_track_attribute virtual_mount_reservation metadata_release_batch virtual_projection_epoch virtual_projection_release virtual_projection_manifest virtual_projection_record release_preference_change virtual_library_config virtual_library_name_reservation virtual_library_last_mount virtual_library_file_stamp virtual_library_directory_stamp") {
+	for _, name := range strings.Fields("schema_migrations catalog_identity_receipt collection_scope_profile collection_scope_default artist_management artist_directory_snapshot artist_catalog_group collection_reference copy_confirmation virtual_track_attribute virtual_mount_reservation metadata_release_batch virtual_projection_epoch virtual_projection_release virtual_projection_manifest virtual_projection_record release_preference_change virtual_library_config virtual_library_name_reservation virtual_library_last_mount virtual_library_file_stamp virtual_library_directory_stamp") {
 		tables[name] = "excluded"
 	}
 	rows, err := s.db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
@@ -54,7 +56,13 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 	for name, kind := range tables {
 		var n int
 		check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND tbl_name=? AND name LIKE 'virtual_projection_%'", name).Scan(&n))
-		if kind == "excluded" && n != 0 || kind != "excluded" && n != 3 {
+		want := 3
+		if kind == "excluded" {
+			want = 0
+		} else if kind == "global_update_delete" {
+			want = 2
+		}
+		if n != want {
 			t.Fatal("触发器覆盖缺口", name, kind, n)
 		}
 	}
@@ -166,5 +174,5 @@ func TestProjectionGenerationCoverage(t *testing.T) {
 	for _, kind := range tables {
 		counts[kind]++
 	}
-	t.Logf("PROJECTION_GENERATION_PASS tables=%d scoped=%d global=%d excluded=%d rollback=true old_new_release=true replace=true batch_local=true revoked=true derived_write_neutral=true preference_neutral=true restart=true", count, counts["release"], counts["global"], counts["excluded"])
+	t.Logf("PROJECTION_GENERATION_PASS tables=%d scoped=%d global=%d excluded=%d rollback=true old_new_release=true replace=true batch_local=true revoked=true derived_write_neutral=true preference_neutral=true restart=true", count, counts["release"], counts["global"]+counts["global_update_delete"], counts["excluded"])
 }
