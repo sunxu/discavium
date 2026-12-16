@@ -1,4 +1,4 @@
-name: V090 S0 isolated field evidence
+name: V090 S1 isolated browser evidence
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: d3e12a4595200c66846e119c844fd3346b97dc29
+          ref: e1d4a4e9d2673fb382fa8de69b645d71413a39b4
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = d3e12a4595200c66846e119c844fd3346b97dc29
-          test "$(git rev-parse HEAD^{tree})" = e43f700749276b465ad25685d3bf7e8ce9be03c8
+          test "$(git rev-parse HEAD)" = e1d4a4e9d2673fb382fa8de69b645d71413a39b4
+          test "$(git rev-parse HEAD^{tree})" = f6fb8ff1e8d5c284fc46185a04c745a947dd4741
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -41,130 +41,105 @@ jobs:
           (cd web && npm ci && npm run build)
           go mod verify
           go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium" ./cmd/discavium
-          mkdir -p "$RUNNER_TEMP/s0-browser"
-          "$RUNNER_TEMP/discavium" -version | tee "$RUNNER_TEMP/s0-browser/version.json"
-          sha256sum "$RUNNER_TEMP/discavium" | tee "$RUNNER_TEMP/s0-browser/binary.sha256"
-      - name: Capture real baseline browser
+          mkdir -p "$RUNNER_TEMP/s1-browser"
+          "$RUNNER_TEMP/discavium" -version | tee "$RUNNER_TEMP/s1-browser/version.json"
+          sha256sum "$RUNNER_TEMP/discavium" | tee "$RUNNER_TEMP/s1-browser/binary.sha256"
+      - name: Verify focused service contracts
+        run: |
+          set -euxo pipefail
+          go test ./internal/archive -run '^(TestArtistManagement|TestCatalogArtistIdentity|TestArtistDirectory|TestProjectionGenerationCoverage|TestProjectionPublicationGuard|TestCollectionArtist|TestFreshDatabaseBoundary|TestRejectLegacyDatabaseWithoutWrites)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/archive.log"
+          go test ./internal/musicbrainz -run '^TestArtist' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/source-fixtures.log"
+          go test ./cmd/discavium -run '^(TestArtistCatalogDirectoryHTTP|TestArtistManagementHTTP)$' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/http-fixtures.log"
+      - name: Browser empty library to local artist and restart
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/s0-browser"
           node <<'NODE'
-          const assert = require('node:assert/strict');
-          const fs = require('node:fs');
-          const path = require('node:path');
-          const os = require('node:os');
-          const {spawn} = require('node:child_process');
-          const {chromium} = require('playwright');
-          const output = path.join(process.env.RUNNER_TEMP,'s0-browser');
-          const root = fs.mkdtempSync(path.join(os.tmpdir(),'discavium-s0-'));
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const path=require('node:path');
+          const os=require('node:os');
+          const {spawn}=require('node:child_process');
+          const {chromium}=require('playwright');
+          const output=path.join(process.env.RUNNER_TEMP,'s1-browser');
+          const data=fs.mkdtempSync(path.join(os.tmpdir(),'discavium-s1-'));
           const port=19725, origin='http://127.0.0.1:'+port;
-          const child = spawn(path.join(process.env.RUNNER_TEMP,'discavium'),['-data-dir',root,'-port',String(port)],{stdio:['ignore','inherit','inherit']});
           const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-          async function request(p,body){
-            const r=await fetch(origin+'/api'+p,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','Origin':origin,'X-Discavium-Write':'1'},body:JSON.stringify(body)});
-            assert(r.ok,p+' '+r.status); return r.json();
+          let child,browser;
+          async function request(p){
+            const r=await fetch(origin+'/api'+p);
+            assert(r.ok,p+': '+r.status);
+            return r.json();
+          }
+          async function start(){
+            child=spawn(path.join(process.env.RUNNER_TEMP,'discavium'),['-data-dir',data,'-port',String(port)],{stdio:['ignore','inherit','inherit']});
+            for(let i=0;i<100;i++){try{if((await request('/health')).status==='ok')return;}catch{};await sleep(100);}
+            throw Error('service startup did not complete');
+          }
+          async function stop(){
+            if(!child||child.exitCode!==null)return;
+            const exit=new Promise((resolve,reject)=>{child.once('exit',(code,signal)=>code===0?resolve():reject(Error('exit '+code+'/'+signal)));});
+            child.kill('SIGINT');await exit;
+          }
+          async function screen(page,name){
+            const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
+            assert(!overflow,name+' horizontal overflow');
+            await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});
           }
           (async()=>{
-            let browser, ready=false; const errors=[];
             try{
-              for(let i=0;i<100;i++){try{ready=(await request('/health')).status==='ok';if(ready)break;}catch{} await sleep(100);}
-              assert(ready);
+              await start();
+              assert.equal((await request('/collections/summary')).registered_artists,0);
               browser=await chromium.launch({headless:true,args:['--no-sandbox']});
-              console.log('BASELINE_BROWSER_VERSION',browser.version());
-              const empty=await request('/collections/summary');
-              assert.equal(empty.registered_artists,0); assert.equal(empty.registered_releases,0);
-              fs.writeFileSync(path.join(output,'empty-summary.json'),JSON.stringify(empty,null,2));
-              for(const width of [1440,1280,390,320]){
-                const page=await browser.newPage({viewport:{width,height:900}});
-                page.on('pageerror',e=>errors.push(String(e)));
-                await page.goto(origin);
-                await page.getByRole('tab',{name:'艺术家',exact:true}).waitFor({state:'visible'});
-                for(const label of ['艺术家','专辑','发行版','曲目']){
-                  await page.getByRole('tab',{name:label,exact:true}).click();
-                  await sleep(350);
-                  await page.screenshot({path:path.join(output,width+'-empty-'+label+'.png'),fullPage:true});
-                }
-                await page.close();
+              const context=await browser.newContext({viewport:{width:1440,height:1000},locale:'zh-CN'});
+              const page=await context.newPage();
+              const errs=[];page.on('pageerror',e=>errs.push(e.message));
+              await page.goto(origin);
+              await page.getByRole('tab',{name:'艺术家',exact:true}).click();
+              await page.getByRole('button',{name:'添加艺术家',exact:true}).waitFor();
+              await screen(page,'01-empty-1440');
+              async function add(name,index){
+                await page.getByRole('button',{name:'添加艺术家',exact:true}).click();
+                const dialog=page.getByRole('dialog',{name:'添加艺术家',exact:true});
+                await dialog.getByLabel('艺术家名称').fill(name);
+                await screen(page,'02-add-'+index);
+                await dialog.getByRole('button',{name:'仅创建本地身份',exact:true}).click();
+                const confirm=page.getByRole('dialog',{name:'确认创建本地身份',exact:true});
+                await confirm.getByLabel('收藏范围配置').waitFor();
+                assert.equal(await confirm.getByLabel('收藏范围配置').locator('option:checked').textContent(),'正式录音室专辑（默认）');
+                await screen(page,'03-confirm-'+index);
+                await confirm.getByRole('button',{name:'创建本地身份',exact:true}).click();
+                await page.getByRole('heading',{name,exact:true}).waitFor();
+                await page.getByText('目录范围未知，暂无完整性分母。',{exact:true}).waitFor();
+                await screen(page,'04-detail-'+index);
+                await page.getByRole('button',{name:'返回艺术家列表',exact:true}).click();
               }
-              const a=await request('/artists',{name:'S0 同名测试艺术家'});
-              const b=await request('/artists',{name:'S0 同名测试艺术家'});
-              assert.notEqual(a.id,b.id);
+              await add('同名核验',1);
+              await add('同名核验',2);
+              const rows=await request('/collections/artists?sort=name');
+              assert.equal(rows.length,2);assert.notEqual(rows[0].id,rows[1].id);
+              assert(rows.every(v=>v.directory_groups===null&&v.profile_name==='正式录音室专辑'&&!v.dynamic_enabled));
               const summary=await request('/collections/summary');
-              assert.equal(summary.registered_artists,2); assert.equal(summary.registered_releases,0); assert.equal(summary.registered_archives,0);
-              fs.writeFileSync(path.join(output,'synthetic-summary.json'),JSON.stringify(summary,null,2));
-              for(const width of [1440,390,320]){
-                const page=await browser.newPage({viewport:{width,height:900}});
-                page.on('pageerror',e=>errors.push(String(e)));
-                await page.goto(origin);
-                await page.getByRole('tab',{name:'艺术家',exact:true}).click();
-                await page.getByRole('button',{name:'打开艺术家 #'+a.id,exact:true}).waitFor();
-                await page.screenshot({path:path.join(output,width+'-artist-list.png'),fullPage:true});
-                await page.getByRole('button',{name:'打开艺术家 #'+a.id,exact:true}).click();
-                await page.getByRole('heading',{name:'S0 同名测试艺术家',exact:true}).waitFor();
-                await sleep(350);
-                await page.screenshot({path:path.join(output,width+'-artist-detail.png'),fullPage:true});
-                await page.close();
+              for(const field of ['registered_albums','registered_releases','registered_archives','held_associated_releases'])assert.equal(summary[field],0);
+              for(const width of [1440,1280,390,320]){
+                await page.setViewportSize({width,height:900});await screen(page,'05-list-'+width);
+                await page.getByRole('button',{name:'打开艺术家 #'+rows[0].id,exact:true}).click();
+                await page.getByText('目录范围未知，暂无完整性分母。',{exact:true}).waitFor();
+                await screen(page,'06-detail-'+width);
+                await page.getByRole('button',{name:'返回艺术家列表',exact:true}).click();
               }
-              assert.deepEqual(errors,[]);
-              console.log('S0_BASELINE_BROWSER_PASS widths=1440,1280,390,320 synthetic_artists=2 screenshots='+fs.readdirSync(output).filter(x=>x.endsWith('.png')).length);
-            } finally {if(browser)await browser.close();child.kill('SIGINT');}
+              await stop();await start();
+              await page.reload();await page.getByRole('tab',{name:'艺术家',exact:true}).click();
+              for(const row of rows)await page.getByRole('button',{name:'打开艺术家 #'+row.id,exact:true}).waitFor();
+              assert.deepEqual(await request('/collections/summary'),summary);
+              assert.deepEqual(errs,[]);
+              fs.writeFileSync(path.join(output,'summary.json'),JSON.stringify({source:'local-only real service; no MusicBrainz network or simulated catalog',rows,summary,browser:browser.version()},null,2));
+              console.log('V090_S1_LOCAL_CHROMIUM_PASS default_profile=true same_name_distinct=true unknown_directory=true restart=true widths=1440,1280,390,320');
+            }finally{if(browser)await browser.close();await stop();fs.rmSync(data,{recursive:true,force:true});}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           NODE
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: v090-s0-browser-${{ github.run_id }}
-          path: ${{ runner.temp }}/s0-browser/
-          if-no-files-found: error
-  musicbrainz:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 6
-    steps:
-      - name: Public response evidence only
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/s0-mb"
-          python3 <<'PY'
-          import json, pathlib, time, os, urllib.request, urllib.parse, urllib.error, datetime
-          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'s0-mb'
-          root='https://musicbrainz.org/ws/2/'
-          def get(name,path,params):
-              time.sleep(1.3)
-              url=root+path+'?'+urllib.parse.urlencode(dict(params,fmt='json'))
-              req=urllib.request.Request(url,headers={'User-Agent':'Discavium/0.9-S0 (https://github.com/sunxu/discavium/issues)','Accept':'application/json'})
-              try:
-                  with urllib.request.urlopen(req,timeout=30) as r:
-                      code=r.status; body=r.read(4*1024*1024+1)
-              except urllib.error.HTTPError as e:
-                  code=e.code; body=e.read(1024*1024)
-              meta={'url':url,'status':code,'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'bytes':len(body)}
-              (out/(name+'.meta.json')).write_text(json.dumps(meta,ensure_ascii=False,indent=2))
-              (out/(name+'.json')).write_bytes(body)
-              print(name,code,len(body),flush=True)
-              if code!=200 or len(body)>4*1024*1024: raise RuntimeError(meta)
-              return json.loads(body)
-          artists=get('artist-search','artist',{'query':'artist:"陈粒"','limit':10,'offset':0})
-          assert isinstance(artists.get('artists'),list)
-          aid='b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d'
-          detail=get('artist-detail','artist/'+aid,{'inc':'aliases'})
-          assert detail['id']==aid
-          groups=get('group-page-0','release-group',{'artist':aid,'limit':25,'offset':0,'inc':'artist-credits'})
-          groups_next=get('group-page-25','release-group',{'artist':aid,'limit':25,'offset':25,'inc':'artist-credits'})
-          gs=groups['release-groups']
-          assert gs and set(g['id'] for g in gs).isdisjoint(g['id'] for g in groups_next['release-groups'])
-          gid=next(g['id'] for g in gs if g.get('primary-type')=='Album')
-          releases=get('releases-all','release',{'release-group':gid,'limit':25,'offset':0,'inc':'artist-credits+media'})
-          official=get('releases-official','release',{'release-group':gid,'status':'official','limit':25,'offset':0,'inc':'artist-credits+media'})
-          assert releases['releases'] and official['releases']
-          assert all(r.get('status')=='Official' for r in official['releases'])
-          summary={'artist_count':artists.get('count'),'group_count':groups.get('release-group-count'),'groups':[{k:g.get(k) for k in ['id','title','primary-type','secondary-types','first-release-date','disambiguation']} for g in gs+groups_next['release-groups']],'release_statuses':sorted({str(r.get('status')) for r in releases['releases']}),'official_returned':len(official['releases']),'all_count':releases.get('release-count'),'official_count':official.get('release-count')}
-          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
-          print('S0_PUBLIC_MUSICBRAINZ_PASS',json.dumps({k:v for k,v in summary.items() if k!='groups'},ensure_ascii=False))
-          PY
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with:
-          name: v090-s0-musicbrainz-${{ github.run_id }}
-          path: ${{ runner.temp }}/s0-mb/
+          name: v090-s1-browser-${{ github.run_id }}
+          path: ${{ runner.temp }}/s1-browser/
           if-no-files-found: error
