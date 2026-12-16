@@ -1,4 +1,4 @@
-name: V090 release evidence visibility and recovery
+name: V090 evidence reopen and recovery
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 595c62af847850274fe90bdcf2dd70785f308079
+          ref: f5cbbe525f3df19907b92b3b5d9b3f7ebefd5046
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = 595c62af847850274fe90bdcf2dd70785f308079
-          test "$(git rev-parse HEAD^{tree})" = 7cacbac6b60404eeaee58cc0486334bdaef7f832
+          test "$(git rev-parse HEAD)" = f5cbbe525f3df19907b92b3b5d9b3f7ebefd5046
+          test "$(git rev-parse HEAD^{tree})" = 8a949454fe6fee9f9b13828f61a6343a4b27a07c
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -456,6 +456,34 @@ jobs:
               await evidenceDialog.getByRole('button',{name:'重试同一确认',exact:true}).click();
               await page.getByRole('dialog',{name:'证据已排除',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
               evidenceRows=await request('/releases/'+edition.id+'/collection-evidence');assert.equal(evidenceRows[0].state,'ended');
+
+              const excludedID=evidenceRows[0].evidence_id;
+              await page.getByRole('tab',{name:'专辑',exact:true}).click();
+              await page.getByRole('button',{name:'打开发行组 #'+g.id,exact:true}).click();
+              await page.getByRole('button',{name:'打开发行版 #'+edition.id,exact:true}).click();
+              await page.getByText('收藏证据与确认历史',{exact:true}).click();
+              await page.getByRole('button',{name:'查看独立归属证据',exact:true}).click();
+              evidenceRegion=page.getByRole('region',{name:'独立归属证据',exact:true});
+              await evidenceRegion.getByRole('button',{name:'重新核查此证据',exact:true}).click();
+              evidenceDialog=page.getByRole('dialog',{name:'重新核查此证据',exact:true});
+              await screen(page,'32-evidence-reopen-preview-390');
+              let lostReopen=false;
+              await page.route('**/api/releases/*/collection-evidence/reopen',async route=>{const actual=await route.fetch();assert.equal(actual.status(),200);lostReopen=true;await route.abort()},{times:1});
+              await evidenceDialog.getByRole('button',{name:'确认重新核查',exact:true}).click();
+              await evidenceDialog.getByRole('button',{name:'重试同一确认',exact:true}).waitFor();
+              for(let i=0;!lostReopen&&i<100;i++)await sleep(50);assert(lostReopen);
+              await stop();await start();await page.reload();
+              evidenceDialog=page.getByRole('dialog',{name:'重新核查此证据',exact:true});
+              await evidenceDialog.getByRole('button',{name:'重试同一确认',exact:true}).click();
+              await page.getByRole('dialog',{name:'证据已重新待核查',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              evidenceRows=await request('/releases/'+edition.id+'/collection-evidence');
+              assert.equal(evidenceRows[0].evidence_id,excludedID);assert.equal(evidenceRows[0].state,'needs_review');assert.equal(evidenceRows[0].active_links,0);
+              const evidenceHistory=await request('/releases/'+edition.id+'/collection-evidence/'+excludedID+'/history');
+              assert.deepEqual(evidenceHistory.map(v=>v.action),['reopen','exclude']);
+              assert.equal((await request('/releases/'+edition.id+'/collection-state')).review_evidence,1);
+              assert.deepEqual(fs.readFileSync(path.join(music,'one.flac')),tinyFLAC);
+              console.log('V090_EVIDENCE_REOPEN_CHROMIUM_PASS stable_identity=true no_audio_restore=true lost_response_restart_replay=true history=true');
+
               const remainingGroup=await request('/release-groups/'+g.id+'/collection-candidates');assert.equal(remainingGroup[1].state,'pending');
               assert.deepEqual(fs.readFileSync(path.join(music,'one.flac')),tinyFLAC);
               await page.setViewportSize({width:320,height:900});await screen(page,'29-evidence-recovered-320');
