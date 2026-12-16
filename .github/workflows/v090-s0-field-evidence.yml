@@ -1,4 +1,4 @@
-name: V090 evidence recovery and album alignment
+name: V090 shared archive evidence and MusicBrainz verification
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: d58cbb25177aea229138e4b42d4f0f36d54a86ce
+          ref: 718d8cb6839af3fb621353c7bcafe9d0f3d02e5f
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = d58cbb25177aea229138e4b42d4f0f36d54a86ce
-          test "$(git rev-parse HEAD^{tree})" = 13bc87ee31166909f8f4e5155121c4c5a5bef279
+          test "$(git rev-parse HEAD)" = 718d8cb6839af3fb621353c7bcafe9d0f3d02e5f
+          test "$(git rev-parse HEAD^{tree})" = 53d59966aaef7f796fac84407de0c62304fce70b
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -47,7 +47,7 @@ jobs:
       - name: Verify focused service contracts
         run: |
           set -euxo pipefail
-          go test ./internal/archive -run '^(TestArtistProfileFrozenAdoption|TestCatalogVersionImportIdentityAndIntent|TestReviewedMusicBrainzImport|TestCollectionManualTargets|TestCollectionScope|TestIndependentCollectionEvidence|TestIndependentGroupCandidateLifecycle|TestCompositeCollectionCoverage|TestArtistManagement|TestCatalogArtistIdentity|TestArtistDirectory|TestProjectionGenerationCoverage|TestProjectionPublicationGuard|TestCollectionArtist|TestFreshDatabaseBoundary|TestRejectLegacyDatabaseWithoutWrites)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/archive.log"
+          go test ./internal/archive -run '^(TestArtistProfileFrozenAdoption|TestCatalogVersionImportIdentityAndIntent|TestReviewedMusicBrainzImport|TestCollectionManualTargets|TestCollectionScope|TestIndependentCollectionEvidence|TestIndependentGroupCandidateLifecycle|TestGroupCandidateDoesNotRestrictArchiveReleaseMultiplicity|TestCompositeCollectionCoverage|TestArtistManagement|TestCatalogArtistIdentity|TestArtistDirectory|TestProjectionGenerationCoverage|TestProjectionPublicationGuard|TestCollectionArtist|TestFreshDatabaseBoundary|TestRejectLegacyDatabaseWithoutWrites)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/archive.log"
           go test ./internal/musicbrainz -run '^(TestArtist|TestGroupVersionBrowseIdentity)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/source-fixtures.log"
           go test ./cmd/discavium -run '^(TestArtistCatalogDirectoryHTTP|TestArtistManagementHTTP|TestCollectionScopeProfileHTTP|TestCollectionTargetsHTTP|TestCollectionMetadataWriteClassification|TestIndependentEvidenceHTTPReceipt)$' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/http-fixtures.log"
       - name: Browser empty library to local artist and restart
@@ -290,7 +290,7 @@ jobs:
               await page.getByRole('button',{name:'打开发行组 #'+g.id,exact:true}).click();
               let groupRegion=page.getByRole('region',{name:'未归版证据',exact:true});
               await groupRegion.getByRole('button',{name:'登记未归版候选',exact:true}).click();
-              let candidate=page.getByRole('dialog',{name:'选择未归版档案',exact:true});
+              let candidate=page.getByRole('dialog',{name:'选择原始档案',exact:true});
               await candidate.getByRole('listitem').filter({hasText:'候选档案一'}).getByRole('button',{name:'选择此档案'}).click();
               candidate=page.getByRole('dialog',{name:'登记未归版候选',exact:true});
               await candidate.getByText('尚无独立候选 → 待核查',{exact:true}).waitFor();
@@ -308,7 +308,7 @@ jobs:
               groupRegion=page.getByRole('region',{name:'未归版证据',exact:true});
               await groupRegion.getByText('候选档案一 · 档案 #'+testArchives[0].id,{exact:true}).waitFor();
               await groupRegion.getByRole('button',{name:'登记未归版候选',exact:true}).click();
-              candidate=page.getByRole('dialog',{name:'选择未归版档案',exact:true});
+              candidate=page.getByRole('dialog',{name:'选择原始档案',exact:true});
               await candidate.getByRole('listitem').filter({hasText:'候选档案二'}).getByRole('button',{name:'选择此档案'}).click();
               candidate=page.getByRole('dialog',{name:'登记未归版候选',exact:true});
               await candidate.getByRole('button',{name:'确认变更',exact:true}).click();
@@ -457,6 +457,26 @@ jobs:
               assert.deepEqual(errs,[]);
               console.log('V090_INDEPENDENT_EVIDENCE_CHROMIUM_PASS real_association=true lost_response_restart_replay=true other_candidate_preserved=true original_unchanged=true');
 
+              const sharedLink=await write('/releases/'+edition.id+'/archive-links',{archive_id:testArchives[1].id,coverage:'partial'});
+              const anotherGroup=await write('/release-groups',{title:'共享档案另一专辑'});
+              await page.getByRole('tab',{name:'专辑',exact:true}).click();
+              await page.getByRole('button',{name:'打开发行组 #'+anotherGroup.id,exact:true}).click();
+              groupRegion=page.getByRole('region',{name:'未归版证据',exact:true});
+              await groupRegion.getByRole('button',{name:'登记未归版候选',exact:true}).click();
+              candidate=page.getByRole('dialog',{name:'选择原始档案',exact:true});
+              await candidate.getByRole('listitem').filter({hasText:'候选档案二'}).getByRole('button',{name:'选择此档案'}).click();
+              candidate=page.getByRole('dialog',{name:'登记未归版候选',exact:true});
+              await candidate.getByRole('button',{name:'确认变更',exact:true}).click();
+              await page.getByRole('dialog',{name:'候选证据变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              const sharedCandidates=await request('/release-groups/'+anotherGroup.id+'/collection-candidates');
+              assert.equal(sharedCandidates.length,1);assert.equal(sharedCandidates[0].archive_id,testArchives[1].id);assert.equal(sharedCandidates[0].state,'pending');
+              const previousCandidates=await request('/release-groups/'+g.id+'/collection-candidates');assert.equal(previousCandidates[1].state,'pending');
+              const existingLinks=await request('/releases/'+edition.id+'/archive-links');assert(existingLinks.some(v=>v.id===sharedLink.id));
+              await screen(page,'30-shared-archive-candidate-320');
+              assert.deepEqual(errs,[]);
+              console.log('V090_SHARED_ARCHIVE_CANDIDATE_CHROMIUM_PASS existing_link_preserved=true other_group_pending=true original_unchanged=true');
+
+
             }finally{if(browser)await browser.close();await stop();fs.rmSync(data,{recursive:true,force:true});}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           NODE
@@ -466,3 +486,58 @@ jobs:
           name: v090-s1-browser-${{ github.run_id }}
           path: ${{ runner.temp }}/s1-browser/
           if-no-files-found: error
+  musicbrainz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Public response evidence only
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/s1-mb"
+          python3 <<'PY'
+          import json, pathlib, time, os, urllib.request, urllib.parse, urllib.error, datetime
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'s1-mb'
+          root='https://musicbrainz.org/ws/2/'
+          def get(name,path,params):
+              time.sleep(1.3)
+              url=root+path+'?'+urllib.parse.urlencode(dict(params,fmt='json'))
+              req=urllib.request.Request(url,headers={'User-Agent':'Discavium/0.9-S1 (https://github.com/sunxu/discavium/issues)','Accept':'application/json'})
+              try:
+                  with urllib.request.urlopen(req,timeout=30) as r:
+                      code=r.status; body=r.read(4*1024*1024+1)
+              except urllib.error.HTTPError as e:
+                  code=e.code; body=e.read(1024*1024)
+              meta={'url':url,'status':code,'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'bytes':len(body)}
+              (out/(name+'.meta.json')).write_text(json.dumps(meta,ensure_ascii=False,indent=2))
+              (out/(name+'.json')).write_bytes(body)
+              print(name,code,len(body),flush=True)
+              if code!=200 or len(body)>4*1024*1024: raise RuntimeError(meta)
+              return json.loads(body)
+          artists=get('artist-search','artist',{'query':'artist:"陈粒"','limit':10,'offset':0})
+          assert isinstance(artists.get('artists'),list)
+          aid='b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d'
+          detail=get('artist-detail','artist/'+aid,{'inc':'aliases'})
+          assert detail['id']==aid
+          official_groups=get('group-official-search','release-group',{'query':'arid:'+aid+' AND status:official','limit':25,'offset':0})
+          assert isinstance(official_groups.get('release-groups'),list)
+          groups=get('group-page-0','release-group',{'artist':aid,'limit':25,'offset':0,'inc':'artist-credits','release-group-status':'all'})
+          groups_next=get('group-page-25','release-group',{'artist':aid,'limit':25,'offset':25,'inc':'artist-credits','release-group-status':'all'})
+          gs=groups['release-groups']
+          assert gs and set(g['id'] for g in gs).isdisjoint(g['id'] for g in groups_next['release-groups'])
+          gid=next(g['id'] for g in gs if g.get('primary-type')=='Album')
+          releases=get('releases-all','release',{'release-group':gid,'limit':20,'offset':0,'inc':'artist-credits+labels+media+release-groups'})
+          official=get('releases-official','release',{'release-group':gid,'status':'official','limit':25,'offset':0,'inc':'artist-credits+media'})
+          assert releases['releases'] and official['releases']
+          assert all(r.get('status')=='Official' for r in official['releases'])
+          summary={'artist_count':artists.get('count'),'group_count':groups.get('release-group-count'),'groups':[{k:g.get(k) for k in ['id','title','primary-type','secondary-types','first-release-date','disambiguation']} for g in gs+groups_next['release-groups']],'release_statuses':sorted({str(r.get('status')) for r in releases['releases']}),'official_returned':len(official['releases']),'all_count':releases.get('release-count'),'official_count':official.get('release-count')}
+          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
+          print('S1_PUBLIC_MUSICBRAINZ_PASS',json.dumps({k:v for k,v in summary.items() if k!='groups'},ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: v090-s1-musicbrainz-${{ github.run_id }}
+          path: ${{ runner.temp }}/s1-mb/
+          if-no-files-found: error
+
