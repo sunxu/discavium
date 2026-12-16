@@ -1,4 +1,4 @@
-name: V090 artist list batch refresh and profile replay
+name: V090 independent evidence recovery baseline
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: bd89229569a62246afb796532c25f3a0172a7bc5
+          ref: 8179484da9713c87e81732f05f588261057125ed
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = bd89229569a62246afb796532c25f3a0172a7bc5
-          test "$(git rev-parse HEAD^{tree})" = 94833fd5d31f34abd8dedda227125abc41b7e6ee
+          test "$(git rev-parse HEAD)" = 8179484da9713c87e81732f05f588261057125ed
+          test "$(git rev-parse HEAD^{tree})" = defd3a8407cd6cd9602e08ec4029f289e40d5cdf
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
