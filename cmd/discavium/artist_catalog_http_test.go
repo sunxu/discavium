@@ -106,6 +106,25 @@ func TestArtistCatalogDirectoryHTTP(t *testing.T) {
 	if !second.Existing || second.Artist.ID != accepted.Artist.ID {
 		t.Fatal(second)
 	}
+	var profile archive.ArtistProfile
+	req("GET", "/api/artist-management/1/profile", nil, 200, &profile)
+	if profile.Fields["name"].Value != "协议夹具" {
+		t.Fatal(profile)
+	}
+	f.artist.Value.Country = "CN"
+	var source archive.ArtistProfileSource
+	req("POST", "/api/musicbrainz/artist-profile-source", map[string]int{"artist_id": 1}, 200, &source)
+	change := archive.ArtistProfileChange{ArtistID: 1, Adopt: []string{"country"}, SourceKey: source.EvidenceKey, SourceMBID: source.MBID}
+	var profilePreview archive.ArtistProfilePreview
+	req("POST", "/api/artist-management/profile-preview", change, 200, &profilePreview)
+	profileRequest := map[string]any{"change": change, "evidence_key": profilePreview.EvidenceKey, "request_key": "77777777-7777-4777-8777-777777777777"}
+	req("POST", "/api/artist-management/profile-confirm", profileRequest, 200, nil)
+	f.lookup = false
+	req("POST", "/api/artist-management/profile-confirm", profileRequest, 200, nil)
+	req("GET", "/api/artist-management/1/profile", nil, 200, &profile)
+	if profile.Fields["country"].Origin != "musicbrainz" || profile.Fields["country"].Value != "CN" {
+		t.Fatal(profile)
+	}
 	path := "/api/artist-management/1/directory"
 	var page archive.ArtistDirectoryPage
 	req("GET", path, nil, 200, &page)

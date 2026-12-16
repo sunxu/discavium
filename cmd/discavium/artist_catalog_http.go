@@ -16,6 +16,7 @@ type musicBrainzArtistSource interface {
 }
 
 func registerArtistCatalogRoutes(mux *http.ServeMux, source musicBrainzArtistSource, s *archive.Store) {
+	registerArtistProfileRoutes(mux, source, s)
 	mux.HandleFunc("POST /api/musicbrainz/artist-search", func(w http.ResponseWriter, r *http.Request) {
 		var in musicbrainz.ArtistSearchQuery
 		if !decodeManagementJSONLimit(w, r, &in, 8192) || !musicBrainzDeadline(w) {
