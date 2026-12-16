@@ -114,12 +114,11 @@ func (s *Store) ExcludeIndependentCollectionEvidence(ctx context.Context, releas
 		return IndependentCollectionEvidence{}, ErrReleaseConflict
 	}
 	current := rows[0]
+	// Without a stored request receipt, an already-ended row cannot prove that
+	// this particular request committed. Keep it unresolved rather than
+	// claiming success for an unrelated earlier operation.
 	if current.State == "ended" {
-		// Replay is safe only for the same fixed identity.
-		if current.ReleaseID != expected.ReleaseID || current.TrackID != expected.TrackID || current.ArchiveID != expected.ArchiveID || current.ArchiveReleaseLinkID != expected.ArchiveReleaseLinkID || current.PhysicalLinks != expected.PhysicalLinks || !reflect.DeepEqual(current.CUEConfirmationID, expected.CUEConfirmationID) || !reflect.DeepEqual(current.CUETrackNumber, expected.CUETrackNumber) {
-			return IndependentCollectionEvidence{}, ErrReleaseConflict
-		}
-		return current, tx.Commit()
+		return IndependentCollectionEvidence{}, ErrReleaseConflict
 	}
 	if !reflect.DeepEqual(current, expected) {
 		return IndependentCollectionEvidence{}, ErrReleaseConflict

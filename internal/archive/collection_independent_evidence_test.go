@@ -106,7 +106,9 @@ func TestIndependentCollectionEvidenceConcurrentReview(t *testing.T) {
 	_, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, rows[0])
 	check(t, err)
 	_, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, rows[0])
-	check(t, err)
+	if err != ErrReleaseConflict {
+		t.Fatal("没有固定回执时不能将重试判定成功", err)
+	}
 	out, err := s.ReleaseIndependentCollectionEvidence(ctx, release.ID, 0, 10)
 	check(t, err)
 	if len(out) != 3 || out[0].State != "ended" || out[1].State != "needs_review" || out[2].State != "confirmed" {
