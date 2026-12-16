@@ -1,4 +1,4 @@
-name: V090 shared scope frozen impact
+name: V090 scope and manual wish frozen impact
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: e4e9efda3f983c3b61149099a5096fc251994365
+          ref: 4e9e95c79301c7377e4b5f1b1f4908baac9fc0dc
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = e4e9efda3f983c3b61149099a5096fc251994365
-          test "$(git rev-parse HEAD^{tree})" = ee77ae20efb0496288a34e95f6329031bf6f72c7
+          test "$(git rev-parse HEAD)" = 4e9e95c79301c7377e4b5f1b1f4908baac9fc0dc
+          test "$(git rev-parse HEAD^{tree})" = c32a6ff117b09c46d50b6f532890c99a6b66999e
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -47,9 +47,9 @@ jobs:
       - name: Verify focused service contracts
         run: |
           set -euxo pipefail
-          go test ./internal/archive -run '^(TestCollectionScope|TestIndependentCollectionEvidence|TestCompositeCollectionCoverage|TestArtistManagement|TestCatalogArtistIdentity|TestArtistDirectory|TestProjectionGenerationCoverage|TestProjectionPublicationGuard|TestCollectionArtist|TestFreshDatabaseBoundary|TestRejectLegacyDatabaseWithoutWrites)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/archive.log"
+          go test ./internal/archive -run '^(TestCollectionManualTargets|TestCollectionScope|TestIndependentCollectionEvidence|TestCompositeCollectionCoverage|TestArtistManagement|TestCatalogArtistIdentity|TestArtistDirectory|TestProjectionGenerationCoverage|TestProjectionPublicationGuard|TestCollectionArtist|TestFreshDatabaseBoundary|TestRejectLegacyDatabaseWithoutWrites)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/archive.log"
           go test ./internal/musicbrainz -run '^TestArtist' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/source-fixtures.log"
-          go test ./cmd/discavium -run '^(TestArtistCatalogDirectoryHTTP|TestArtistManagementHTTP|TestCollectionScopeProfileHTTP|TestCollectionMetadataWriteClassification)$' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/http-fixtures.log"
+          go test ./cmd/discavium -run '^(TestArtistCatalogDirectoryHTTP|TestArtistManagementHTTP|TestCollectionScopeProfileHTTP|TestCollectionTargetsHTTP|TestCollectionMetadataWriteClassification)$' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/http-fixtures.log"
       - name: Browser empty library to local artist and restart
         run: |
           set -euo pipefail
@@ -204,6 +204,7 @@ jobs:
               await scope.getByRole('button',{name:'确认变更',exact:true}).click();
               await scope.getByRole('button',{name:'重试同一确认',exact:true}).waitFor();
               assert(lost);
+              assert.equal((await request('/collection-scope/profiles')).profiles[0].name,'共享范围核验');
               await screen(page,'10-frozen-lost-response');
               await page.reload();
               scope=page.getByRole('dialog',{name:'确认编辑共享配置',exact:true});
@@ -245,6 +246,56 @@ jobs:
               assert.deepEqual(await request('/collections/summary'),finalSummary);
               assert.deepEqual(errs,[]);
               fs.writeFileSync(path.join(output,'scope-impact-summary.json'),JSON.stringify({paused,profiles:await request('/collection-scope/profiles'),rows:await request('/collections/artists?sort=name')},null,2));
+              // An actual isolated service supplies two distinct object identities.
+              async function write(p,body){
+                const r=await fetch(origin+'/api'+p,{method:'POST',headers:{'Content-Type':'application/json','X-Discavium-Write':'1'},body:JSON.stringify(body)});
+                assert(r.ok,p+': '+r.status+' '+await r.clone().text());return r.json();
+              }
+              const g=await write('/release-groups',{title:'愿望目标核验专辑'});
+              const edition=await write('/releases',{title:'愿望目标核验指定版',group_id:g.id,release_date:'2020',edition:'核验版本'});
+              const frozenSummary=await request('/collections/summary');
+              await page.reload();
+              await page.getByRole('tab',{name:'专辑',exact:true}).click();
+              await page.getByRole('checkbox',{name:'选择专辑 '+g.title+' #'+g.id,exact:true}).check();
+              await page.getByRole('button',{name:'批量加入任意完整版本愿望',exact:true}).click();
+              let manual=page.getByRole('dialog',{name:'加入任意完整版本或指定版愿望',exact:true});
+              await manual.getByText('新增手动来源',{exact:true}).waitFor();
+              await screen(page,'13-manual-preview-390');
+              await manual.getByRole('button',{name:'确认变更',exact:true}).click();
+              manual=page.getByRole('dialog',{name:'手动目标变更完成',exact:true});
+              await manual.getByRole('button',{name:'完成',exact:true}).click();
+              assert((await request('/collection-targets/g:'+g.id)).manual);
+              await page.getByRole('button',{name:'愿望清单',exact:true}).click();
+              await page.getByRole('checkbox',{name:'选择目标 '+g.title+' g:'+g.id,exact:true}).waitFor();
+              await screen(page,'14-wishlist-390');
+              await page.getByRole('button',{name:'返回音乐收藏',exact:true}).click();
+              await page.getByRole('button',{name:'打开发行组 #'+g.id,exact:true}).click();
+              await page.getByRole('button',{name:'打开发行版 #'+edition.id,exact:true}).click();
+              await page.getByRole('button',{name:'加入指定版愿望',exact:true}).click();
+              manual=page.getByRole('dialog',{name:'加入任意完整版本或指定版愿望',exact:true});
+              await manual.getByText('新增手动来源',{exact:true}).waitFor();
+              await manual.getByRole('button',{name:'确认变更',exact:true}).click();
+              await page.getByRole('dialog',{name:'手动目标变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              assert((await request('/collection-targets/r:'+edition.id)).manual);
+              await stop();await start();
+              assert((await request('/collection-targets/g:'+g.id)).manual);
+              assert((await request('/collection-targets/r:'+edition.id)).manual);
+              await page.reload();
+              await page.getByRole('button',{name:'愿望清单',exact:true}).click();
+              for(const [key,title] of [['g:'+g.id,g.title],['r:'+edition.id,edition.title]])await page.getByRole('checkbox',{name:'选择目标 '+title+' '+key,exact:true}).check();
+              await page.getByRole('button',{name:'批量移除手动来源',exact:true}).click();
+              manual=page.getByRole('dialog',{name:'移除手动来源',exact:true});
+              await manual.getByText('解除手动来源',{exact:true}).first().waitFor();
+              await screen(page,'15-manual-remove-two-390');
+              await manual.getByRole('button',{name:'确认变更',exact:true}).click();
+              await page.getByRole('dialog',{name:'手动目标变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              assert.equal((await request('/collection-targets?status=cancelled')).total,2);
+              assert.deepEqual(await request('/collections/summary'),frozenSummary);
+              assert.deepEqual(errs,[]);
+              await page.getByLabel('状态',{exact:true}).selectOption('cancelled');
+              await page.getByText('共 2 项',{exact:false}).waitFor();
+              await screen(page,'16-wishlist-cancelled-390');
+              console.log('V090_MANUAL_WISH_CHROMIUM_PASS group=true edition=true restart=true fixed_remove=true collection_unchanged=true');
               console.log('V090_SCOPE_IMPACT_CHROMIUM_PASS preview_cancel=true lost_response_reload_replay=true batch=true unknown=true pause_restart=true');
               console.log('V090_S1_LOCAL_CHROMIUM_PASS default_profile=true same_name_distinct=true unknown_directory=true restart=true widths=1440,1280,390,320');
             }finally{if(browser)await browser.close();await stop();fs.rmSync(data,{recursive:true,force:true});}
