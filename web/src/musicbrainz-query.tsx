@@ -30,7 +30,7 @@ export type UngroupedMBPreview={edition_options:EditionOption[];import:ImportPre
 export type UngroupedCUEMBRow={cue_number?:number;external_track_id?:string;external_title?:string;cue_title?:string;samples?:number;rate?:number;external_duration_ms?:number;raw_position?:string;position_state:string;title_state:string;duration_state:string};
 export type UngroupedCUEMBPreview={edition_options:EditionOption[];import:ImportPreview;plan_token:string;review_key:string;comparisons:{medium_position:number;structure_state:string;rows:UngroupedCUEMBRow[]}[];existing_release_id?:number};
 type UngroupedMBContext={local:Partial<LocalRelease>;localArtist?:string;localTracks:LocalEvidenceTrack[];disabled:boolean;onInvalidate:()=>void}&({sources:ArchiveSource[];onReview:(value:UngroupedMBPreview)=>void;cuePlan?:never}|{cuePlan:{plan:UngroupedCUEPlanRequest;token:string};onReview:(value:UngroupedCUEMBPreview,suggestedMedium?:number)=>void;sources?:never});
-type ImportRequest = { request_key: string; release_mbid: string; evidence_key: string };
+type ImportRequest = { request_key: string; release_mbid: string; evidence_key: string; expected_group_id?:number; edition_fields?:string[] };
 type ImportReceipt = { edition_fields?:string[];edition_details?:{region:string|null;barcode:string|null;medium:string|null};request_key: string; namespace: string; license: string; confirmed_at: string; preview: ImportPreview; release: LocalRelease; discs: { disc: LocalDisc; tracks: LocalTrack[] }[]; identities: { object_type: string; external_id: string; local_id: number; created: boolean }[] };
 const importKey = "discavium:musicbrainz-import";
 function uniqueImportedDisc(value: ImportReceipt): LocalDisc | undefined {

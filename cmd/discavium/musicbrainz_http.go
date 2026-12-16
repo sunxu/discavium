@@ -105,7 +105,7 @@ func isMusicBrainzQuery(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case "/api/musicbrainz/artist-directory-preview", "/api/musicbrainz/artist-search", "/api/musicbrainz/artist-preview", "/api/musicbrainz/search", "/api/musicbrainz/lookup", "/api/musicbrainz/import-preview", "/api/musicbrainz/field-preview", "/api/musicbrainz/binding-preview", "/api/musicbrainz/cue-track-comparison":
+	case "/api/musicbrainz/group-versions", "/api/musicbrainz/group-version-preview", "/api/musicbrainz/artist-directory-preview", "/api/musicbrainz/artist-search", "/api/musicbrainz/artist-preview", "/api/musicbrainz/search", "/api/musicbrainz/lookup", "/api/musicbrainz/import-preview", "/api/musicbrainz/field-preview", "/api/musicbrainz/binding-preview", "/api/musicbrainz/cue-track-comparison":
 		return true
 	}
 	return false

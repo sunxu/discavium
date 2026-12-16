@@ -106,11 +106,12 @@ func validText(v string, limit int) bool {
 }
 
 type SearchQuery struct {
-	Title   string
-	Artist  string
-	Catalog string
-	Barcode string
-	Offset  int
+	Title     string
+	Artist    string
+	Catalog   string
+	Barcode   string
+	GroupMBID string
+	Offset    int
 }
 
 func lucene(v string) string {
@@ -126,6 +127,13 @@ func lucene(v string) string {
 }
 
 func searchURL(q SearchQuery) (string, error) {
+	if q.GroupMBID != "" {
+		if !validID(q.GroupMBID) || q.Offset < 0 || q.Offset > 1000000 || q.Title != "" || q.Artist != "" || q.Catalog != "" || q.Barcode != "" {
+			return "", &Error{Kind: Invalid}
+		}
+		values := url.Values{"fmt": {"json"}, "release-group": {q.GroupMBID}, "inc": {"artist-credits+labels+media+release-groups"}, "limit": {"20"}, "offset": {strconv.Itoa(q.Offset)}}
+		return endpoint + "release?" + values.Encode(), nil
+	}
 	if q.Offset < 0 || q.Offset > 1000 {
 		return "", &Error{Kind: Invalid}
 	}
@@ -157,15 +165,28 @@ func (c *Client) Search(ctx context.Context, q SearchQuery) (SearchResult, error
 	if err != nil {
 		return out, err
 	}
-	if err = c.get(ctx, u, &out); err != nil {
+	if q.GroupMBID != "" {
+		var page struct {
+			Count    *int            `json:"release-count"`
+			Offset   *int            `json:"release-offset"`
+			Releases []SearchRelease `json:"releases"`
+		}
+		if err = c.get(ctx, u, &page); err != nil {
+			return SearchResult{}, err
+		}
+		out = SearchResult{Count: page.Count, Offset: page.Offset, Releases: page.Releases}
+	} else if err = c.get(ctx, u, &out); err != nil {
 		return SearchResult{}, err
 	}
 	if out.Count == nil || out.Offset == nil || *out.Count < 0 || *out.Offset != q.Offset || out.Releases == nil || len(out.Releases) > 20 {
 		return SearchResult{}, &Error{Kind: Malformed}
 	}
+	if q.GroupMBID != "" && (q.Offset+len(out.Releases) > *out.Count || len(out.Releases) == 0 && q.Offset < *out.Count) {
+		return SearchResult{}, &Error{Kind: Malformed}
+	}
 	seen := map[string]bool{}
 	for _, r := range out.Releases {
-		if !validRelease(r.Release) || seen[r.ID] || r.Score != nil && (*r.Score < 0 || *r.Score > 100) {
+		if !validRelease(r.Release) || q.GroupMBID != "" && r.ReleaseGroup != nil && r.ReleaseGroup.ID != q.GroupMBID || seen[r.ID] || r.Score != nil && (*r.Score < 0 || *r.Score > 100) {
 			return SearchResult{}, &Error{Kind: Malformed}
 		}
 		seen[r.ID] = true

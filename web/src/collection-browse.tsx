@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CollectionSummary, CollectionArtist, CollectionArtistSummary, CollectionAlbum, CollectionTrack, CollectionRelease } from "./api";
+import { CatalogVersions } from "./catalog-versions";
 import { ManualTargetDialog, TargetControl, hasFrozenManual } from "./collection-wishlist";
 import { ScopeChangeDialog, hasFrozenScope } from "./collection-intent-scope";
 import { useLoad, Status, Table } from "./common";
@@ -181,9 +182,10 @@ function AlbumDetail({kind,id,revision,openRelease,back,backLabel="返回专辑�
         </div>
       </header>
       {kind==="group"&&<><TargetControl targetKey={"g:"+id} revision={revision}/><ReleasePreference key={id} groupID={id}/></>}
-      <RelatedVersionPanel title="发行版本" label="专辑收藏筛选" holding={holding} change={setHolding}>
+      <RelatedVersionPanel title="已登记发行版本" label="专辑收藏筛选" holding={holding} change={setHolding}>
         <RelatedReleases path={path} openRelease={openRelease} revision={revision}/>
       </RelatedVersionPanel>
+      {kind==="group"&&<CatalogVersions key={id} groupID={id} revision={revision} openRelease={openRelease}/>}
     </>}
   </CollectionIdentityDetail>;
 }

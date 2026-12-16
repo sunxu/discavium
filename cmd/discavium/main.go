@@ -323,6 +323,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer externalSource.Disable()
 	registerMusicBrainzRoutes(mux, externalSource)
+	registerCatalogVersionRoutes(mux, externalSource, s)
 	registerArtistCatalogRoutes(mux, externalSource, s)
 	registerArtistDirectoryRoutes(mux, externalSource, s)
 	registerMusicBrainzImportRoutes(mux, externalSource, s)
