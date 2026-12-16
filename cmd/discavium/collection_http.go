@@ -8,6 +8,7 @@ import (
 )
 
 func registerCollectionRoutes(mux *http.ServeMux, s *archive.Store) {
+	registerGroupCandidateRoutes(mux, s)
 	mux.HandleFunc("GET /api/collections/artists", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("view") == "management" {
 			servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.ManagedArtistRow, error) {

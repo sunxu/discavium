@@ -32,7 +32,7 @@ func TestFreshDatabaseBoundary(t *testing.T) {
 	check(t, checkCurrentDatabaseHeader(filepath.Join(dir, "discavium.db")))
 	header, err := os.ReadFile(filepath.Join(dir, "discavium.db"))
 	check(t, err)
-	if len(header) < 100 || binary.BigEndian.Uint32(header[68:72]) != 0x44535644 || len(schemaMigrations()) != 44 {
+	if len(header) < 100 || binary.BigEndian.Uint32(header[68:72]) != 0x44535645 || len(schemaMigrations()) != 45 {
 		t.Fatal("v0.9 空库格式或 Schema 不符")
 	}
 	s, err = Open(ctx, dir)
@@ -196,7 +196,7 @@ func testRejectSameSchemaGeneration(t *testing.T, oldID uint32, marker string) {
 	path := filepath.Join(dir, "discavium.db")
 	data, err := os.ReadFile(path)
 	check(t, err)
-	if len(data) < 100 || len(schemaMigrations()) != 44 {
+	if len(data) < 100 || len(schemaMigrations()) != 45 {
 		t.Fatal("测试库 Schema 或文件头无效")
 	}
 	binary.BigEndian.PutUint32(data[68:72], oldID)

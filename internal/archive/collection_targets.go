@@ -107,6 +107,12 @@ func groupCollectionState(ctx context.Context, tx *sql.Tx, id int64) (string, in
 	}
 	state := "not_held"
 	var pending int64
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM collection_group_candidate_current WHERE group_id=? AND state='pending'", id).Scan(&pending); err != nil {
+		return "", 0, err
+	}
+	if pending > 0 {
+		state = "needs_review"
+	}
 	for _, n := range ids {
 		v, e := readReleaseCollectionState(ctx, tx, n)
 		if e != nil {
