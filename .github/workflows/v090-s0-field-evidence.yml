@@ -1,4 +1,4 @@
-name: V090 shared archive review and evidence recovery
+name: V090 release evidence visibility and recovery
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: bfaecb486eee7cd5fe3f92c50f5f26b7a218023f
+          ref: 595c62af847850274fe90bdcf2dd70785f308079
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = bfaecb486eee7cd5fe3f92c50f5f26b7a218023f
-          test "$(git rev-parse HEAD^{tree})" = 07d44d9f89f9738eca14280d22ebb7d722435e94
+          test "$(git rev-parse HEAD)" = 595c62af847850274fe90bdcf2dd70785f308079
+          test "$(git rev-parse HEAD^{tree})" = 7cacbac6b60404eeaee58cc0486334bdaef7f832
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -435,8 +435,9 @@ jobs:
               await page.getByRole('tab',{name:'专辑',exact:true}).click();
               await page.getByRole('button',{name:'打开发行组 #'+g.id,exact:true}).click();
               await page.getByRole('button',{name:'打开发行版 #'+edition.id,exact:true}).click();
-              await page.getByText('收藏证据与确认历史',{exact:true}).click();
-              await page.getByRole('button',{name:'查看待核查与其他独立证据',exact:true}).click();
+              await page.getByRole('button',{name:'查看 1 项独立待核查证据',exact:true}).waitFor();
+              await screen(page,'31-release-evidence-overview-390');
+              await page.getByRole('button',{name:'查看 1 项独立待核查证据',exact:true}).click();
               let evidenceRegion=page.getByRole('region',{name:'独立归属证据',exact:true});
               await evidenceRegion.getByRole('button',{name:'审核该档案归属',exact:true}).click();
               const sourceReview=page.getByRole('region',{name:'发行详情来源整理',exact:true});
