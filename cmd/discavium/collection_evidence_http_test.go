@@ -1,0 +1,118 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/sunxu/discavium/internal/archive"
+)
+
+func TestIndependentEvidenceHTTPReceipt(t *testing.T) {
+	ctx := context.Background()
+	dir, root := t.TempDir(), t.TempDir()
+	raw, err := hex.DecodeString("664c614380000022024c024c0000000000000ac442f0000006e400000000000000000000000000000000fff8701000024b1100000100ffffd197fff8701001024b7a00000200fffe6036fff8701002024bc700000300fffde2d3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(root, "audio.flac"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := archive.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { s.Close() }()
+	if _, err = s.Scan(ctx, root, true); err != nil {
+		t.Fatal(err)
+	}
+	files, err := s.List(ctx, 0, 10)
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	a, err := s.CreateGroup(ctx, "原始档案")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.AddMember(ctx, a.ID, files[0].OriginalFileID); err != nil {
+		t.Fatal(err)
+	}
+	members, err := s.Members(ctx, a.ID, 0, 10)
+	if err != nil || len(members) != 1 {
+		t.Fatal(members, err)
+	}
+	release, err := s.CreateRelease(ctx, archive.Release{Title: "证据测试"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	disc, err := s.CreateDisc(ctx, archive.Disc{ReleaseID: release.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := int64(1)
+	track, err := s.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: disc.ID, Number: &n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := s.ConfirmArchiveRelease(ctx, a.ID, release.ID, "partial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.ConfirmTrackAsset(ctx, track.ID, link, members[0].ID, files[0].VersionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.EndMember(ctx, a.ID, members[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	evidence, err := s.ReleaseIndependentCollectionEvidence(ctx, release.ID, 0, 10)
+	if err != nil || len(evidence) != 1 || evidence[0].State != "needs_review" {
+		t.Fatal(evidence, err)
+	}
+	body, err := json.Marshal(map[string]any{"evidence": evidence[0], "request_key": "http-independent-evidence-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(write bool) *httptest.ResponseRecorder {
+		mux := http.NewServeMux()
+		registerReleaseRoutes(mux, s)
+		h := localAPIHandler(mux, "localhost:18590", "localhost:18590")
+		req := httptest.NewRequest("POST", "/api/releases/1/collection-evidence/exclude", bytes.NewReader(body))
+		req.Host = "localhost:18590"
+		req.Header.Set("Content-Type", "application/json")
+		if write {
+			req.Header.Set("X-Discavium-Write", "1")
+		}
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, req)
+		return out
+	}
+	if w := call(false); w.Code != 403 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	first := call(true)
+	if first.Code != 200 {
+		t.Fatal(first.Code, first.Body.String())
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = archive.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := call(true)
+	if second.Code != 200 || first.Body.String() != second.Body.String() {
+		t.Fatal(first.Code, first.Body.String(), second.Code, second.Body.String())
+	}
+	after, err := os.ReadFile(filepath.Join(root, "audio.flac"))
+	if err != nil || !bytes.Equal(raw, after) {
+		t.Fatal("原件发生变化", err)
+	}
+}
