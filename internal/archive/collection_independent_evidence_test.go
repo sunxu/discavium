@@ -130,6 +130,42 @@ func TestIndependentCollectionEvidenceConcurrentReview(t *testing.T) {
 	if state.State != "complete" || state.ReviewEvidence != 1 {
 		t.Fatal("解除单个证据不改变其他待核查或完整收藏", state)
 	}
+	if !out[0].CanReopen {
+		t.Fatal("明确排除后应可重核", out[0])
+	}
+	reopened, err := s.ReopenIndependentCollectionEvidence(ctx, release.ID, out[0], "reopen-evidence-request")
+	check(t, err)
+	if reopened.EvidenceID != out[0].EvidenceID || reopened.State != "needs_review" || reopened.ActiveLinks != 0 || reopened.CoveredLinks != 0 {
+		t.Fatal("重核不得恢复音频关联", reopened)
+	}
+	replayReopen, err := s.ReopenIndependentCollectionEvidence(ctx, release.ID, out[0], "reopen-evidence-request")
+	check(t, err)
+	if !reflect.DeepEqual(reopened, replayReopen) {
+		t.Fatal(reopened, replayReopen)
+	}
+	state, err = s.ReleaseCollectionState(ctx, release.ID)
+	check(t, err)
+	if state.State != "complete" || state.ReviewEvidence != 2 {
+		t.Fatal("完整收藏与两个待核查应并存", state)
+	}
+	excludedAgain, err := s.ExcludeIndependentCollectionEvidence(ctx, release.ID, reopened, "exclude-again-evidence-request")
+	check(t, err)
+	if excludedAgain.State != "ended" || excludedAgain.EvidenceID != out[0].EvidenceID {
+		t.Fatal(excludedAgain)
+	}
+	history, err := s.EvidenceReviewHistory(ctx, release.ID, out[0].EvidenceID)
+	check(t, err)
+	if len(history) != 3 || history[0].Action != "exclude" || history[1].Action != "reopen" || history[2].Action != "exclude" {
+		t.Fatal(history)
+	}
+	check(t, s.Close())
+	s, err = Open(ctx, dir)
+	check(t, err)
+	afterRestart, err := s.ReleaseIndependentCollectionEvidence(ctx, release.ID, 0, 10)
+	check(t, err)
+	if afterRestart[0].State != "ended" || afterRestart[1].State != "needs_review" {
+		t.Fatal(afterRestart)
+	}
 	after, afterSize, err := sampleSnapshot(offline)
 	check(t, err)
 	if size != afterSize || !reflect.DeepEqual(before, after) {

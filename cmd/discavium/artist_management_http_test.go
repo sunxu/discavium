@@ -142,7 +142,7 @@ func TestCollectionMetadataWriteClassification(t *testing.T) {
 	}{
 		{"POST", "/api/artist-management/local", true}, {"POST", "/api/musicbrainz/artist-confirm", true},
 		{"POST", "/api/musicbrainz/artist-directory-confirm", true}, {"POST", "/api/collection-scope/profiles", true},
-		{"POST", "/api/collection-group-candidates/preview", true}, {"POST", "/api/collection-group-candidates/confirm", true}, {"POST", "/api/collection-scope/preview", true}, {"POST", "/api/collection-scope/confirm", true}, {"PUT", "/api/collection-scope/default", true}, {"DELETE", "/api/collection-scope/profiles/1", true},
+		{"POST", "/api/releases/3/collection-evidence/reopen", true}, {"POST", "/api/releases/3/collection-evidence/exclude", false}, {"POST", "/api/collection-group-candidates/preview", true}, {"POST", "/api/collection-group-candidates/confirm", true}, {"POST", "/api/collection-scope/preview", true}, {"POST", "/api/collection-scope/confirm", true}, {"PUT", "/api/collection-scope/default", true}, {"DELETE", "/api/collection-scope/profiles/1", true},
 		{"PUT", "/api/artists/1", false}, {"PUT", "/api/collection-scope/profiles/1", false},
 		{"POST", "/api/musicbrainz/import-confirm", false}, {"DELETE", "/api/collection-scope/profiles/1/other", false},
 	} {

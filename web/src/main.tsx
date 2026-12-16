@@ -158,7 +158,7 @@ function ReleaseDetail({ id, initialTrackID, bindingCandidate, onChange, openArc
       {!replacement&&sourceFlow&&<div id={"release-source-review-"+id}><ReleaseDetailOrdinaryFlow release={release} initialArchiveID={sourceFlow.archiveID} close={()=>setSourceFlow(null)} changed={refresh}/></div>}
       <ReleaseDetailTracks releaseID={id} initialTrackID={initialTrackID} summary={summary.data} revision={revision} unassociated={unassociated} setUnassociated={setUnassociated} onChange={refresh}/>
       <Disclosure title="收藏证据与确认历史" reveal={signal("evidence")} focusOnReveal lazy initialOpen={hasFrozen("discavium:collection-reference:" + id)}>
-        <ReleaseCollectionPanel releaseID={id} revision={revision} openArchive={openArchive} evidenceReveal={signal("evidence")} reviewSource={!replacement&&!sourceFlow?archiveID=>{setSourceFlow({archiveID});requestAnimationFrame(()=>document.getElementById("release-source-review-"+id)?.scrollIntoView({block:"start"}))}:undefined}/>
+        <ReleaseCollectionPanel releaseID={id} revision={revision} openArchive={openArchive} onChange={refresh} evidenceReveal={signal("evidence")} reviewSource={!replacement&&!sourceFlow?archiveID=>{setSourceFlow({archiveID});requestAnimationFrame(()=>document.getElementById("release-source-review-"+id)?.scrollIntoView({block:"start"}))}:undefined}/>
       </Disclosure>
       <Disclosure title="外部资料与字段来源" reveal={bindingCandidate??signal("external")} focusOnReveal initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-track-map:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)} lazy>
         <MusicBrainzImportHistory releaseID={id} onChange={refresh}/>

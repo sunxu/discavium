@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/sunxu/discavium/internal/archive"
 )
@@ -149,6 +150,46 @@ func registerCollectionRoutes(mux *http.ServeMux, s *archive.Store) {
 			return
 		}
 		writeJSON(w, result)
+	})
+	mux.HandleFunc("POST /api/releases/{id}/collection-evidence/reopen", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var req *struct {
+			Evidence   archive.IndependentCollectionEvidence `json:"evidence"`
+			RequestKey string                                `json:"request_key"`
+		}
+		if !decodeManagementJSON(w, r, &req) {
+			return
+		}
+		if req == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		out, err := s.ReopenIndependentCollectionEvidence(r.Context(), id, req.Evidence, req.RequestKey)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("GET /api/releases/{id}/collection-evidence/{evidence}/history", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		evidence, err := strconv.ParseInt(r.PathValue("evidence"), 10, 64)
+		if err != nil || evidence <= 0 {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		out, err := s.EvidenceReviewHistory(r.Context(), id, evidence)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
 	})
 	mux.HandleFunc("GET /api/releases/{id}/collection-reference-preview", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)

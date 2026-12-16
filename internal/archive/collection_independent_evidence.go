@@ -26,6 +26,7 @@ type IndependentCollectionEvidence struct {
 	PhysicalLinks        int64  `json:"physical_links"`
 	ActiveLinks          int64  `json:"active_links"`
 	CoveredLinks         int64  `json:"covered_links"`
+	CanReopen            bool   `json:"can_reopen"`
 }
 
 func independentEvidenceCTE() string {
@@ -81,7 +82,8 @@ func readIndependentCollectionEvidence(ctx context.Context, tx *sql.Tx, releaseI
  physical_links,active_links,covered_links,
  coalesce((SELECT title FROM release_track t WHERE t.id=grouped.track_id),''),
  coalesce((SELECT name FROM archive a WHERE a.id=grouped.archive_id),''),
- CASE WHEN active_links=0 THEN 'ended' WHEN covered_links=physical_links THEN 'confirmed' ELSE 'needs_review' END
+ CASE WHEN active_links=0 AND coalesce((SELECT action FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id ORDER BY e.id DESC LIMIT 1),'')='reopen' THEN 'needs_review' WHEN active_links=0 THEN 'ended' WHEN covered_links=physical_links THEN 'confirmed' ELSE 'needs_review' END,
+ EXISTS(SELECT 1 FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id AND e.action='exclude')
  FROM grouped ORDER BY evidence_id LIMIT ?`
 	rows, err := tx.QueryContext(ctx, query, releaseID, releaseID, after, limit)
 	if err != nil {
@@ -91,7 +93,7 @@ func readIndependentCollectionEvidence(ctx context.Context, tx *sql.Tx, releaseI
 	out := make([]IndependentCollectionEvidence, 0, limit)
 	for rows.Next() {
 		v := IndependentCollectionEvidence{ReleaseID: releaseID}
-		if err = rows.Scan(&v.EvidenceID, &v.TrackID, &v.ArchiveID, &v.ArchiveReleaseLinkID, &v.CollectionState, &v.CUEConfirmationID, &v.CUETrackNumber, &v.PhysicalLinks, &v.ActiveLinks, &v.CoveredLinks, &v.TrackTitle, &v.ArchiveName, &v.State); err != nil {
+		if err = rows.Scan(&v.EvidenceID, &v.TrackID, &v.ArchiveID, &v.ArchiveReleaseLinkID, &v.CollectionState, &v.CUEConfirmationID, &v.CUETrackNumber, &v.PhysicalLinks, &v.ActiveLinks, &v.CoveredLinks, &v.TrackTitle, &v.ArchiveName, &v.State, &v.CanReopen); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -101,7 +103,13 @@ func readIndependentCollectionEvidence(ctx context.Context, tx *sql.Tx, releaseI
 
 // ExcludeIndependentCollectionEvidence ends only the exact pending relationship reviewed by the user.
 func (s *Store) ExcludeIndependentCollectionEvidence(ctx context.Context, releaseID int64, expected IndependentCollectionEvidence, requestKey string) (IndependentCollectionEvidence, error) {
-	if releaseID <= 0 || expected.ReleaseID != releaseID || expected.EvidenceID <= 0 || expected.State != "needs_review" || !validBatchKey(requestKey) {
+	return s.changeIndependentCollectionEvidence(ctx, releaseID, expected, requestKey, "exclude")
+}
+func (s *Store) ReopenIndependentCollectionEvidence(ctx context.Context, releaseID int64, expected IndependentCollectionEvidence, requestKey string) (IndependentCollectionEvidence, error) {
+	return s.changeIndependentCollectionEvidence(ctx, releaseID, expected, requestKey, "reopen")
+}
+func (s *Store) changeIndependentCollectionEvidence(ctx context.Context, releaseID int64, expected IndependentCollectionEvidence, requestKey, action string) (IndependentCollectionEvidence, error) {
+	if releaseID <= 0 || expected.ReleaseID != releaseID || expected.EvidenceID <= 0 || (action == "exclude" && expected.State != "needs_review") || (action == "reopen" && expected.State != "ended") || (action != "exclude" && action != "reopen") || !validBatchKey(requestKey) {
 		return IndependentCollectionEvidence{}, ErrInvalidReleaseData
 	}
 	raw, err := json.Marshal(expected)
@@ -137,28 +145,37 @@ func (s *Store) ExcludeIndependentCollectionEvidence(ctx context.Context, releas
 		return IndependentCollectionEvidence{}, ErrReleaseConflict
 	}
 	current := rows[0]
-	// Without a stored request receipt, an already-ended row cannot prove that
-	// this particular request committed. Keep it unresolved rather than
-	// claiming success for an unrelated earlier operation.
-	if current.State == "ended" {
-		return IndependentCollectionEvidence{}, ErrReleaseConflict
-	}
 	if !reflect.DeepEqual(current, expected) {
 		return IndependentCollectionEvidence{}, ErrReleaseConflict
 	}
-	if current.PhysicalLinks > 1 {
-		err = endCUECompositeTrackTx(ctx, tx, current.EvidenceID)
-	} else {
-		err = endTrackAssetWith(ctx, tx, current.EvidenceID)
+	if action == "reopen" {
+		var explicitlyExcluded bool
+		err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM collection_evidence_review_event WHERE evidence_id=? AND action='exclude')", expected.EvidenceID).Scan(&explicitlyExcluded)
+		if err != nil {
+			return IndependentCollectionEvidence{}, err
+		}
+		if !explicitlyExcluded {
+			return IndependentCollectionEvidence{}, ErrReleaseConflict
+		}
+	} else if current.ActiveLinks > 0 {
+		if current.PhysicalLinks > 1 {
+			err = endCUECompositeTrackTx(ctx, tx, current.EvidenceID)
+		} else {
+			err = endTrackAssetWith(ctx, tx, current.EvidenceID)
+		}
+		if err != nil {
+			return IndependentCollectionEvidence{}, err
+		}
 	}
-	if err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO collection_evidence_review_event(evidence_id,action,request_key,confirmed_at) VALUES(?,?,?,?)", expected.EvidenceID, action, requestKey, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 		return IndependentCollectionEvidence{}, err
 	}
+
 	result, err := readIndependentCollectionEvidence(ctx, tx, releaseID, expected.EvidenceID-1, 1)
 	if err != nil {
 		return IndependentCollectionEvidence{}, err
 	}
-	if len(result) != 1 || result[0].State != "ended" {
+	if len(result) != 1 || (action == "exclude" && result[0].State != "ended") || (action == "reopen" && result[0].State != "needs_review") {
 		return IndependentCollectionEvidence{}, ErrReleaseConflict
 	}
 	resultJSON, err := json.Marshal(result[0])
@@ -172,4 +189,51 @@ func (s *Store) ExcludeIndependentCollectionEvidence(ctx context.Context, releas
 		return IndependentCollectionEvidence{}, err
 	}
 	return result[0], nil
+}
+
+// EvidenceReviewHistory is immutable and does not imply the audio relation is active.
+type EvidenceReviewEvent struct {
+	ID     int64  `json:"id"`
+	Action string `json:"action"`
+	At     string `json:"at"`
+}
+
+func (s *Store) EvidenceReviewHistory(ctx context.Context, releaseID, evidenceID int64) ([]EvidenceReviewEvent, error) {
+	if releaseID <= 0 || evidenceID <= 0 {
+		return nil, ErrInvalidReleaseData
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := readIndependentCollectionEvidence(ctx, tx, releaseID, evidenceID-1, 1)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) != 1 || rows[0].EvidenceID != evidenceID {
+		return nil, sql.ErrNoRows
+	}
+	records, err := tx.QueryContext(ctx, "SELECT id,action,confirmed_at FROM collection_evidence_review_event WHERE evidence_id=? ORDER BY id DESC", evidenceID)
+	if err != nil {
+		return nil, err
+	}
+	out := []EvidenceReviewEvent{}
+	for records.Next() {
+		var e EvidenceReviewEvent
+		if err = records.Scan(&e.ID, &e.Action, &e.At); err != nil {
+			records.Close()
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	err = records.Err()
+	records.Close()
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

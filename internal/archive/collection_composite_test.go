@@ -210,8 +210,18 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	}
 	assertCoverage(0, 1)
 	if revoke {
-		_, err = s.ExcludeIndependentCollectionEvidence(ctx, r.ID, independent[0], "composite-evidence-request")
+		ended, err := s.ExcludeIndependentCollectionEvidence(ctx, r.ID, independent[0], "composite-evidence-request")
 		check(t, err)
+		reopened, err := s.ReopenIndependentCollectionEvidence(ctx, r.ID, ended, "composite-evidence-reopen")
+		check(t, err)
+		if reopened.State != "needs_review" || reopened.ActiveLinks != 0 || reopened.PhysicalLinks != 2 {
+			t.Fatal(reopened)
+		}
+		ended, err = s.ExcludeIndependentCollectionEvidence(ctx, r.ID, reopened, "composite-evidence-exclude-again")
+		check(t, err)
+		if ended.State != "ended" || ended.PhysicalLinks != 2 {
+			t.Fatal(ended)
+		}
 	} else {
 		check(t, s.EndCUECompositeTrack(ctx, receipt.Mappings[0].LinkID))
 	}

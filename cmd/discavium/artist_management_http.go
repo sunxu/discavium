@@ -121,6 +121,12 @@ func registerArtistManagementRoutes(mux *http.ServeMux, s *archive.Store) {
 func isCollectionMetadataOnlyWrite(r *http.Request) bool {
 	switch r.Method {
 	case http.MethodPost:
+		const evidencePrefix = "/api/releases/"
+		const reopenSuffix = "/collection-evidence/reopen"
+		if strings.HasPrefix(r.URL.Path, evidencePrefix) && strings.HasSuffix(r.URL.Path, reopenSuffix) {
+			id, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, evidencePrefix), reopenSuffix), 10, 64)
+			return err == nil && id > 0
+		}
 		switch r.URL.Path {
 		case "/api/artist-management/profile-preview", "/api/artist-management/local", "/api/musicbrainz/artist-confirm", "/api/musicbrainz/artist-directory-confirm", "/api/collection-scope/profiles", "/api/collection-scope/preview", "/api/collection-scope/confirm", "/api/collection-targets/preview", "/api/collection-targets/confirm", "/api/collection-group-candidates/preview", "/api/collection-group-candidates/confirm":
 			return true

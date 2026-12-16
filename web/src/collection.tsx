@@ -133,8 +133,16 @@ function CollectionReferenceHistory({ path }: { path: string }) {
 type CollectionState = {state:string; reference_state:string; reference_tracks:number|null; covered_tracks:number|null; held_archives:number; unknown_archives:number; review_evidence:number};
 const collectionStateLabels:Record<string,string>={complete:"已完整收藏",held_unknown:"已收藏·完整性未知",partial:"部分收藏",needs_review:"待确认",not_held:"未确认当前持有"};
 type IndependentEvidence = Evidence;
+function EvidenceHistory({releaseID,evidenceID}:{releaseID:number;evidenceID:number}){
+ const [open,setOpen]=useState(false);
+ return <details onToggle={e=>setOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm">证据变更记录</summary>{open&&<EvidenceHistoryRows releaseID={releaseID} evidenceID={evidenceID}/>}</details>
+}
+function EvidenceHistoryRows({releaseID,evidenceID}:{releaseID:number;evidenceID:number}){
+ const data=useLoad<{id:number;action:string;at:string}[]>("/releases/"+releaseID+"/collection-evidence/"+evidenceID+"/history");
+ return <><Status error={data.error} loading={!data.data&&!data.error}/>{data.data?.length?<ul className="space-y-1 text-xs">{data.data.map(e=><li key={e.id}>{new Date(e.at).toLocaleString()} · {e.action==="reopen"?"重新核查":"排除"}</li>)}</ul>:data.data&&<p className="text-xs text-muted-foreground">暂无本工作区变更记录</p>}</>
+}
 const evidenceLabels: Record<string,string> = {confirmed:"有效归属",needs_review:"待核查",ended:"已解除"};
-export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive, reviewSource, evidenceReveal }: { releaseID: number; revision?: number; openArchive?: (id: number, releaseID: number) => void; reviewSource?: (archiveID:number)=>void; evidenceReveal?:string }) {
+export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive, reviewSource, evidenceReveal, onChange }: { releaseID: number; revision?: number; openArchive?: (id: number, releaseID: number) => void; reviewSource?: (archiveID:number)=>void; evidenceReveal?:string; onChange?:()=>void }) {
   const state = useLoad<ReleaseCollection>("/releases/" + releaseID + "/collection");
   const facts=useLoad<CollectionState>("/releases/"+releaseID+"/collection-state");
   useEffect(()=>{if(revision){state.reload();facts.reload();}},[revision]);
@@ -142,7 +150,7 @@ export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive, r
   const [showIndividual, setShowIndividual] = useState(false);
   const [showEvidence, setShowEvidence] = useState(!!evidenceReveal);
   useEffect(()=>{if(evidenceReveal)setShowEvidence(true)},[evidenceReveal]);
-  const [excludeEvidence,setExcludeEvidence]=useState<Evidence>();
+  const [excludeEvidence,setExcludeEvidence]=useState<{evidence:Evidence;action:"exclude"|"reopen"}>();
   const [evidenceRevision,setEvidenceRevision]=useState(0);
   return <Card title="发行版收藏证据">
     <Status error={facts.error} loading={!facts.data}/>
@@ -162,7 +170,7 @@ export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive, r
     ]} />}
     <p className="text-sm text-muted-foreground">已登记目标轨覆盖不代表完整原抓、官方曲目清单或现场可播放性；离线不取消收藏。</p>
     <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>{state.reload();facts.reload();}}>刷新发行版收藏证据</Button><Button variant="outline" onClick={() => setShowIndividual(v => !v)}>{showIndividual ? "收起逐档案覆盖证据" : "逐档案查看覆盖证据"}</Button></div>
-    <CollectionReferenceReview key={releaseID} releaseID={releaseID} revision={revision} onChange={facts.reload} />
+    <CollectionReferenceReview key={releaseID} releaseID={releaseID} revision={revision} onChange={()=>{facts.reload();onChange?.()}} />
     <Button variant="outline" aria-expanded={showEvidence} onClick={() => setShowEvidence(v => !v)}>{showEvidence ? "收起独立归属证据" : "查看独立归属证据"}</Button>
     {showEvidence && <section aria-label="独立归属证据" className="space-y-2 min-w-0">
       <p className="text-sm text-muted-foreground">按单项归属或复合 CUE 逻辑轨区分证据。其他有效来源不消除本项待核查；已解除关系仍可查历史。此处不包含未归版候选。</p>
@@ -172,10 +180,10 @@ export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive, r
         cells={v=>[
           <div className="space-y-1"><p>{v.track_title||"曲名未知"} · 曲目 #{v.track_id}</p><p className="text-xs text-muted-foreground">证据 #{v.evidence_id}{v.cue_confirmation_id!==null?" · 复合 CUE":""}</p></div>,
           <div className="space-y-1">{openArchive?<button type="button" className="rd-link text-left" onClick={()=>openArchive(v.archive_id,releaseID)}>{v.archive_name||"原始档案"} #{v.archive_id}</button>:<p>{v.archive_name||"原始档案"} #{v.archive_id}</p>}<p className="text-xs text-muted-foreground">{holdingLabel(v.collection_state)} · 归属 #{v.archive_release_link_id}</p></div>,
-          <div><p>{evidenceLabels[v.state]??"未知"}</p><p className="text-xs text-muted-foreground">有效物理关系 {v.covered_links} / {v.physical_links}</p>{v.state==="needs_review"&&<div className="flex flex-wrap gap-2">{reviewSource&&<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>reviewSource(v.archive_id)}>审核该档案归属</Button>}<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>setExcludeEvidence(v)}>排除此待核查归属</Button></div>}</div>
+          <div><p>{evidenceLabels[v.state]??"未知"}</p><p className="text-xs text-muted-foreground">有效物理关系 {v.covered_links} / {v.physical_links}</p>{v.state==="needs_review"&&<div className="flex flex-wrap gap-2">{reviewSource&&<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>reviewSource(v.archive_id)}>审核该档案归属</Button>}<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>setExcludeEvidence({evidence:v,action:"exclude"})}>排除此待核查归属</Button></div>}{v.state==="ended"&&v.can_reopen&&<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>setExcludeEvidence({evidence:v,action:"reopen"})}>重新核查此证据</Button>}<EvidenceHistory releaseID={releaseID} evidenceID={v.evidence_id}/></div>
         ]}/>
     </section>}
-    {excludeEvidence&&<EvidenceReview evidence={excludeEvidence} cancel={()=>setExcludeEvidence(undefined)} done={()=>{setExcludeEvidence(undefined);setEvidenceRevision(v=>v+1);facts.reload();state.reload()}}/>}
+    {excludeEvidence&&<EvidenceReview evidence={excludeEvidence.evidence} action={excludeEvidence.action} cancel={()=>setExcludeEvidence(undefined)} done={()=>{setExcludeEvidence(undefined);setEvidenceRevision(v=>v+1);facts.reload();state.reload();onChange?.()}}/>}
     {showIndividual && <div className="space-y-2"><p>各档案独立统计已登记目标轨的有效归属；人工声明不代表参考清单已确认，不能相加推定完整原抓。</p><Paged<HeldArchiveCoverage> key={releaseID} path={"/releases/"+releaseID+"/collection-archives"} id={v=>v.archive_id} headers={["档案","来源","人工声明覆盖","本档案已覆盖目标轨数"]} cells={v=>[v.archive_name,sourceLabel(v.source_kind),coverageLabel(v.declared_coverage),v.covered_known_tracks]}/></div>}
   </Card>;
 }

@@ -111,6 +111,49 @@ func TestIndependentEvidenceHTTPReceipt(t *testing.T) {
 	if second.Code != 200 || first.Body.String() != second.Body.String() {
 		t.Fatal(first.Code, first.Body.String(), second.Code, second.Body.String())
 	}
+	var ended archive.IndependentCollectionEvidence
+	if err = json.Unmarshal(first.Body.Bytes(), &ended); err != nil || !ended.CanReopen {
+		t.Fatal(ended, err)
+	}
+	reopenBody, err := json.Marshal(map[string]any{"evidence": ended, "request_key": "http-reopen-evidence-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callReopen := func() *httptest.ResponseRecorder {
+		mux := http.NewServeMux()
+		registerReleaseRoutes(mux, s)
+		h := localAPIHandler(mux, "localhost:18590", "localhost:18590")
+		req := httptest.NewRequest("POST", "/api/releases/1/collection-evidence/reopen", bytes.NewReader(reopenBody))
+		req.Host = "localhost:18590"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Discavium-Write", "1")
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, req)
+		return out
+	}
+	reopened := callReopen()
+	if reopened.Code != 200 {
+		t.Fatal(reopened.Code, reopened.Body.String())
+	}
+	var value archive.IndependentCollectionEvidence
+	if err = json.Unmarshal(reopened.Body.Bytes(), &value); err != nil || value.State != "needs_review" || value.ActiveLinks != 0 {
+		t.Fatal(value, err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = archive.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := callReopen()
+	if again.Code != 200 || again.Body.String() != reopened.Body.String() {
+		t.Fatal(again.Code, again.Body.String())
+	}
+	history, err := s.EvidenceReviewHistory(ctx, release.ID, ended.EvidenceID)
+	if err != nil || len(history) != 2 || history[0].Action != "reopen" {
+		t.Fatal(history, err)
+	}
 	after, err := os.ReadFile(filepath.Join(root, "audio.flac"))
 	if err != nil || !bytes.Equal(raw, after) {
 		t.Fatal("原件发生变化", err)
