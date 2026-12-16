@@ -134,13 +134,14 @@ type CollectionState = {state:string; reference_state:string; reference_tracks:n
 const collectionStateLabels:Record<string,string>={complete:"已完整收藏",held_unknown:"已收藏·完整性未知",partial:"部分收藏",needs_review:"待确认",not_held:"未确认当前持有"};
 type IndependentEvidence = Evidence;
 const evidenceLabels: Record<string,string> = {confirmed:"有效归属",needs_review:"待核查",ended:"已解除"};
-export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive, reviewSource }: { releaseID: number; revision?: number; openArchive?: (id: number, releaseID: number) => void; reviewSource?: (archiveID:number)=>void }) {
+export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive, reviewSource, evidenceReveal }: { releaseID: number; revision?: number; openArchive?: (id: number, releaseID: number) => void; reviewSource?: (archiveID:number)=>void; evidenceReveal?:string }) {
   const state = useLoad<ReleaseCollection>("/releases/" + releaseID + "/collection");
   const facts=useLoad<CollectionState>("/releases/"+releaseID+"/collection-state");
   useEffect(()=>{if(revision){state.reload();facts.reload();}},[revision]);
   const v = state.data;
   const [showIndividual, setShowIndividual] = useState(false);
-  const [showEvidence, setShowEvidence] = useState(false);
+  const [showEvidence, setShowEvidence] = useState(!!evidenceReveal);
+  useEffect(()=>{if(evidenceReveal)setShowEvidence(true)},[evidenceReveal]);
   const [excludeEvidence,setExcludeEvidence]=useState<Evidence>();
   const [evidenceRevision,setEvidenceRevision]=useState(0);
   return <Card title="发行版收藏证据">
