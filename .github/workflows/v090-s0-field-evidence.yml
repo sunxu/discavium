@@ -1,4 +1,4 @@
-name: V090 MusicBrainz production service public verification
+name: V090 evidence reopen recovery retest
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -6,15 +6,15 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: v090-public-source-evidence
+  group: v090-s0-field-evidence
   cancel-in-progress: false
 jobs:
-  musicbrainz-service:
+  browser:
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/sunxu/discavium-ci-linux@sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
       options: --user 1001:1001
-    timeout-minutes: 12
+    timeout-minutes: 15
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
@@ -24,61 +24,500 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: f5cbbe525f3df19907b92b3b5d9b3f7ebefd5046
+          ref: 49c6f3c9931952196ddb0ef811b39854614adf40
           persist-credentials: false
-      - name: Verify identity and build actual service
+      - name: Verify frozen production identity and build
         run: |
           set -euxo pipefail
           git config --global --add safe.directory "$(pwd -P)"
-          test "$(git rev-parse HEAD)" = f5cbbe525f3df19907b92b3b5d9b3f7ebefd5046
-          test "$(git rev-parse HEAD^{tree})" = 8a949454fe6fee9f9b13828f61a6343a4b27a07c
+          test "$(id -u)" = 1001
+          test ! -w /var/run/docker.sock
+          test "$(git rev-parse HEAD)" = 49c6f3c9931952196ddb0ef811b39854614adf40
+          test "$(git rev-parse HEAD^{tree})" = b54adce43704b652592bcd80be5032e649fa38a8
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
+          test "$(node --version)" = v22.23.5
+          test "$(node -p "require('playwright/package.json').version")" = 1.58.2
           (cd web && npm ci && npm run build)
           go mod verify
-          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium-public" ./cmd/discavium
-          mkdir -p "$RUNNER_TEMP/v090-public"
-          "$RUNNER_TEMP/discavium-public" -version > "$RUNNER_TEMP/v090-public/version.json"
-          sha256sum "$RUNNER_TEMP/discavium-public" > "$RUNNER_TEMP/v090-public/binary.sha256"
-      - name: Real service MusicBrainz search, confirm, directory and versions
+          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium" ./cmd/discavium
+          mkdir -p "$RUNNER_TEMP/s1-browser"
+          "$RUNNER_TEMP/discavium" -version | tee "$RUNNER_TEMP/s1-browser/version.json"
+          sha256sum "$RUNNER_TEMP/discavium" | tee "$RUNNER_TEMP/s1-browser/binary.sha256"
+      - name: Verify focused service contracts
+        run: |
+          set -euxo pipefail
+          go test ./internal/archive -run '^(TestArtistProfileFrozenAdoption|TestCatalogVersionImportIdentityAndIntent|TestReviewedMusicBrainzImport|TestCollectionManualTargets|TestCollectionScope|TestIndependentCollectionEvidence|TestIndependentGroupCandidateLifecycle|TestGroupCandidateDoesNotRestrictArchiveReleaseMultiplicity|TestCompositeCollectionCoverage|TestArtistManagement|TestCatalogArtistIdentity|TestArtistDirectory|TestProjectionGenerationCoverage|TestProjectionPublicationGuard|TestCollectionArtist|TestFreshDatabaseBoundary|TestRejectLegacyDatabaseWithoutWrites)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/archive.log"
+          go test ./internal/musicbrainz -run '^(TestArtist|TestGroupVersionBrowseIdentity)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/source-fixtures.log"
+          go test ./cmd/discavium -run '^(TestArtistCatalogDirectoryHTTP|TestArtistManagementHTTP|TestCollectionScopeProfileHTTP|TestCollectionTargetsHTTP|TestCollectionMetadataWriteClassification|TestIndependentEvidenceHTTPReceipt)$' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/http-fixtures.log"
+      - name: Browser empty library to local artist and restart
         run: |
           set -euo pipefail
           node <<'NODE'
-          const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawn}=require('node:child_process');
-          const out=path.join(process.env.RUNNER_TEMP,'v090-public'), data=fs.mkdtempSync(path.join(os.tmpdir(),'v090-public-'));
-          const origin='http://127.0.0.1:19726', sleep=ms=>new Promise(r=>setTimeout(r,ms));
-          let child;
-          async function get(p){const r=await fetch(origin+'/api'+p);const body=await r.text();fs.writeFileSync(path.join(out,p.replace(/[^a-zA-Z0-9]+/g,'_')+'.json'),body);assert(r.ok,p+' HTTP '+r.status);return JSON.parse(body)}
-          async function post(label,p,body){
-            const r=await fetch(origin+'/api'+p,{method:'POST',headers:{'Content-Type':'application/json','X-Discavium-Write':'1'},body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});
-            const text=await r.text();fs.writeFileSync(path.join(out,label+'.json'),text);fs.writeFileSync(path.join(out,label+'.meta.json'),JSON.stringify({path:p,status:r.status,utc:new Date().toISOString()}));
-            console.log(label,'HTTP',r.status,'bytes',Buffer.byteLength(text));assert(r.ok,label+' HTTP '+r.status+': '+text.slice(0,500));return JSON.parse(text);
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const path=require('node:path');
+          const os=require('node:os');
+          const {spawn}=require('node:child_process');
+          const {chromium}=require('playwright');
+          const output=path.join(process.env.RUNNER_TEMP,'s1-browser');
+          const data=fs.mkdtempSync(path.join(os.tmpdir(),'discavium-s1-'));
+          const port=19725, origin='http://127.0.0.1:'+port;
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          let child,browser;
+          async function request(p){
+            const r=await fetch(origin+'/api'+p);
+            assert(r.ok,p+': '+r.status);
+            return r.json();
+          }
+          async function start(){
+            child=spawn(path.join(process.env.RUNNER_TEMP,'discavium'),['-data-dir',data,'-port',String(port)],{stdio:['ignore','inherit','inherit']});
+            for(let i=0;i<100;i++){try{if((await request('/health')).status==='ok')return;}catch{};await sleep(100);}
+            throw Error('service startup did not complete');
+          }
+          async function stop(){
+            if(!child||child.exitCode!==null)return;
+            const exit=new Promise((resolve,reject)=>{child.once('exit',(code,signal)=>code===0?resolve():reject(Error('exit '+code+'/'+signal)));});
+            child.kill('SIGINT');await exit;
+          }
+          async function screen(page,name){
+            const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
+            assert(!overflow,name+' horizontal overflow');
+            await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});
           }
           (async()=>{
-           try {
-            child=spawn(path.join(process.env.RUNNER_TEMP,'discavium-public'),['-data-dir',data,'-port','19726'],{stdio:['ignore','inherit','inherit']});
-            let ready=false;for(let i=0;i<100;i++){try{const r=await fetch(origin+'/api/health');if(r.ok){ready=true;break}}catch{}await sleep(100)}assert(ready);
-            const found=await post('artist-search','/musicbrainz/artist-search',{name:'陈粒',offset:0});
-            const artist=found.value.artists.find(a=>a.name==='陈粒');assert(artist&&artist.id);
-            const preview=await post('artist-preview','/musicbrainz/artist-preview',{id:artist.id});assert.equal(preview.source.id,artist.id);
-            const created=await post('artist-confirm','/musicbrainz/artist-confirm',{mbid:artist.id,evidence_key:preview.evidence_key,profile_id:1,dynamic_enabled:false});assert(created.artist.id>0);
-            const dir=await post('directory-preview','/musicbrainz/artist-directory-preview',{artist_id:created.artist.id});
-            assert(dir.token&&dir.preview.evidence_key);
-            const saved=await post('directory-confirm','/musicbrainz/artist-directory-confirm',{artist_id:created.artist.id,token:dir.token,evidence_key:dir.preview.evidence_key});assert(saved.confirmed);
-            const page=await get('/artist-management/'+created.artist.id+'/directory?limit=20&after=0');assert(page.state==='known'&&page.items.length>0);
-            const versions=await post('group-versions','/musicbrainz/group-versions',{group_id:page.items[0].group_id,offset:0});assert(Array.isArray(versions.items));
-            const summary=await get('/collections/summary');assert.equal(summary.registered_archives,0);assert.equal(summary.held_associated_releases,0);
-            fs.writeFileSync(path.join(out,'summary.json'),JSON.stringify({artist_id:artist.id,directory_groups:page.known_groups,versions:versions.items.length,held:summary.held_associated_releases},null,2));
-            console.log('V090_MUSICBRAINZ_PRODUCTION_SERVICE_PASS search=true confirm=true directory=true versions=true no_collection_write=true');
-           } finally {
-            if(child&&child.exitCode===null){const done=new Promise(resolve=>child.once('exit',resolve));child.kill('SIGINT');await done}
-            fs.rmSync(data,{recursive:true,force:true});
-           }
-          })().catch(e=>{console.error(e);process.exitCode=1});
+            try{
+              await start();
+              assert.equal((await request('/collections/summary')).registered_artists,0);
+              browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+              const context=await browser.newContext({viewport:{width:1440,height:1000},locale:'zh-CN'});
+              const page=await context.newPage();
+              const errs=[];page.on('pageerror',e=>errs.push(e.message));
+              await page.goto(origin);
+              await page.getByRole('tab',{name:'艺术家',exact:true}).click();
+              await page.getByRole('button',{name:'添加艺术家',exact:true}).waitFor();
+              await screen(page,'01-empty-1440');
+              async function add(name,index,expected='正式录音室专辑（默认）'){
+                await page.getByRole('button',{name:'添加艺术家',exact:true}).click();
+                const dialog=page.getByRole('dialog',{name:'添加艺术家',exact:true});
+                await dialog.getByLabel('艺术家名称').fill(name);
+                await screen(page,'02-add-'+index);
+                await dialog.getByRole('button',{name:'仅创建本地身份',exact:true}).click();
+                const confirm=page.getByRole('dialog',{name:'确认创建本地身份',exact:true});
+                await confirm.getByLabel('收藏范围配置').waitFor();
+                assert.equal(await confirm.getByLabel('收藏范围配置').locator('option:checked').textContent(),expected);
+                await screen(page,'03-confirm-'+index);
+                await confirm.getByRole('button',{name:'创建本地身份',exact:true}).click();
+                await page.getByRole('heading',{name,exact:true}).waitFor();
+                await page.getByText('目录范围未知，暂无完整性分母。',{exact:true}).waitFor();
+                await screen(page,'04-detail-'+index);
+                await page.getByRole('button',{name:'返回艺术家列表',exact:true}).click();
+              }
+              await add('同名核验',1);
+              await add('同名核验',2);
+              const rows=await request('/collections/artists?sort=name');
+              assert.equal(rows.length,2);assert.notEqual(rows[0].id,rows[1].id);
+              await page.getByText('正式录音室专辑 · 身份 #'+rows[0].id,{exact:true}).waitFor();
+              await page.getByText('正式录音室专辑 · 身份 #'+rows[1].id,{exact:true}).waitFor();
+              assert(rows.every(v=>v.directory_groups===null&&v.profile_name==='正式录音室专辑'&&!v.dynamic_enabled));
+              const summary=await request('/collections/summary');
+              for(const field of ['registered_albums','registered_releases','registered_archives','held_associated_releases'])assert.equal(summary[field],0);
+              for(const width of [1440,1280,390,320]){
+                await page.setViewportSize({width,height:900});await screen(page,'05-list-'+width);
+                await page.getByRole('button',{name:'打开艺术家 #'+rows[0].id,exact:true}).click();
+                await page.getByText('目录范围未知，暂无完整性分母。',{exact:true}).waitFor();
+                await screen(page,'06-detail-'+width);
+                await page.getByRole('button',{name:'返回艺术家列表',exact:true}).click();
+              }
+              await stop();await start();
+              await page.reload();await page.getByRole('tab',{name:'艺术家',exact:true}).click();
+              for(const row of rows)await page.getByRole('button',{name:'打开艺术家 #'+row.id,exact:true}).waitFor();
+              assert.deepEqual(await request('/collections/summary'),summary);
+              await page.setViewportSize({width:1440,height:900});
+              await page.getByRole('button',{name:'系统设置',exact:true}).click();
+              await page.getByRole('button',{name:'收藏范围',exact:true}).click();
+              await page.getByRole('button',{name:'新建配置',exact:true}).click();
+              let profile=page.getByRole('dialog',{name:'新建收藏范围配置',exact:true});
+              await profile.getByLabel('配置名称').fill('EP 范围');
+              await profile.getByLabel('EP',{exact:true}).check();
+              await screen(page,'07-create-profile');
+              await profile.getByRole('button',{name:'新建配置',exact:true}).click();
+              await page.getByText('EP 范围',{exact:true}).waitFor();
+              let profiles=await request('/collection-scope/profiles');
+              const ep=profiles.profiles.find(p=>p.name==='EP 范围');
+              assert(ep);assert.equal(ep.referenced_artists,0);
+              await page.getByRole('button',{name:'设为默认',exact:true}).click();
+              await page.getByRole('dialog',{name:'确认设为默认配置'}).getByRole('button',{name:'设为默认',exact:true}).click();
+              await page.getByRole('dialog',{name:'确认设为默认配置'}).waitFor({state:'hidden'});
+              profiles=await request('/collection-scope/profiles');assert.equal(profiles.default_profile_id,ep.id);
+              await screen(page,'08-default-and-reference-protection');
+              await page.getByRole('button',{name:'新建配置',exact:true}).click();
+              profile=page.getByRole('dialog',{name:'新建收藏范围配置',exact:true});
+              await profile.getByLabel('配置名称').fill('临时空范围');
+              await profile.getByRole('button',{name:'新建配置',exact:true}).click();
+              await page.getByText('临时空范围',{exact:true}).waitFor();
+              await page.getByRole('button',{name:'删除',exact:true}).click();
+              await page.getByRole('dialog',{name:'确认删除配置'}).getByRole('button',{name:'确认删除',exact:true}).click();
+              await page.getByText('临时空范围',{exact:true}).waitFor({state:'hidden'});
+              await page.getByRole('button',{name:'音乐收藏',exact:true}).click();
+              await page.getByRole('tab',{name:'艺术家',exact:true}).click();
+              await add('新默认核验',3,'EP 范围（默认）');
+              const after=await request('/collections/artists?sort=name');
+              assert.equal(after.length,3);assert.equal(after.find(a=>a.name==='新默认核验').profile_name,'EP 范围');
+              assert(after.filter(a=>a.name==='同名核验').every(a=>a.profile_name==='正式录音室专辑'));
+              const finalSummary=await request('/collections/summary');
+              for(const field of ['registered_albums','registered_releases','registered_archives','held_associated_releases'])assert.equal(finalSummary[field],0);
+              await stop();await start();
+              assert.deepEqual(await request('/collections/summary'),finalSummary);
+              profiles=await request('/collection-scope/profiles');
+              assert.equal(profiles.default_profile_id,ep.id);
+              assert.equal(profiles.profiles.find(p=>p.id===ep.id).referenced_artists,1);
+              assert.deepEqual(errs,[]);
+              fs.writeFileSync(path.join(output,'profile-summary.json'),JSON.stringify({after,profiles,finalSummary},null,2));
+              fs.writeFileSync(path.join(output,'summary.json'),JSON.stringify({source:'local-only real service; no MusicBrainz network or simulated catalog',rows,summary,browser:browser.version()},null,2));
+              await page.reload();
+              await page.getByRole('button',{name:'系统设置',exact:true}).click();
+              await page.getByRole('button',{name:'收藏范围',exact:true}).click();
+              await page.getByRole('button',{name:'编辑配置',exact:true}).first().click();
+              let scope=page.getByRole('dialog',{name:'编辑共享配置',exact:true});
+              await scope.getByLabel('配置名称').fill('共享范围核验');
+              await scope.getByLabel('录音室专辑',{exact:true}).uncheck();
+              await scope.getByLabel('EP',{exact:true}).check();
+              await scope.getByRole('button',{name:'预览影响',exact:true}).click();
+              scope=page.getByRole('dialog',{name:'确认编辑共享配置',exact:true});
+              await scope.getByText('影响 2 位艺术家 · 2 位目录未知',{exact:true}).waitFor();
+              await screen(page,'09-shared-preview');
+              await scope.getByRole('button',{name:'取消',exact:true}).click();
+              assert.equal((await request('/collection-scope/profiles')).profiles[0].name,'正式录音室专辑');
+              await page.getByRole('button',{name:'编辑配置',exact:true}).first().click();
+              scope=page.getByRole('dialog',{name:'编辑共享配置',exact:true});
+              await scope.getByLabel('配置名称').fill('共享范围核验');
+              await scope.getByLabel('录音室专辑',{exact:true}).uncheck();
+              await scope.getByLabel('EP',{exact:true}).check();
+              await scope.getByRole('button',{name:'预览影响',exact:true}).click();
+              scope=page.getByRole('dialog',{name:'确认编辑共享配置',exact:true});
+              await scope.getByText('影响 2 位艺术家 · 2 位目录未知',{exact:true}).waitFor();
+              let lost=false;
+              await page.route('**/api/collection-scope/confirm',async route=>{
+                const actual=await route.fetch();assert.equal(actual.status(),200);lost=true;await route.abort();
+              },{times:1});
+              await scope.getByRole('button',{name:'确认变更',exact:true}).click();
+              await scope.getByRole('button',{name:'重试同一确认',exact:true}).waitFor();
+              assert(lost);
+              assert.equal((await request('/collection-scope/profiles')).profiles[0].name,'共享范围核验');
+              await screen(page,'10-frozen-lost-response');
+              await page.reload();
+              scope=page.getByRole('dialog',{name:'确认编辑共享配置',exact:true});
+              await scope.getByRole('button',{name:'重试同一确认',exact:true}).click();
+              await scope.waitFor({state:'hidden'});
+              assert.equal((await request('/collection-scope/profiles')).profiles[0].name,'共享范围核验');
+              await page.getByRole('button',{name:'音乐收藏',exact:true}).click();
+              await page.getByRole('tab',{name:'艺术家',exact:true}).click();
+              for(const row of rows)await page.getByRole('checkbox',{name:'选择艺术家 同名核验 #'+row.id,exact:true}).check();
+              await page.getByRole('button',{name:'批量更换配置',exact:true}).click();
+              scope=page.getByRole('dialog',{name:'更换收藏范围配置',exact:true});
+              await scope.getByLabel('新收藏范围配置').selectOption(String(ep.id));
+              await scope.getByRole('button',{name:'预览影响',exact:true}).click();
+              scope=page.getByRole('dialog',{name:'确认更换收藏范围配置',exact:true});
+              await scope.getByText('影响 2 位艺术家 · 2 位目录未知',{exact:true}).waitFor();
+              await page.setViewportSize({width:390,height:900});await screen(page,'11-bulk-preview-390');
+              await scope.getByRole('button',{name:'确认变更',exact:true}).click();
+              await scope.waitFor({state:'hidden'});
+              for(const row of rows) assert.equal((await request('/artist-management/'+row.id)).profile_id,ep.id);
+              await page.getByRole('button',{name:'打开艺术家 #'+rows[0].id,exact:true}).click();
+              await page.getByRole('button',{name:'开启动态目标',exact:true}).click();
+              scope=page.getByRole('dialog',{name:'变更动态收藏目标',exact:true});
+              await scope.getByRole('button',{name:'预览影响',exact:true}).click();
+              scope=page.getByRole('dialog',{name:'确认变更动态收藏目标',exact:true});
+              await scope.getByText('影响 1 位艺术家 · 1 位目录未知',{exact:true}).waitFor();
+              await scope.getByRole('button',{name:'确认变更',exact:true}).click();
+              await page.getByRole('button',{name:'关闭动态目标',exact:true}).waitFor();
+              await page.getByRole('button',{name:'暂停目录管理',exact:true}).click();
+              scope=page.getByRole('dialog',{name:'暂停或恢复目录管理',exact:true});
+              await scope.getByRole('button',{name:'预览影响',exact:true}).click();
+              scope=page.getByRole('dialog',{name:'确认暂停或恢复目录管理',exact:true});
+              await scope.getByRole('button',{name:'确认变更',exact:true}).click();
+              await page.getByRole('button',{name:'恢复目录管理',exact:true}).waitFor();
+              const paused=await request('/artist-management/'+rows[0].id);
+              assert(paused.dynamic_enabled&&paused.paused);
+              await screen(page,'12-paused-390');
+              const workspace=await request('/artist-management/'+rows[0].id+'/workspace?filter=local_held');
+              assert.equal(workspace.denominator,null);assert.equal(workspace.total,0);assert.equal(workspace.counts.pending,0);
+              await page.getByRole('button',{name:/待收藏\/待核查目标/}).click();
+              await page.getByText('当前艺术家身份 #'+rows[0].id,{exact:true}).waitFor();
+              await screen(page,'12a-artist-wish-390');
+              await page.getByRole('button',{name:'返回音乐收藏',exact:true}).click();
+              await page.getByRole('button',{name:'恢复目录管理',exact:true}).waitFor();
+
+              await stop();await start();
+              assert.deepEqual(await request('/artist-management/'+rows[0].id),paused);
+              assert.deepEqual(await request('/collections/summary'),finalSummary);
+              assert.deepEqual(errs,[]);
+              fs.writeFileSync(path.join(output,'scope-impact-summary.json'),JSON.stringify({paused,profiles:await request('/collection-scope/profiles'),rows:await request('/collections/artists?sort=name')},null,2));
+              // An actual isolated service supplies two distinct object identities.
+              async function write(p,body){
+                const r=await fetch(origin+'/api'+p,{method:'POST',headers:{'Content-Type':'application/json','X-Discavium-Write':'1'},body:JSON.stringify(body)});
+                assert(r.ok,p+': '+r.status+' '+await r.clone().text());return r.json();
+              }
+              const g=await write('/release-groups',{title:'愿望目标核验专辑'});
+              const edition=await write('/releases',{title:'愿望目标核验指定版',group_id:g.id,release_date:'2020',edition:'核验版本'});
+              const music=fs.mkdtempSync(path.join(os.tmpdir(),'v090-evidence-music-'));
+              const tinyFLAC=Buffer.from('664c614380000022024c024c0000000000000ac442f0000006e400000000000000000000000000000000fff8701000024b1100000100ffffd197fff8701001024b7a00000200fffe6036fff8701002024bc700000300fffde2d3','hex');
+              fs.writeFileSync(path.join(music,'one.flac'),tinyFLAC);fs.writeFileSync(path.join(music,'two.flac'),tinyFLAC);
+              const scan=await write('/storages/scan',{path:music,authorized:true,full:true});assert(scan.ok);
+              const sourceFiles=await request('/archives/ungrouped-files');assert.equal(sourceFiles.length,2);
+              const testArchives=[];
+              for(let i=0;i<2;i++){
+                const a=await write('/archives',{name:['候选档案一','候选档案二'][i]});testArchives.push(a);
+                const resp=await fetch(origin+'/api/archives/'+a.id+'/members',{method:'POST',headers:{'Content-Type':'application/json','X-Discavium-Write':'1'},body:JSON.stringify({original_file_ids:[sourceFiles[i].original_file_id]})});assert.equal(resp.status,204);
+              }
+              const frozenSummary=await request('/collections/summary');
+              await page.reload();
+              await page.getByRole('tab',{name:'专辑',exact:true}).click();
+              await page.getByRole('checkbox',{name:'选择专辑 '+g.title+' #'+g.id,exact:true}).check();
+              await page.getByRole('button',{name:'批量加入任意完整版本愿望',exact:true}).click();
+              let manual=page.getByRole('dialog',{name:'加入任意完整版本或指定版愿望',exact:true});
+              await manual.getByText('新增手动来源',{exact:true}).waitFor();
+              await screen(page,'13-manual-preview-390');
+              await manual.getByRole('button',{name:'确认变更',exact:true}).click();
+              manual=page.getByRole('dialog',{name:'手动目标变更完成',exact:true});
+              await manual.getByRole('button',{name:'完成',exact:true}).click();
+              assert((await request('/collection-targets/g:'+g.id)).manual);
+              await page.getByRole('button',{name:'愿望清单',exact:true}).click();
+              await page.getByRole('checkbox',{name:'选择目标 '+g.title+' g:'+g.id,exact:true}).waitFor();
+              await screen(page,'14-wishlist-390');
+              await page.getByRole('button',{name:'返回音乐收藏',exact:true}).click();
+              await page.getByRole('button',{name:'打开发行组 #'+g.id,exact:true}).click();
+              let groupRegion=page.getByRole('region',{name:'未归版证据',exact:true});
+              await groupRegion.getByRole('button',{name:'登记未归版候选',exact:true}).click();
+              let candidate=page.getByRole('dialog',{name:'选择原始档案',exact:true});
+              await candidate.getByRole('listitem').filter({hasText:'候选档案一'}).getByRole('button',{name:'选择此档案'}).click();
+              candidate=page.getByRole('dialog',{name:'登记未归版候选',exact:true});
+              await candidate.getByText('尚无独立候选 → 待核查',{exact:true}).waitFor();
+              let lostCandidate=false;
+              await page.route('**/api/collection-group-candidates/confirm',async route=>{const actual=await route.fetch();assert.equal(actual.status(),200);lostCandidate=true;await route.abort()},{times:1});
+              await candidate.getByRole('button',{name:'确认变更',exact:true}).click();
+              await candidate.getByRole('button',{name:'重试同一确认',exact:true}).waitFor();assert(lostCandidate);
+              await screen(page,'25-group-candidate-lost-390');
+              await stop();await start();await page.reload();
+              candidate=page.getByRole('dialog',{name:'登记未归版候选',exact:true});
+              await candidate.getByRole('button',{name:'重试同一确认',exact:true}).click();
+              await page.getByRole('dialog',{name:'候选证据变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              await page.getByRole('tab',{name:'专辑',exact:true}).click();
+              await page.getByRole('button',{name:'打开发行组 #'+g.id,exact:true}).click();
+              groupRegion=page.getByRole('region',{name:'未归版证据',exact:true});
+              await groupRegion.getByText('候选档案一 · 档案 #'+testArchives[0].id,{exact:true}).waitFor();
+              await groupRegion.getByRole('button',{name:'登记未归版候选',exact:true}).click();
+              candidate=page.getByRole('dialog',{name:'选择原始档案',exact:true});
+              await candidate.getByRole('listitem').filter({hasText:'候选档案二'}).getByRole('button',{name:'选择此档案'}).click();
+              candidate=page.getByRole('dialog',{name:'登记未归版候选',exact:true});
+              await candidate.getByRole('button',{name:'确认变更',exact:true}).click();
+              await page.getByRole('dialog',{name:'候选证据变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              let candidateRows=await request('/release-groups/'+g.id+'/collection-candidates');assert.equal(candidateRows.length,2);assert(candidateRows.every(v=>v.state==='pending'));
+              assert.equal((await request('/collection-targets/g:'+g.id)).review_evidence,2);
+              await screen(page,'26-group-two-pending-390');
+              await groupRegion.getByRole('listitem').filter({hasText:'候选档案一'}).getByRole('button',{name:'排除此候选',exact:true}).click();
+              candidate=page.getByRole('dialog',{name:'排除此候选',exact:true});
+              await candidate.getByRole('button',{name:'确认变更',exact:true}).click();
+              await page.getByRole('dialog',{name:'候选证据变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              candidateRows=await request('/release-groups/'+g.id+'/collection-candidates');assert.equal(candidateRows[0].state,'rejected');assert.equal(candidateRows[1].state,'pending');
+              assert.equal((await request('/collection-targets/g:'+g.id)).review_evidence,1);
+              assert.deepEqual(fs.readFileSync(path.join(music,'one.flac')),tinyFLAC);assert.deepEqual(fs.readFileSync(path.join(music,'two.flac')),tinyFLAC);
+              await page.setViewportSize({width:320,height:900});await screen(page,'27-group-one-excluded-320');await page.setViewportSize({width:390,height:900});
+              console.log('V090_GROUP_CANDIDATE_CHROMIUM_PASS real_scan=true independent=true lost_response_restart_replay=true selected_exclusion=true original_unchanged=true');
+
+              await page.getByRole('button',{name:'打开发行版 #'+edition.id,exact:true}).click();
+              await page.getByRole('button',{name:'加入指定版愿望',exact:true}).click();
+              manual=page.getByRole('dialog',{name:'加入任意完整版本或指定版愿望',exact:true});
+              await manual.getByText('新增手动来源',{exact:true}).waitFor();
+              await manual.getByRole('button',{name:'确认变更',exact:true}).click();
+              await page.getByRole('dialog',{name:'手动目标变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              assert((await request('/collection-targets/r:'+edition.id)).manual);
+              await stop();await start();
+              assert((await request('/collection-targets/g:'+g.id)).manual);
+              assert((await request('/collection-targets/r:'+edition.id)).manual);
+              await page.reload();
+              await page.getByRole('button',{name:'愿望清单',exact:true}).click();
+              for(const [key,title] of [['g:'+g.id,g.title],['r:'+edition.id,edition.title]])await page.getByRole('checkbox',{name:'选择目标 '+title+' '+key,exact:true}).check();
+              await page.getByRole('button',{name:'批量移除手动来源',exact:true}).click();
+              manual=page.getByRole('dialog',{name:'移除手动来源',exact:true});
+              await manual.getByText('解除手动来源',{exact:true}).first().waitFor();
+              await screen(page,'15-manual-remove-two-390');
+              await manual.getByRole('button',{name:'确认变更',exact:true}).click();
+              await page.getByRole('dialog',{name:'手动目标变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              assert.equal((await request('/collection-targets?status=cancelled')).total,2);
+              assert.deepEqual(await request('/collections/summary'),frozenSummary);
+              assert.deepEqual(errs,[]);
+              await page.getByLabel('状态',{exact:true}).selectOption('cancelled');
+              await page.getByText('共 2 项',{exact:false}).waitFor();
+              await screen(page,'16-wishlist-cancelled-390');
+              await page.setViewportSize({width:320,height:900});await screen(page,'17-wishlist-cancelled-320');
+              await page.setViewportSize({width:1440,height:1000});await screen(page,'18-wishlist-cancelled-1440');
+              await page.reload();
+              await page.getByRole('tab',{name:'艺术家',exact:true}).click();
+              await page.getByRole('button',{name:'打开艺术家 #'+rows[0].id,exact:true}).click();
+              await page.getByRole('button',{name:'编辑资料',exact:true}).click();
+              let artistEdit=page.getByRole('dialog',{name:'编辑艺术家资料',exact:true});
+              await artistEdit.getByLabel('地区',{exact:true}).fill('自定义核验地区');
+              await artistEdit.getByLabel('别名',{exact:true}).fill('核验别名');
+              await artistEdit.getByRole('button',{name:'预览变更',exact:true}).click();
+              artistEdit=page.getByRole('dialog',{name:'确认艺术家资料变更',exact:true});
+              await artistEdit.getByText('自定义核验地区',{exact:true}).waitFor();
+              assert.equal((await request('/artist-management/'+rows[0].id+'/profile')).fields.country.value,'');
+              await screen(page,'19-artist-profile-preview-1440');
+              let profileLost=false;
+              await page.route('**/api/artist-management/profile-confirm',async route=>{
+                const actual=await route.fetch();assert.equal(actual.status(),200);profileLost=true;await route.abort();
+              },{times:1});
+              await artistEdit.getByRole('button',{name:'确认变更',exact:true}).click();
+              await artistEdit.getByRole('button',{name:'重试同一确认',exact:true}).waitFor();
+              assert(profileLost);
+              await page.setViewportSize({width:390,height:900});
+              await screen(page,'20-artist-profile-lost-390');
+              await stop();await start();await page.reload();
+              artistEdit=page.getByRole('dialog',{name:'确认艺术家资料变更',exact:true});
+              await artistEdit.getByRole('button',{name:'重试同一确认',exact:true}).click();
+              await page.getByRole('dialog',{name:'艺术家资料变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              await page.getByRole('tab',{name:'艺术家',exact:true}).click();
+              const edited=await request('/artist-management/'+rows[0].id+'/profile');
+              assert.equal(edited.fields.country.value,'自定义核验地区');assert.equal(edited.fields.country.origin,'manual');
+              assert.equal(edited.fields.aliases.value,'核验别名');
+              assert.equal(edited.fields.name.value,'同名核验');
+              assert.equal((await request('/artist-management/'+rows[1].id+'/profile')).fields.country.value,'');
+              assert.deepEqual(await request('/collections/summary'),frozenSummary);
+              const matched=await request('/collections/artists?q='+encodeURIComponent('核验别名'));
+              assert.equal(matched.length,1);assert.equal(matched[0].id,rows[0].id);
+              await page.getByRole('button',{name:'打开艺术家 #'+rows[0].id,exact:true}).click();
+              await page.getByText('查看当前资料及来源',{exact:true}).click();
+              await page.getByRole('region',{name:'艺术家资料',exact:true}).getByText('自定义核验地区',{exact:true}).waitFor();
+              await screen(page,'21-artist-profile-reopened-390');
+              assert.deepEqual(errs,[]);
+              await page.getByRole('button',{name:'返回艺术家列表',exact:true}).click();
+              await page.getByLabel('艺术家筛选',{exact:true}).selectOption('goal');
+              await page.getByRole('button',{name:'打开艺术家 #'+rows[0].id,exact:true}).waitFor();
+              await page.getByRole('button',{name:'打开艺术家 #'+rows[1].id,exact:true}).waitFor({state:'hidden'});
+              await page.getByLabel('艺术家筛选',{exact:true}).selectOption('all');
+              await page.getByRole('button',{name:'打开艺术家 #'+rows[1].id,exact:true}).waitFor();
+              await page.getByLabel('艺术家排序',{exact:true}).selectOption('pending');
+              await page.getByRole('button',{name:'打开艺术家 #'+rows[0].id,exact:true}).waitFor();
+              const managed=await request('/collections/artists?view=management&filter=goal&sort=pending');
+              assert.equal(managed.length,1);assert.equal(managed[0].id,rows[0].id);assert.equal(managed[0].denominator,null);assert(managed[0].has_goal);assert.equal(managed[0].counts.pending,0);
+              for(const row of rows)await page.getByRole('checkbox',{name:'选择艺术家 同名核验 #'+row.id,exact:true}).check();
+              await page.getByRole('button',{name:'更新选中目录',exact:true}).click();
+              const batch=page.getByRole('dialog',{name:'更新选中艺术家目录',exact:true});
+              await batch.getByText('不适用',{exact:true}).nth(1).waitFor();
+              assert.equal(await batch.getByText('不适用',{exact:true}).count(),2);
+              assert.equal(await batch.getByRole('button',{name:'确认保留并采用新增资料',exact:true}).count(),0);
+              await screen(page,'22-fixed-local-batch-390');
+              await batch.getByRole('button',{name:'关闭',exact:true}).click();
+              assert.deepEqual(await request('/collections/summary'),frozenSummary);
+              await page.getByRole('button',{name:'艺术家 #'+rows[0].id+' 待处理目标',exact:true}).click();
+              await page.getByText('当前艺术家身份 #'+rows[0].id,{exact:true}).waitFor();
+              await page.getByRole('button',{name:'返回音乐收藏',exact:true}).click();
+              await page.setViewportSize({width:1440,height:900});await screen(page,'23-management-list-1440');
+              await page.setViewportSize({width:320,height:900});await screen(page,'24-management-list-320');
+              assert.deepEqual(errs,[]);
+              console.log('V090_MANAGEMENT_LIST_CHROMIUM_PASS fixed_selection=true local_not_applicable=true goal_filter=true pending_link=true');
+              console.log('V090_ARTIST_PROFILE_CHROMIUM_PASS preview_readonly=true lost_response_restart_replay=true selected_only=true search=true exact_identity=true');
+              console.log('V090_MANUAL_WISH_CHROMIUM_PASS group=true edition=true restart=true fixed_remove=true collection_unchanged=true');
+              console.log('V090_SCOPE_IMPACT_CHROMIUM_PASS preview_cancel=true lost_response_reload_replay=true batch=true unknown=true pause_restart=true');
+              console.log('V090_S1_LOCAL_CHROMIUM_PASS default_profile=true same_name_distinct=true unknown_directory=true restart=true widths=1440,1280,390,320');
+
+              const evidenceArchive=testArchives[0];
+              const evidenceMembers=await request('/archives/'+evidenceArchive.id+'/members');assert.equal(evidenceMembers.length,1);
+              const disc=await write('/discs',{release_id:edition.id,number:1});
+              const track=await write('/release-tracks',{disc_id:disc.id,number:1,title:'定向证据轨'});
+              const archiveLink=await write('/releases/'+edition.id+'/archive-links',{archive_id:evidenceArchive.id,coverage:'partial'});
+              await write('/release-tracks/'+track.id+'/asset-links',{archive_release_link_id:archiveLink.id,archive_member_id:evidenceMembers[0].id,content_version_id:sourceFiles[0].version_id});
+              const endResponse=await fetch(origin+'/api/archives/'+evidenceArchive.id+'/members/'+evidenceMembers[0].id+'/end',{method:'POST',headers:{'Content-Type':'application/json','X-Discavium-Write':'1'},body:'{}'});assert.equal(endResponse.status,204);
+              let evidenceRows=await request('/releases/'+edition.id+'/collection-evidence');assert.equal(evidenceRows.length,1);assert.equal(evidenceRows[0].state,'needs_review');
+              await page.setViewportSize({width:390,height:900});
+              await page.getByRole('tab',{name:'专辑',exact:true}).click();
+              await page.getByRole('button',{name:'打开发行组 #'+g.id,exact:true}).click();
+              await page.getByRole('button',{name:'打开发行版 #'+edition.id,exact:true}).click();
+              await page.getByRole('button',{name:'查看 1 项独立待核查证据',exact:true}).waitFor();
+              await screen(page,'31-release-evidence-overview-390');
+              await page.getByRole('button',{name:'查看 1 项独立待核查证据',exact:true}).click();
+              let evidenceRegion=page.getByRole('region',{name:'独立归属证据',exact:true});
+              await evidenceRegion.getByRole('button',{name:'审核该档案归属',exact:true}).click();
+              const sourceReview=page.getByRole('region',{name:'发行详情来源整理',exact:true});
+              await sourceReview.waitFor();
+              await sourceReview.getByRole('button',{name:'取消来源整理',exact:true}).click();
+              await evidenceRegion.getByRole('button',{name:'排除此待核查归属',exact:true}).click();
+              let evidenceDialog=page.getByRole('dialog',{name:'排除此待核查归属',exact:true});
+              await screen(page,'28-evidence-exclusion-preview-390');
+              let lostEvidence=false;
+              await page.route('**/api/releases/*/collection-evidence/exclude',async route=>{const actual=await route.fetch();assert.equal(actual.status(),200);lostEvidence=true;await route.abort()},{times:1});
+              await evidenceDialog.getByRole('button',{name:'确认排除',exact:true}).click();
+              await evidenceDialog.getByRole('button',{name:'重试同一确认',exact:true}).waitFor();
+              for(let i=0;!lostEvidence&&i<100;i++)await sleep(50);assert(lostEvidence);
+              await stop();await start();await page.reload();
+              evidenceDialog=page.getByRole('dialog',{name:'排除此待核查归属',exact:true});
+              await evidenceDialog.getByRole('button',{name:'重试同一确认',exact:true}).click();
+              await page.getByRole('dialog',{name:'证据已排除',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              evidenceRows=await request('/releases/'+edition.id+'/collection-evidence');assert.equal(evidenceRows[0].state,'ended');
+
+              const excludedID=evidenceRows[0].evidence_id;
+              await page.getByRole('tab',{name:'专辑',exact:true}).click();
+              await page.getByRole('button',{name:'打开发行组 #'+g.id,exact:true}).click();
+              await page.getByRole('button',{name:'打开发行版 #'+edition.id,exact:true}).click();
+              await page.getByText('收藏证据与确认历史',{exact:true}).click();
+              await page.getByRole('button',{name:'查看独立归属证据',exact:true}).click();
+              evidenceRegion=page.getByRole('region',{name:'独立归属证据',exact:true});
+              await evidenceRegion.getByRole('button',{name:'重新核查此证据',exact:true}).click();
+              evidenceDialog=page.getByRole('dialog',{name:'重新核查此证据',exact:true});
+              await screen(page,'32-evidence-reopen-preview-390');
+              let lostReopen=false;
+              await page.route('**/api/releases/*/collection-evidence/reopen',async route=>{const actual=await route.fetch();assert.equal(actual.status(),200);lostReopen=true;await route.abort()},{times:1});
+              await evidenceDialog.getByRole('button',{name:'确认重新核查',exact:true}).click();
+              await evidenceDialog.getByRole('button',{name:'重试同一确认',exact:true}).waitFor();
+              for(let i=0;!lostReopen&&i<100;i++)await sleep(50);assert(lostReopen);
+              await stop();await start();await page.reload();
+              evidenceDialog=page.getByRole('dialog',{name:'重新核查此证据',exact:true});
+              await evidenceDialog.getByRole('button',{name:'重试同一确认',exact:true}).click();
+              await page.getByRole('dialog',{name:'证据已重新待核查',exact:true}).getByText('定向证据轨 · 候选档案一',{exact:true}).waitFor();
+              await page.getByRole('dialog',{name:'证据已重新待核查',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              evidenceRows=await request('/releases/'+edition.id+'/collection-evidence');
+              assert.equal(evidenceRows[0].evidence_id,excludedID);assert.equal(evidenceRows[0].state,'needs_review');assert.equal(evidenceRows[0].active_links,0);
+              const evidenceHistory=await request('/releases/'+edition.id+'/collection-evidence/'+excludedID+'/history');
+              assert.deepEqual(evidenceHistory.map(v=>v.action),['reopen','exclude']);
+              assert.equal((await request('/releases/'+edition.id+'/collection-state')).review_evidence,1);
+              assert.deepEqual(fs.readFileSync(path.join(music,'one.flac')),tinyFLAC);
+              console.log('V090_EVIDENCE_REOPEN_CHROMIUM_PASS stable_identity=true no_audio_restore=true lost_response_restart_replay=true history=true');
+
+              const remainingGroup=await request('/release-groups/'+g.id+'/collection-candidates');assert.equal(remainingGroup[1].state,'pending');
+              assert.deepEqual(fs.readFileSync(path.join(music,'one.flac')),tinyFLAC);
+              await page.setViewportSize({width:320,height:900});await screen(page,'29-evidence-recovered-320');
+              assert.deepEqual(errs,[]);
+              console.log('V090_INDEPENDENT_EVIDENCE_CHROMIUM_PASS real_association=true lost_response_restart_replay=true other_candidate_preserved=true original_unchanged=true');
+
+              const sharedLink=await write('/releases/'+edition.id+'/archive-links',{archive_id:testArchives[1].id,coverage:'partial'});
+              const anotherGroup=await write('/release-groups',{title:'共享档案另一专辑'});
+              await page.reload();
+              await page.getByRole('tab',{name:'专辑',exact:true}).click();
+              await page.getByRole('button',{name:'打开发行组 #'+anotherGroup.id,exact:true}).click();
+              groupRegion=page.getByRole('region',{name:'未归版证据',exact:true});
+              await groupRegion.getByRole('button',{name:'登记未归版候选',exact:true}).click();
+              candidate=page.getByRole('dialog',{name:'选择原始档案',exact:true});
+              await candidate.getByRole('listitem').filter({hasText:'候选档案二'}).getByRole('button',{name:'选择此档案'}).click();
+              candidate=page.getByRole('dialog',{name:'登记未归版候选',exact:true});
+              await candidate.getByRole('button',{name:'确认变更',exact:true}).click();
+              await page.getByRole('dialog',{name:'候选证据变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              const sharedCandidates=await request('/release-groups/'+anotherGroup.id+'/collection-candidates');
+              assert.equal(sharedCandidates.length,1);assert.equal(sharedCandidates[0].archive_id,testArchives[1].id);assert.equal(sharedCandidates[0].state,'pending');
+              const previousCandidates=await request('/release-groups/'+g.id+'/collection-candidates');assert.equal(previousCandidates[1].state,'pending');
+              const existingLinks=await request('/releases/'+edition.id+'/archive-links');assert(existingLinks.some(v=>v.id===sharedLink.id));
+              await screen(page,'30-shared-archive-candidate-320');
+              assert.deepEqual(errs,[]);
+              console.log('V090_SHARED_ARCHIVE_CANDIDATE_CHROMIUM_PASS existing_link_preserved=true other_group_pending=true original_unchanged=true');
+
+
+            }finally{if(browser)await browser.close();await stop();fs.rmSync(data,{recursive:true,force:true});}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
           NODE
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: v090-musicbrainz-service-${{ github.run_id }}
-          path: ${{ runner.temp }}/v090-public/
+          name: v090-s1-browser-${{ github.run_id }}
+          path: ${{ runner.temp }}/s1-browser/
           if-no-files-found: error
