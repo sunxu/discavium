@@ -55,6 +55,7 @@ export function ScopeChangeDialog({change,profile,cancel,done}:{change?:ScopeCha
     if(!preview||busy||storageError)return;
     setBusy(true);setError("");
     const request=frozen??{preview,request_key:crypto.randomUUID()};
+    const retrying=!!frozen;
     try{
       if(!frozen&&(hasFrozenScope()||reviewStorage.getItem("discavium:collection-manual-target")!==null))throw new Error("存在未核实的原请求，不能覆盖。");
       reviewStorage.setItem(key,JSON.stringify(request));setFrozen(request);
@@ -62,7 +63,7 @@ export function ScopeChangeDialog({change,profile,cancel,done}:{change?:ScopeCha
       if(result.evidence_key!==request.preview.evidence_key)throw new Error("确认回执与冻结请求不一致");
       reviewStorage.removeItem(key);setFrozen(null);done();
     }catch(e){
-      if(e instanceof APIError&&(e.status===400||e.status===404||e.status===409)){
+      if(!retrying&&e instanceof APIError&&(e.status===400||e.status===404||e.status===409)){
         reviewStorage.removeItem(key);setFrozen(null);setPreview(undefined);setError("变更未提交；当前引用或目录证据可能已变化，请重新预览。"+e.message);
       }else{setError(String(e));}
     }finally{setBusy(false);}

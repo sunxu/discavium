@@ -27,11 +27,11 @@ export function ManualTargetDialog({change,cancel,done}:{change?:ManualChange;ca
  useEffect(()=>{if(preview)heading.current?.focus();},[preview]);
  async function load(){if(!change||busy||hasFrozenManual()||hasFrozenScope())return;setBusy(true);setError("");try{setPreview(await api<Preview>("/collection-targets/preview","POST",change));}catch(e){setError(String(e));}finally{setBusy(false);}}
  useEffect(()=>{if(!frozen&&change)void load();},[]);
- async function send(){if(!preview||busy||receipt)return;setBusy(true);setError("");const request=frozen??{preview,request_key:crypto.randomUUID()};
+ async function send(){if(!preview||busy||receipt)return;setBusy(true);setError("");const request=frozen??{preview,request_key:crypto.randomUUID()};const retrying=!!frozen;
   try{if(!frozen&&(hasFrozenManual()||hasFrozenScope()))throw new Error("存在未核实的冻结操作，不能覆盖。");reviewStorage.setItem(storageKey,JSON.stringify(request));setFrozen(request);
    const result=await api<Preview>("/collection-targets/confirm","POST",{change:request.preview.change,evidence_key:request.preview.evidence_key,request_key:request.request_key});
    if(result.evidence_key!==request.preview.evidence_key)throw new Error("确认回执与冻结预览不一致");reviewStorage.removeItem(storageKey);setFrozen(null);setPreview(result);setReceipt(true);
-  }catch(e){if(e instanceof APIError&&[400,404,409].includes(e.status)){reviewStorage.removeItem(storageKey);setFrozen(null);setPreview(undefined);setError("未提交：当前目标或收藏证据已变化，请重新预览。"+e.message);}else setError(String(e));}finally{setBusy(false);}
+  }catch(e){if(!retrying&&e instanceof APIError&&[400,404,409].includes(e.status)){reviewStorage.removeItem(storageKey);setFrozen(null);setPreview(undefined);setError("未提交：当前目标或收藏证据已变化，请重新预览。"+e.message);}else setError(String(e));}finally{setBusy(false);}
  }
  const enable=preview?.change.enable??change?.enable, title=enable?"加入任意完整版本或指定版愿望":"移除手动来源";
  const actions={add:"新增手动来源",remove:"解除手动来源",unchanged:enable?"已有手动来源，不重复":"没有手动来源，保持现状",not_applicable:"不适用，保持现状"};
