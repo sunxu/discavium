@@ -1,4 +1,4 @@
-name: V090 independent group candidate browser
+name: V090 independent evidence browser recovery
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -422,6 +422,40 @@ jobs:
               console.log('V090_MANUAL_WISH_CHROMIUM_PASS group=true edition=true restart=true fixed_remove=true collection_unchanged=true');
               console.log('V090_SCOPE_IMPACT_CHROMIUM_PASS preview_cancel=true lost_response_reload_replay=true batch=true unknown=true pause_restart=true');
               console.log('V090_S1_LOCAL_CHROMIUM_PASS default_profile=true same_name_distinct=true unknown_directory=true restart=true widths=1440,1280,390,320');
+
+              const evidenceArchive=testArchives[0];
+              const evidenceMembers=await request('/archives/'+evidenceArchive.id+'/members');assert.equal(evidenceMembers.length,1);
+              const disc=await write('/discs',{release_id:edition.id,number:1});
+              const track=await write('/release-tracks',{disc_id:disc.id,number:1,title:'定向证据轨'});
+              const archiveLink=await write('/releases/'+edition.id+'/archive-links',{archive_id:evidenceArchive.id,coverage:'partial'});
+              await write('/release-tracks/'+track.id+'/asset-links',{archive_release_link_id:archiveLink.id,archive_member_id:evidenceMembers[0].id,content_version_id:sourceFiles[0].version_id});
+              const endResponse=await fetch(origin+'/api/archives/'+evidenceArchive.id+'/members/'+evidenceMembers[0].id+'/end',{method:'POST',headers:{'Content-Type':'application/json','X-Discavium-Write':'1'},body:'{}'});assert.equal(endResponse.status,204);
+              let evidenceRows=await request('/releases/'+edition.id+'/collection-evidence');assert.equal(evidenceRows.length,1);assert.equal(evidenceRows[0].state,'needs_review');
+              await page.setViewportSize({width:390,height:900});
+              await page.getByRole('tab',{name:'专辑',exact:true}).click();
+              await page.getByRole('button',{name:'打开发行组 #'+g.id,exact:true}).click();
+              await page.getByRole('button',{name:'打开发行版 #'+edition.id,exact:true}).click();
+              await page.getByText('收藏证据与确认历史',{exact:true}).click();
+              await page.getByRole('button',{name:'查看待核查与其他独立证据',exact:true}).click();
+              let evidenceRegion=page.getByRole('region',{name:'独立归属证据',exact:true});
+              await evidenceRegion.getByRole('button',{name:'排除此待核查归属',exact:true}).click();
+              let evidenceDialog=page.getByRole('dialog',{name:'排除此待核查归属',exact:true});
+              await screen(page,'28-evidence-exclusion-preview-390');
+              let lostEvidence=false;
+              await page.route('**/api/releases/*/collection-evidence/exclude',async route=>{const actual=await route.fetch();assert.equal(actual.status(),200);lostEvidence=true;await route.abort()},{times:1});
+              await evidenceDialog.getByRole('button',{name:'确认排除',exact:true}).click();
+              await evidenceDialog.getByRole('button',{name:'重试同一确认',exact:true}).waitFor();assert(lostEvidence);
+              await stop();await start();await page.reload();
+              evidenceDialog=page.getByRole('dialog',{name:'排除此待核查归属',exact:true});
+              await evidenceDialog.getByRole('button',{name:'重试同一确认',exact:true}).click();
+              await page.getByRole('dialog',{name:'证据已排除',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              evidenceRows=await request('/releases/'+edition.id+'/collection-evidence');assert.equal(evidenceRows[0].state,'ended');
+              const remainingGroup=await request('/release-groups/'+g.id+'/collection-candidates');assert.equal(remainingGroup[1].state,'pending');
+              assert.deepEqual(fs.readFileSync(path.join(music,'one.flac')),tinyFLAC);
+              await page.setViewportSize({width:320,height:900});await screen(page,'29-evidence-recovered-320');
+              assert.deepEqual(errs,[]);
+              console.log('V090_INDEPENDENT_EVIDENCE_CHROMIUM_PASS real_association=true lost_response_restart_replay=true other_candidate_preserved=true original_unchanged=true');
+
             }finally{if(browser)await browser.close();await stop();fs.rmSync(data,{recursive:true,force:true});}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           NODE
