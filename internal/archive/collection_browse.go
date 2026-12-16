@@ -213,6 +213,14 @@ func (s *Store) CollectionArtists(ctx context.Context, query, sort string, after
 	if !validReleasePage(after, limit) || len(query) > 4096 || !utf8.ValidString(query) || strings.ContainsRune(query, 0) {
 		return nil, ErrInvalidReleaseData
 	}
+	return readCollectionArtists(ctx, s.db, query, sort, after, limit)
+}
+
+type collectionArtistReader interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func readCollectionArtists(ctx context.Context, db collectionArtistReader, query, sort string, after int64, limit int) ([]CollectionArtist, error) {
 	// 排序值相同时使用明确身份作为稳定平局键；不在客户端对局部分页排序。
 	var order, boundary string
 	switch sort {
@@ -226,7 +234,7 @@ func (s *Store) CollectionArtists(ctx context.Context, query, sort string, after
 		return nil, ErrInvalidReleaseData
 	}
 	q := releaseComparisonText(strings.TrimSpace(query))
-	rows, err := s.db.QueryContext(ctx, `WITH candidates AS (
+	rows, err := db.QueryContext(ctx, `WITH candidates AS (
  SELECT a.id,a.name,discavium_release_text(coalesce(nullif(json_extract(ap.result_json,'$.after.sort_name.value'),''),a.name)) AS sort_name,
  ap.result_json AS profile_json,
  (SELECT count(DISTINCT c.release_id) FROM release_artist_credit c WHERE c.artist_id=a.id AND c.ended_at IS NULL) AS registered_releases
@@ -261,7 +269,7 @@ func (s *Store) CollectionArtists(ctx context.Context, query, sort string, after
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]CollectionArtist, 0, limit)
+	out := make([]CollectionArtist, 0, max(0, limit))
 	for rows.Next() {
 		var v CollectionArtist
 		if err = rows.Scan(&v.ID, &v.Name, &v.RegisteredReleases, &v.ProfileName, &v.DirectoryGroups, &v.DirectoryFetchedAt, &v.DynamicEnabled, &v.HeldAlbums, &v.SourceCountry, &v.SourceType, &v.SourceDisambiguation, &v.ProfileCountry, &v.ProfileType, &v.ProfileDisambiguation); err != nil {

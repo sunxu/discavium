@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CollectionSummary, CollectionArtist, CollectionArtistSummary, CollectionAlbum, CollectionTrack, CollectionRelease } from "./api";
+import { DirectoryRefreshDialog, hasFrozenDirectory } from "./artist-directory-refresh";
 import { ArtistProfileEditor } from "./artist-profile";
 import { CatalogVersions } from "./catalog-versions";
 import { ManualTargetDialog, TargetControl, hasFrozenManual } from "./collection-wishlist";
@@ -124,7 +125,7 @@ export function RelatedCollectionView({target,revision,openRelease,back,backLabe
   if(target.kind==="group")return <AlbumDetail kind="group" id={target.id} revision={revision} openRelease={openRelease} back={back} backLabel={backLabel}/>;
   return <ArtistDetail id={target.id} revision={revision} openRelease={openRelease} back={back} backLabel={backLabel}/>;
 }
-function ArtistDetail({id,revision,openRelease,back,backLabel="返回艺术家列表",onChange,openWish}:{id:number;revision:number;openRelease:(id:number)=>void;back:()=>void;backLabel?:string;onChange?:()=>void;openWish?:(id:number)=>void}){
+function ArtistDetail({id,revision,openRelease,back,backLabel="返回艺术家列表",onChange,openWish,initialFilter}:{id:number;revision:number;openRelease:(id:number)=>void;back:()=>void;backLabel?:string;onChange?:()=>void;openWish?:(id:number)=>void;initialFilter?:string}){
   const identity=useLoad<CollectionArtistSummary>("/collections/artists/"+id+"?revision="+revision);
   const [holding,setHolding]=useState("");
   const [album,setAlbum]=useState<AlbumIdentity>();
@@ -140,7 +141,7 @@ function ArtistDetail({id,revision,openRelease,back,backLabel="返回艺术家�
         <ArtistSummary data={identity.data}/>
       </header>
       <ArtistProfileEditor id={id} revision={revision} onChange={()=>{identity.reload();onChange?.()}}/>
-      <ArtistDirectoryWorkspace id={id} revision={revision} openAlbum={groupId=>openAlbum({kind:"group",id:groupId})} openRelease={openRelease} openWish={openWish} onChange={onChange}/>
+      <ArtistDirectoryWorkspace id={id} revision={revision} initialFilter={initialFilter} openAlbum={groupId=>openAlbum({kind:"group",id:groupId})} openRelease={openRelease} openWish={openWish} onChange={onChange}/>
       <RelatedVersionPanel title="专辑与独立发行" label="艺术家收藏筛选" holding={holding} change={setHolding}>
         <RelatedReleases key={id} path={"/releases/query?artist_id="+id+(holding?"&holding="+holding:"")} openRelease={openRelease} openAlbum={openAlbum} revision={revision}/>
       </RelatedVersionPanel>
@@ -199,10 +200,12 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange, e
   const [addingArtist, setAddingArtist] = useState(false);
   const [artist, setArtist] = useState<CollectionArtist>();
   const [artistSort, setArtistSort] = useState("name");
+  const [artistFilter,setArtistFilter]=useState("all"),[artistInitialFilter,setArtistInitialFilter]=useState("all");
   const [selectedArtists,setSelectedArtists]=useState<number[]>([]);
   const [bulkScope,setBulkScope]=useState<number[]>();
   const artistReturn=useRef<{element:HTMLElement|null;left:number;top:number}|undefined>(undefined);
-  function openArtist(v:CollectionArtist){
+  function openArtist(v:CollectionArtist,filter="all"){
+    setArtistInitialFilter(filter);
     artistReturn.current={element:document.activeElement instanceof HTMLElement?document.activeElement:null,left:window.scrollX,top:window.scrollY};
     setArtist(v);window.scrollTo(0,0);
   }
@@ -210,6 +213,7 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange, e
     const position=artistReturn.current;artistReturn.current=undefined;setArtist(undefined);
     if(position)requestAnimationFrame(()=>{if(position.element?.isConnected&&position.element.getClientRects().length)position.element.focus({preventScroll:true});window.scrollTo({left:position.left,top:position.top,behavior:"instant"});});
   }
+  const [bulkRefresh,setBulkRefresh]=useState<number[]>();
   const [album, setAlbum] = useState<Pick<CollectionAlbum,"kind"|"id">|undefined>(()=>initialGroupID?{kind:"group",id:initialGroupID}:undefined);
   const [albumHolding,setAlbumHolding]=useState("");
   const [selectedGroups,setSelectedGroups]=useState<string[]>([]);
@@ -232,27 +236,28 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange, e
       <div hidden={!!artist}>
         <Card title="艺术家浏览" className="border-0 p-0" headingClassName="sr-only">
           <div className="flex flex-wrap justify-between items-center gap-3"><h2 className="text-lg font-semibold">艺术家</h2><Button onClick={()=>setAddingArtist(true)}>添加艺术家</Button></div>
-          <div className="flex justify-end"><label className="flex items-center gap-2 text-sm"><span>排序</span><select aria-label="艺术家排序" value={artistSort} onChange={e => setArtistSort(e.target.value)}><option value="name">名称升序</option><option value="count">发行版数量</option></select></label></div>
-          <div className="flex flex-wrap items-center gap-2"><span className="text-sm">已选 {selectedArtists.length} 位艺术家</span><Button variant="outline" disabled={!selectedArtists.length||hasFrozenScope()} onClick={()=>setBulkScope([...selectedArtists])}>批量更换配置</Button>{selectedArtists.length>0&&<Button variant="outline" onClick={()=>setSelectedArtists([])}>清空选择</Button>}</div>
+          <div className="flex flex-wrap gap-3"><label className="flex items-center gap-2 text-sm"><span>筛选</span><select aria-label="艺术家筛选" value={artistFilter} onChange={e=>setArtistFilter(e.target.value)}><option value="all">全部状态</option><option value="held">已收藏</option><option value="metadata">仅资料</option><option value="goal">已设目标</option><option value="pending">有待收藏</option><option value="not_updated">未更新</option></select></label><label className="flex items-center gap-2 text-sm"><span>排序</span><select aria-label="艺术家排序" value={artistSort} onChange={e => setArtistSort(e.target.value)}><option value="name">名称升序</option><option value="name_desc">名称降序</option><option value="pending">待收藏最多</option></select></label></div>
+          <div className="flex flex-wrap items-center gap-2"><span className="text-sm">已选 {selectedArtists.length} 位艺术家</span><Button variant="outline" disabled={!selectedArtists.length||hasFrozenDirectory()||hasFrozenScope()||hasFrozenManual()} onClick={()=>setBulkRefresh([...selectedArtists])}>更新选中目录</Button><Button variant="outline" disabled={!selectedArtists.length||hasFrozenScope()} onClick={()=>setBulkScope([...selectedArtists])}>批量更换配置</Button>{selectedArtists.length>0&&<Button variant="outline" onClick={()=>setSelectedArtists([])}>清空选择</Button>}</div>
             <BrowseList<CollectionArtist>
             empty={empty}
-            path={"/collections/artists?sort=" + artistSort} label="搜索艺术家（名称、别名、地区）" revision={revision} cursor={v => ({ id: v.id })}
-            objectHeader={<div className="grid grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3 bg-muted px-2 py-2 text-sm font-medium text-muted-foreground"><span>艺术家</span><span>目录与收藏</span><span>收藏意愿</span><span>最近成功更新</span></div>}
+            path={"/collections/artists?view=management&sort=" + artistSort+"&filter="+artistFilter} label="搜索艺术家（名称、别名、地区）" revision={revision} cursor={v => ({ id: v.id })}
+            objectHeader={<div className="grid grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3 bg-muted px-2 py-2 text-sm font-medium text-muted-foreground"><span>艺术家</span><span>范围内收藏</span><span>待收藏目标</span><span>最近成功更新</span></div>}
             objectRow={v=><div className="grid gap-3 px-2 md:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] md:items-center">
               <div className="flex items-center gap-3"><input type="checkbox" aria-label={"选择艺术家 "+v.name+" #"+v.id} checked={selectedArtists.includes(v.id)} onChange={e=>setSelectedArtists(old=>e.target.checked?[...old,v.id]:old.filter(id=>id!==v.id))}/><span aria-hidden="true" className="grid h-12 w-12 shrink-0 place-items-center rounded-md bg-primary/10 text-primary text-lg">{Array.from(v.name)[0] || "♪"}</span>
                 <div className="min-w-0 flex-1"><button type="button" className="text-left font-semibold text-primary hover:underline break-words" aria-label={"打开艺术家 #"+v.id} onClick={()=>openArtist(v)}>{v.name}</button>
                   <p className="text-xs text-muted-foreground">{[v.profile_country,v.profile_type,v.profile_disambiguation].filter(Boolean).join(" · ") || "地区与类型未确认"}</p>{[v.source_country,v.source_type,v.source_disambiguation].some(Boolean)&&<p className="text-xs text-muted-foreground break-words">初始来源：{[v.source_country,v.source_type,v.source_disambiguation].filter(Boolean).join(" · ")}</p>}<p className="text-xs text-muted-foreground">{v.profile_name} · 身份 #{v.id}</p>
                 </div>
               </div>
-              <div className="text-sm space-y-1"><p>{v.directory_groups==null?"目录未获取 · 分母未知":"已知目录 "+v.directory_groups+" 项"}</p><p className="text-muted-foreground">本地已声明持有 {v.held_albums??0} · 登记发行版 {v.registered_releases}</p></div>
-              <div className="text-sm text-muted-foreground">{v.dynamic_enabled?"动态目标已开启":"动态目标未开启"}</div>
+              <div className="text-sm space-y-1">{v.denominator==null?<p className="text-muted-foreground">目录未获取 · 分母未知</p>:<><p><button className="text-primary underline" onClick={()=>openArtist(v,"complete")}>完整 {v.counts?.complete??0}</button> / {v.denominator}</p><div className="flex flex-wrap gap-x-3 gap-y-1">{([["partial","部分"],["not_held","未有"],["held_unknown","完整性未知"],["needs_review","待确认"],["unknown_date","日期未知"]] as const).map(([key,label])=><button key={key} className="text-primary underline text-xs" onClick={()=>openArtist(v,key)}>{label} {v.counts?.[key]??0}</button>)}</div><p className="text-xs text-muted-foreground">已知目录 {v.directory_groups} 项</p></>}<button className="text-primary underline" onClick={()=>openArtist(v,"local_held")}>本地已持有 {v.counts?.local_held??0}</button></div>
+              <div className="text-sm">{openWish&&<button className="text-primary underline" aria-label={"艺术家 #"+v.id+" 待处理目标"} onClick={()=>openWish(v.id)}>{v.counts?.pending??0} 项待处理</button>}<p className="text-muted-foreground">{v.has_goal?v.dynamic_enabled&&v.directory_groups==null?"已设目标 · 目录未知":"已设目标":"未设目标"}</p></div>
               <div className="text-sm text-muted-foreground">{v.directory_fetched_at?new Date(v.directory_fetched_at).toLocaleString():"未更新"}</div>
             </div>}/>
         </Card>
       </div>
+      {bulkRefresh&&<DirectoryRefreshDialog ids={bulkRefresh} cancel={()=>setBulkRefresh(undefined)} done={()=>{setBulkRefresh(undefined);onChange()}} inspect={id=>{setBulkRefresh(undefined);onChange();openArtist({id,name:"",registered_releases:0})}}/>}
       {bulkScope&&<ScopeChangeDialog change={{mode:"switch_profile",artist_ids:bulkScope}} cancel={()=>setBulkScope(undefined)} done={()=>{setBulkScope(undefined);setSelectedArtists([]);onChange();}}/>}
       {addingArtist && <AddArtist cancel={()=>setAddingArtist(false)} done={v=>{setAddingArtist(false);onChange();openArtist({...v,registered_releases:0});}}/>}
-      {artist && <ArtistDetail key={artist.id} id={artist.id} revision={revision} openRelease={openRelease} back={closeArtist} onChange={onChange} openWish={openWish}/>}
+      {artist && <ArtistDetail key={artist.id} id={artist.id} revision={revision} openRelease={openRelease} back={closeArtist} onChange={onChange} openWish={openWish} initialFilter={artistInitialFilter}/>}
     </div>}
     {show("album") && <div hidden={dimension !== "album"} role="tabpanel" id="collection-panel-album" aria-labelledby="collection-tab-album" className="space-y-3">
       <div hidden={!!album}><Card title="专辑浏览" className="border-0 p-0" headingClassName="sr-only"><label className="mb-3 flex items-center gap-2 text-sm"><span>专辑持有筛选</span><select value={albumHolding} onChange={e=>setAlbumHolding(e.target.value)}><option value="">全部</option><option value="held">已声明持有</option><option value="not_held">尚无当前持有声明</option></select></label><div className="flex flex-wrap items-center gap-2 mb-3"><span className="text-sm">已选 {selectedGroups.length} 个专辑</span><Button variant="outline" disabled={!selectedGroups.length||hasFrozenScope()||hasFrozenManual()} onClick={()=>setManualGroups([...selectedGroups])}>批量加入任意完整版本愿望</Button>{selectedGroups.length>0&&<Button variant="outline" onClick={()=>setSelectedGroups([])}>清除选择</Button>}</div><BrowseList<CollectionAlbum> empty={albumHolding?undefined:empty} path={"/collections/albums"+(albumHolding?"?holding="+albumHolding:"")} label="搜索专辑" revision={revision} cursor={v => ({ id: v.id, kind: v.kind })} objectRow={v=><div className="flex flex-wrap items-center gap-3">{v.kind==="group"&&<input type="checkbox" aria-label={"选择专辑 "+v.title+" #"+v.id} checked={selectedGroups.includes("g:"+v.id)} onChange={e=>setSelectedGroups(old=>e.target.checked?[...old,"g:"+v.id]:old.filter(k=>k!=="g:"+v.id))}/>}<AlbumCover album={v}/><div className="min-w-0 flex-1"><button type="button" className="text-left font-semibold text-primary hover:underline break-words" aria-label={(v.kind==="group"?"打开发行组 #":"打开独立专辑 #")+v.id} onClick={()=>openAlbum(v)}>{v.title}</button><AlbumMusic album={v}/><p className="text-xs text-muted-foreground">{v.kind==="group"?"发行组 #":"独立发行 #"}{v.id} · <span>登记 {v.registered_releases} 版</span> · <span>关联 {v.related_archives} 份原始资源</span></p><p className="text-xs text-muted-foreground">已声明持有 {v.held_releases} 版</p></div>{v.kind==="group"&&<Button variant="outline" aria-label={"查看发行组各版本 #"+v.id} onClick={()=>openAlbum(v)}>查看各版本</Button>}</div>} /></Card></div>

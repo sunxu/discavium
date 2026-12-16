@@ -37,15 +37,23 @@ type ArtistWorkspaceResult struct {
 }
 
 func (s *Store) ArtistWorkspace(ctx context.Context, artistID int64, filter, query string, offset, limit int) (ArtistWorkspaceResult, error) {
-	out := ArtistWorkspaceResult{Counts: map[string]int{"complete": 0, "partial": 0, "held_unknown": 0, "needs_review": 0, "not_held": 0, "unknown_date": 0, "future": 0, "outside": 0, "local_held": 0, "pending": 0}, Items: []ArtistWorkspaceItem{}}
 	if artistID <= 0 || offset < 0 || limit < 1 || limit > 200 || filter != "" && filter != "all" && !slices.Contains([]string{"complete", "partial", "held_unknown", "needs_review", "not_held", "unknown_date", "future", "outside", "local_held"}, filter) {
-		return out, ErrInvalidReleaseData
+		return ArtistWorkspaceResult{}, ErrInvalidReleaseData
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return out, err
+		return ArtistWorkspaceResult{}, err
 	}
 	defer tx.Rollback()
+	out, err := readArtistWorkspace(ctx, tx, artistID, filter, query, offset, limit, true)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+func readArtistWorkspace(ctx context.Context, tx *sql.Tx, artistID int64, filter, query string, offset, limit int, includeTargets bool) (ArtistWorkspaceResult, error) {
+	out := ArtistWorkspaceResult{Counts: map[string]int{"complete": 0, "partial": 0, "held_unknown": 0, "needs_review": 0, "not_held": 0, "unknown_date": 0, "future": 0, "outside": 0, "local_held": 0, "pending": 0}, Items: []ArtistWorkspaceItem{}}
+	var err error
 	var exists int64
 	if err = tx.QueryRowContext(ctx, "SELECT id FROM artist WHERE id=?", artistID).Scan(&exists); err != nil {
 		return out, err
@@ -137,11 +145,13 @@ func (s *Store) ArtistWorkspace(ctx context.Context, artistID int64, filter, que
 		out.Denominator = &n
 	}
 	// Target counts use the same authoritative target projection and artist filter as the wishlist.
-	targets, err := readCollectionTargets(ctx, tx, "pending", "", "", artistID, 0, 1)
-	if err != nil {
-		return out, err
+	if includeTargets {
+		targets, err := readCollectionTargets(ctx, tx, "pending", "", "", artistID, 0, 1)
+		if err != nil {
+			return out, err
+		}
+		out.Counts["pending"] = targets.Total
 	}
-	out.Counts["pending"] = targets.Total
 	slices.SortFunc(all, func(a, b ArtistWorkspaceItem) int {
 		if v := strings.Compare(releaseComparisonText(a.Title), releaseComparisonText(b.Title)); v != 0 {
 			return v
@@ -152,5 +162,5 @@ func (s *Store) ArtistWorkspace(ctx context.Context, artistID int64, filter, que
 	if offset < len(all) {
 		out.Items = all[offset:min(len(all), offset+limit)]
 	}
-	return out, tx.Commit()
+	return out, nil
 }

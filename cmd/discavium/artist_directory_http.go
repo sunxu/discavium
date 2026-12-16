@@ -107,7 +107,18 @@ func registerArtistDirectoryRoutes(mux *http.ServeMux, source musicBrainzDirecto
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		err := source.WithCachedArtistDirectory(r.Context(), in.Token, func(snapshot musicbrainz.SourceResult[musicbrainz.ArtistDirectory]) error {
+		confirmed, err := s.ArtistDirectoryConfirmed(r.Context(), in.ArtistID, in.EvidenceKey)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		if confirmed {
+			writeJSON(w, struct {
+				Confirmed bool `json:"confirmed"`
+			}{true})
+			return
+		}
+		err = source.WithCachedArtistDirectory(r.Context(), in.Token, func(snapshot musicbrainz.SourceResult[musicbrainz.ArtistDirectory]) error {
 			return s.ConfirmArtistDirectory(r.Context(), in.ArtistID, snapshot, in.EvidenceKey)
 		})
 		if err != nil {

@@ -156,6 +156,19 @@ func (s *Store) PreviewArtistDirectory(ctx context.Context, id int64, snapshot m
 	return out, tx.Commit()
 }
 
+// ArtistDirectoryConfirmed returns an immutable receipt independently of the transient source cache.
+func (s *Store) ArtistDirectoryConfirmed(ctx context.Context, id int64, evidenceKey string) (bool, error) {
+	if id <= 0 || len(evidenceKey) != 64 {
+		return false, ErrInvalidReleaseData
+	}
+	if _, err := hex.DecodeString(evidenceKey); err != nil {
+		return false, ErrInvalidReleaseData
+	}
+	var found bool
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM artist_directory_snapshot WHERE artist_id=? AND evidence_key=?)", id, evidenceKey).Scan(&found)
+	return found, err
+}
+
 func (s *Store) ConfirmArtistDirectory(ctx context.Context, id int64, snapshot musicbrainz.SourceResult[musicbrainz.ArtistDirectory], evidenceKey string) error {
 	raw, hash, err := directorySource(snapshot)
 	if err != nil {

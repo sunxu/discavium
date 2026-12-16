@@ -9,6 +9,12 @@ import (
 
 func registerCollectionRoutes(mux *http.ServeMux, s *archive.Store) {
 	mux.HandleFunc("GET /api/collections/artists", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("view") == "management" {
+			servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.ManagedArtistRow, error) {
+				return s.ManagedArtistList(ctx, r.URL.Query().Get("q"), r.URL.Query().Get("filter"), r.URL.Query().Get("sort"), after, limit)
+			}, func(err error) { managementError(w, err) })
+			return
+		}
 		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.CollectionArtist, error) {
 			return s.CollectionArtists(ctx, r.URL.Query().Get("q"), r.URL.Query().Get("sort"), after, limit)
 		}, func(err error) { managementError(w, err) })

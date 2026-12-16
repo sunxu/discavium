@@ -400,7 +400,15 @@ func (s *Store) FilteredCollectionTargets(ctx context.Context, filter, query, so
 func readCollectionTargets(ctx context.Context, tx *sql.Tx, filter, query, source string, artistID int64, offset, limit int) (CollectionTargetList, error) {
 	out := CollectionTargetList{Items: []CollectionTarget{}, Counts: map[string]int{"wanted": 0, "review": 0, "waiting": 0, "achieved": 0, "cancelled": 0}}
 	keys := map[string]bool{}
-	rows, err := tx.QueryContext(ctx, `SELECT target_key FROM collection_manual_target UNION SELECT 'g:'||json_extract(j.value,'$.group_id') FROM collection_intent_receipt r,json_each(r.result_json,'$.source_changes') j WHERE r.operation='scope' UNION SELECT 'g:'||group_id FROM collection_directory_source_event`)
+	statement := `WITH keys AS (SELECT target_key FROM collection_manual_target UNION SELECT 'g:'||json_extract(j.value,'$.group_id') FROM collection_intent_receipt r,json_each(r.result_json,'$.source_changes') j WHERE r.operation='scope' UNION SELECT 'g:'||group_id FROM collection_directory_source_event) SELECT target_key FROM keys`
+	args := []any{}
+	if artistID > 0 {
+		statement += ` WHERE target_key IN (SELECT 'g:'||group_id FROM artist_catalog_group WHERE artist_id=?
+		 UNION SELECT 'g:'||r.group_id FROM release_artist_credit c JOIN release r ON r.id=c.release_id WHERE c.artist_id=? AND c.ended_at IS NULL AND r.group_id IS NOT NULL
+		 UNION SELECT 'r:'||release_id FROM release_artist_credit WHERE artist_id=? AND ended_at IS NULL)`
+		args = append(args, artistID, artistID, artistID)
+	}
+	rows, err := tx.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return out, err
 	}
@@ -417,7 +425,13 @@ func readCollectionTargets(ctx context.Context, tx *sql.Tx, filter, query, sourc
 	if err != nil {
 		return out, err
 	}
-	groups, err := readScopeGroups(ctx, tx, "m.dynamic_enabled=1 AND m.paused=0")
+	where := "m.dynamic_enabled=1 AND m.paused=0"
+	args = nil
+	if artistID > 0 {
+		where += ` AND ac.group_id IN (SELECT group_id FROM artist_catalog_group WHERE artist_id=? UNION SELECT r.group_id FROM release_artist_credit c JOIN release r ON r.id=c.release_id WHERE c.artist_id=? AND c.ended_at IS NULL AND r.group_id IS NOT NULL)`
+		args = append(args, artistID, artistID)
+	}
+	groups, err := readScopeGroups(ctx, tx, where, args...)
 	if err != nil {
 		return out, err
 	}

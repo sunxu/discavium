@@ -55,6 +55,21 @@ func TestCollectionManualTargetsFrozen(t *testing.T) {
 	if work.Known || work.Denominator != nil || work.Total != 0 {
 		t.Fatal(work)
 	}
+	management, e := s.ManagedArtistList(ctx, "", "pending", "pending", 0, 1)
+	check(t, e)
+	if len(management) != 1 || management[0].ID != ids[0] || management[0].Denominator == nil || *management[0].Denominator != 1 || management[0].Counts["pending"] != 1 || !management[0].HasGoal {
+		t.Fatal(management)
+	}
+	second, e := s.ManagedArtistList(ctx, "", "pending", "pending", management[0].ID, 1)
+	check(t, e)
+	if len(second) != 1 || second[0].ID != ids[1] {
+		t.Fatal(second)
+	}
+	onlyUnknown, e := s.ManagedArtistList(ctx, "", "not_updated", "name", 0, 20)
+	check(t, e)
+	if len(onlyUnknown) != 1 || onlyUnknown[0].ID != unknown.ID || onlyUnknown[0].HasGoal || onlyUnknown[0].Denominator != nil {
+		t.Fatal(onlyUnknown)
+	}
 	list, e := s.CollectionTargets(ctx, "pending", "", 0, 0, 20)
 	check(t, e)
 	if list.Total != 1 || len(list.Items[0].DynamicSources) != 2 || list.Items[0].Status != "wanted" {

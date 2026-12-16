@@ -141,6 +141,8 @@ func TestArtistCatalogDirectoryHTTP(t *testing.T) {
 		t.Fatal("预览不应写入资料", page)
 	}
 	req("POST", "/api/musicbrainz/artist-directory-confirm", map[string]any{"artist_id": 1, "token": update.Token, "evidence_key": update.Preview.EvidenceKey}, 200, nil)
+	f.directoryReady = false
+	req("POST", "/api/musicbrainz/artist-directory-confirm", map[string]any{"artist_id": 1, "token": update.Token, "evidence_key": update.Preview.EvidenceKey}, 200, nil)
 	req("GET", path, nil, 200, &page)
 	if page.State != "known" || page.KnownGroups != 1 || page.FetchedAt != stamp {
 		t.Fatal(page)

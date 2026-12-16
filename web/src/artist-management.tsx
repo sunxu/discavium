@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Status, useLoad } from "./common";
 import { Button, Input } from "./ui";
+import { DirectoryRefreshDialog, hasFrozenDirectory } from "./artist-directory-refresh";
 import { collectionStates } from "./collection-wishlist";
 import { ScopeChangeDialog, hasFrozenScope, scopeTypeNames, type ScopeChange } from "./collection-intent-scope";
 
@@ -158,80 +159,21 @@ export function AddArtist({ cancel, done }: { cancel: () => void; done: (artist:
 
 type DirectoryEntry = { group_id: number; title: string; source: { id: string; title: string; "first-release-date"?: string; "primary-type"?: string; "secondary-types"?: string[] }; suspected_missing: boolean; official_evidence_at?:string; scope_type:string; excluded:boolean };
 type DirectoryPage = { state: "unknown" | "known"; fetched_at?: string; known_groups: number; items: DirectoryEntry[]; has_more: boolean };
-type DirectoryChange = { mbid: string; group_id?: number; current_title?: string; source_title?: string; state: "new" | "known" | "keep_local_title" | "suspected_missing" };
-type DirectoryReview = { token: string; preview: { artist_id: number; fetched_at: string; known_count: number; changes: DirectoryChange[]; evidence_key: string } };
-
-const directoryChangeLabels: Record<DirectoryChange["state"], string> = { new: "新增资料", known: "已有资料", keep_local_title: "标题变化，保留当前标题", suspected_missing: "疑似消失，保留原记录" };
 const directoryPagesize = 50;
-
-function DirectoryPreviewDialog({ review, cancel, confirm }: { review: DirectoryReview; cancel: () => void; confirm: () => Promise<void> }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [page, setPage] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const el = dialog.current;
-    if (!el) return;
-    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    el.showModal();
-    return () => { if (el.open) el.close(); requestAnimationFrame(() => { if (trigger?.isConnected) trigger.focus({ preventScroll: true }); }); };
-  }, []);
-  const changes = review.preview.changes;
-  const counts = { new: 0, known: 0, keep_local_title: 0, suspected_missing: 0 };
-  changes.forEach(c => counts[c.state]++);
-  async function submit() {
-    setBusy(true); setError("");
-    try { await confirm(); }
-    catch (err) { setError(sourceError(err)); }
-    finally { setBusy(false); }
-  }
-  return <dialog ref={dialog} aria-labelledby="directory-preview-title" className="rd-edit-dialog" onCancel={e => { e.preventDefault(); if (!busy) cancel(); }}>
-    <div className="space-y-4">
-      <h2 id="directory-preview-title" className="text-xl font-semibold">确认目录更新</h2>
-      <p className="text-sm">MusicBrainz 已完整返回 {review.preview.known_count} 个发行组。采用新增资料，保留现有人工标题及疑似消失的记录。</p>
-      <div className="grid grid-cols-2 gap-2 text-sm">{Object.entries(counts).map(([k, count]) => <div key={k} className="rounded-md border border-border p-2"><strong>{count}</strong> {directoryChangeLabels[k as DirectoryChange["state"]]}</div>)}</div>
-      <ul className="divide-y divide-border">{changes.slice(page * 20, (page + 1) * 20).map(c => <li key={c.mbid} className="py-2 space-y-1"><p className="font-medium [overflow-wrap:anywhere]">{c.current_title || c.source_title}</p><p className="text-sm text-muted-foreground">{directoryChangeLabels[c.state]}</p>{c.state === "keep_local_title" && <p className="text-sm [overflow-wrap:anywhere]">来源候选：{c.source_title}</p>}</li>)}</ul>
-      {changes.length > 20 && <div className="flex flex-wrap gap-2 items-center"><Button variant="outline" disabled={page === 0 || busy} onClick={() => setPage(p => p - 1)}>上一页</Button><span className="text-sm">第 {page + 1} / {Math.ceil(changes.length / 20)} 页</span><Button variant="outline" disabled={(page + 1) * 20 >= changes.length || busy} onClick={() => setPage(p => p + 1)}>下一页</Button></div>}
-      <Status error={error} loading={busy}/>
-      <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={busy} onClick={cancel}>取消</Button><Button disabled={busy} onClick={() => void submit()}>确认保留并采用新增资料</Button></div>
-    </div>
-  </dialog>;
-}
 
 type WorkItem={key:string;kind:"g"|"r";id:number;title:string;date:string;date_state:string;scope_type:string;scope_state:string;state:string;review_evidence:number;local_held:boolean;catalog:boolean;suspected_missing:boolean;excepted:boolean;dynamic:boolean;official_at?:string};
 type WorkPage={known:boolean;denominator:number|null;counts:Record<string,number>;items:WorkItem[];total:number};
 const workLabels:Record<string,string>={complete:"范围内已完整",partial:"部分收藏",held_unknown:"已收藏 · 完整性未知",needs_review:"待确认",not_held:"未收藏",unknown_date:"日期未知（分母外）",local_held:"本地已持有",future:"未来发行",outside:"范围外或范围待核查",all:"全部状态"};
-export function ArtistDirectoryWorkspace({ id, revision, openAlbum, openRelease, openWish, onChange }: { id: number; revision: number; openAlbum: (id: number) => void; openRelease:(id:number)=>void; openWish?:(id:number)=>void; onChange?: () => void }) {
+export function ArtistDirectoryWorkspace({ id, revision, openAlbum, openRelease, openWish, onChange,initialFilter }: { id: number; revision: number; openAlbum: (id: number) => void; openRelease:(id:number)=>void; openWish?:(id:number)=>void; onChange?: () => void;initialFilter?:string }) {
   const [refresh, setRefresh] = useState(0);
   const [history, setHistory] = useState([0]);
-  const [workFilter,setWorkFilter]=useState("all"),[workOffset,setWorkOffset]=useState(0),[workInput,setWorkInput]=useState(""),[workQuery,setWorkQuery]=useState("");
+  const [workFilter,setWorkFilter]=useState(initialFilter??"all"),[workOffset,setWorkOffset]=useState(0),[workInput,setWorkInput]=useState(""),[workQuery,setWorkQuery]=useState("");
   const work=useLoad<WorkPage>("/artist-management/"+id+"/workspace?filter="+workFilter+"&q="+encodeURIComponent(workQuery)+"&offset="+workOffset+"&limit=50&revision="+revision+"-"+refresh);
   const state = useLoad<ArtistManagement>("/artist-management/" + id + "?revision=" + revision);
   const directory = useLoad<DirectoryPage>("/artist-management/" + id + "/directory?limit=" + directoryPagesize + "&after=" + history[history.length - 1] + "&revision=" + revision + "-" + refresh);
-  const request = useRef<AbortController | undefined>(undefined);
-  const [fetching, setFetching] = useState(false);
-  const [error, setError] = useState("");
-  const [review, setReview] = useState<DirectoryReview>();
+  const [updating,setUpdating]=useState(false);
   const [scope,setScope]=useState<ScopeChange>();
-  useEffect(() => () => request.current?.abort(), []);
-  async function fetchDirectory() {
-    const current = new AbortController();
-    request.current?.abort(); request.current = current;
-    setFetching(true); setError("");
-    try {
-      const value = await api<DirectoryReview>("/musicbrainz/artist-directory-preview", "POST", { artist_id: id }, current.signal);
-      if (request.current === current) setReview(value);
-    } catch (err) { if (request.current === current) setError(sourceError(err)); }
-    finally { if (request.current === current) { request.current = undefined; setFetching(false); } }
-  }
-  function cancelFetch() {
-    const current = request.current; request.current = undefined; current?.abort(); setFetching(false);
-  }
-  async function confirm() {
-    if (!review) return;
-    await api("/musicbrainz/artist-directory-confirm", "POST", { artist_id: id, token: review.token, evidence_key: review.preview.evidence_key });
-    setReview(undefined); setHistory([0]); setRefresh(r => r + 1); state.reload(); onChange?.();
-  }
+  function confirmDirectory(){setUpdating(false);setHistory([0]);setRefresh(r=>r+1);state.reload();onChange?.()}
   const page = directory.data;
   return <>
     <section aria-label="艺术家收藏范围与目录" className="rounded-lg border border-border bg-card p-4 space-y-3">
@@ -245,7 +187,7 @@ export function ArtistDirectoryWorkspace({ id, revision, openAlbum, openRelease,
             <p className="text-sm text-muted-foreground break-all">{state.data.musicbrainz_id ? "MusicBrainz 身份已关联 · " + state.data.musicbrainz_id : "本地登记身份 #" + state.data.id + " · 未明确关联唯一 MusicBrainz 身份"}</p>
             <p className="text-sm text-muted-foreground">最近成功：{page?.fetched_at ? new Date(page.fetched_at).toLocaleString() : "未获取"}</p>
           </div>
-          {state.data.musicbrainz_id && <div className="flex flex-wrap gap-2"><Button disabled={fetching||state.data.paused||hasFrozenScope()} onClick={() => void fetchDirectory()}>{page?.state === "known" ? "更新目录" : "获取目录"}</Button>{fetching && <Button variant="outline" onClick={cancelFetch}>取消获取</Button>}</div>}
+          {state.data.musicbrainz_id && <div className="flex flex-wrap gap-2"><Button disabled={state.data.paused||hasFrozenScope()||hasFrozenDirectory()} onClick={()=>setUpdating(true)}>{page?.state === "known" ? "更新目录" : "获取目录"}</Button></div>}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={hasFrozenScope()} onClick={()=>setScope({mode:"switch_profile",artist_ids:[id],profile_id:state.data!.profile_id})}>更换配置</Button>
@@ -253,8 +195,7 @@ export function ArtistDirectoryWorkspace({ id, revision, openAlbum, openRelease,
           <Button variant="outline" disabled={hasFrozenScope()} onClick={()=>setScope({mode:"set_paused",artist_ids:[id],enabled:!state.data!.paused})}>{state.data.paused?"恢复目录管理":"暂停目录管理"}</Button>
         </div>
         {page?.state === "unknown" && <p className="text-sm text-muted-foreground">目录范围未知，暂无完整性分母。</p>}
-        {fetching && <p role="status" className="text-sm">正在获取完整 MusicBrainz 目录…</p>}
-        {error && <p role="alert" className="text-sm text-destructive">目录获取失败，已保留原有资料与最近成功记录。{error}</p>}
+
       </>}
     </section>
     <section aria-label="艺术家收藏统计及发行目录" className="space-y-3 min-w-0">
@@ -270,6 +211,6 @@ export function ArtistDirectoryWorkspace({ id, revision, openAlbum, openRelease,
       </>}
     </section>
     {scope&&<ScopeChangeDialog change={scope} cancel={()=>setScope(undefined)} done={()=>{setScope(undefined);state.reload();directory.reload();work.reload();onChange?.();}}/>}
-    {review && <DirectoryPreviewDialog review={review} cancel={() => setReview(undefined)} confirm={confirm}/>}
+    {updating&&<DirectoryRefreshDialog ids={[id]} cancel={()=>setUpdating(false)} done={confirmDirectory}/>}
   </>;
 }
