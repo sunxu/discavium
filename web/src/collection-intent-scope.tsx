@@ -44,7 +44,7 @@ export function ScopeChangeDialog({change,profile,cancel,done}:{change?:ScopeCha
   useEffect(()=>{if(preview)heading.current?.focus();},[preview]);
   async function review(){
     if(!change||busy||frozen||storageError)return;
-    if(hasFrozenScope()){setError("存在未核实的范围变更，请恢复原请求。");return;}
+    if(hasFrozenScope()||reviewStorage.getItem("discavium:collection-manual-target")!==null){setError("存在未核实的收藏意愿变更，请恢复原请求。");return;}
     setBusy(true);setError("");
     try{
       const draft:ScopeChange=change.mode==="edit_profile"?{...change,name:name.trim(),types}:change.mode==="switch_profile"?{...change,profile_id:selected}:change;
@@ -56,7 +56,7 @@ export function ScopeChangeDialog({change,profile,cancel,done}:{change?:ScopeCha
     setBusy(true);setError("");
     const request=frozen??{preview,request_key:crypto.randomUUID()};
     try{
-      if(!frozen&&hasFrozenScope())throw new Error("存在未核实的原请求，不能覆盖。");
+      if(!frozen&&(hasFrozenScope()||reviewStorage.getItem("discavium:collection-manual-target")!==null))throw new Error("存在未核实的原请求，不能覆盖。");
       reviewStorage.setItem(key,JSON.stringify(request));setFrozen(request);
       const result=await api<Impact>("/collection-scope/confirm","POST",{change:request.preview.change,evidence_key:request.preview.evidence_key,request_key:request.request_key});
       if(result.evidence_key!==request.preview.evidence_key)throw new Error("确认回执与冻结请求不一致");

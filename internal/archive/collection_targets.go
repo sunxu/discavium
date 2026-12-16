@@ -371,8 +371,36 @@ func (s *Store) CollectionTargets(ctx context.Context, filter, query string, art
 		return out, err
 	}
 	defer tx.Rollback()
+	out, err = readCollectionTargets(ctx, tx, filter, query, "", artistID, offset, limit)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func (s *Store) FilteredCollectionTargets(ctx context.Context, filter, query, source string, artistID int64, offset, limit int) (CollectionTargetList, error) {
+	if source != "" && source != "manual" && source != "dynamic" {
+		return CollectionTargetList{}, ErrInvalidReleaseData
+	}
+	if offset < 0 || limit < 1 || limit > 200 || artistID < 0 || filter != "" && !slices.Contains([]string{"pending", "wanted", "review", "waiting", "achieved", "cancelled", "all"}, filter) {
+		return CollectionTargetList{}, ErrInvalidReleaseData
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return CollectionTargetList{}, err
+	}
+	defer tx.Rollback()
+	out, err := readCollectionTargets(ctx, tx, filter, query, source, artistID, offset, limit)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func readCollectionTargets(ctx context.Context, tx *sql.Tx, filter, query, source string, artistID int64, offset, limit int) (CollectionTargetList, error) {
+	out := CollectionTargetList{Items: []CollectionTarget{}, Counts: map[string]int{"wanted": 0, "review": 0, "waiting": 0, "achieved": 0, "cancelled": 0}}
 	keys := map[string]bool{}
-	rows, err := tx.QueryContext(ctx, `SELECT target_key FROM collection_manual_target UNION SELECT 'g:'||json_extract(j.value,'$.group_id') FROM collection_intent_receipt r,json_each(r.result_json,'$.source_changes') j WHERE r.operation='scope'`)
+	rows, err := tx.QueryContext(ctx, `SELECT target_key FROM collection_manual_target UNION SELECT 'g:'||json_extract(j.value,'$.group_id') FROM collection_intent_receipt r,json_each(r.result_json,'$.source_changes') j WHERE r.operation='scope' UNION SELECT 'g:'||group_id FROM collection_directory_source_event`)
 	if err != nil {
 		return out, err
 	}
@@ -418,6 +446,18 @@ func (s *Store) CollectionTargets(ctx context.Context, filter, query string, art
 		if q != "" && !strings.Contains(releaseComparisonText(v.Title+" "+strings.Join(v.Artists, " ")), q) {
 			continue
 		}
+		if source == "manual" && !v.Manual {
+			continue
+		}
+		if source == "dynamic" && len(v.DynamicSources) == 0 {
+			var historical bool
+			if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM collection_intent_receipt r,json_each(r.result_json,'$.source_changes') j WHERE r.operation='scope' AND json_extract(j.value,'$.group_id')=? AND ?='g' UNION SELECT 1 FROM collection_directory_source_event WHERE group_id=? AND ?='g')`, v.ID, v.Kind, v.ID, v.Kind).Scan(&historical); err != nil {
+				return out, err
+			}
+			if !historical {
+				continue
+			}
+		}
 		out.Counts[v.Status]++
 		if filter == "all" || filter == v.Status || (filter == "" || filter == "pending") && (v.Status == "wanted" || v.Status == "review") {
 			all = append(all, v)
@@ -433,7 +473,7 @@ func (s *Store) CollectionTargets(ctx context.Context, filter, query string, art
 	if offset < len(all) {
 		out.Items = all[offset:min(len(all), offset+limit)]
 	}
-	return out, tx.Commit()
+	return out, nil
 }
 func (s *Store) CollectionTargetHistory(ctx context.Context, key string) ([]CollectionTargetHistory, error) {
 	kind, id, err := targetKey(key)
@@ -441,7 +481,7 @@ func (s *Store) CollectionTargetHistory(ctx context.Context, key string) ([]Coll
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT r.confirmed_at,'manual',0,json_extract(r.request_json,'$.enable') FROM collection_intent_receipt r,json_each(r.result_json,'$.items') j WHERE r.operation='manual' AND json_extract(j.value,'$.target.key')=? AND json_extract(j.value,'$.disposition') IN('add','remove')
- UNION ALL SELECT r.confirmed_at,'dynamic',json_extract(j.value,'$.artist_id'),json_extract(j.value,'$.active') FROM collection_intent_receipt r,json_each(r.result_json,'$.source_changes') j WHERE r.operation='scope' AND ?='g' AND json_extract(j.value,'$.group_id')=? ORDER BY 1 DESC`, key, kind, id)
+ UNION ALL SELECT r.confirmed_at,'dynamic',json_extract(j.value,'$.artist_id'),json_extract(j.value,'$.active') FROM collection_intent_receipt r,json_each(r.result_json,'$.source_changes') j WHERE r.operation='scope' AND ?='g' AND json_extract(j.value,'$.group_id')=? UNION ALL SELECT d.confirmed_at,'dynamic',e.artist_id,e.active FROM collection_directory_source_event e JOIN artist_directory_snapshot d ON d.id=e.snapshot_id WHERE ?='g' AND e.group_id=? ORDER BY 1 DESC`, key, kind, id, kind, id)
 	if err != nil {
 		return nil, err
 	}

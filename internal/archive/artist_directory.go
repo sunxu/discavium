@@ -185,6 +185,14 @@ func (s *Store) ConfirmArtistDirectory(ctx context.Context, id int64, snapshot m
 	if evidenceKey != preview.EvidenceKey {
 		return ErrReleaseConflict
 	}
+	before, err := readScopeGroups(ctx, tx, "ac.artist_id=?", id)
+	if err != nil {
+		return err
+	}
+	previous := map[int64]bool{}
+	for _, g := range before {
+		previous[g.GroupID] = g.active(g.Mask, g.Dynamic, g.Paused, g.Excepted)
+	}
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
 	res, err := tx.ExecContext(ctx, `INSERT INTO artist_directory_snapshot(artist_id,source_mbid,source_json,source_hash,evidence_key,fetched_at,confirmed_at,license)
  VALUES(?,?,?,?,?,?,?,'CC0-1.0')`, id, preview.ArtistMBID, string(raw), hash, evidenceKey, snapshot.FetchedAt, stamp)
@@ -240,6 +248,18 @@ func (s *Store) ConfirmArtistDirectory(ctx context.Context, id int64, snapshot m
  VALUES(?,?,?,?,0,?) ON CONFLICT(artist_id,group_id) DO UPDATE SET observed_snapshot_id=excluded.observed_snapshot_id,source_json=excluded.source_json,suspected_missing=0,official_evidence_at=coalesce(excluded.official_evidence_at,artist_catalog_group.official_evidence_at)`,
 			id, groupID, snapshotID, string(source), officialAt); err != nil {
 			return err
+		}
+	}
+	after, err := readScopeGroups(ctx, tx, "ac.artist_id=?", id)
+	if err != nil {
+		return err
+	}
+	for _, g := range after {
+		active := g.active(g.Mask, g.Dynamic, g.Paused, g.Excepted)
+		if active != previous[g.GroupID] {
+			if _, err = tx.ExecContext(ctx, "INSERT INTO collection_directory_source_event(snapshot_id,artist_id,group_id,active) VALUES(?,?,?,?)", snapshotID, id, g.GroupID, active); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()

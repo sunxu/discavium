@@ -23,7 +23,7 @@ func registerCollectionTargetRoutes(mux *http.ServeMux, s *archive.Store) {
 			managementError(w, archive.ErrInvalidReleaseData)
 			return
 		}
-		out, err := s.CollectionTargets(r.Context(), q.Get("status"), q.Get("q"), artist, int(offset), int(limit))
+		out, err := s.FilteredCollectionTargets(r.Context(), q.Get("status"), q.Get("q"), q.Get("source"), artist, int(offset), int(limit))
 		if err != nil {
 			managementError(w, err)
 			return

@@ -16,6 +16,32 @@ type musicBrainzDirectorySource interface {
 }
 
 func registerArtistDirectoryRoutes(mux *http.ServeMux, source musicBrainzDirectorySource, s *archive.Store) {
+	mux.HandleFunc("GET /api/artist-management/{id}/workspace", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		q := r.URL.Query()
+		parse := func(key string, def int) (int, error) {
+			if !q.Has(key) {
+				return def, nil
+			}
+			return strconv.Atoi(q.Get(key))
+		}
+		offset, e1 := parse("offset", 0)
+		limit, e2 := parse("limit", 50)
+		if e1 != nil || e2 != nil || len(q.Get("q")) > 4096 {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		out, err := s.ArtistWorkspace(r.Context(), id, q.Get("filter"), q.Get("q"), offset, limit)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+
 	mux.HandleFunc("GET /api/artist-management/{id}/directory", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {

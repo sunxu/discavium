@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Status, useLoad } from "./common";
 import { Button, Input } from "./ui";
+import { collectionStates } from "./collection-wishlist";
 import { ScopeChangeDialog, hasFrozenScope, scopeTypeNames, type ScopeChange } from "./collection-intent-scope";
 
 export type ArtistManagement = { id: number; name: string; profile_id: number; profile_name: string; dynamic_enabled: boolean; paused:boolean; profile_types:string[]; directory_state: "unknown" | "known"; musicbrainz_id?: string };
@@ -197,9 +198,14 @@ function DirectoryPreviewDialog({ review, cancel, confirm }: { review: Directory
   </dialog>;
 }
 
-export function ArtistDirectoryWorkspace({ id, revision, openAlbum, onChange }: { id: number; revision: number; openAlbum: (id: number) => void; onChange?: () => void }) {
+type WorkItem={key:string;kind:"g"|"r";id:number;title:string;date:string;date_state:string;scope_type:string;scope_state:string;state:string;review_evidence:number;local_held:boolean;catalog:boolean;suspected_missing:boolean;excepted:boolean;dynamic:boolean;official_at?:string};
+type WorkPage={known:boolean;denominator:number|null;counts:Record<string,number>;items:WorkItem[];total:number};
+const workLabels:Record<string,string>={complete:"范围内已完整",partial:"部分收藏",held_unknown:"已收藏 · 完整性未知",needs_review:"待确认",not_held:"未收藏",unknown_date:"日期未知（分母外）",local_held:"本地已持有",future:"未来发行",outside:"范围外或范围待核查",all:"全部状态"};
+export function ArtistDirectoryWorkspace({ id, revision, openAlbum, openRelease, openWish, onChange }: { id: number; revision: number; openAlbum: (id: number) => void; openRelease:(id:number)=>void; openWish?:(id:number)=>void; onChange?: () => void }) {
   const [refresh, setRefresh] = useState(0);
   const [history, setHistory] = useState([0]);
+  const [workFilter,setWorkFilter]=useState("all"),[workOffset,setWorkOffset]=useState(0),[workInput,setWorkInput]=useState(""),[workQuery,setWorkQuery]=useState("");
+  const work=useLoad<WorkPage>("/artist-management/"+id+"/workspace?filter="+workFilter+"&q="+encodeURIComponent(workQuery)+"&offset="+workOffset+"&limit=50&revision="+revision+"-"+refresh);
   const state = useLoad<ArtistManagement>("/artist-management/" + id + "?revision=" + revision);
   const directory = useLoad<DirectoryPage>("/artist-management/" + id + "/directory?limit=" + directoryPagesize + "&after=" + history[history.length - 1] + "&revision=" + revision + "-" + refresh);
   const request = useRef<AbortController | undefined>(undefined);
@@ -251,23 +257,19 @@ export function ArtistDirectoryWorkspace({ id, revision, openAlbum, onChange }: 
         {error && <p role="alert" className="text-sm text-destructive">目录获取失败，已保留原有资料与最近成功记录。{error}</p>}
       </>}
     </section>
-    {page?.state === "known" && <section aria-label="发行目录" className="space-y-3">
-      <div className="flex flex-wrap justify-between gap-2 items-center"><h3 className="text-lg font-semibold">发行目录</h3><span className="text-sm text-muted-foreground">已知 {page.known_groups} 个发行组</span></div>
-      <p className="text-sm text-muted-foreground">目录资料不等同于实际收藏；发行正式性与完整性尚需核查。</p>
-      {page.items.length === 0 && <p className="text-sm text-muted-foreground">{page.known_groups===0?"本次完整查询未返回发行组。":"已到最后一页。"}</p>}
-      <div className="divide-y divide-border rounded-lg border border-border bg-card">
-      {page.items.map(item => <div key={item.group_id} className="p-3 flex gap-3 flex-wrap items-center">
-        <span aria-hidden="true" className="h-12 w-12 rounded-md bg-muted grid place-items-center text-muted-foreground">♪</span>
-        <div className="min-w-0 flex-1"><button type="button" className="text-left font-semibold text-primary hover:underline [overflow-wrap:anywhere]" aria-label={"打开目录专辑 " + item.title} onClick={() => openAlbum(item.group_id)}>{item.title}</button><p className="text-sm text-muted-foreground">{item.source["first-release-date"] || "发行日期未知"} · {item.suspected_missing ? "疑似消失，已保留" : item.official_evidence_at ? "有正式发行来源证据" : "正式性待核查"} · {scopeTypeNames[item.scope_type]||"类型未知"}</p></div>
-        {state.data&&<Button variant="outline" disabled={hasFrozenScope()} onClick={()=>setScope({mode:"set_exception",artist_ids:[id],group_id:item.group_id,enabled:!item.excluded})}>{item.excluded?"恢复此动态来源":"排除此动态来源"}</Button>}
-      </div>)}
-      </div>
-      <div className="flex flex-wrap gap-2 items-center">
-        {history.length > 1 && <Button variant="outline" onClick={() => setHistory(h => h.slice(0, -1))}>上一页</Button>}
-        {page.has_more && <Button variant="outline" onClick={() => setHistory(h => [...h, page.items[page.items.length - 1].group_id])}>下一页</Button>}
-      </div>
-    </section>}
-    {scope&&<ScopeChangeDialog change={scope} cancel={()=>setScope(undefined)} done={()=>{setScope(undefined);state.reload();directory.reload();onChange?.();}}/>}
+    <section aria-label="艺术家收藏统计及发行目录" className="space-y-3 min-w-0">
+      <Status error={work.error} loading={!work.data&&!work.error}/>
+      {work.data&&<>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">{Object.entries(workLabels).filter(([k])=>k!=="all").map(([k,label])=><button key={k} type="button" aria-pressed={workFilter===k} className="rounded-lg border border-border bg-card p-3 text-left" onClick={()=>{setWorkFilter(k);setWorkOffset(0);}}><strong className="block text-xl tabular-nums">{k==="complete"?(work.data!.denominator==null?"—":work.data!.counts[k]+"/"+work.data!.denominator):!work.data!.known&&["partial","held_unknown","needs_review","not_held","unknown_date","future"].includes(k)?"—":work.data!.counts[k]}</strong><span className="text-sm">{label}</span></button>)}{openWish&&<button type="button" className="rounded-lg border border-border bg-card p-3 text-left" onClick={()=>openWish(id)}><strong className="block text-xl tabular-nums">{work.data.counts.pending}</strong><span className="text-sm">待收藏/待核查目标</span></button>}</div>
+        <p className="text-xs text-muted-foreground">以已知、已发行且纳入收藏范围的正式发行组为分母；未知目录、类型、正式性及日期不推断为缺失。实际收藏和独立证据单独保留。</p>
+        <div className="flex flex-wrap justify-between gap-2 items-center"><h3 className="text-lg font-semibold">发行目录</h3><span className="text-sm text-muted-foreground">{page?.state==="known"?"已知 "+page.known_groups+" 个发行组":"目录未知"}</span></div>
+        <form className="flex flex-wrap gap-2 items-end" onSubmit={e=>{e.preventDefault();setWorkQuery(workInput.trim());setWorkOffset(0);}}><label className="flex-1 min-w-[140px] text-sm"><span className="block mb-1">搜索专辑</span><Input type="search" value={workInput} onChange={e=>setWorkInput(e.target.value)}/></label><Button type="submit">搜索</Button><label className="text-sm"><span className="block mb-1">收藏状态</span><select aria-label="收藏状态" value={workFilter} onChange={e=>{setWorkFilter(e.target.value);setWorkOffset(0);}}>{Object.entries(workLabels).map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label></form>
+        <div className="divide-y divide-border rounded-lg border border-border bg-card">{work.data.items.map(item=><div key={item.key} className="p-3 flex gap-3 flex-wrap items-center"><div className="min-w-0 flex-1"><button type="button" className="text-left font-semibold text-primary hover:underline [overflow-wrap:anywhere]" aria-label={"打开目录专辑 "+item.title} onClick={()=>item.kind==="g"?openAlbum(item.id):openRelease(item.id)}>{item.title}</button><p className="text-sm text-muted-foreground">{item.date||"发行日期未知"} · {scopeTypeNames[item.scope_type]||"类型未知"} · {item.scope_state==="inside"?"范围内":item.scope_state==="outside"?"范围外":"范围待核查"} · {item.official_at?"有正式发行来源证据":"正式性待核查"}{item.suspected_missing?" · 疑似消失，已保留":""}{!item.catalog?" · 本地关联":""}</p><p className="text-sm">{collectionStates[item.state]}{item.review_evidence?" · 独立待核查 "+item.review_evidence:""}{item.dynamic?" · 动态目标来源":""}</p></div>{state.data&&item.catalog&&<Button variant="outline" disabled={hasFrozenScope()} onClick={()=>setScope({mode:"set_exception",artist_ids:[id],group_id:item.id,enabled:!item.excepted})}>{item.excepted?"恢复此动态来源":"排除此动态来源"}</Button>}</div>)}</div>
+        {work.data.items.length===0&&<p role="status" className="text-sm text-muted-foreground">没有符合条件的已登记对象</p>}
+        <div className="flex flex-wrap gap-2 items-center"><Button variant="outline" disabled={workOffset===0} onClick={()=>setWorkOffset(o=>Math.max(0,o-50))}>上一页</Button><span className="text-sm">共 {work.data.total} 项</span><Button variant="outline" disabled={workOffset+50>=work.data.total} onClick={()=>setWorkOffset(o=>o+50)}>下一页</Button></div>
+      </>}
+    </section>
+    {scope&&<ScopeChangeDialog change={scope} cancel={()=>setScope(undefined)} done={()=>{setScope(undefined);state.reload();directory.reload();work.reload();onChange?.();}}/>}
     {review && <DirectoryPreviewDialog review={review} cancel={() => setReview(undefined)} confirm={confirm}/>}
   </>;
 }

@@ -43,6 +43,18 @@ func TestCollectionManualTargetsFrozen(t *testing.T) {
 	rkey := fmt.Sprintf("r:%d", r.ID)
 	var epoch int64
 	check(t, s.db.QueryRowContext(ctx, "SELECT generation FROM virtual_projection_epoch").Scan(&epoch))
+	work, e := s.ArtistWorkspace(ctx, ids[0], "not_held", "", 0, 20)
+	check(t, e)
+	if work.Denominator == nil || *work.Denominator != 1 || work.Counts["not_held"] != 1 || work.Counts["pending"] != 1 || work.Total != 1 || work.Items[0].Key != gkey {
+		t.Fatal(work)
+	}
+	unknown, e := s.CreateLocalManagedArtist(ctx, LocalManagedArtistRequest{Name: "未知目录", ProfileID: 1})
+	check(t, e)
+	work, e = s.ArtistWorkspace(ctx, unknown.ID, "all", "", 0, 20)
+	check(t, e)
+	if work.Known || work.Denominator != nil || work.Total != 0 {
+		t.Fatal(work)
+	}
 	list, e := s.CollectionTargets(ctx, "pending", "", 0, 0, 20)
 	check(t, e)
 	if list.Total != 1 || len(list.Items[0].DynamicSources) != 2 || list.Items[0].Status != "wanted" {
@@ -108,7 +120,7 @@ func TestCollectionManualTargetsFrozen(t *testing.T) {
 	}
 	hist, e := s.CollectionTargetHistory(ctx, gkey)
 	check(t, e)
-	if len(hist) != 3 || hist[0].Active {
+	if len(hist) != 5 || hist[0].Active {
 		t.Fatal(hist)
 	}
 	var after int64

@@ -118,11 +118,11 @@ function RelatedVersionPanel({title,label,holding,change,children}:{title:string
 }
 
 export type RelatedCollectionTarget={kind:"artist"|"group";id:number};
-export function RelatedCollectionView({target,revision,openRelease,back}:{target:RelatedCollectionTarget;revision:number;openRelease:(id:number)=>void;back:()=>void}){
-  if(target.kind==="group")return <AlbumDetail kind="group" id={target.id} revision={revision} openRelease={openRelease} back={back} backLabel="返回发行详情"/>;
-  return <ArtistDetail id={target.id} revision={revision} openRelease={openRelease} back={back} backLabel="返回发行详情"/>;
+export function RelatedCollectionView({target,revision,openRelease,back,backLabel="返回发行详情"}:{target:RelatedCollectionTarget;revision:number;openRelease:(id:number)=>void;back:()=>void;backLabel?:string}){
+  if(target.kind==="group")return <AlbumDetail kind="group" id={target.id} revision={revision} openRelease={openRelease} back={back} backLabel={backLabel}/>;
+  return <ArtistDetail id={target.id} revision={revision} openRelease={openRelease} back={back} backLabel={backLabel}/>;
 }
-function ArtistDetail({id,revision,openRelease,back,backLabel="返回艺术家列表",onChange}:{id:number;revision:number;openRelease:(id:number)=>void;back:()=>void;backLabel?:string;onChange?:()=>void}){
+function ArtistDetail({id,revision,openRelease,back,backLabel="返回艺术家列表",onChange,openWish}:{id:number;revision:number;openRelease:(id:number)=>void;back:()=>void;backLabel?:string;onChange?:()=>void;openWish?:(id:number)=>void}){
   const identity=useLoad<CollectionArtistSummary>("/collections/artists/"+id+"?revision="+revision);
   const [holding,setHolding]=useState("");
   const [album,setAlbum]=useState<AlbumIdentity>();
@@ -137,7 +137,7 @@ function ArtistDetail({id,revision,openRelease,back,backLabel="返回艺术家�
         <h2 className="text-2xl font-semibold [overflow-wrap:anywhere]">{identity.data.name}</h2>
         <ArtistSummary data={identity.data}/>
       </header>
-      <ArtistDirectoryWorkspace id={id} revision={revision} openAlbum={groupId=>openAlbum({kind:"group",id:groupId})} onChange={onChange}/>
+      <ArtistDirectoryWorkspace id={id} revision={revision} openAlbum={groupId=>openAlbum({kind:"group",id:groupId})} openRelease={openRelease} openWish={openWish} onChange={onChange}/>
       <RelatedVersionPanel title="专辑与独立发行" label="艺术家收藏筛选" holding={holding} change={setHolding}>
         <RelatedReleases key={id} path={"/releases/query?artist_id="+id+(holding?"&holding="+holding:"")} openRelease={openRelease} openAlbum={openAlbum} revision={revision}/>
       </RelatedVersionPanel>
@@ -190,7 +190,7 @@ function AlbumDetail({kind,id,revision,openRelease,back,backLabel="返回专辑�
 function releaseCredit(v:CollectionTrack){return v.release_credit_mode==="cleared"?"已清除":v.release_credit_text||"未知";}
 function trackCredit(v:CollectionTrack){return v.track_credit_mode==="cleared"?"已清除":v.track_credit_mode==="inherit"?"继承发行署名（"+releaseCredit(v)+"）":v.track_credit_text||"未知";}
 
-export function CollectionBrowse({ dimension, revision, openRelease, onChange, empty, onDetailChange, initialGroupID }: { initialGroupID?:number; dimension: CollectionDimension; revision: number; openRelease: (id: number) => void; onChange: () => void; empty?:ReactNode; onDetailChange?:(detail:boolean)=>void }) {
+export function CollectionBrowse({ dimension, revision, openRelease, onChange, empty, onDetailChange, initialGroupID, openWish }: { initialGroupID?:number; openWish?:(id:number)=>void; dimension: CollectionDimension; revision: number; openRelease: (id: number) => void; onChange: () => void; empty?:ReactNode; onDetailChange?:(detail:boolean)=>void }) {
   const [visited, setVisited] = useState<CollectionDimension[]>([]);
   const [addingArtist, setAddingArtist] = useState(false);
   const [artist, setArtist] = useState<CollectionArtist>();
@@ -248,7 +248,7 @@ export function CollectionBrowse({ dimension, revision, openRelease, onChange, e
       </div>
       {bulkScope&&<ScopeChangeDialog change={{mode:"switch_profile",artist_ids:bulkScope}} cancel={()=>setBulkScope(undefined)} done={()=>{setBulkScope(undefined);setSelectedArtists([]);onChange();}}/>}
       {addingArtist && <AddArtist cancel={()=>setAddingArtist(false)} done={v=>{setAddingArtist(false);onChange();openArtist({...v,registered_releases:0});}}/>}
-      {artist && <ArtistDetail key={artist.id} id={artist.id} revision={revision} openRelease={openRelease} back={closeArtist} onChange={onChange}/>}
+      {artist && <ArtistDetail key={artist.id} id={artist.id} revision={revision} openRelease={openRelease} back={closeArtist} onChange={onChange} openWish={openWish}/>}
     </div>}
     {show("album") && <div hidden={dimension !== "album"} role="tabpanel" id="collection-panel-album" aria-labelledby="collection-tab-album" className="space-y-3">
       <div hidden={!!album}><Card title="专辑浏览" className="border-0 p-0" headingClassName="sr-only"><label className="mb-3 flex items-center gap-2 text-sm"><span>专辑持有筛选</span><select value={albumHolding} onChange={e=>setAlbumHolding(e.target.value)}><option value="">全部</option><option value="held">已声明持有</option><option value="not_held">尚无当前持有声明</option></select></label><div className="flex flex-wrap items-center gap-2 mb-3"><span className="text-sm">已选 {selectedGroups.length} 个专辑</span><Button variant="outline" disabled={!selectedGroups.length||hasFrozenScope()||hasFrozenManual()} onClick={()=>setManualGroups([...selectedGroups])}>批量加入任意完整版本愿望</Button>{selectedGroups.length>0&&<Button variant="outline" onClick={()=>setSelectedGroups([])}>清除选择</Button>}</div><BrowseList<CollectionAlbum> empty={albumHolding?undefined:empty} path={"/collections/albums"+(albumHolding?"?holding="+albumHolding:"")} label="搜索专辑" revision={revision} cursor={v => ({ id: v.id, kind: v.kind })} objectRow={v=><div className="flex flex-wrap items-center gap-3">{v.kind==="group"&&<input type="checkbox" aria-label={"选择专辑 "+v.title+" #"+v.id} checked={selectedGroups.includes("g:"+v.id)} onChange={e=>setSelectedGroups(old=>e.target.checked?[...old,"g:"+v.id]:old.filter(k=>k!=="g:"+v.id))}/>}<AlbumCover album={v}/><div className="min-w-0 flex-1"><button type="button" className="text-left font-semibold text-primary hover:underline break-words" aria-label={(v.kind==="group"?"打开发行组 #":"打开独立专辑 #")+v.id} onClick={()=>openAlbum(v)}>{v.title}</button><AlbumMusic album={v}/><p className="text-xs text-muted-foreground">{v.kind==="group"?"发行组 #":"独立发行 #"}{v.id} · <span>登记 {v.registered_releases} 版</span> · <span>关联 {v.related_archives} 份原始资源</span></p><p className="text-xs text-muted-foreground">已声明持有 {v.held_releases} 版</p></div>{v.kind==="group"&&<Button variant="outline" aria-label={"查看发行组各版本 #"+v.id} onClick={()=>openAlbum(v)}>查看各版本</Button>}</div>} /></Card></div>
