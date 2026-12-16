@@ -1,4 +1,4 @@
-name: V090 artist profile and existing collection paths
+name: V090 artist list batch refresh and profile replay
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 7767d652575a85028346f7bcac2b85b1863fcd24
+          ref: bd89229569a62246afb796532c25f3a0172a7bc5
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = 7767d652575a85028346f7bcac2b85b1863fcd24
-          test "$(git rev-parse HEAD^{tree})" = e46cefb2f14d7933c16f1056557643118e2772b5
+          test "$(git rev-parse HEAD)" = bd89229569a62246afb796532c25f3a0172a7bc5
+          test "$(git rev-parse HEAD^{tree})" = 94833fd5d31f34abd8dedda227125abc41b7e6ee
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -341,9 +341,35 @@ jobs:
               assert.equal(matched.length,1);assert.equal(matched[0].id,rows[0].id);
               await page.getByRole('button',{name:'打开艺术家 #'+rows[0].id,exact:true}).click();
               await page.getByText('查看当前资料及来源',{exact:true}).click();
-              await page.getByText('自定义核验地区',{exact:true}).waitFor();
+              await page.getByRole('region',{name:'艺术家资料',exact:true}).getByText('自定义核验地区',{exact:true}).waitFor();
               await screen(page,'21-artist-profile-reopened-390');
               assert.deepEqual(errs,[]);
+              await page.getByRole('button',{name:'返回艺术家列表',exact:true}).click();
+              await page.getByLabel('艺术家筛选',{exact:true}).selectOption('goal');
+              await page.getByRole('button',{name:'打开艺术家 #'+rows[0].id,exact:true}).waitFor();
+              await page.getByRole('button',{name:'打开艺术家 #'+rows[1].id,exact:true}).waitFor({state:'hidden'});
+              await page.getByLabel('艺术家筛选',{exact:true}).selectOption('all');
+              await page.getByRole('button',{name:'打开艺术家 #'+rows[1].id,exact:true}).waitFor();
+              await page.getByLabel('艺术家排序',{exact:true}).selectOption('pending');
+              await page.getByRole('button',{name:'打开艺术家 #'+rows[0].id,exact:true}).waitFor();
+              const managed=await request('/collections/artists?view=management&filter=goal&sort=pending');
+              assert.equal(managed.length,1);assert.equal(managed[0].id,rows[0].id);assert.equal(managed[0].denominator,null);assert(managed[0].has_goal);assert.equal(managed[0].counts.pending,0);
+              for(const row of rows)await page.getByRole('checkbox',{name:'选择艺术家 同名核验 #'+row.id,exact:true}).check();
+              await page.getByRole('button',{name:'更新选中目录',exact:true}).click();
+              const batch=page.getByRole('dialog',{name:'更新选中艺术家目录',exact:true});
+              await batch.getByText('不适用',{exact:true}).nth(1).waitFor();
+              assert.equal(await batch.getByText('不适用',{exact:true}).count(),2);
+              assert.equal(await batch.getByRole('button',{name:'确认保留并采用新增资料',exact:true}).count(),0);
+              await screen(page,'22-fixed-local-batch-390');
+              await batch.getByRole('button',{name:'关闭',exact:true}).click();
+              assert.deepEqual(await request('/collections/summary'),frozenSummary);
+              await page.getByRole('button',{name:'艺术家 #'+rows[0].id+' 待处理目标',exact:true}).click();
+              await page.getByText('当前艺术家身份 #'+rows[0].id,{exact:true}).waitFor();
+              await page.getByRole('button',{name:'返回音乐收藏',exact:true}).click();
+              await page.setViewportSize({width:1440,height:900});await screen(page,'23-management-list-1440');
+              await page.setViewportSize({width:320,height:900});await screen(page,'24-management-list-320');
+              assert.deepEqual(errs,[]);
+              console.log('V090_MANAGEMENT_LIST_CHROMIUM_PASS fixed_selection=true local_not_applicable=true goal_filter=true pending_link=true');
               console.log('V090_ARTIST_PROFILE_CHROMIUM_PASS preview_readonly=true lost_response_restart_replay=true selected_only=true search=true exact_identity=true');
               console.log('V090_MANUAL_WISH_CHROMIUM_PASS group=true edition=true restart=true fixed_remove=true collection_unchanged=true');
               console.log('V090_SCOPE_IMPACT_CHROMIUM_PASS preview_cancel=true lost_response_reload_replay=true batch=true unknown=true pause_restart=true');
