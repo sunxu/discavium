@@ -5,7 +5,7 @@ import type { CollectionSummary, CollectionArtist, CollectionArtistSummary, Coll
 import { DirectoryRefreshDialog, hasFrozenDirectory } from "./artist-directory-refresh";
 import { ArtistProfileEditor } from "./artist-profile";
 import { CatalogVersions } from "./catalog-versions";
-import { ManualTargetDialog, TargetControl, hasFrozenManual } from "./collection-wishlist";
+import { ManualTargetDialog, TargetControl, hasFrozenManual, collectionStates, type Target } from "./collection-wishlist";
 import { ScopeChangeDialog, hasFrozenScope } from "./collection-intent-scope";
 import { useLoad, Status, Table } from "./common";
 import type { TableLayout } from "./common";
@@ -172,6 +172,8 @@ function AlbumDetail({kind,id,revision,openRelease,openArchive,back,backLabel="�
   const identity=(kind==="group"?"发行组 #":"独立专辑 #")+id;
   const [holding,setHolding]=useState("");
   const [candidateRevision,setCandidateRevision]=useState(0);
+  const [targetChange,setTargetChange]=useState(false);
+  const groupTarget=useLoad<Target>("/collection-targets/"+(kind==="group"?"g:":"r:")+id+"?revision="+(revision+candidateRevision));
   const path=(kind==="group"?"/releases/query?group_id="+id:"/releases/query?id="+id+"&ungrouped=true")+(holding?"&holding="+holding:"");
   return <CollectionIdentityDetail identity={identity} dimension="专辑" back={back} backLabel={backLabel}>
     <Status error={result.error} loading={!result.data}/>
@@ -182,15 +184,18 @@ function AlbumDetail({kind,id,revision,openRelease,openArchive,back,backLabel="�
         <div className="min-w-0 flex-1 space-y-1">
           <h2 className="text-2xl font-semibold [overflow-wrap:anywhere]">{album.title}</h2>
           <AlbumMusic album={album}/>
+          {kind==="group"&&<>{groupTarget.data?<p className="font-semibold">{collectionStates[groupTarget.data.collection_state]}{groupTarget.data.review_evidence>0?" · 独立待核查 "+groupTarget.data.review_evidence:""}</p>:groupTarget.error?<p className="text-sm">收藏状态暂时不可用</p>:<p className="text-sm">正在读取收藏状态…</p>}</>}
           <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">登记 {album.registered_releases} 版，已声明持有 {album.held_releases} 版，关联 {album.related_archives} 份独立原始资源</p>
           {album.cover_release_id&&<p className="text-xs text-muted-foreground">代表封面来自发行版 #{album.cover_release_id}，不改变各版本封面。</p>}
         </div>
       </header>
-      {kind==="group"&&<><TargetControl targetKey={"g:"+id} revision={revision+candidateRevision}/><GroupCollectionCandidates groupID={id} revision={revision} openArchive={openArchive} onChange={()=>setCandidateRevision(v=>v+1)}/><ReleasePreference key={id} groupID={id}/></>}
+      {kind==="group"&&groupTarget.data&&<div className="flex flex-wrap gap-2"><Button disabled={hasFrozenManual()||hasFrozenScope()} onClick={()=>setTargetChange(true)}>{groupTarget.data.manual?"移除手动来源":"加入愿望"}</Button></div>}
+      {kind==="group"&&<TargetControl targetKey={"g:"+id} revision={revision+candidateRevision} hideAction/>}
       <RelatedVersionPanel title="已登记发行版本" label="专辑收藏筛选" holding={holding} change={setHolding}>
         <RelatedReleases path={path} openRelease={openRelease} revision={revision}/>
       </RelatedVersionPanel>
-      {kind==="group"&&<CatalogVersions key={id} groupID={id} revision={revision} openRelease={openRelease}/>}
+      {kind==="group"&&<><CatalogVersions key={id} groupID={id} revision={revision} openRelease={openRelease}/><GroupCollectionCandidates groupID={id} revision={revision} openArchive={openArchive} onChange={()=>setCandidateRevision(v=>v+1)}/><ReleasePreference key={id} groupID={id}/></>}
+      {targetChange&&groupTarget.data&&<ManualTargetDialog change={{keys:[groupTarget.data.key],enable:!groupTarget.data.manual}} cancel={()=>setTargetChange(false)} done={()=>{setTargetChange(false);setCandidateRevision(v=>v+1)}}/>}
     </>}
   </CollectionIdentityDetail>;
 }

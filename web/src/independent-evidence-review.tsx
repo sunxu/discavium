@@ -44,7 +44,7 @@ export function EvidenceReview({evidence,done,cancel}:{evidence?:Evidence;done:(
    <p className="text-sm text-muted-foreground">其他证据、收藏事实与原件保持不变。此操作保留历史。</p>
    {frozen&&<p role="status">结果尚未核实，只能重试同一冻结请求。</p>}
    <Status error={error} loading={busy}/>
-   <div className="flex flex-wrap justify-end gap-2">{complete?<Button onClick={done}>完成</Button>:<><Button variant="outline" disabled={busy||!!frozen} onClick={cancel}>取消</Button><Button disabled={busy||!current} onClick={()=>void confirm()}>{frozen?"重试同一确认":"确认排除"}</Button></>}</div>
+   <div className="flex flex-wrap justify-end gap-2">{complete?<Button onClick={done}>完成</Button>:<><Button variant="outline" disabled={busy||!!frozen} onClick={cancel}>取消</Button><Button disabled={busy||!current} onClick={()=>void confirm()}>{busy?"正在确认…":frozen?"重试同一确认":"确认排除"}</Button></>}</div>
   </div>
  </dialog>
 }
