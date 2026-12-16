@@ -1,4 +1,4 @@
-name: V090 independent evidence browser recovery
+name: V090 evidence recovery and album alignment
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 5c162856a918577a00fb98e68a4c272f7201f2cf
+          ref: d58cbb25177aea229138e4b42d4f0f36d54a86ce
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = 5c162856a918577a00fb98e68a4c272f7201f2cf
-          test "$(git rev-parse HEAD^{tree})" = b3641ce4e2809967a6d831af64df5c558e9d60d0
+          test "$(git rev-parse HEAD)" = d58cbb25177aea229138e4b42d4f0f36d54a86ce
+          test "$(git rev-parse HEAD^{tree})" = 13bc87ee31166909f8f4e5155121c4c5a5bef279
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -444,7 +444,8 @@ jobs:
               let lostEvidence=false;
               await page.route('**/api/releases/*/collection-evidence/exclude',async route=>{const actual=await route.fetch();assert.equal(actual.status(),200);lostEvidence=true;await route.abort()},{times:1});
               await evidenceDialog.getByRole('button',{name:'确认排除',exact:true}).click();
-              await evidenceDialog.getByRole('button',{name:'重试同一确认',exact:true}).waitFor();assert(lostEvidence);
+              await evidenceDialog.getByRole('button',{name:'重试同一确认',exact:true}).waitFor();
+              for(let i=0;!lostEvidence&&i<100;i++)await sleep(50);assert(lostEvidence);
               await stop();await start();await page.reload();
               evidenceDialog=page.getByRole('dialog',{name:'排除此待核查归属',exact:true});
               await evidenceDialog.getByRole('button',{name:'重试同一确认',exact:true}).click();
