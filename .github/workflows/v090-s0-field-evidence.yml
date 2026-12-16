@@ -1,4 +1,4 @@
-name: V090 shared archive evidence and MusicBrainz verification
+name: V090 shared archive review and evidence recovery
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 718d8cb6839af3fb621353c7bcafe9d0f3d02e5f
+          ref: bfaecb486eee7cd5fe3f92c50f5f26b7a218023f
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = 718d8cb6839af3fb621353c7bcafe9d0f3d02e5f
-          test "$(git rev-parse HEAD^{tree})" = 53d59966aaef7f796fac84407de0c62304fce70b
+          test "$(git rev-parse HEAD)" = bfaecb486eee7cd5fe3f92c50f5f26b7a218023f
+          test "$(git rev-parse HEAD^{tree})" = 07d44d9f89f9738eca14280d22ebb7d722435e94
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -438,6 +438,10 @@ jobs:
               await page.getByText('收藏证据与确认历史',{exact:true}).click();
               await page.getByRole('button',{name:'查看待核查与其他独立证据',exact:true}).click();
               let evidenceRegion=page.getByRole('region',{name:'独立归属证据',exact:true});
+              await evidenceRegion.getByRole('button',{name:'审核该档案归属',exact:true}).click();
+              const sourceReview=page.getByRole('region',{name:'发行详情来源整理',exact:true});
+              await sourceReview.waitFor();
+              await sourceReview.getByRole('button',{name:'取消来源整理',exact:true}).click();
               await evidenceRegion.getByRole('button',{name:'排除此待核查归属',exact:true}).click();
               let evidenceDialog=page.getByRole('dialog',{name:'排除此待核查归属',exact:true});
               await screen(page,'28-evidence-exclusion-preview-390');
@@ -459,6 +463,7 @@ jobs:
 
               const sharedLink=await write('/releases/'+edition.id+'/archive-links',{archive_id:testArchives[1].id,coverage:'partial'});
               const anotherGroup=await write('/release-groups',{title:'共享档案另一专辑'});
+              await page.reload();
               await page.getByRole('tab',{name:'专辑',exact:true}).click();
               await page.getByRole('button',{name:'打开发行组 #'+anotherGroup.id,exact:true}).click();
               groupRegion=page.getByRole('region',{name:'未归版证据',exact:true});
@@ -486,58 +491,3 @@ jobs:
           name: v090-s1-browser-${{ github.run_id }}
           path: ${{ runner.temp }}/s1-browser/
           if-no-files-found: error
-  musicbrainz:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 6
-    steps:
-      - name: Public response evidence only
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/s1-mb"
-          python3 <<'PY'
-          import json, pathlib, time, os, urllib.request, urllib.parse, urllib.error, datetime
-          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'s1-mb'
-          root='https://musicbrainz.org/ws/2/'
-          def get(name,path,params):
-              time.sleep(1.3)
-              url=root+path+'?'+urllib.parse.urlencode(dict(params,fmt='json'))
-              req=urllib.request.Request(url,headers={'User-Agent':'Discavium/0.9-S1 (https://github.com/sunxu/discavium/issues)','Accept':'application/json'})
-              try:
-                  with urllib.request.urlopen(req,timeout=30) as r:
-                      code=r.status; body=r.read(4*1024*1024+1)
-              except urllib.error.HTTPError as e:
-                  code=e.code; body=e.read(1024*1024)
-              meta={'url':url,'status':code,'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'bytes':len(body)}
-              (out/(name+'.meta.json')).write_text(json.dumps(meta,ensure_ascii=False,indent=2))
-              (out/(name+'.json')).write_bytes(body)
-              print(name,code,len(body),flush=True)
-              if code!=200 or len(body)>4*1024*1024: raise RuntimeError(meta)
-              return json.loads(body)
-          artists=get('artist-search','artist',{'query':'artist:"陈粒"','limit':10,'offset':0})
-          assert isinstance(artists.get('artists'),list)
-          aid='b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d'
-          detail=get('artist-detail','artist/'+aid,{'inc':'aliases'})
-          assert detail['id']==aid
-          official_groups=get('group-official-search','release-group',{'query':'arid:'+aid+' AND status:official','limit':25,'offset':0})
-          assert isinstance(official_groups.get('release-groups'),list)
-          groups=get('group-page-0','release-group',{'artist':aid,'limit':25,'offset':0,'inc':'artist-credits','release-group-status':'all'})
-          groups_next=get('group-page-25','release-group',{'artist':aid,'limit':25,'offset':25,'inc':'artist-credits','release-group-status':'all'})
-          gs=groups['release-groups']
-          assert gs and set(g['id'] for g in gs).isdisjoint(g['id'] for g in groups_next['release-groups'])
-          gid=next(g['id'] for g in gs if g.get('primary-type')=='Album')
-          releases=get('releases-all','release',{'release-group':gid,'limit':20,'offset':0,'inc':'artist-credits+labels+media+release-groups'})
-          official=get('releases-official','release',{'release-group':gid,'status':'official','limit':25,'offset':0,'inc':'artist-credits+media'})
-          assert releases['releases'] and official['releases']
-          assert all(r.get('status')=='Official' for r in official['releases'])
-          summary={'artist_count':artists.get('count'),'group_count':groups.get('release-group-count'),'groups':[{k:g.get(k) for k in ['id','title','primary-type','secondary-types','first-release-date','disambiguation']} for g in gs+groups_next['release-groups']],'release_statuses':sorted({str(r.get('status')) for r in releases['releases']}),'official_returned':len(official['releases']),'all_count':releases.get('release-count'),'official_count':official.get('release-count')}
-          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
-          print('S1_PUBLIC_MUSICBRAINZ_PASS',json.dumps({k:v for k,v in summary.items() if k!='groups'},ensure_ascii=False))
-          PY
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with:
-          name: v090-s1-musicbrainz-${{ github.run_id }}
-          path: ${{ runner.temp }}/s1-mb/
-          if-no-files-found: error
-
