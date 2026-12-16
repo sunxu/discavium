@@ -17,8 +17,10 @@ export function hasFrozenEvidence(){try{return reviewStorage.getItem(storageKey)
 export function EvidenceReview({evidence,action="exclude",done,cancel}:{evidence?:Evidence;action?:Action;done:()=>void;cancel:()=>void}) {
  const ref=useRef<HTMLDialogElement>(null);
  const [frozen,setFrozen]=useState<Frozen|null>(()=>{try{return read()}catch{return null}});
+ const [initialAction]=useState<Action>(()=>{try{return read()?.action??action}catch{return action}});
+ const [initialEvidence]=useState<Evidence|undefined>(()=>frozen?.evidence??evidence);
  const [error,setError]=useState(""),[busy,setBusy]=useState(false),[complete,setComplete]=useState(false);
- const current=frozen?.evidence??evidence, currentAction=frozen?.action??action;
+ const current=frozen?.evidence??initialEvidence, currentAction=frozen?.action??initialAction;
  useEffect(()=>{const el=ref.current;if(!el)return;const trigger=document.activeElement instanceof HTMLElement?document.activeElement:null;el.showModal();return()=>{if(el.open)el.close();requestAnimationFrame(()=>{if(trigger?.isConnected)trigger.focus({preventScroll:true})})}},[]);
  async function confirm(){
   if(!current||busy||complete)return;
