@@ -126,6 +126,29 @@ func registerCollectionRoutes(mux *http.ServeMux, s *archive.Store) {
 			return s.ReleaseIndependentCollectionEvidence(ctx, id, after, limit)
 		}, func(err error) { managementError(w, err) })
 	})
+	mux.HandleFunc("POST /api/releases/{id}/collection-evidence/exclude", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var req *struct {
+			Evidence   archive.IndependentCollectionEvidence `json:"evidence"`
+			RequestKey string                                `json:"request_key"`
+		}
+		if !decodeManagementJSON(w, r, &req) {
+			return
+		}
+		if req == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		result, err := s.ExcludeIndependentCollectionEvidence(r.Context(), id, req.Evidence, req.RequestKey)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, result)
+	})
 	mux.HandleFunc("GET /api/releases/{id}/collection-reference-preview", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := managementID(w, r)
 		if !ok {

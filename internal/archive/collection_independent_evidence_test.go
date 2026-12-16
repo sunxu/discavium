@@ -17,9 +17,10 @@ func TestIndependentCollectionEvidenceConcurrentReview(t *testing.T) {
 	}
 	before, size, err := sampleSnapshot(root)
 	check(t, err)
-	s, err := Open(ctx, t.TempDir())
+	dir := t.TempDir()
+	s, err := Open(ctx, dir)
 	check(t, err)
-	defer s.Close()
+	defer func() { s.Close() }()
 	scan, err := s.Scan(ctx, root, true)
 	check(t, err)
 	files, err := s.List(ctx, 0, 100)
@@ -97,17 +98,27 @@ func TestIndependentCollectionEvidenceConcurrentReview(t *testing.T) {
 	}
 	stale := rows[0]
 	stale.CoveredLinks++
-	if _, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, stale); err != ErrReleaseConflict {
+	if _, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, stale, "stale-evidence-request"); err != ErrReleaseConflict {
 		t.Fatal("陈旧证据未拒绝", err)
 	}
-	if _, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, rows[2]); err != ErrInvalidReleaseData {
+	if _, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, rows[2], "valid-evidence-request"); err != ErrInvalidReleaseData {
 		t.Fatal("有效证据不应被排除", err)
 	}
-	_, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, rows[0])
+	firstReceipt, err := s.ExcludeIndependentCollectionEvidence(ctx, release.ID, rows[0], "pending-evidence-request")
 	check(t, err)
-	_, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, rows[0])
-	if err != ErrReleaseConflict {
-		t.Fatal("没有固定回执时不能将重试判定成功", err)
+	check(t, s.Close())
+	s, err = Open(ctx, dir)
+	check(t, err)
+	replay, err := s.ExcludeIndependentCollectionEvidence(ctx, release.ID, rows[0], "pending-evidence-request")
+	check(t, err)
+	if !reflect.DeepEqual(firstReceipt, replay) {
+		t.Fatal("重启后回执不同", firstReceipt, replay)
+	}
+	if _, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, rows[1], "pending-evidence-request"); err != ErrReleaseConflict {
+		t.Fatal("相同请求键改变证据", err)
+	}
+	if _, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, rows[0], "other-evidence-request"); err != ErrReleaseConflict {
+		t.Fatal("另一请求冒充已完成", err)
 	}
 	out, err := s.ReleaseIndependentCollectionEvidence(ctx, release.ID, 0, 10)
 	check(t, err)

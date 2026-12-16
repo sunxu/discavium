@@ -3,7 +3,10 @@ package archive
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"reflect"
+	"time"
 )
 
 // IndependentCollectionEvidence 是一份明确的音频归属证据，不是发行版或曲目的单一 pending 标志。
@@ -97,15 +100,35 @@ func readIndependentCollectionEvidence(ctx context.Context, tx *sql.Tx, releaseI
 }
 
 // ExcludeIndependentCollectionEvidence ends only the exact pending relationship reviewed by the user.
-func (s *Store) ExcludeIndependentCollectionEvidence(ctx context.Context, releaseID int64, expected IndependentCollectionEvidence) (IndependentCollectionEvidence, error) {
-	if releaseID <= 0 || expected.ReleaseID != releaseID || expected.EvidenceID <= 0 || expected.State != "needs_review" {
+func (s *Store) ExcludeIndependentCollectionEvidence(ctx context.Context, releaseID int64, expected IndependentCollectionEvidence, requestKey string) (IndependentCollectionEvidence, error) {
+	if releaseID <= 0 || expected.ReleaseID != releaseID || expected.EvidenceID <= 0 || expected.State != "needs_review" || !validBatchKey(requestKey) {
 		return IndependentCollectionEvidence{}, ErrInvalidReleaseData
+	}
+	raw, err := json.Marshal(expected)
+	if err != nil {
+		return IndependentCollectionEvidence{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return IndependentCollectionEvidence{}, err
 	}
 	defer tx.Rollback()
+	var previousRequest, previousResult string
+	var previousRelease int64
+	err = tx.QueryRowContext(ctx, "SELECT release_id,request_json,result_json FROM collection_evidence_receipt WHERE request_key=?", requestKey).Scan(&previousRelease, &previousRequest, &previousResult)
+	if err == nil {
+		if previousRelease != releaseID || previousRequest != string(raw) {
+			return IndependentCollectionEvidence{}, ErrReleaseConflict
+		}
+		var result IndependentCollectionEvidence
+		if err = json.Unmarshal([]byte(previousResult), &result); err != nil {
+			return IndependentCollectionEvidence{}, err
+		}
+		return result, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return IndependentCollectionEvidence{}, err
+	}
 	rows, err := readIndependentCollectionEvidence(ctx, tx, releaseID, expected.EvidenceID-1, 1)
 	if err != nil {
 		return IndependentCollectionEvidence{}, err
@@ -137,6 +160,13 @@ func (s *Store) ExcludeIndependentCollectionEvidence(ctx context.Context, releas
 	}
 	if len(result) != 1 || result[0].State != "ended" {
 		return IndependentCollectionEvidence{}, ErrReleaseConflict
+	}
+	resultJSON, err := json.Marshal(result[0])
+	if err != nil {
+		return IndependentCollectionEvidence{}, err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO collection_evidence_receipt(request_key,release_id,request_json,result_json,confirmed_at) VALUES(?,?,?,?,?)", requestKey, releaseID, string(raw), string(resultJSON), time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		return IndependentCollectionEvidence{}, err
 	}
 	if err = tx.Commit(); err != nil {
 		return IndependentCollectionEvidence{}, err

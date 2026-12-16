@@ -1,3 +1,4 @@
+import { EvidenceReview, hasFrozenEvidence, type Evidence } from "./independent-evidence-review";
 import { reviewStorage } from "./recovery-storage";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -131,7 +132,7 @@ function CollectionReferenceHistory({ path }: { path: string }) {
 
 type CollectionState = {state:string; reference_state:string; reference_tracks:number|null; covered_tracks:number|null; held_archives:number; unknown_archives:number; review_evidence:number};
 const collectionStateLabels:Record<string,string>={complete:"已完整收藏",held_unknown:"已收藏·完整性未知",partial:"部分收藏",needs_review:"待确认",not_held:"未确认当前持有"};
-type IndependentEvidence = { evidence_id: number; track_id: number; track_title: string; archive_id: number; archive_name: string; archive_release_link_id: number; cue_confirmation_id: number | null; collection_state: string; state: string; physical_links: number; covered_links: number };
+type IndependentEvidence = Evidence;
 const evidenceLabels: Record<string,string> = {confirmed:"有效归属",needs_review:"待核查",ended:"已解除"};
 export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive }: { releaseID: number; revision?: number; openArchive?: (id: number, releaseID: number) => void }) {
   const state = useLoad<ReleaseCollection>("/releases/" + releaseID + "/collection");
@@ -140,6 +141,8 @@ export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive }:
   const v = state.data;
   const [showIndividual, setShowIndividual] = useState(false);
   const [showEvidence, setShowEvidence] = useState(false);
+  const [excludeEvidence,setExcludeEvidence]=useState<Evidence>();
+  const [evidenceRevision,setEvidenceRevision]=useState(0);
   return <Card title="发行版收藏证据">
     <Status error={facts.error} loading={!facts.data}/>
     {facts.data && <div className="rounded-md border border-border p-3 space-y-1">
@@ -162,15 +165,16 @@ export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive }:
     <Button variant="outline" aria-expanded={showEvidence} onClick={() => setShowEvidence(v => !v)}>{showEvidence ? "收起独立归属证据" : "查看独立归属证据"}</Button>
     {showEvidence && <section aria-label="独立归属证据" className="space-y-2 min-w-0">
       <p className="text-sm text-muted-foreground">按单项归属或复合 CUE 逻辑轨区分证据。其他有效来源不消除本项待核查；已解除关系仍可查历史。此处不包含未归版候选。</p>
-      <Paged<IndependentEvidence> key={releaseID} path={"/releases/"+releaseID+"/collection-evidence"} id={v=>v.evidence_id} refreshKey={revision}
+      <Paged<IndependentEvidence> key={releaseID} path={"/releases/"+releaseID+"/collection-evidence"} id={v=>v.evidence_id} refreshKey={revision+evidenceRevision}
         emptyMessage="本版没有独立归属证据。"
         headers={["证据与曲目","原始档案","归属状态"]}
         cells={v=>[
           <div className="space-y-1"><p>{v.track_title||"曲名未知"} · 曲目 #{v.track_id}</p><p className="text-xs text-muted-foreground">证据 #{v.evidence_id}{v.cue_confirmation_id!==null?" · 复合 CUE":""}</p></div>,
           <div className="space-y-1">{openArchive?<button type="button" className="rd-link text-left" onClick={()=>openArchive(v.archive_id,releaseID)}>{v.archive_name||"原始档案"} #{v.archive_id}</button>:<p>{v.archive_name||"原始档案"} #{v.archive_id}</p>}<p className="text-xs text-muted-foreground">{holdingLabel(v.collection_state)} · 归属 #{v.archive_release_link_id}</p></div>,
-          <div><p>{evidenceLabels[v.state]??"未知"}</p><p className="text-xs text-muted-foreground">有效物理关系 {v.covered_links} / {v.physical_links}</p></div>
+          <div><p>{evidenceLabels[v.state]??"未知"}</p><p className="text-xs text-muted-foreground">有效物理关系 {v.covered_links} / {v.physical_links}</p>{v.state==="needs_review"&&<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>setExcludeEvidence(v)}>排除此待核查归属</Button>}</div>
         ]}/>
     </section>}
+    {excludeEvidence&&<EvidenceReview evidence={excludeEvidence} cancel={()=>setExcludeEvidence(undefined)} done={()=>{setExcludeEvidence(undefined);setEvidenceRevision(v=>v+1);facts.reload();state.reload()}}/>}
     {showIndividual && <div className="space-y-2"><p>各档案独立统计已登记目标轨的有效归属；人工声明不代表参考清单已确认，不能相加推定完整原抓。</p><Paged<HeldArchiveCoverage> key={releaseID} path={"/releases/"+releaseID+"/collection-archives"} id={v=>v.archive_id} headers={["档案","来源","人工声明覆盖","本档案已覆盖目标轨数"]} cells={v=>[v.archive_name,sourceLabel(v.source_kind),coverageLabel(v.declared_coverage),v.covered_known_tracks]}/></div>}
   </Card>;
 }
