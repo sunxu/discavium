@@ -1,4 +1,4 @@
-name: V090 workspaces wishes and catalog versions
+name: V090 artist profile and existing collection paths
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: f5968b38d9519c129c4f71236a7908764ce66835
+          ref: 7767d652575a85028346f7bcac2b85b1863fcd24
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = f5968b38d9519c129c4f71236a7908764ce66835
-          test "$(git rev-parse HEAD^{tree})" = 8f139131a0446a94f7c7e2b4153a1da214e7148d
+          test "$(git rev-parse HEAD)" = 7767d652575a85028346f7bcac2b85b1863fcd24
+          test "$(git rev-parse HEAD^{tree})" = e46cefb2f14d7933c16f1056557643118e2772b5
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -47,7 +47,7 @@ jobs:
       - name: Verify focused service contracts
         run: |
           set -euxo pipefail
-          go test ./internal/archive -run '^(TestCatalogVersionImportIdentityAndIntent|TestReviewedMusicBrainzImport|TestCollectionManualTargets|TestCollectionScope|TestIndependentCollectionEvidence|TestCompositeCollectionCoverage|TestArtistManagement|TestCatalogArtistIdentity|TestArtistDirectory|TestProjectionGenerationCoverage|TestProjectionPublicationGuard|TestCollectionArtist|TestFreshDatabaseBoundary|TestRejectLegacyDatabaseWithoutWrites)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/archive.log"
+          go test ./internal/archive -run '^(TestArtistProfileFrozenAdoption|TestCatalogVersionImportIdentityAndIntent|TestReviewedMusicBrainzImport|TestCollectionManualTargets|TestCollectionScope|TestIndependentCollectionEvidence|TestCompositeCollectionCoverage|TestArtistManagement|TestCatalogArtistIdentity|TestArtistDirectory|TestProjectionGenerationCoverage|TestProjectionPublicationGuard|TestCollectionArtist|TestFreshDatabaseBoundary|TestRejectLegacyDatabaseWithoutWrites)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/archive.log"
           go test ./internal/musicbrainz -run '^(TestArtist|TestGroupVersionBrowseIdentity)' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/source-fixtures.log"
           go test ./cmd/discavium -run '^(TestArtistCatalogDirectoryHTTP|TestArtistManagementHTTP|TestCollectionScopeProfileHTTP|TestCollectionTargetsHTTP|TestCollectionMetadataWriteClassification)$' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/http-fixtures.log"
       - name: Browser empty library to local artist and restart
@@ -305,6 +305,46 @@ jobs:
               await screen(page,'16-wishlist-cancelled-390');
               await page.setViewportSize({width:320,height:900});await screen(page,'17-wishlist-cancelled-320');
               await page.setViewportSize({width:1440,height:1000});await screen(page,'18-wishlist-cancelled-1440');
+              await page.reload();
+              await page.getByRole('tab',{name:'艺术家',exact:true}).click();
+              await page.getByRole('button',{name:'打开艺术家 #'+rows[0].id,exact:true}).click();
+              await page.getByRole('button',{name:'编辑资料',exact:true}).click();
+              let artistEdit=page.getByRole('dialog',{name:'编辑艺术家资料',exact:true});
+              await artistEdit.getByLabel('地区',{exact:true}).fill('自定义核验地区');
+              await artistEdit.getByLabel('别名',{exact:true}).fill('核验别名');
+              await artistEdit.getByRole('button',{name:'预览变更',exact:true}).click();
+              artistEdit=page.getByRole('dialog',{name:'确认艺术家资料变更',exact:true});
+              await artistEdit.getByText('自定义核验地区',{exact:true}).waitFor();
+              assert.equal((await request('/artist-management/'+rows[0].id+'/profile')).fields.country.value,'');
+              await screen(page,'19-artist-profile-preview-1440');
+              let profileLost=false;
+              await page.route('**/api/artist-management/profile-confirm',async route=>{
+                const actual=await route.fetch();assert.equal(actual.status(),200);profileLost=true;await route.abort();
+              },{times:1});
+              await artistEdit.getByRole('button',{name:'确认变更',exact:true}).click();
+              await artistEdit.getByRole('button',{name:'重试同一确认',exact:true}).waitFor();
+              assert(profileLost);
+              await page.setViewportSize({width:390,height:900});
+              await screen(page,'20-artist-profile-lost-390');
+              await stop();await start();await page.reload();
+              artistEdit=page.getByRole('dialog',{name:'确认艺术家资料变更',exact:true});
+              await artistEdit.getByRole('button',{name:'重试同一确认',exact:true}).click();
+              await page.getByRole('dialog',{name:'艺术家资料变更完成',exact:true}).getByRole('button',{name:'完成',exact:true}).click();
+              await page.getByRole('tab',{name:'艺术家',exact:true}).click();
+              const edited=await request('/artist-management/'+rows[0].id+'/profile');
+              assert.equal(edited.fields.country.value,'自定义核验地区');assert.equal(edited.fields.country.origin,'manual');
+              assert.equal(edited.fields.aliases.value,'核验别名');
+              assert.equal(edited.fields.name.value,'同名核验');
+              assert.equal((await request('/artist-management/'+rows[1].id+'/profile')).fields.country.value,'');
+              assert.deepEqual(await request('/collections/summary'),frozenSummary);
+              const matched=await request('/collections/artists?q='+encodeURIComponent('核验别名'));
+              assert.equal(matched.length,1);assert.equal(matched[0].id,rows[0].id);
+              await page.getByRole('button',{name:'打开艺术家 #'+rows[0].id,exact:true}).click();
+              await page.getByText('查看当前资料及来源',{exact:true}).click();
+              await page.getByText('自定义核验地区',{exact:true}).waitFor();
+              await screen(page,'21-artist-profile-reopened-390');
+              assert.deepEqual(errs,[]);
+              console.log('V090_ARTIST_PROFILE_CHROMIUM_PASS preview_readonly=true lost_response_restart_replay=true selected_only=true search=true exact_identity=true');
               console.log('V090_MANUAL_WISH_CHROMIUM_PASS group=true edition=true restart=true fixed_remove=true collection_unchanged=true');
               console.log('V090_SCOPE_IMPACT_CHROMIUM_PASS preview_cancel=true lost_response_reload_replay=true batch=true unknown=true pause_restart=true');
               console.log('V090_S1_LOCAL_CHROMIUM_PASS default_profile=true same_name_distinct=true unknown_directory=true restart=true widths=1440,1280,390,320');
@@ -317,58 +357,3 @@ jobs:
           name: v090-s1-browser-${{ github.run_id }}
           path: ${{ runner.temp }}/s1-browser/
           if-no-files-found: error
-  musicbrainz:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 6
-    steps:
-      - name: Public response evidence only
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/s1-mb"
-          python3 <<'PY'
-          import json, pathlib, time, os, urllib.request, urllib.parse, urllib.error, datetime
-          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'s1-mb'
-          root='https://musicbrainz.org/ws/2/'
-          def get(name,path,params):
-              time.sleep(1.3)
-              url=root+path+'?'+urllib.parse.urlencode(dict(params,fmt='json'))
-              req=urllib.request.Request(url,headers={'User-Agent':'Discavium/0.9-S1 (https://github.com/sunxu/discavium/issues)','Accept':'application/json'})
-              try:
-                  with urllib.request.urlopen(req,timeout=30) as r:
-                      code=r.status; body=r.read(4*1024*1024+1)
-              except urllib.error.HTTPError as e:
-                  code=e.code; body=e.read(1024*1024)
-              meta={'url':url,'status':code,'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'bytes':len(body)}
-              (out/(name+'.meta.json')).write_text(json.dumps(meta,ensure_ascii=False,indent=2))
-              (out/(name+'.json')).write_bytes(body)
-              print(name,code,len(body),flush=True)
-              if code!=200 or len(body)>4*1024*1024: raise RuntimeError(meta)
-              return json.loads(body)
-          artists=get('artist-search','artist',{'query':'artist:"陈粒"','limit':10,'offset':0})
-          assert isinstance(artists.get('artists'),list)
-          aid='b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d'
-          detail=get('artist-detail','artist/'+aid,{'inc':'aliases'})
-          assert detail['id']==aid
-          official_groups=get('group-official-search','release-group',{'query':'arid:'+aid+' AND status:official','limit':25,'offset':0})
-          assert isinstance(official_groups.get('release-groups'),list)
-          groups=get('group-page-0','release-group',{'artist':aid,'limit':25,'offset':0,'inc':'artist-credits','release-group-status':'all'})
-          groups_next=get('group-page-25','release-group',{'artist':aid,'limit':25,'offset':25,'inc':'artist-credits','release-group-status':'all'})
-          gs=groups['release-groups']
-          assert gs and set(g['id'] for g in gs).isdisjoint(g['id'] for g in groups_next['release-groups'])
-          gid=next(g['id'] for g in gs if g.get('primary-type')=='Album')
-          releases=get('releases-all','release',{'release-group':gid,'limit':20,'offset':0,'inc':'artist-credits+labels+media+release-groups'})
-          official=get('releases-official','release',{'release-group':gid,'status':'official','limit':25,'offset':0,'inc':'artist-credits+media'})
-          assert releases['releases'] and official['releases']
-          assert all(r.get('status')=='Official' for r in official['releases'])
-          summary={'artist_count':artists.get('count'),'group_count':groups.get('release-group-count'),'groups':[{k:g.get(k) for k in ['id','title','primary-type','secondary-types','first-release-date','disambiguation']} for g in gs+groups_next['release-groups']],'release_statuses':sorted({str(r.get('status')) for r in releases['releases']}),'official_returned':len(official['releases']),'all_count':releases.get('release-count'),'official_count':official.get('release-count')}
-          (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
-          print('S1_PUBLIC_MUSICBRAINZ_PASS',json.dumps({k:v for k,v in summary.items() if k!='groups'},ensure_ascii=False))
-          PY
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with:
-          name: v090-s1-musicbrainz-${{ github.run_id }}
-          path: ${{ runner.temp }}/s1-mb/
-          if-no-files-found: error
-
