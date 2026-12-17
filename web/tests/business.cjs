@@ -4550,7 +4550,7 @@ async function run() {
     await eventually(async()=>button(artists,"打开艺术家 #"+artistA.id).evaluate(el=>document.activeElement===el),"艺术家列表入口焦点恢复");
     assert.equal(await artists.getByLabel("搜索艺术家").inputValue(), "ＣＡＦＥ\u0301");
     await artists.getByLabel("艺术家排序").selectOption("count");
-    await eventually(async () => (await artists.getByRole("listitem").first().getByRole("button").getAttribute("aria-label")) === "打开艺术家 #" + artistB.id, "按全库发行数量排序");
+    await eventually(async () => (await artists.getByRole("listitem").first().getByRole("button", {name: /^打开艺术家 #\d+$/}).getAttribute("aria-label")) === "打开艺术家 #" + artistB.id, "按全库发行数量排序");
     await button(artists, "打开艺术家 #" + artistB.id).click();
     const secondArtist = rp.getByRole("region",{name:"艺术家 #"+artistB.id,exact:true});
     await secondArtist.locator('[aria-label="艺术家主体"]').getByRole("heading",{name:artistB.name,exact:true}).waitFor();

@@ -359,7 +359,9 @@ func run(ctx context.Context, args []string) error {
 		return e
 	case <-ctx.Done():
 		shutdownMount(mount)
-		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// 浏览器预连接可能尚未发送完整请求头。退出限时必须覆盖读头
+		// 的服务端超时及关闭连接的轮询余量，不提前关闭正在完成的请求。
+		stop, cancel := context.WithTimeout(context.Background(), server.ReadHeaderTimeout+5*time.Second)
 		defer cancel()
 		return server.Shutdown(stop)
 	}
