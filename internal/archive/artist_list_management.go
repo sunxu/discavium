@@ -64,7 +64,7 @@ func (s *Store) ManagedArtistList(ctx context.Context, query, filter, sort strin
 			if err != nil {
 				return nil, err
 			}
-			if filter == "held" && work.Counts["local_held"] == 0 || filter == "metadata" && (work.Counts["local_held"] != 0 || work.Counts["needs_review"] != 0) {
+			if filter == "held" && work.Counts["local_held"] == 0 || filter == "metadata" && work.hasNonMetadata {
 				continue
 			}
 			row.Denominator, row.Counts = work.Denominator, work.Counts

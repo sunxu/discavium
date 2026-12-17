@@ -397,6 +397,27 @@ func TestRecheckIndependentLocalEvidenceSameIdentity(t *testing.T) {
 	if state.ReviewEvidence != 1 {
 		t.Fatal(state)
 	}
+	// Pending independent evidence outside a known scope is still not merely metadata.
+	artist, err := s.CreateLocalManagedArtist(ctx, LocalManagedArtistRequest{Name: "待核查艺术家", ProfileID: 1})
+	check(t, err)
+	empty, err := s.CreateLocalManagedArtist(ctx, LocalManagedArtistRequest{Name: "仅资料艺术家", ProfileID: 1})
+	check(t, err)
+	check(t, s.SetReleaseCredits(ctx, r.ID, []ArtistCredit{{ArtistID: artist.ID, CreditedName: "待核查艺术家"}}))
+	workspace, err := s.ArtistWorkspace(ctx, artist.ID, "all", "", 0, 10)
+	check(t, err)
+	if workspace.Counts["needs_review"] != 0 || workspace.Counts["local_held"] != 0 || workspace.Counts["outside"] != 1 || len(workspace.Items) != 1 || workspace.Items[0].State != "needs_review" {
+		t.Fatal("未知范围的待核查证据不得计为已收藏或范围内缺失", workspace)
+	}
+	metadata, err := s.ManagedArtistList(ctx, "", "metadata", "name", 0, 10)
+	check(t, err)
+	if len(metadata) != 1 || metadata[0].ID != empty.ID {
+		t.Fatal("仅资料筛选不得包含待核查艺术家", metadata)
+	}
+	held, err := s.ManagedArtistList(ctx, "", "held", "name", 0, 10)
+	check(t, err)
+	if len(held) != 0 {
+		t.Fatal("待核查证据不等于实际收藏", held)
+	}
 	p, err = s.LocalReleaseCandidatesQuery(ctx, a.ID, []TagSource{source}, ReleaseQuery{ID: r.ID})
 	check(t, err)
 	q2 := q

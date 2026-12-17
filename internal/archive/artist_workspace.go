@@ -29,11 +29,12 @@ type ArtistWorkspaceItem struct {
 	OfficialAt       string `json:"official_at,omitempty"`
 }
 type ArtistWorkspaceResult struct {
-	Known       bool                  `json:"known"`
-	Denominator *int                  `json:"denominator"`
-	Counts      map[string]int        `json:"counts"`
-	Items       []ArtistWorkspaceItem `json:"items"`
-	Total       int                   `json:"total"`
+	Known          bool                  `json:"known"`
+	Denominator    *int                  `json:"denominator"`
+	Counts         map[string]int        `json:"counts"`
+	Items          []ArtistWorkspaceItem `json:"items"`
+	Total          int                   `json:"total"`
+	hasNonMetadata bool
 }
 
 type ArtistWorkspaceFilter struct{ State, Query, Scope, Type, Sort string }
@@ -127,6 +128,9 @@ func readArtistWorkspaceFiltered(ctx context.Context, tx *sql.Tx, artistID int64
 				return out, e
 			}
 			row.State, row.ReviewEvidence = v.State, v.ReviewEvidence
+		}
+		if row.State != "not_held" {
+			out.hasNonMetadata = true
 		}
 		row.LocalHeld = collectionStateRank(row.State) >= 3
 		categories := []string{}
