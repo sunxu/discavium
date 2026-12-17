@@ -55,6 +55,24 @@ await btn('批量加入任意完整版本愿望',region).click();dialog=page.get
 assert.equal((await api('/collection-targets?status=all')).items.filter(i=>i.manual).length,1);
 await btn('清空选择',region).click();
 console.log('V090_R01_DIRECTORY_WISH_CHROMIUM_PASS actual-confirmation cross-page-51 cancel-readonly');
+// 发行详情的艺术家关联也必须提供限定艺术家的待处理愿望入口，并恢复焦点。
+await region.getByLabel('搜索专辑').fill('R01 A');await btn('搜索',region).click();
+await btn('打开目录专辑 R01 A',region).click();
+const album=page.getByRole('region',{name:'发行组 #'+groups[0].id,exact:true});
+await album.getByRole('button',{name:/打开发行版 #/}).first().click();
+const artistLink=page.getByRole('button',{name:new RegExp('查看艺术家 #'+a.id+'：')});
+await artistLink.click();
+const related=page.getByRole('region',{name:'艺术家 #'+a.id,exact:true});
+const pending=related.getByRole('button',{name:/待收藏\/待核查目标/});
+await pending.waitFor();
+const wishRequest=page.waitForRequest(r=>r.url().includes('/collection-targets?')&&new URL(r.url()).searchParams.get('artist_id')===String(a.id));
+await pending.click();await wishRequest;
+const wishlist=page.getByRole('region',{name:'愿望清单',exact:true});
+await wishlist.getByText('当前艺术家身份 #'+a.id,{exact:true}).waitFor();
+await btn('返回音乐收藏',wishlist).click();
+await pending.waitFor();
+assert.equal(await pending.evaluate(el=>document.activeElement===el),true);
+console.log('V090_R01_RELATED_WISH_CHROMIUM_PASS scoped-and-focus');
 const mbid='53cb194a-e6da-49a6-b69d-317ac695d2ca',source={id:mbid,name:'Controlled external',type:'Person',country:'CN','sort-name':'Controlled external'};
 await page.route('**/api/musicbrainz/artist-search',route=>route.fulfill({json:{value:{artists:[source],count:1,offset:0},fetched_at:'2026-12-17T00:00:00Z',cached:false}}));
 let conflict=true;

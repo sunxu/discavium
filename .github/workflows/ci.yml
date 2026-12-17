@@ -399,6 +399,7 @@ jobs:
             V090_DIRECTORY_ATTEMPT_CHROMIUM_PASS \
             V090_R01_STATISTICS_CHROMIUM_PASS \
             V090_R01_DIRECTORY_WISH_CHROMIUM_PASS \
+            V090_R01_RELATED_WISH_CHROMIUM_PASS \
             V090_R01_BINDING_UI_CONTROLLED_FAILURE_PASS \
             ; do
             test "$(grep -c "^$marker " "$log")" = 1

@@ -124,9 +124,9 @@ function RelatedVersionPanel({title,label,holding,change,children}:{title:string
 }
 
 export type RelatedCollectionTarget={kind:"artist"|"group";id:number};
-export function RelatedCollectionView({target,revision,openRelease,openArchive,back,backLabel="返回发行详情"}:{target:RelatedCollectionTarget;revision:number;openRelease:(id:number)=>void;openArchive?:(id:number)=>void;back:()=>void;backLabel?:string}){
+export function RelatedCollectionView({target,revision,openRelease,openArchive,openWish,back,backLabel="返回发行详情"}:{target:RelatedCollectionTarget;revision:number;openRelease:(id:number)=>void;openArchive?:(id:number)=>void;openWish?:(id:number)=>void;back:()=>void;backLabel?:string}){
   if(target.kind==="group")return <AlbumDetail kind="group" id={target.id} revision={revision} openRelease={openRelease} openArchive={openArchive} back={back} backLabel={backLabel}/>;
-  return <ArtistDetail id={target.id} revision={revision} openRelease={openRelease} openArchive={openArchive} back={back} backLabel={backLabel} showRelatedReleases/>;
+  return <ArtistDetail id={target.id} revision={revision} openRelease={openRelease} openArchive={openArchive} openWish={openWish} back={back} backLabel={backLabel} showRelatedReleases/>;
 }
 function ArtistDetail({id,revision,openRelease,openArchive,back,backLabel="返回艺术家列表",onChange,openWish,initialFilter,showRelatedReleases=false}:{id:number;revision:number;openRelease:(id:number)=>void;openArchive?:(id:number)=>void;back:()=>void;backLabel?:string;onChange?:()=>void;openWish?:(id:number)=>void;initialFilter?:string;showRelatedReleases?:boolean}){
   const identity=useLoad<CollectionArtistSummary>("/collections/artists/"+id+"?revision="+revision);
