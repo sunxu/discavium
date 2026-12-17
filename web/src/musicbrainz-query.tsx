@@ -1,3 +1,4 @@
+import {importReceiptMatches,type MusicBrainzImportRequest} from "./musicbrainz-import-receipt";
 import type { EditionOption } from "./musicbrainz-edition-selection";
 import { reviewStorage } from "./recovery-storage";
 import { useEffect, useRef, useState } from "react";
@@ -30,7 +31,7 @@ export type UngroupedMBPreview={edition_options:EditionOption[];import:ImportPre
 export type UngroupedCUEMBRow={cue_number?:number;external_track_id?:string;external_title?:string;cue_title?:string;samples?:number;rate?:number;external_duration_ms?:number;raw_position?:string;position_state:string;title_state:string;duration_state:string};
 export type UngroupedCUEMBPreview={edition_options:EditionOption[];import:ImportPreview;plan_token:string;review_key:string;comparisons:{medium_position:number;structure_state:string;rows:UngroupedCUEMBRow[]}[];existing_release_id?:number};
 type UngroupedMBContext={local:Partial<LocalRelease>;localArtist?:string;localTracks:LocalEvidenceTrack[];disabled:boolean;onInvalidate:()=>void}&({sources:ArchiveSource[];onReview:(value:UngroupedMBPreview)=>void;cuePlan?:never}|{cuePlan:{plan:UngroupedCUEPlanRequest;token:string};onReview:(value:UngroupedCUEMBPreview,suggestedMedium?:number)=>void;sources?:never});
-type ImportRequest = { request_key: string; release_mbid: string; evidence_key: string; expected_group_id?:number; edition_fields?:string[] };
+type ImportRequest = MusicBrainzImportRequest;
 type ImportReceipt = { edition_fields?:string[];edition_details?:{region:string|null;barcode:string|null;medium:string|null};request_key: string; namespace: string; license: string; confirmed_at: string; preview: ImportPreview; release: LocalRelease; discs: { disc: LocalDisc; tracks: LocalTrack[] }[]; identities: { object_type: string; external_id: string; local_id: number; created: boolean }[] };
 const importKey = "discavium:musicbrainz-import";
 function uniqueImportedDisc(value: ImportReceipt): LocalDisc | undefined {
@@ -289,18 +290,25 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
   }
   async function sendImport(payload: ImportRequest) {
     if (controller.current || cueContext?.disabled || tagContext?.disabled || ungroupedContext) return;
-    const original = readPendingImport() ?? pending;
     const contextAtSubmit = latestCUEContext.current;
-    if (original && JSON.stringify(original) !== JSON.stringify(payload)) {
-      setPending(original); setError("存在未决导入请求，请重试原请求"); return;
+    const raw=JSON.stringify(payload);
+    let stored:string|null;
+    try{stored=reviewStorage.getItem(importKey);}catch(e){setError(String(e));return;}
+    const original=readPendingImport()??pending;
+    if((stored!==null&&stored!==raw)||(pending&&stored===null)||(original&&JSON.stringify(original)!==raw)){
+      if(original)setPending(original);
+      setError("存在不同或无法核实的冻结导入请求，不能覆盖。");return;
     }
     const c = new AbortController();
     controller.current = c; setBusy(true); setError("");
+    let sent=false,received=false;
     try {
-      if (!original) reviewStorage.setItem(importKey, JSON.stringify(payload));
-      setPending(payload);
+      if (stored===null) reviewStorage.setItem(importKey,raw);
+      setPending(payload);sent=true;
       const value = await api<ImportReceipt>("/musicbrainz/import-confirm", "POST", payload, c.signal);
-      if (value.request_key !== payload.request_key || value.preview.source.id !== payload.release_mbid || value.preview.evidence_key !== payload.evidence_key || !Number.isSafeInteger(value.release.id) || value.release.id <= 0) throw new Error("导入凭据不匹配，保留原请求重试");
+      received=true;
+      if (!importReceiptMatches(payload,value)||reviewStorage.getItem(importKey)!==raw) throw new Error("导入凭据不匹配，保留原请求重试");
+      if(c.signal.aborted)return;
       setReceipt(value); setPreview(undefined);
       reviewStorage.removeItem(importKey); setPending(null);
       if (!cueContext) openRelease(value.release.id);
@@ -311,7 +319,7 @@ export function MusicBrainzQuery({ openRelease, selectedReleaseID, selectBinding
       }
     } catch (e) {
       // 明确拒绝只发生在未提交该键时；已提交的同键请求先返回历史凭据。
-      if (e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status)) {
+      if (sent && !received && !c.signal.aborted && e instanceof APIError && [400, 403, 409, 413, 415].includes(e.status) && reviewStorage.getItem(importKey)===raw) {
         reviewStorage.removeItem(importKey); setPending(null); setPreview(undefined);
       }
       if (!c.signal.aborted) setError(String(e));

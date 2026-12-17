@@ -74,3 +74,15 @@
 .rd-plan-evidence { grid-column:1/-1; }
 .rd-plan-label { display:none; }
 @media(max-width:680px){ .rd-plan-head {display:none;} .rd-plan-row {grid-template-columns:minmax(0,1fr);} .rd-plan-label {display:block;color:var(--color-muted-foreground);font-size:12px;} }
+
+/* 收藏主指标与实际原始资源保持紧凑；详细位置及风险仍可展开。 */
+.rd-actual-state { display:flex; flex-wrap:wrap; gap:6px 16px; align-items:baseline; }
+.rd-source-row { padding:9px 0; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 14px; align-items:start; }
+.rd-source-facts,.rd-source-actions { display:flex; flex-wrap:wrap; align-items:baseline; gap:5px 12px; min-width:0; }
+.rd-source-actions { justify-content:flex-end; }
+.rd-source-row>.rd-attention,.rd-source-row>details { grid-column:1/-1; }
+@media(max-width:680px) {
+ .rd-source-row { grid-template-columns:minmax(0,1fr); }
+ .rd-source-facts { gap:4px 8px; }
+ .rd-source-actions { justify-content:flex-start; }
+}

@@ -59,13 +59,13 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
       <Card title="收藏与音频来源" className="rd-summary-panel">
         <Status error={collection.error || related.error} loading={!collection.data || !related.data}/>
         <Status error={collectionState.error} loading={!collectionState.data&&!collectionState.error}/>
-        {collectionState.data&&<div className="space-y-1"><p className="font-semibold">{({complete:"已完整收藏",held_unknown:"已持有 · 完整度未知",partial:"部分收藏",needs_review:"待核查",not_held:"未确认当前持有"} as Record<string,string>)[collectionState.data.state]??"收藏状态未知"}</p><p className="text-sm">{collectionState.data.reference_tracks===null?"完整性参考未知":"有效覆盖 "+collectionState.data.covered_tracks+" / "+collectionState.data.reference_tracks+" 首参考曲目"}</p>{collectionState.data.review_evidence>0&&<button type="button" className="rd-link text-sm" onClick={reviewEvidence}>查看 {collectionState.data.review_evidence} 项独立待核查证据</button>}</div>}
+        {collectionState.data&&<div className="rd-actual-state"><p className={"font-semibold "+(collectionState.data.state==="complete"?"rd-positive":collectionState.data.state==="needs_review"?"rd-track-warning":"")}>{({complete:"已完整收藏",held_unknown:"已持有 · 完整度未知",partial:"部分收藏",needs_review:"待核查",not_held:"未确认当前持有"} as Record<string,string>)[collectionState.data.state]??"收藏状态未知"}</p><p className="text-sm">{collectionState.data.reference_tracks===null?"完整性参考未知":"有效覆盖 "+collectionState.data.covered_tracks+" / "+collectionState.data.reference_tracks+" 首参考曲目"}</p>{collectionState.data.review_evidence>0&&<button type="button" className="rd-link text-sm" onClick={reviewEvidence}>查看 {collectionState.data.review_evidence} 项独立待核查证据</button>}</div>}
         <div className="rd-holding-line"><strong className={facts.held&&facts.held>0?"rd-positive":""}>{facts.held===null?"持有事实待读取":facts.held>0?"有当前持有声明":"未确认当前持有"}</strong><span className="rd-muted">{facts.archives===null?"归属待核查":facts.archives+" 份关联原始资源"}</span></div>
         <div className="rd-coverage-line"><strong>{linked!==undefined&&summary&&summary.track_count>0?linked+" / "+summary.track_count:summary?"尚未登记曲目":"待读取"}</strong><span className="rd-muted">登记轨位已关联音源</span></div>
         {linked!==undefined&&summary&&summary.track_count>0&&collectionState.data?.review_evidence===0&&<progress className="rd-coverage-meter" aria-label="登记轨位已关联音源" value={linked} max={summary.track_count}/>}
         <div className="flex flex-wrap gap-x-3 gap-y-1 items-center">
           {summary&&summary.unassociated_tracks>0&&<button type="button" className="rd-link text-sm" onClick={filterUnassociated}>查看 {summary.unassociated_tracks} 首未关联曲目</button>}
-          <button type="button" className="rd-link text-sm" onClick={sources}>{facts.archives===0?"选择已有原始资源":"继续整理"}</button>
+          {facts.archives===0&&<button type="button" className="rd-link text-sm" onClick={sources}>选择已有原始资源</button>}
         </div>
         {facts.archives===0&&<p className="rd-attention">当前没有活动档案归属。仅登记发行不代表持有、缺失或丢失。</p>}
         <p className="rd-muted">关联不代表完整原抓或实际可播放；现场可播放性未核查。</p>

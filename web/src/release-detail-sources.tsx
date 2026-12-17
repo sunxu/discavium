@@ -49,13 +49,13 @@ function FixedLocations({source,checks,onChecked}:{source:Source;checks:Checks;o
 }
 function SourceRow({value,releaseID,openArchive,reviewSource,checks,onChecked}:{value:Source;releaseID:number;openArchive:(id:number,releaseID:number)=>void;reviewSource:(archiveID:number)=>void;checks:Checks;onChecked:(v:CheckedLocation)=>void}) {
   const [open,setOpen]=useState(false);
-  return <li className="space-y-2 py-3 min-w-0 border-t border-border" data-archive-id={value.archive_id}>
-    <div className="flex items-start flex-wrap justify-between gap-2"><span className="font-medium text-sm min-w-0 [overflow-wrap:anywhere]">{value.archive_name} <span className="rd-muted">#{value.archive_id}</span></span><button type="button" className="rd-link text-sm" onClick={()=>openArchive(value.archive_id,releaseID)}>查看原始资源</button></div>
-    <p className="text-sm">{sourceLabel(value.source_kind)} · {holdingLabel(value.collection_state)} · {coverageLabel(value.declared_coverage)}</p>
-    <p className="rd-muted">本档案已关联 {value.associated_tracks} 首 · 有完整逻辑来源登记 {value.covered_tracks} 首</p>
+  return <li className="rd-source-row min-w-0 border-t border-border" data-archive-id={value.archive_id}>
+    <div className="rd-source-facts"><span className="font-medium text-sm min-w-0 [overflow-wrap:anywhere]">{value.archive_name} <span className="rd-muted">#{value.archive_id}</span></span>
+      <span className="text-sm">{sourceLabel(value.source_kind)} · {holdingLabel(value.collection_state)} · {coverageLabel(value.declared_coverage)}</span>
+      <span className="rd-muted">本档案已关联 {value.associated_tracks} 首 · 有完整逻辑来源登记 {value.covered_tracks} 首</span></div>
+    <div className="rd-source-actions"><button type="button" className="rd-link text-sm" onClick={()=>openArchive(value.archive_id,releaseID)}>查看原始资源</button><button type="button" className="rd-link text-sm" onClick={()=>reviewSource(value.archive_id)}>继续整理档案 #{value.archive_id}</button></div>
     {value.additional_source&&<p className="rd-attention">附加音源待确认；保留已有固定来源。</p>}
     {value.needs_observation&&<p className="rd-attention">存在待核查的固定关系或登记位置；不等于离线、文件丢失或不再持有。</p>}
-    <button type="button" className="rd-link text-sm" onClick={()=>reviewSource(value.archive_id)}>继续整理档案 #{value.archive_id}</button>
     {value.associated_tracks>0&&<details onToggle={e=>setOpen(e.currentTarget.open)}><summary className="rd-link cursor-pointer text-sm">查看固定来源位置及异常</summary>{open&&<FixedLocations source={value} checks={checks} onChecked={onChecked}/>}</details>}
   </li>;
 }
