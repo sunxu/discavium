@@ -383,6 +383,7 @@ jobs:
           node web/tests/v090-selection.cjs ./discavium.exe | tee -a "$log"
           node web/tests/v090-r01.cjs ./discavium.exe | tee -a "$log"
           node web/tests/v090-r03.cjs ./discavium.exe | tee -a "$log"
+          node web/tests/v090-r04.cjs ./discavium.exe | tee -a "$log"
           for marker in \
             V090_GROUP_CANDIDATE_CHROMIUM_PASS \
             V090_MANAGEMENT_LIST_CHROMIUM_PASS \
@@ -402,6 +403,7 @@ jobs:
             V090_R01_DIRECTORY_WISH_CHROMIUM_PASS \
             V090_R01_RELATED_WISH_CHROMIUM_PASS \
             V090_R03_NAVIGATION_HISTORY_CHROMIUM_PASS \
+            V090_R04_REPEATED_VISIT_CHROMIUM_PASS \
             V090_R01_BINDING_UI_CONTROLLED_FAILURE_PASS \
             ; do
             test "$(grep -c "^$marker " "$log")" = 1

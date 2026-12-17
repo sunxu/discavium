@@ -27,7 +27,7 @@ await region.getByRole('button',{name:/范围外或范围待核查/}).click();
 const q=new URL((await request).url()).searchParams;assert.equal(q.get('q'),'');assert.equal(q.get('type'),'all');assert.equal(q.get('scope'),'all');assert.equal(q.get('offset'),'0');
 await btn('打开目录专辑 R01 A',region).waitFor();
 assert.equal(await region.getByLabel('搜索专辑').inputValue(),'');
-assert.equal(await page.locator('#artist-page-title-'+a.id).evaluate(el=>document.activeElement===el),true);
+assert.equal(await page.locator('[data-artist-page-title="'+a.id+'"]').evaluate(el=>document.activeElement===el),true);
 console.log('V090_R01_STATISTICS_CHROMIUM_PASS reset-and-focus');
 await btn('选择本页专辑',region).click();
 await region.getByText('已选 2 张专辑',{exact:true}).waitFor();

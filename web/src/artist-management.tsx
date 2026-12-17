@@ -169,14 +169,14 @@ type WorkItem={key:string;kind:"g"|"r";id:number;title:string;date:string;date_s
 type WorkPage={known:boolean;denominator:number|null;counts:Record<string,number>;items:WorkItem[];total:number};
 const directoryTargetLabels:Record<string,string>={wanted:"待收藏",review:"待核查",waiting:"等待发行",achieved:"已达成",cancelled:"无当前目标"};
 const workLabels:Record<string,string>={complete:"范围内已完整",partial:"部分收藏",held_unknown:"已收藏 · 完整性未知",needs_review:"待确认",not_held:"未收藏",unknown_date:"日期未知（分母外）",local_held:"本地已持有",future:"未来发行",outside:"范围外或范围待核查",all:"全部状态"};
-export function ArtistDirectoryWorkspace({ id, revision, openAlbum, openRelease, openWish, onChange,initialFilter }: { id: number; revision: number; openAlbum: (id: number) => void; openRelease:(id:number)=>void; openWish?:(id:number)=>void; onChange?: () => void;initialFilter?:string }) {
+export function ArtistDirectoryWorkspace({ id, revision, openAlbum, openRelease, openWish, onChange,initialFilter,focusHeading }: { focusHeading:()=>void; id: number; revision: number; openAlbum: (id: number) => void; openRelease:(id:number)=>void; openWish?:(id:number)=>void; onChange?: () => void;initialFilter?:string }) {
   const [refresh, setRefresh] = useState(0);
   const [history, setHistory] = useState([0]);
   const [workFilter,setWorkFilter]=useState(initialFilter??"all"),[workOffset,setWorkOffset]=useState(0),[workInput,setWorkInput]=useState(""),[workQuery,setWorkQuery]=useState("");
   const [workScope,setWorkScope]=useState("all"),[workType,setWorkType]=useState("all"),[workSort,setWorkSort]=useState("date_desc");
   const [binding,setBinding]=useState(false);
   const [selectedGroups,setSelectedGroups]=useState<string[]>([]),[manual,setManual]=useState<ManualChange>();
-  function filterStatistic(k:string){setWorkFilter(k);setWorkInput("");setWorkQuery("");setWorkOffset(0);setWorkType("all");setWorkScope(k==="local_held"||k==="outside"?"all":"inside");requestAnimationFrame(()=>document.getElementById("artist-page-title-"+id)?.focus());}
+  function filterStatistic(k:string){setWorkFilter(k);setWorkInput("");setWorkQuery("");setWorkOffset(0);setWorkType("all");setWorkScope(k==="local_held"||k==="outside"?"all":"inside");requestAnimationFrame(focusHeading);}
   const work=useLoad<WorkPage>("/artist-management/"+id+"/workspace?filter="+workFilter+"&q="+encodeURIComponent(workQuery)+"&scope="+workScope+"&type="+workType+"&sort="+workSort+"&offset="+workOffset+"&limit=50&revision="+revision+"-"+refresh);
   const state = useLoad<ArtistManagement>("/artist-management/" + id + "?revision=" + revision);
   const directory = useLoad<DirectoryPage>("/artist-management/" + id + "/directory?limit=" + directoryPagesize + "&after=" + history[history.length - 1] + "&revision=" + revision + "-" + refresh);

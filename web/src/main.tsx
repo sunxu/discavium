@@ -132,6 +132,8 @@ function hasFrozen(key: string) {
   try { return reviewStorage.getItem(key) !== null; } catch { return false; }
 }
 function ReleaseDetail({ id, initialTrackID, bindingCandidate, onChange, openArchive, openRelated }: { id: number; initialTrackID?:number; bindingCandidate?: string; onChange: () => void; openArchive: (id: number, releaseID: number) => void; openRelated:(target:RelatedCollectionTarget)=>void }) {
+  const detailRoot=useRef<HTMLDivElement>(null);
+  const findSection=(name:string)=>detailRoot.current?.querySelector<HTMLElement>('[id="'+name+'"]');
   const detail = useLoad<Release>("/releases/" + id);
   const summary = useLoad<DetailSummary>("/releases/" + id + "/detail-summary");
   const [lastRelease, setLastRelease] = useState<Release>();
@@ -147,14 +149,14 @@ function ReleaseDetail({ id, initialTrackID, bindingCandidate, onChange, openArc
   const signal = (name: string) => entry.name === name ? name + ":" + entry.revision : undefined;
   function refresh() { detail.reload(); summary.reload(); setRevision(v => v + 1); onChange(); }
   const targetControl=useTargetControl("r:"+id,revision,refresh);
-  function openSources(archiveID?:number) {if(!replacement){setSourceFlow(old=>old??{archiveID});requestAnimationFrame(()=>document.getElementById("release-source-review-"+id)?.scrollIntoView({block:"start"}));}}
-  function filterUnassociated() { setUnassociated(true); document.getElementById("release-detail-tracks-"+id)?.scrollIntoView({ block: "start" }); }
-  return <div className="space-y-4 min-w-0">
+  function openSources(archiveID?:number) {if(!replacement){setSourceFlow(old=>old??{archiveID});requestAnimationFrame(()=>findSection("release-source-review-"+id)?.scrollIntoView({block:"start"}));}}
+  function filterUnassociated() { setUnassociated(true); findSection("release-detail-tracks-"+id)?.scrollIntoView({ block: "start" }); }
+  return <div ref={detailRoot} className="space-y-4 min-w-0">
     <Status error={detail.error} loading={!release}/>
     {release && <>
       <ReleaseDetailOverview release={release} revision={revision} summary={summary.data} summaryError={summary.error}
-        edit={() => setEditing(true)} cover={() => reveal("cover")} fields={() => reveal("fields")} identity={() => reveal("identity")} external={() => reveal("external")} sources={()=>openSources()} reviewSource={openSources} reviewEvidence={()=>{const section=document.getElementById("release-evidence-"+id);section?.scrollIntoView({block:"start"});section?.focus({preventScroll:true})}} filterUnassociated={filterUnassociated} openArchive={openArchive} openArtist={artistID=>openRelated({kind:"artist",id:artistID})} openGroup={groupID=>openRelated({kind:"group",id:groupID})}
-        evidence={pendingCount=><ReleaseEvidenceWorkspace releaseID={id} pendingCount={pendingCount} revision={revision} openArchive={openArchive} onChange={refresh} reviewSource={!replacement&&!sourceFlow?(archiveID,recheck)=>{setSourceFlow({archiveID,recheck});requestAnimationFrame(()=>document.getElementById("release-source-review-"+id)?.scrollIntoView({block:"start"}))}:undefined}/>}
+        edit={() => setEditing(true)} cover={() => reveal("cover")} fields={() => reveal("fields")} identity={() => reveal("identity")} external={() => reveal("external")} sources={()=>openSources()} reviewSource={openSources} reviewEvidence={()=>{const section=findSection("release-evidence-"+id);section?.scrollIntoView({block:"start"});section?.focus({preventScroll:true})}} filterUnassociated={filterUnassociated} openArchive={openArchive} openArtist={artistID=>openRelated({kind:"artist",id:artistID})} openGroup={groupID=>openRelated({kind:"group",id:groupID})}
+        evidence={pendingCount=><ReleaseEvidenceWorkspace releaseID={id} pendingCount={pendingCount} revision={revision} openArchive={openArchive} onChange={refresh} reviewSource={!replacement&&!sourceFlow?(archiveID,recheck)=>{setSourceFlow({archiveID,recheck});requestAnimationFrame(()=>findSection("release-source-review-"+id)?.scrollIntoView({block:"start"}))}:undefined}/>}
         targetAction={targetControl.action}
         target={<section aria-label="指定发行版收藏意愿" className="rounded-lg border border-border bg-card p-4 space-y-2"><h3 className="font-semibold">专辑与目标</h3>{release.group_id!==null&&<button type="button" className="rd-link text-sm" onClick={()=>openRelated({kind:"group",id:release.group_id!})}>查看专辑所有版本</button>}{targetControl.content}{targetControl.dialog}</section>}
         editor={editing ? <ReleaseDetailEditor key={id} releaseID={id} cancel={()=>setEditing(false)} done={()=>{setEditing(false);refresh();}}/> : undefined}/>

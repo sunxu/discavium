@@ -1,6 +1,6 @@
 import { EvidenceReview, hasFrozenEvidence, type Evidence, type EvidenceAction } from "./independent-evidence-review";
 import { reviewStorage } from "./recovery-storage";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, APIError } from "./api";
 import type { ArchiveCollection, CollectionChange, CollectionSummary, ReleaseCollection, HeldArchiveCoverage } from "./api";
@@ -151,12 +151,13 @@ type EvidenceWorkspaceProps = {
 // Directly available from the actual collection card. Pending items use a
 // server-side filtered keyset page, not a filter applied to the first 50 links.
 export function ReleaseEvidenceWorkspace({releaseID,pendingCount,revision,openArchive,reviewSource,onChange}:EvidenceWorkspaceProps) {
+  const section=useRef<HTMLElement>(null);
   const [all,setAll]=useState(false);
   const [operation,setOperation]=useState<{evidence:Evidence;action:EvidenceAction}>();
   const [localRevision,setLocalRevision]=useState(0);
   const active=all||pendingCount>0;
-  const focus=()=>requestAnimationFrame(()=>document.getElementById("release-evidence-"+releaseID)?.focus({preventScroll:true}));
-  return <section id={"release-evidence-"+releaseID} tabIndex={-1} aria-label="独立归属证据" className="rounded-md border border-border p-3 space-y-2 min-w-0">
+  const focus=()=>requestAnimationFrame(()=>section.current?.focus({preventScroll:true}));
+  return <section ref={section} id={"release-evidence-"+releaseID} tabIndex={-1} aria-label="独立归属证据" className="rounded-md border border-border p-3 space-y-2 min-w-0">
     <div className="flex flex-wrap justify-between items-center gap-2">
       <h3 className="text-sm font-semibold">{pendingCount>0?"待核查证据 "+pendingCount+" 项":"收藏证据"}</h3>
       <button className="rd-link text-sm" type="button" aria-expanded={all} onClick={()=>setAll(v=>!v)}>{all?"仅显示待核查证据":"查看独立归属证据"}</button>

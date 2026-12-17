@@ -1,5 +1,5 @@
 import { GroupCollectionCandidates } from "./group-collection-candidates";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CollectionSummary, CollectionArtist, CollectionArtistSummary, CollectionAlbum, CollectionTrack, CollectionRelease } from "./api";
 import { DirectoryRefreshDialog, hasFrozenDirectory } from "./artist-directory-refresh";
@@ -130,6 +130,7 @@ export function RelatedCollectionView({target,revision,openRelease,openArchive,o
 }
 function ArtistDetail({id,revision,openRelease,openArchive,back,backLabel="返回艺术家列表",onChange,openWish,initialFilter,showRelatedReleases=false}:{id:number;revision:number;openRelease:(id:number,fromAlbum?:boolean)=>void;openArchive?:(id:number)=>void;back:()=>void;backLabel?:string;onChange?:()=>void;openWish?:(id:number)=>void;initialFilter?:string;showRelatedReleases?:boolean}){
   const identity=useLoad<CollectionArtistSummary>("/collections/artists/"+id+"?revision="+revision);
+  const heading=useRef<HTMLHeadingElement>(null),headingID=useId();
   const [holding,setHolding]=useState("");
   const [album,setAlbum]=useState<AlbumIdentity>();
   const albumReturn=useRef<{element:HTMLElement|null;left:number;top:number}|undefined>(undefined);
@@ -140,11 +141,11 @@ function ArtistDetail({id,revision,openRelease,openArchive,back,backLabel="返�
     {identity.error&&<Button variant="outline" onClick={identity.reload}>重新读取艺术家详情</Button>}
     {identity.data?.id===id&&<>
       <header aria-label="艺术家主体" className="min-w-0 space-y-1">
-        <h2 id={"artist-page-title-"+id} tabIndex={-1} className="text-2xl font-semibold [overflow-wrap:anywhere]">{identity.data.name}</h2>
+        <h2 ref={heading} id={"artist-page-title-"+id+"-"+headingID} data-artist-page-title={id} tabIndex={-1} className="text-2xl font-semibold [overflow-wrap:anywhere]">{identity.data.name}</h2>
         <ArtistSummary data={identity.data}/>
       </header>
       <ArtistProfileEditor id={id} revision={revision} onChange={()=>{identity.reload();onChange?.()}}/>
-      <ArtistDirectoryWorkspace id={id} revision={revision} initialFilter={initialFilter} openAlbum={groupId=>openAlbum({kind:"group",id:groupId})} openRelease={openRelease} openWish={openWish} onChange={onChange}/>
+      <ArtistDirectoryWorkspace focusHeading={()=>heading.current?.focus()} id={id} revision={revision} initialFilter={initialFilter} openAlbum={groupId=>openAlbum({kind:"group",id:groupId})} openRelease={openRelease} openWish={openWish} onChange={onChange}/>
       <details open={showRelatedReleases||undefined} className="rounded-lg border border-border bg-card p-3"><summary className="cursor-pointer text-sm font-medium">查看已登记发行关联</summary><RelatedVersionPanel title="专辑与独立发行" label="艺术家收藏筛选" holding={holding} change={setHolding}>
         <RelatedReleases key={id} path={"/releases/query?artist_id="+id+(holding?"&holding="+holding:"")} openRelease={openRelease} openAlbum={openAlbum} revision={revision}/>
       </RelatedVersionPanel></details>
