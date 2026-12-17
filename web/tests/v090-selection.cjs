@@ -9,6 +9,7 @@ const {chromium}=require('playwright');
 const data=fs.mkdtempSync(path.join(os.tmpdir(),'discavium-v090-selection-'));
 const origin='http://127.0.0.1:19729';
 const output=process.env.DISCAVIUM_SCREENSHOT_DIR||data;
+fs.mkdirSync(output,{recursive:true});
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function api(p,body){
  const res=await fetch(origin+'/api'+p,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Discavium-Write':'1'},body:JSON.stringify(body)});
@@ -17,7 +18,7 @@ async function api(p,body){
 async function eventual(fn,label){for(let i=0;i<100;i++){if(await fn())return;await sleep(50)}throw Error(label)}
 const sorted=values=>[...values].sort((a,b)=>String(a).localeCompare(String(b)));
 async function run(){
- const child=spawn(process.argv[2],['-data-dir',data,'-port','19729'],{stdio:['ignore','inherit','inherit']});
+ const child=spawn(path.resolve(process.argv[2]),['-data-dir',data,'-port','19729'],{stdio:['ignore','inherit','inherit']});
  let browser;
  try{
   await eventual(async()=>{try{return (await api('/health')).status==='ok'}catch{return false}},'服务未启动');
