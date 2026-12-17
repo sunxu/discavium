@@ -17,6 +17,7 @@ type CatalogArtistPreview struct {
 	FetchedAt        string                    `json:"fetched_at"`
 	EvidenceKey      string                    `json:"evidence_key"`
 	ExistingArtistID int64                     `json:"existing_artist_id,omitempty"`
+	BindArtistID     int64                     `json:"bind_artist_id,omitempty"`
 }
 
 func catalogArtistEvidence(snapshot musicbrainz.SourceResult[musicbrainz.CatalogArtist]) (CatalogArtistPreview, error) {
@@ -47,9 +48,44 @@ func existingCatalogArtist(ctx context.Context, db artistManagementReader, mbid 
 }
 
 func (s *Store) PreviewCatalogArtist(ctx context.Context, snapshot musicbrainz.SourceResult[musicbrainz.CatalogArtist]) (CatalogArtistPreview, error) {
+	return s.PreviewCatalogArtistBinding(ctx, snapshot, 0)
+}
+
+// Bind the chosen external source to this precise internal identity, never its name.
+func bindCatalogArtistEvidence(p CatalogArtistPreview, artistID int64) CatalogArtistPreview {
+	if artistID == 0 {
+		return p
+	}
+	p.BindArtistID = artistID
+	raw, _ := json.Marshal(struct {
+		Source   string
+		ArtistID int64
+	}{p.EvidenceKey, artistID})
+	sum := sha256.Sum256(raw)
+	p.EvidenceKey = hex.EncodeToString(sum[:])
+	return p
+}
+func (s *Store) PreviewCatalogArtistBinding(ctx context.Context, snapshot musicbrainz.SourceResult[musicbrainz.CatalogArtist], artistID int64) (CatalogArtistPreview, error) {
 	out, err := catalogArtistEvidence(snapshot)
 	if err != nil {
 		return out, err
+	}
+	if artistID < 0 {
+		return out, ErrInvalidReleaseData
+	}
+	if artistID > 0 {
+		current, e := readArtistManagement(ctx, s.db, artistID)
+		if e != nil {
+			return out, e
+		}
+		var bound int
+		if e = s.db.QueryRowContext(ctx, "SELECT count(*) FROM external_identity WHERE namespace='musicbrainz' AND object_type='artist' AND artist_id=? AND ended_at IS NULL", artistID).Scan(&bound); e != nil {
+			return out, e
+		}
+		if bound > 1 || bound == 1 && current.MusicBrainzID != snapshot.Value.ID {
+			return out, ErrReleaseConflict
+		}
+		out = bindCatalogArtistEvidence(out, artistID)
 	}
 	out.ExistingArtistID, err = existingCatalogArtist(ctx, s.db, snapshot.Value.ID)
 	return out, err
@@ -60,6 +96,7 @@ type ConfirmCatalogArtistRequest struct {
 	EvidenceKey    string `json:"evidence_key"`
 	ProfileID      int64  `json:"profile_id"`
 	DynamicEnabled bool   `json:"dynamic_enabled"`
+	BindArtistID   int64  `json:"bind_artist_id,omitempty"`
 }
 
 type ConfirmCatalogArtistResult struct {
@@ -73,6 +110,10 @@ func (s *Store) ConfirmCatalogArtist(ctx context.Context, snapshot musicbrainz.S
 	if err != nil {
 		return ConfirmCatalogArtistResult{}, err
 	}
+	if in.BindArtistID < 0 || in.BindArtistID > 0 && (in.ProfileID != 0 || in.DynamicEnabled) {
+		return ConfirmCatalogArtistResult{}, ErrInvalidReleaseData
+	}
+	preview = bindCatalogArtistEvidence(preview, in.BindArtistID)
 	if snapshot.Value.ID != in.MBID || in.EvidenceKey != preview.EvidenceKey {
 		return ConfirmCatalogArtistResult{}, ErrReleaseConflict
 	}
@@ -86,25 +127,49 @@ func (s *Store) ConfirmCatalogArtist(ctx context.Context, snapshot musicbrainz.S
 		return ConfirmCatalogArtistResult{}, err
 	}
 	if existing != 0 {
+		if in.BindArtistID > 0 && existing != in.BindArtistID {
+			return ConfirmCatalogArtistResult{}, ErrReleaseConflict
+		}
 		current, err := readArtistManagement(ctx, tx, existing)
 		if err != nil {
 			return ConfirmCatalogArtistResult{}, err
 		}
+		if in.BindArtistID > 0 && current.MusicBrainzID != in.MBID {
+			return ConfirmCatalogArtistResult{}, ErrReleaseConflict
+		}
 		return ConfirmCatalogArtistResult{Artist: current, Existing: true}, nil
 	}
-	var profileID int64
-	if err = tx.QueryRowContext(ctx, "SELECT id FROM collection_scope_profile WHERE id=?", in.ProfileID).Scan(&profileID); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return ConfirmCatalogArtistResult{}, ErrInvalidReleaseData
+	var artist Artist
+	if in.BindArtistID > 0 {
+		current, e := readArtistManagement(ctx, tx, in.BindArtistID)
+		if e != nil {
+			return ConfirmCatalogArtistResult{}, e
 		}
-		return ConfirmCatalogArtistResult{}, err
-	}
-	artist, err := createArtist(ctx, tx, Artist{Name: snapshot.Value.Name})
-	if err != nil {
-		return ConfirmCatalogArtistResult{}, err
-	}
-	if _, err = tx.ExecContext(ctx, "UPDATE artist_management SET profile_id=?,dynamic_enabled=? WHERE artist_id=?", profileID, in.DynamicEnabled, artist.ID); err != nil {
-		return ConfirmCatalogArtistResult{}, err
+		var bound int
+		if e = tx.QueryRowContext(ctx, "SELECT count(*) FROM external_identity WHERE namespace='musicbrainz' AND object_type='artist' AND artist_id=? AND ended_at IS NULL", current.ID).Scan(&bound); e != nil {
+			return ConfirmCatalogArtistResult{}, e
+		}
+		if bound != 0 {
+			return ConfirmCatalogArtistResult{}, ErrReleaseConflict
+		}
+		// Preserve the current name, manual fields, credits, profile, dynamic/paused
+		// settings and every actual holding/intent; only append external identity.
+		artist.ID = current.ID
+	} else {
+		var profileID int64
+		if err = tx.QueryRowContext(ctx, "SELECT id FROM collection_scope_profile WHERE id=?", in.ProfileID).Scan(&profileID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ConfirmCatalogArtistResult{}, ErrInvalidReleaseData
+			}
+			return ConfirmCatalogArtistResult{}, err
+		}
+		artist, err = createArtist(ctx, tx, Artist{Name: snapshot.Value.Name})
+		if err != nil {
+			return ConfirmCatalogArtistResult{}, err
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE artist_management SET profile_id=?,dynamic_enabled=? WHERE artist_id=?", profileID, in.DynamicEnabled, artist.ID); err != nil {
+			return ConfirmCatalogArtistResult{}, err
+		}
 	}
 	raw, err := json.Marshal(snapshot.Value)
 	if err != nil {

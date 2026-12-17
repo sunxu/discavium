@@ -4534,6 +4534,7 @@ async function run() {
     await shot(rp,"collection-artists");await shot(rp,"collection-artists",true,evidence.narrow);
     await button(artists, "打开艺术家 #" + artistA.id).click();
     const artistDetail = rp.getByRole("region",{name:"艺术家 #"+artistA.id,exact:true});
+    await artistDetail.getByText("查看已登记发行关联",{exact:true}).click();
     await button(artistDetail, "打开发行版 #" + editionA.id).waitFor();
     await artistDetail.getByRole("heading",{name:artistA.name,exact:true}).waitFor();
     assert.equal(await stats.count(),0);
@@ -4554,6 +4555,7 @@ async function run() {
     await button(artists, "打开艺术家 #" + artistB.id).click();
     const secondArtist = rp.getByRole("region",{name:"艺术家 #"+artistB.id,exact:true});
     await secondArtist.locator('[aria-label="艺术家主体"]').getByRole("heading",{name:artistB.name,exact:true}).waitFor();
+    await secondArtist.getByText("查看已登记发行关联",{exact:true}).click();
     await secondArtist.getByRole("region",{name:"专辑与独立发行",exact:true}).getByLabel("艺术家收藏筛选").waitFor();
     await shot(rp,"artist-detail-structured",true);
     const artistStats = secondArtist.locator('[aria-label="艺术家登记及持有统计"] strong');

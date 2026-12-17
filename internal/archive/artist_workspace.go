@@ -11,22 +11,29 @@ import (
 
 // Scope denominator and each clickable filter depend on the same computed row set.
 type ArtistWorkspaceItem struct {
-	Key              string `json:"key"`
-	Kind             string `json:"kind"`
-	ID               int64  `json:"id"`
-	Title            string `json:"title"`
-	Date             string `json:"date"`
-	DateState        string `json:"date_state"`
-	ScopeType        string `json:"scope_type"`
-	ScopeState       string `json:"scope_state"`
-	State            string `json:"state"`
-	ReviewEvidence   int64  `json:"review_evidence"`
-	LocalHeld        bool   `json:"local_held"`
-	Catalog          bool   `json:"catalog"`
-	SuspectedMissing bool   `json:"suspected_missing"`
-	Excepted         bool   `json:"excepted"`
-	Dynamic          bool   `json:"dynamic"`
-	OfficialAt       string `json:"official_at,omitempty"`
+	Key                 string `json:"key"`
+	Kind                string `json:"kind"`
+	ID                  int64  `json:"id"`
+	Title               string `json:"title"`
+	Date                string `json:"date"`
+	DateState           string `json:"date_state"`
+	ScopeType           string `json:"scope_type"`
+	ScopeState          string `json:"scope_state"`
+	State               string `json:"state"`
+	ReviewEvidence      int64  `json:"review_evidence"`
+	LocalHeld           bool   `json:"local_held"`
+	Catalog             bool   `json:"catalog"`
+	SuspectedMissing    bool   `json:"suspected_missing"`
+	Excepted            bool   `json:"excepted"`
+	Dynamic             bool   `json:"dynamic"`
+	OfficialAt          string `json:"official_at,omitempty"`
+	RegisteredVersions  int64  `json:"registered_versions"`
+	HeldVersions        int64  `json:"held_versions"`
+	SourceLocations     int64  `json:"source_locations"`
+	LastScanUnavailable int64  `json:"last_scan_unavailable"`
+	LastScanObserved    int64  `json:"last_scan_observed"`
+	TargetManual        bool   `json:"target_manual"`
+	TargetStatus        string `json:"target_status,omitempty"`
 }
 type ArtistWorkspaceResult struct {
 	Known          bool                  `json:"known"`
@@ -195,6 +202,45 @@ func readArtistWorkspaceFiltered(ctx context.Context, tx *sql.Tx, artistID int64
 	out.Total = len(all)
 	if offset < len(all) {
 		out.Items = all[offset:min(len(all), offset+limit)]
+		if includeTargets {
+			// Enrich only the visible page; totals remain computed on the full
+			// authoritative scope, and no per-row network query is needed.
+			for i := range out.Items {
+				row := &out.Items[i]
+				t, e := readCollectionTarget(ctx, tx, row.Key, today)
+				if e != nil {
+					return out, e
+				}
+				row.TargetManual, row.TargetStatus = t.Manual, t.Status
+				where := "r.id=?"
+				if row.Kind == "g" {
+					where = "r.group_id=?"
+				}
+				if e = tx.QueryRowContext(ctx, `SELECT count(*),count(CASE WHEN EXISTS(
+					SELECT 1 FROM archive_release_link ar JOIN archive a ON a.id=ar.archive_id
+					WHERE ar.release_id=r.id AND ar.ended_at IS NULL AND a.collection_state='held') THEN 1 END)
+					FROM release r WHERE `+where, row.ID).Scan(&row.RegisteredVersions, &row.HeldVersions); e != nil {
+					return out, e
+				}
+				if row.LocalHeld {
+					// 只报告已持有版的固定音源最近扫描观察。绝不把扫描观察当成现场可播放性。
+					if e = tx.QueryRowContext(ctx, `SELECT count(DISTINCT f.id),
+                        count(DISTINCT CASE WHEN st.scan_state='unavailable' THEN f.id END),
+                        count(DISTINCT CASE WHEN st.scan_state='complete' AND b.observation_state='observed_unverified' THEN f.id END)
+                        FROM release r JOIN archive_release_link ar ON ar.release_id=r.id AND ar.ended_at IS NULL
+                        JOIN archive a ON a.id=ar.archive_id AND a.collection_state='held'
+                        JOIN track_asset_link l ON l.archive_release_link_id=ar.id AND l.ended_at IS NULL
+                        JOIN audio_asset asset ON asset.id=l.asset_id
+                        JOIN archive_member m ON m.id=l.archive_member_id AND m.archive_id=ar.archive_id AND m.ended_at IS NULL
+                        JOIN content_version v ON v.id=asset.content_version_id AND v.original_file_id=m.original_file_id
+                        JOIN location_binding b ON b.version_id=v.id AND b.ended_at IS NULL
+                        JOIN file_location f ON f.id=b.location_id AND f.retired_at IS NULL
+                        JOIN storage_location st ON st.id=f.storage_id WHERE `+where, row.ID).Scan(&row.SourceLocations, &row.LastScanUnavailable, &row.LastScanObserved); e != nil {
+						return out, e
+					}
+				}
+			}
+		}
 	}
 	return out, nil
 }

@@ -140,14 +140,14 @@ function ArtistDetail({id,revision,openRelease,openArchive,back,backLabel="返�
     {identity.error&&<Button variant="outline" onClick={identity.reload}>重新读取艺术家详情</Button>}
     {identity.data?.id===id&&<>
       <header aria-label="艺术家主体" className="min-w-0 space-y-1">
-        <h2 className="text-2xl font-semibold [overflow-wrap:anywhere]">{identity.data.name}</h2>
+        <h2 id={"artist-page-title-"+id} tabIndex={-1} className="text-2xl font-semibold [overflow-wrap:anywhere]">{identity.data.name}</h2>
         <ArtistSummary data={identity.data}/>
       </header>
       <ArtistProfileEditor id={id} revision={revision} onChange={()=>{identity.reload();onChange?.()}}/>
       <ArtistDirectoryWorkspace id={id} revision={revision} initialFilter={initialFilter} openAlbum={groupId=>openAlbum({kind:"group",id:groupId})} openRelease={openRelease} openWish={openWish} onChange={onChange}/>
-      <RelatedVersionPanel title="专辑与独立发行" label="艺术家收藏筛选" holding={holding} change={setHolding}>
+      <details className="rounded-lg border border-border bg-card p-3"><summary className="cursor-pointer text-sm font-medium">查看已登记发行关联</summary><RelatedVersionPanel title="专辑与独立发行" label="艺术家收藏筛选" holding={holding} change={setHolding}>
         <RelatedReleases key={id} path={"/releases/query?artist_id="+id+(holding?"&holding="+holding:"")} openRelease={openRelease} openAlbum={openAlbum} revision={revision}/>
-      </RelatedVersionPanel>
+      </RelatedVersionPanel></details>
     </>}
   </CollectionIdentityDetail></div>{album&&<AlbumDetail key={album.kind+":"+album.id} kind={album.kind} id={album.id} revision={revision} openRelease={openRelease} openArchive={openArchive} back={closeAlbum} backLabel="返回艺术家详情"/>}</>;
 }

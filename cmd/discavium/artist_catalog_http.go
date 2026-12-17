@@ -31,7 +31,8 @@ func registerArtistCatalogRoutes(mux *http.ServeMux, source musicBrainzArtistSou
 	})
 	mux.HandleFunc("POST /api/musicbrainz/artist-preview", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			ID string `json:"id"`
+			ID           string `json:"id"`
+			BindArtistID int64  `json:"bind_artist_id,omitempty"`
 		}
 		if !decodeManagementJSONLimit(w, r, &in, 1024) || !musicBrainzDeadline(w) {
 			return
@@ -41,7 +42,7 @@ func registerArtistCatalogRoutes(mux *http.ServeMux, source musicBrainzArtistSou
 			musicBrainzError(w, err)
 			return
 		}
-		out, err := s.PreviewCatalogArtist(r.Context(), snapshot)
+		out, err := s.PreviewCatalogArtistBinding(r.Context(), snapshot, in.BindArtistID)
 		if err != nil {
 			managementError(w, err)
 			return

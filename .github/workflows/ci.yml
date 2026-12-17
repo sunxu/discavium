@@ -151,6 +151,7 @@ jobs:
           node --check web/tests/business.cjs
           node --check web/tests/v090-management.cjs
           node --check web/tests/v090-selection.cjs
+          node --check web/tests/v090-r01.cjs
           node --check web/tests/musicbrainz-import.cjs
           node --check scripts/package-candidate.cjs
   # 固定镜像，独立并行；无跨 Job 项目产物传输。
@@ -380,6 +381,7 @@ jobs:
           log="$RUNNER_TEMP/discavium-v090-management.log"
           node web/tests/v090-management.cjs ./discavium.exe | tee "$log"
           node web/tests/v090-selection.cjs ./discavium.exe | tee -a "$log"
+          node web/tests/v090-r01.cjs ./discavium.exe | tee -a "$log"
           for marker in \
             V090_GROUP_CANDIDATE_CHROMIUM_PASS \
             V090_MANAGEMENT_LIST_CHROMIUM_PASS \
@@ -395,6 +397,9 @@ jobs:
             V090_SHARED_ARCHIVE_CANDIDATE_CHROMIUM_PASS \
             V090_VISIBLE_PAGE_SELECTION_CHROMIUM_PASS \
             V090_DIRECTORY_ATTEMPT_CHROMIUM_PASS \
+            V090_R01_STATISTICS_CHROMIUM_PASS \
+            V090_R01_DIRECTORY_WISH_CHROMIUM_PASS \
+            V090_R01_BINDING_UI_CONTROLLED_FAILURE_PASS \
             ; do
             test "$(grep -c "^$marker " "$log")" = 1
           done

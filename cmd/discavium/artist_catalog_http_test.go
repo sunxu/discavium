@@ -160,4 +160,27 @@ func TestArtistCatalogDirectoryHTTP(t *testing.T) {
 		t.Fatal(summary)
 	}
 	t.Log("V090_ARTIST_DIRECTORY_FIXTURE_HTTP_PASS same_identity=true preview_readonly=true complete_commit=true failure_preserves=true no_fake_hold=true")
+	local, err := s.CreateLocalManagedArtist(t.Context(), archive.LocalManagedArtistRequest{Name: "本地保留名称", ProfileID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.artist.Value.ID = "abababab-abab-4bab-8bab-abababababab"
+	f.artist.Value.Name = "外部来源名称"
+	var bind archive.CatalogArtistPreview
+	req("POST", "/api/musicbrainz/artist-preview", map[string]any{"id": f.artist.Value.ID, "bind_artist_id": local.ID}, 200, &bind)
+	if bind.BindArtistID != local.ID || bind.ExistingArtistID != 0 {
+		t.Fatal(bind)
+	}
+	binding := archive.ConfirmCatalogArtistRequest{MBID: f.artist.Value.ID, EvidenceKey: bind.EvidenceKey, BindArtistID: local.ID}
+	var bound archive.ConfirmCatalogArtistResult
+	req("POST", "/api/musicbrainz/artist-confirm", binding, 200, &bound)
+	if bound.Artist.ID != local.ID || bound.Artist.Name != local.Name || bound.Artist.MusicBrainzID != f.artist.Value.ID || bound.Existing {
+		t.Fatal(bound)
+	}
+	req("POST", "/api/musicbrainz/artist-confirm", binding, 200, &bound)
+	if !bound.Existing || bound.Artist.ID != local.ID {
+		t.Fatal(bound)
+	}
+	t.Log("V090_EXISTING_ARTIST_BIND_HTTP_PASS fixed_identity=true no_overwrite=true receipt_replay=true")
+
 }

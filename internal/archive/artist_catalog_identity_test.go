@@ -82,3 +82,66 @@ func TestCatalogArtistIdentityIndependentReceipt(t *testing.T) {
 		t.Fatal(importedID, out.Artist.ID)
 	}
 }
+
+func TestCatalogArtistBindExistingIdentityPreservesLocalFacts(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	p, err := s.CreateCollectionScopeProfile(ctx, "明确本地配置", []string{"ep"})
+	check(t, err)
+	local, err := s.CreateLocalManagedArtist(ctx, LocalManagedArtistRequest{Name: "本地显示名", ProfileID: p.ID})
+	check(t, err)
+	other, err := s.CreateLocalManagedArtist(ctx, LocalManagedArtistRequest{Name: "本地显示名", ProfileID: 1})
+	check(t, err)
+	r, err := s.CreateRelease(ctx, Release{Title: "已登记专辑"})
+	check(t, err)
+	check(t, s.SetReleaseCredits(ctx, r.ID, []ArtistCredit{{ArtistID: local.ID, CreditedName: local.Name}}))
+	before, err := s.CollectionSummary(ctx)
+	check(t, err)
+	src := musicbrainz.SourceResult[musicbrainz.CatalogArtist]{Value: musicbrainz.CatalogArtist{ID: "abababab-abab-4bab-8bab-abababababab", Name: "外部不同名", SortName: "source"}, FetchedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	preview, err := s.PreviewCatalogArtistBinding(ctx, src, local.ID)
+	check(t, err)
+	if preview.BindArtistID != local.ID || preview.ExistingArtistID != 0 {
+		t.Fatal(preview)
+	}
+	in := ConfirmCatalogArtistRequest{MBID: src.Value.ID, EvidenceKey: preview.EvidenceKey, BindArtistID: local.ID}
+	wrong := in
+	wrong.BindArtistID = other.ID
+	if _, err = s.ConfirmCatalogArtist(ctx, src, wrong); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("冻结本地身份被替换", err)
+	}
+	out, err := s.ConfirmCatalogArtist(ctx, src, in)
+	check(t, err)
+	if out.Existing || out.Artist.ID != local.ID || out.Artist.Name != local.Name || out.Artist.ProfileID != p.ID || out.Artist.MusicBrainzID != src.Value.ID || out.Artist.DynamicEnabled || out.Artist.DirectoryState != "unknown" {
+		t.Fatal(out)
+	}
+	after, err := s.CollectionSummary(ctx)
+	check(t, err)
+	if before.RegisteredArtists != after.RegisteredArtists || before.RegisteredReleases != after.RegisteredReleases || before.HeldAssociatedReleases != after.HeldAssociatedReleases {
+		t.Fatal(before, after)
+	}
+	credits, err := s.ReleaseCredits(ctx, r.ID)
+	check(t, err)
+	if len(credits) != 1 || credits[0].ArtistID != local.ID || credits[0].CreditedName != local.Name {
+		t.Fatal(credits)
+	}
+	replay, err := s.ConfirmCatalogArtist(ctx, src, in)
+	check(t, err)
+	if !replay.Existing || replay.Artist.ID != local.ID {
+		t.Fatal(replay)
+	}
+	conflict, err := s.PreviewCatalogArtistBinding(ctx, src, other.ID)
+	check(t, err)
+	if conflict.ExistingArtistID != local.ID {
+		t.Fatal(conflict)
+	}
+	wrong.EvidenceKey = conflict.EvidenceKey
+	if _, err = s.ConfirmCatalogArtist(ctx, src, wrong); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("重复外部身份覆盖", err)
+	}
+	src.Value.ID = "bcbcbcbc-bcbc-4cbc-8cbc-bcbcbcbcbcbc"
+	if _, err = s.PreviewCatalogArtistBinding(ctx, src, local.ID); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("已有绑定被替换", err)
+	}
+}

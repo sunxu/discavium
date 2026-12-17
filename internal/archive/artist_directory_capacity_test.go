@@ -106,6 +106,11 @@ func TestManagedArtistLargeDirectoryBoundary(t *testing.T) {
 	if !reflect.DeepEqual(confirmed, repeat) {
 		t.Fatal("冻结回执不一致")
 	}
+	page, err = s.FilteredArtistWorkspace(ctx, a, filter, 0, 2)
+	check(t, err)
+	if len(page.Items) != 2 || !page.Items[0].TargetManual || page.Items[1].TargetManual || page.Items[0].TargetStatus != "wanted" || page.Items[0].RegisteredVersions != 0 || page.Items[0].HeldVersions != 0 {
+		t.Fatal("可见目录目标和已登记版本口径", page)
+	}
 	var manualCount int
 	check(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM collection_manual_target WHERE active=1").Scan(&manualCount))
 	if manualCount != 3 {
