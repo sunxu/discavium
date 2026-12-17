@@ -126,9 +126,9 @@ function RelatedVersionPanel({title,label,holding,change,children}:{title:string
 export type RelatedCollectionTarget={kind:"artist"|"group";id:number};
 export function RelatedCollectionView({target,revision,openRelease,openArchive,back,backLabel="返回发行详情"}:{target:RelatedCollectionTarget;revision:number;openRelease:(id:number)=>void;openArchive?:(id:number)=>void;back:()=>void;backLabel?:string}){
   if(target.kind==="group")return <AlbumDetail kind="group" id={target.id} revision={revision} openRelease={openRelease} openArchive={openArchive} back={back} backLabel={backLabel}/>;
-  return <ArtistDetail id={target.id} revision={revision} openRelease={openRelease} openArchive={openArchive} back={back} backLabel={backLabel}/>;
+  return <ArtistDetail id={target.id} revision={revision} openRelease={openRelease} openArchive={openArchive} back={back} backLabel={backLabel} showRelatedReleases/>;
 }
-function ArtistDetail({id,revision,openRelease,openArchive,back,backLabel="返回艺术家列表",onChange,openWish,initialFilter}:{id:number;revision:number;openRelease:(id:number)=>void;openArchive?:(id:number)=>void;back:()=>void;backLabel?:string;onChange?:()=>void;openWish?:(id:number)=>void;initialFilter?:string}){
+function ArtistDetail({id,revision,openRelease,openArchive,back,backLabel="返回艺术家列表",onChange,openWish,initialFilter,showRelatedReleases=false}:{id:number;revision:number;openRelease:(id:number)=>void;openArchive?:(id:number)=>void;back:()=>void;backLabel?:string;onChange?:()=>void;openWish?:(id:number)=>void;initialFilter?:string;showRelatedReleases?:boolean}){
   const identity=useLoad<CollectionArtistSummary>("/collections/artists/"+id+"?revision="+revision);
   const [holding,setHolding]=useState("");
   const [album,setAlbum]=useState<AlbumIdentity>();
@@ -145,7 +145,7 @@ function ArtistDetail({id,revision,openRelease,openArchive,back,backLabel="返�
       </header>
       <ArtistProfileEditor id={id} revision={revision} onChange={()=>{identity.reload();onChange?.()}}/>
       <ArtistDirectoryWorkspace id={id} revision={revision} initialFilter={initialFilter} openAlbum={groupId=>openAlbum({kind:"group",id:groupId})} openRelease={openRelease} openWish={openWish} onChange={onChange}/>
-      <details className="rounded-lg border border-border bg-card p-3"><summary className="cursor-pointer text-sm font-medium">查看已登记发行关联</summary><RelatedVersionPanel title="专辑与独立发行" label="艺术家收藏筛选" holding={holding} change={setHolding}>
+      <details open={showRelatedReleases||undefined} className="rounded-lg border border-border bg-card p-3"><summary className="cursor-pointer text-sm font-medium">查看已登记发行关联</summary><RelatedVersionPanel title="专辑与独立发行" label="艺术家收藏筛选" holding={holding} change={setHolding}>
         <RelatedReleases key={id} path={"/releases/query?artist_id="+id+(holding?"&holding="+holding:"")} openRelease={openRelease} openAlbum={openAlbum} revision={revision}/>
       </RelatedVersionPanel></details>
     </>}
