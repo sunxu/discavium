@@ -1,0 +1,641 @@
+name: V090 reuse retained physical capacity sources (isolated)
+on:
+  push:
+    branches: [experiment/v090-s0-field-evidence]
+    paths: ['.github/workflows/v090-retained-physical-capacity.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retained:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: ordinary
+            artifact: 16030467430
+          - kind: mixed
+            artifact: 16029159898
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      DISCAVIUM_V090_RETAINED_SEED: ${{ matrix.kind }}
+      FIXTURE_ROOT: /mnt/discavium-capacity-fixture
+      DATA: /mnt/discavium-v090-capacity-data
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 1d78e9be147b79374698fb9483dfb7cede960ad7
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: go.sum
+      - name: Verify exact candidate and inject only isolated test code
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 1d78e9be147b79374698fb9483dfb7cede960ad7
+          test "$(git rev-parse HEAD^{tree})" = 61a92e5b4b88afac338c5ccd99767a2aeaf0f538
+          test -z "$(git status --porcelain)"
+          test "$(go env GOVERSION)" = go1.26.12
+          mkdir "$RUNNER_TEMP/evidence"
+          test ! -e scripts/v090-retained-source.py
+          cat > scripts/v090-retained-source.py <<'END_V090_0'
+          #!/usr/bin/env python3
+          """仅检查历史合成原件和只读登记观察；不迁移、不打开生产 Store、不生成夹具。"""
+          import hashlib
+          import os
+          from pathlib import Path
+          import sqlite3
+          import stat
+          import struct
+          import sys
+          import time
+          
+          root = Path(sys.argv[1])
+          kind = sys.argv[2]
+          source = root / "source"
+          database = root / "data" / "discavium.db"
+          start = time.monotonic()
+          with database.open("rb") as f:
+              header = f.read(100)
+          assert header[:16] == b"SQLite format 3\x00"
+          application_id = struct.unpack(">I", header[68:72])[0]
+          assert application_id != 0x44535635, "unexpected new format"
+          for suffix in ("-wal", "-shm", "-journal"):
+              sidecar = Path(str(database) + suffix)
+              assert not sidecar.exists() or sidecar.stat().st_size == 0, suffix
+          db = sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)
+          try:
+              assert db.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+              assert db.execute("SELECT max(version),count(*) FROM schema_migrations").fetchone() == (35, 35)
+              assert db.execute("SELECT count(*) FROM release_track").fetchone()[0] == 100000
+              assert db.execute("SELECT count(*) FROM release").fetchone()[0] == (100000 if kind == "ordinary" else 50000)
+              assert db.execute("SELECT count(*) FROM virtual_projection_manifest").fetchone()[0] == 0
+              stored_roots = db.execute("SELECT root_path,root_key FROM storage_location").fetchall()
+              st = source.stat()
+              assert stored_roots == [(str(source), f"{st.st_dev}:{st.st_ino}")], stored_roots
+              registered = dict((p, (size, mtime, key)) for p, size, mtime, key in db.execute(
+                  "SELECT l.relative_path,v.byte_length,v.mtime_ns,v.observed_key FROM file_location l "
+                  "JOIN location_binding b ON b.location_id=l.id AND b.ended_at IS NULL "
+                  "JOIN content_version v ON v.id=b.version_id WHERE l.retired_at IS NULL"))
+          finally:
+              db.close()
+          expected_count = 100000 if kind == "ordinary" else 150000
+          assert len(registered) == expected_count
+          assert len(list(source.iterdir())) == expected_count
+          ordinary = (root / "fixture.flac").read_bytes() if kind == "ordinary" else b""
+          mixed_a = bytes.fromhex("664c614380000022024c024c0000000000000ac442f0000006e400000000000000000000000000000000fff8701000024b1100000100ffffd197fff8701001024b7a00000200fffe6036fff8701002024bc700000300fffde2d3")
+          mixed_b = mixed_a[:4] + bytes([0]) + mixed_a[5:42] + bytes([0x81,0,0,1,0]) + mixed_a[42:]
+          digest = hashlib.sha256()
+          seen = set()
+          total = 0
+          for i in range(100000 if kind == "ordinary" else 50000):
+              if kind == "ordinary":
+                  members = [(f"track-{i:05d}.flac", ordinary)]
+              else:
+                  a, b = f"A-{i:04d}.flac", f"B-{i:04d}.flac"
+                  cue = (f'FILE "{a}" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n'
+                         f'FILE "{b}" WAVE\nTRACK 02 AUDIO\nINDEX 00 00:00:00\nINDEX 01 00:00:01\n').encode()
+                  members = [(a, mixed_a), (b, mixed_b), (f"album-{i:04d}.cue", cue)]
+              for name, expected in members:
+                  path = source / name
+                  st = path.lstat()
+                  key = (st.st_dev, st.st_ino)
+                  assert stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and key not in seen, name
+                  seen.add(key)
+                  assert registered.pop(name) == (st.st_size, st.st_mtime_ns, f"{st.st_dev}:{st.st_ino}"), name
+                  actual = path.read_bytes()
+                  assert actual == expected, name
+                  assert path.stat().st_mtime_ns == st.st_mtime_ns
+                  total += len(actual)
+                  digest.update(name.encode() + b"\x00" + hashlib.sha256(actual).digest())
+          assert not registered and len(seen) == expected_count
+          print(f"V050_RETAINED_SOURCE_PREFLIGHT_PASS kind={kind} files={len(seen)} bytes={total} tracks=100000 schema=35 application_id={application_id} cold_projection=0 physical_observations_match=true original_bytes_match=true aggregate_sha256={digest.hexdigest()} elapsed_ms={int((time.monotonic()-start)*1000)} source_read_only=true new_database_required=true no_originals_generated=true")
+          END_V090_0
+          test ! -e scripts/v090-retained-db.py
+          cat > scripts/v090-retained-db.py <<'END_V090_1'
+          #!/usr/bin/env python3
+          """只检查新版实际登记与冷暖投影；不修补任何观察或身份。"""
+          import hashlib
+          import json
+          from pathlib import Path
+          import sqlite3
+          import sys
+          root=Path("/mnt/discavium-v090-capacity-data")
+          source=Path("/mnt/discavium-capacity-fixture/source")
+          kind,state=sys.argv[1:3]
+          assert kind in ("ordinary","mixed") and state in ("cold","warm")
+          count=100000
+          releases=count if kind=="ordinary" else count//2
+          files=count if kind=="ordinary" else 150000
+          db=sqlite3.connect(root/"discavium.db")
+          try:
+              assert db.execute("PRAGMA application_id").fetchone()[0]==0x44535647
+              assert db.execute("SELECT max(version),count(*) FROM schema_migrations").fetchone()==(47,47)
+              assert db.execute("PRAGMA quick_check").fetchall()==[("ok",)]
+              assert not db.execute("PRAGMA foreign_key_check").fetchall()
+              for table,n in (("release",releases),("disc",releases),("release_track",count),("original_file",files),("content_version",files),("file_location",files),("archive_release_link",releases)):
+                  assert db.execute("SELECT count(*) FROM "+table).fetchone()[0]==n,table
+              assert db.execute("SELECT count(*) FROM track_asset_link WHERE ended_at IS NULL").fetchone()[0]>=count
+              if kind=="mixed":
+                  assert db.execute("SELECT count(*) FROM cue_confirmation").fetchone()[0]==releases
+              assert json.loads((root/"release_ids.json").read_text())==list(range(1,releases+1))
+              st=source.stat()
+              assert db.execute("SELECT root_path,root_key FROM storage_location").fetchall()==[(str(source),f"{st.st_dev}:{st.st_ino}")]
+              seen=set()
+              for name,size,mtime,key in db.execute("SELECT l.relative_path,v.byte_length,v.mtime_ns,v.observed_key FROM file_location l JOIN location_binding b ON b.location_id=l.id AND b.ended_at IS NULL JOIN content_version v ON v.id=b.version_id WHERE l.retired_at IS NULL"):
+                  path=source/name
+                  assert path.parent==source and not path.is_symlink()
+                  st=path.stat()
+                  assert (st.st_size,st.st_mtime_ns,f"{st.st_dev}:{st.st_ino}")== (size,mtime,key)
+                  assert key not in seen
+                  seen.add(key)
+              assert len(seen)==files
+              for table,n in (("virtual_projection_manifest",releases),("virtual_projection_record",count)):
+                  assert db.execute("SELECT count(*) FROM "+table).fetchone()[0]==(n if state=="warm" else 0),table
+              if state=="warm":
+                  assert not db.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'fixture_guard_%'").fetchall()
+              db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+              digest=hashlib.sha256()
+              for line in db.iterdump():
+                  digest.update(line.encode()+b"\n")
+              print(f"V090_RETAINED_DB_PASS kind={kind} state={state} schema=47 releases={releases} tracks={count} files={files} fixed_identity=true logical_sha256={digest.hexdigest()}")
+          finally:
+              db.close()
+          END_V090_1
+          test ! -e cmd/discavium/v090_retained_capacity_test.go
+          cat > cmd/discavium/v090_retained_capacity_test.go <<'END_V090_2'
+          package main
+          
+          import (
+          	"context"
+          	"encoding/json"
+          	"fmt"
+          	"github.com/sunxu/discavium/internal/archive"
+          	"os"
+          	"path/filepath"
+          	"testing"
+          	"time"
+          )
+          
+          func v090RetainedRegister(t *testing.T, ctx context.Context, s *archive.Store, root string, count int) ([]int64, map[int64]bool) {
+          	t.Helper()
+          	must := func(err error) {
+          		t.Helper()
+          		if err != nil {
+          			t.Fatal(err)
+          		}
+          	}
+          	_, err := s.Scan(ctx, root, false)
+          	must(err)
+          	var files []archive.Entry
+          	for after := int64(0); ; {
+          		page, err := s.List(ctx, after, 500)
+          		must(err)
+          		files = append(files, page...)
+          		if len(page) < 500 {
+          			break
+          		}
+          		after = page[len(page)-1].ID
+          	}
+          	if len(files) != count {
+          		t.Fatal("独立源登记数量不符", len(files))
+          	}
+          	g, err := s.CreateGroup(ctx, "C3 fixture")
+          	must(err)
+          	for start := 0; start < len(files); start += 500 {
+          		ids := make([]int64, 0, 500)
+          		for _, f := range files[start:min(start+500, len(files))] {
+          			ids = append(ids, f.OriginalFileID)
+          		}
+          		must(s.AddMembers(ctx, g.ID, ids))
+          	}
+          	memberIDs := make(map[int64]int64, count)
+          	for after := int64(0); ; {
+          		page, err := s.Members(ctx, g.ID, after, 500)
+          		must(err)
+          		for _, m := range page {
+          			memberIDs[m.OriginalFileID] = m.ID
+          		}
+          		if len(page) < 500 {
+          			break
+          		}
+          		after = page[len(page)-1].ID
+          	}
+          	if len(memberIDs) != count {
+          		t.Fatal("独立原件身份数量不符")
+          	}
+          	ids := make([]int64, 0, count)
+          	sources := make(map[int64]bool, count)
+          	for i, f := range files {
+          		album := fmt.Sprintf("C3 Album %05d", i)
+          		// 仅在既有32首 smoke 覆盖 Windows 设备名扩展名；不改变十万首容量夹具。
+          		if count == 32 && i == 0 {
+          			album = "NUL.demo"
+          		}
+          		// 保留 C3 搜索范围，同时让实际标题以设备名开头。
+          		release := archive.Release{Title: album}
+          		if count == 32 && i == 0 {
+          			edition := "C3 smoke"
+          			release.Edition = &edition
+          		}
+          		r, err := s.CreateRelease(ctx, release)
+          		must(err)
+          		ids = append(ids, r.ID)
+          		d, err := s.CreateDisc(ctx, archive.Disc{ReleaseID: r.ID})
+          		must(err)
+          		ar, err := s.ConfirmArchiveRelease(ctx, g.ID, r.ID, "partial")
+          		must(err)
+          		title := "managed track"
+          		if count == 32 && i == 0 {
+          			title = "COM¹.song"
+          		}
+          		track, err := s.CreateReleaseTrack(ctx, archive.ReleaseTrack{DiscID: d.ID, Title: &title})
+          		must(err)
+          		_, err = s.ConfirmTrackAsset(ctx, track.ID, ar, memberIDs[f.OriginalFileID], f.VersionID)
+          		must(err)
+          		sources[f.ID] = true
+          	}
+          	return ids, sources
+          }
+          
+          func TestV090RetainedOrdinarySeed(t *testing.T) {
+          	if os.Getenv("DISCAVIUM_V090_RETAINED_SEED") != "ordinary" {
+          		t.Skip("仅在隔离只读保留夹具运行")
+          	}
+          	ctx := t.Context()
+          	root := "/mnt/discavium-capacity-fixture/source"
+          	data := "/mnt/discavium-v090-capacity-data"
+          	must := func(err error) {
+          		t.Helper()
+          		if err != nil {
+          			t.Fatal(err)
+          		}
+          	}
+          	entries, err := os.ReadDir(data)
+          	must(err)
+          	if len(entries) != 0 {
+          		t.Fatal("不得覆盖已有管理库")
+          	}
+          	entries, err = os.ReadDir(root)
+          	must(err)
+          	if len(entries) != 100000 {
+          		t.Fatal("历史原件数量不符")
+          	}
+          	s, err := archive.Open(ctx, data)
+          	must(err)
+          	defer s.Close()
+          	start := time.Now()
+          	ids, sources := v090RetainedRegister(t, ctx, s, root, 100000)
+          	if len(ids) != 100000 || len(sources) != 100000 {
+          		t.Fatal("新管理登记不完整")
+          	}
+          	for i, id := range ids {
+          		if id != int64(i+1) {
+          			t.Fatal("独立编号不符")
+          		}
+          	}
+          	must(s.Close())
+          	raw, err := json.Marshal(ids)
+          	must(err)
+          	must(os.WriteFile(filepath.Join(data, "release_ids.json"), raw, 0600))
+          	t.Logf("V090_RETAINED_SEED_PASS kind=ordinary releases=100000 tracks=100000 source_files=100000 elapsed_ms=%d no_originals_generated=true", time.Since(start).Milliseconds())
+          }
+          END_V090_2
+          test ! -e internal/archive/v090_retained_capacity_test.go
+          cat > internal/archive/v090_retained_capacity_test.go <<'END_V090_3'
+          package archive
+          
+          import (
+          	"encoding/json"
+          	"fmt"
+          	"github.com/sunxu/discavium/internal/cue"
+          	"io"
+          	"os"
+          	"path/filepath"
+          	"reflect"
+          	"runtime"
+          	"testing"
+          	"time"
+          )
+          
+          func TestV090RetainedMixedSeed(t *testing.T) {
+          	if os.Getenv("DISCAVIUM_V090_RETAINED_SEED") != "mixed" {
+          		t.Skip("隔离只读资产")
+          	}
+          	ctx := t.Context()
+          	const count = 100000
+          	const albums = count / 2
+          	root, data := "/mnt/discavium-capacity-fixture/source", "/mnt/discavium-v090-capacity-data"
+          	entries, err := os.ReadDir(data)
+          	check(t, err)
+          	if len(entries) != 0 {
+          		t.Fatal("不得覆盖已有管理库")
+          	}
+          	entries, err = os.ReadDir(root)
+          	check(t, err)
+          	if len(entries) != 150000 {
+          		t.Fatal("历史原件数量不符")
+          	}
+          	config := DefaultVirtualConfig()
+          	setup := time.Now()
+          	s, err := OpenConfigured(ctx, data, config)
+          	check(t, err)
+          	defer s.Close()
+          	_, err = s.Scan(ctx, root, false)
+          	check(t, err)
+          	files := map[string]Entry{}
+          	for after := int64(0); ; {
+          		page, err := s.List(ctx, after, 500)
+          		check(t, err)
+          		for _, f := range page {
+          			files[f.Path] = f
+          		}
+          		if len(page) < 500 {
+          			break
+          		}
+          		after = page[len(page)-1].ID
+          	}
+          	if len(files) != 3*albums {
+          		t.Fatal("源数量不符", len(files))
+          	}
+          	// 每组仅包含其真实 CUE 与两个物理来源；多个发行版可以明确关联同一档案。
+          	requests := make([]CUEPreviewRequest, albums)
+          	for i := range albums {
+          		g, err := s.CreateGroup(ctx, fmt.Sprintf("CUE capacity %04d", i))
+          		check(t, err)
+          		names := []string{fmt.Sprintf("A-%04d.flac", i), fmt.Sprintf("B-%04d.flac", i), fmt.Sprintf("album-%04d.cue", i)}
+          		// AddMember 本身委托 AddMembers；此处只准备真实成员集合，不测试单条提交。
+          		memberIDs := make([]int64, 0, len(names))
+          		for _, name := range names {
+          			memberIDs = append(memberIDs, files[name].OriginalFileID)
+          		}
+          		check(t, s.AddMembers(ctx, g.ID, memberIDs))
+          		members, err := s.Members(ctx, g.ID, 0, 100)
+          		check(t, err)
+          		bindings := make([]CUEBinding, 3)
+          		for j, name := range names {
+          			f := files[name]
+          			for _, m := range members {
+          				if f.OriginalFileID == m.OriginalFileID {
+          					bindings[j] = CUEBinding{m.ID, f.ID, f.VersionID}
+          				}
+          			}
+          			if bindings[j].MemberID == 0 {
+          				t.Fatal("成员缺失", name)
+          			}
+          		}
+          		requests[i] = CUEPreviewRequest{ArchiveID: g.ID, CUE: bindings[2], Audio: bindings[0], AdditionalAudio: []CUEBinding{bindings[1]}, Mode: cue.AppendGap}
+          	}
+          	var releaseIDs []int64
+          	var seedTime, confirmTime time.Duration
+          	compositeTracks := make(map[int64]bool)
+          	for i := range count / 2 {
+          		seedStart := time.Now()
+          		// 每版的纯结构夹具合并提交，保留真实创建函数、外键与触发器。
+          		// 随后的真实预览、原子确认与所有资源断言完全不变。
+          		tx, err := s.db.BeginTx(ctx, nil)
+          		check(t, err)
+          		var r Release
+          		req := requests[i%albums]
+          		var mappings []CUETrackMapping
+          		func() {
+          			defer tx.Rollback()
+          			r, err = createRelease(ctx, tx, Release{Title: fmt.Sprintf("CUE capacity %04d", i)})
+          			check(t, err)
+          			d, err := createDisc(ctx, tx, Disc{ReleaseID: r.ID})
+          			check(t, err)
+          			req.TargetDiscID = d.ID
+          			for _, n := range []int64{1, 2} {
+          				tr, err := createReleaseTrack(ctx, tx, ReleaseTrack{DiscID: d.ID, Number: &n})
+          				check(t, err)
+          				mappings = append(mappings, CUETrackMapping{Number: int(n), TrackID: tr.ID})
+          				if n == 1 {
+          					compositeTracks[tr.ID] = true
+          				}
+          			}
+          			check(t, tx.Commit())
+          		}()
+          		seedTime += time.Since(seedStart)
+          		confirmStart := time.Now()
+          		p, err := s.PreviewCUE(ctx, req)
+          		check(t, err)
+          		_, err = s.ConfirmCUE(ctx, ReviewedCUE{RequestKey: fmt.Sprintf("cue-capacity-%06d", i), Preview: req, Token: p.Token, Coverage: "partial", Mappings: mappings})
+          		check(t, err)
+          		confirmTime += time.Since(confirmStart)
+          		releaseIDs = append(releaseIDs, r.ID)
+          	}
+          
+          	if len(releaseIDs) != 50000 || len(compositeTracks) != 50000 {
+          		t.Fatal("混合登记不完整")
+          	}
+          	for i, id := range releaseIDs {
+          		if id != int64(i+1) {
+          			t.Fatal("独立编号不符")
+          		}
+          	}
+          	body, err := json.Marshal(releaseIDs)
+          	check(t, err)
+          	check(t, s.Close())
+          	check(t, os.WriteFile(filepath.Join(data, "release_ids.json"), body, 0600))
+          	t.Logf("V090_RETAINED_SEED_PASS kind=mixed releases=50000 tracks=100000 source_files=150000 elapsed_ms=%d seed_ms=%d confirm_ms=%d no_originals_generated=true", time.Since(setup).Milliseconds(), seedTime.Milliseconds(), confirmTime.Milliseconds())
+          }
+          
+          // Runs after the management-only seed, on the exact retained physical assets.
+          func TestV090RetainedManagementQueries(t *testing.T) {
+          	kind := os.Getenv("DISCAVIUM_V090_RETAINED_SEED")
+          	if kind != "ordinary" && kind != "mixed" {
+          		t.Skip("只对隔离保留资产执行")
+          	}
+          	ctx := t.Context()
+          	data := "/mnt/discavium-v090-capacity-data"
+          	s, err := Open(ctx, data)
+          	check(t, err)
+          	defer s.Close()
+          	var ids []int64
+          	body, err := os.ReadFile(filepath.Join(data, "release_ids.json"))
+          	check(t, err)
+          	check(t, json.Unmarshal(body, &ids))
+          	releases, perRelease := 100000, 1
+          	if kind == "mixed" {
+          		releases, perRelease = 50000, 2
+          	}
+          	if len(ids) != releases {
+          		t.Fatal("发行版不完整")
+          	}
+          	sum, err := s.CollectionSummary(ctx)
+          	check(t, err)
+          	if sum.RegisteredReleases != int64(releases) || sum.RegisteredAlbums != int64(releases) || sum.HeldAssociatedReleases != 0 {
+          		t.Fatal(sum)
+          	}
+          	var firstMS, warmMaxMS int64
+          	for i, after := range []int64{0, int64(releases / 2), int64(releases - 50)} {
+          		start := time.Now()
+          		afterKind := "release"
+          		if after == 0 {
+          			afterKind = ""
+          		}
+          		albums, err := s.CollectionAlbums(ctx, "", afterKind, after, 50)
+          		check(t, err)
+          		tracks, err := s.CollectionTracks(ctx, "", after*int64(perRelease), 50)
+          		check(t, err)
+          		if len(albums) != 50 || len(tracks) != 50 || albums[0].ID != after+1 || tracks[0].ID != after*int64(perRelease)+1 {
+          			t.Fatal("保留物理资产分页遗漏", after)
+          		}
+          		ms := time.Since(start).Milliseconds()
+          		if i == 0 {
+          			firstMS = ms
+          		} else {
+          			warmMaxMS = max(warmMaxMS, ms)
+          		}
+          	}
+          	chosen := []int64{ids[0], ids[len(ids)/2], ids[len(ids)-1]}
+          	a, err := s.CreateArtist(ctx, Artist{Name: "保留夹具明确本地署名"})
+          	check(t, err)
+          	for _, id := range chosen {
+          		check(t, s.SetReleaseCredits(ctx, id, []ArtistCredit{{ArtistID: a.ID, CreditedName: a.Name}}))
+          	}
+          	artistStart := time.Now()
+          	w, err := s.FilteredArtistWorkspace(ctx, a.ID, ArtistWorkspaceFilter{State: "all"}, 0, 10)
+          	check(t, err)
+          	artistMS := time.Since(artistStart).Milliseconds()
+          	if w.Known || w.Denominator != nil || w.Total != 3 {
+          		t.Fatal(w)
+          	}
+          	before, err := s.ReleaseCollectionState(ctx, chosen[0])
+          	check(t, err)
+          	evidence, err := s.ReleaseIndependentCollectionEvidence(ctx, chosen[0], 0, 10)
+          	check(t, err)
+          	if len(evidence) != perRelease {
+          		t.Fatal("独立证据数不符", len(evidence))
+          	}
+          	coldStart := time.Now()
+          	cold, err := s.PrepareVirtualSnapshot(ctx, chosen)
+          	check(t, err)
+          	coldMS := time.Since(coldStart).Milliseconds()
+          	if cold.Stats().Ready != len(chosen)*perRelease {
+          		t.Fatal(cold.Stats(), cold.Issues())
+          	}
+          	yes := true
+          	ch := ManualTargetChange{Keys: []string{fmt.Sprintf("r:%d", chosen[0]), fmt.Sprintf("r:%d", chosen[2])}, Enable: &yes}
+          	p, err := s.PreviewManualTargets(ctx, ch)
+          	check(t, err)
+          	_, err = s.ConfirmManualTargets(ctx, ch, p.EvidenceKey, "v090-retained-manual-exact")
+          	check(t, err)
+          	now, err := s.ReleaseCollectionState(ctx, chosen[0])
+          	check(t, err)
+          	evidenceNow, err := s.ReleaseIndependentCollectionEvidence(ctx, chosen[0], 0, 10)
+          	check(t, err)
+          	if !reflect.DeepEqual(before, now) || !reflect.DeepEqual(evidence, evidenceNow) {
+          		t.Fatal("收藏意愿改变实际证据")
+          	}
+          	targets, err := s.CollectionTargets(ctx, "all", "", 0, 0, 20)
+          	check(t, err)
+          	if targets.Total != 2 {
+          		t.Fatal(targets)
+          	}
+          	warmStart := time.Now()
+          	warm, err := s.PrepareVirtualSnapshot(ctx, chosen)
+          	check(t, err)
+          	warmMS := time.Since(warmStart).Milliseconds()
+          	if warm.ID() != cold.ID() || warm.Stats().Recomputed != 0 || warm.Stats().Ready != len(chosen)*perRelease {
+          		t.Fatal("纯意愿改变虚拟内容", cold.Stats(), warm.Stats())
+          	}
+          	check(t, warm.Validate(ctx))
+          	for _, f := range warm.Files() {
+          		h, err := warm.Open(ctx, f.Path)
+          		check(t, err)
+          		n, err := io.Copy(io.Discard, io.NewSectionReader(h, 0, h.Size()))
+          		check(t, err)
+          		check(t, h.Close())
+          		if n != f.Size {
+          			t.Fatal("真实源虚拟读取长度不符")
+          		}
+          	}
+          	var m runtime.MemStats
+          	runtime.ReadMemStats(&m)
+          	t.Logf("V090_RETAINED_MANAGEMENT_PASS kind=%s releases=%d tracks=100000 first_page_ms=%d warm_max_page_ms=%d artist_workspace_ms=%d selection_cold_ms=%d selection_warm_ms=%d heap_bytes=%d sample_reads=%d wishlist_neutral=true exact_evidence=true no_originals_generated=true", kind, releases, firstMS, warmMaxMS, artistMS, coldMS, warmMS, m.HeapAlloc, len(warm.Files()))
+          }
+          END_V090_3
+
+          git diff --exit-code
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ matrix.artifact }}
+          run-id: 47750199241
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/retained
+      - name: Verify exact retained sources and mount read-only
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/retained"
+          test "$(find . -name fixture.img.zst -type f | wc -l)" = 1
+          cd "$(dirname "$(find . -name fixture.img.zst -type f)")"
+          sha256sum -c SHA256SUMS
+          grep -Fx "kind=$DISCAVIUM_V090_RETAINED_SEED" fixture.txt
+          grep -Fx 'state=cold' fixture.txt
+          grep -Fx 'schema=35' fixture.txt
+          zstd -q -d fixture.img.zst -o "$RUNNER_TEMP/retained.img"
+          sudo modprobe loop
+          test ! -e /dev/loop63 || ! sudo losetup /dev/loop63
+          test -b /dev/loop63 || sudo mknod -m 0600 /dev/loop63 b 7 63
+          sudo mkdir -p "$FIXTURE_ROOT"
+          sudo losetup --read-only /dev/loop63 "$RUNNER_TEMP/retained.img"
+          sudo mount -o ro,noload /dev/loop63 "$FIXTURE_ROOT"
+          test "$(stat -c %d "$FIXTURE_ROOT")" = "$((7*256+63))"
+          test "$(sudo blockdev --getro /dev/loop63)" = 1
+          sudo python3 "$GITHUB_WORKSPACE/scripts/v090-retained-source.py" "$FIXTURE_ROOT" "$DISCAVIUM_V090_RETAINED_SEED" | tee "$RUNNER_TEMP/evidence/source-before.log"
+          sudo mkdir "$DATA"
+          sudo chown "$(id -u):$(id -g)" "$DATA"
+      - name: Register only new Schema47 management data
+        run: |
+          set -euxo pipefail
+          if [ "$DISCAVIUM_V090_RETAINED_SEED" = ordinary ]; then
+            /usr/bin/time -v go test -mod=readonly -count=1 -v -timeout 40m ./cmd/discavium -run '^TestV090RetainedOrdinarySeed$' 2>&1 | tee "$RUNNER_TEMP/evidence/seed.log"
+          else
+            /usr/bin/time -v go test -mod=readonly -count=1 -v -timeout 40m ./internal/archive -run '^TestV090RetainedMixedSeed$' 2>&1 | tee "$RUNNER_TEMP/evidence/seed.log"
+          fi
+          grep -q "V090_RETAINED_SEED_PASS kind=$DISCAVIUM_V090_RETAINED_SEED " "$RUNNER_TEMP/evidence/seed.log"
+      - name: Verify and preserve exact cold management generation
+        run: |
+          set -euxo pipefail
+          python3 scripts/v090-retained-db.py "$DISCAVIUM_V090_RETAINED_SEED" cold | tee "$RUNNER_TEMP/evidence/db.log"
+          mkdir "$RUNNER_TEMP/cold-db"
+          cp "$DATA/discavium.db" "$DATA/release_ids.json" "$RUNNER_TEMP/cold-db/"
+          cd "$RUNNER_TEMP/cold-db"
+          printf 'schema=47\nkind=%s\nsource_artifact=%s\ntracks=100000\nstate=cold\nfixture_commit=1d78e9be147b79374698fb9483dfb7cede960ad7\n' "$DISCAVIUM_V090_RETAINED_SEED" "${{ matrix.artifact }}" > fixture.txt
+          sha256sum discavium.db release_ids.json fixture.txt > SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: discavium-v090-retained-${{ matrix.kind }}-cold-schema47
+          path: ${{ runner.temp }}/cold-db
+          retention-days: 30
+          if-no-files-found: error
+      - name: Actual new management query, independent evidence, intention and selected virtual read
+        run: |
+          set -euxo pipefail
+          /usr/bin/time -v go test -mod=readonly -count=1 -v -timeout 15m ./internal/archive -run '^TestV090RetainedManagementQueries$' 2>&1 | tee "$RUNNER_TEMP/evidence/management.log"
+          grep -q "V090_RETAINED_MANAGEMENT_PASS kind=$DISCAVIUM_V090_RETAINED_SEED " "$RUNNER_TEMP/evidence/management.log"
+          git diff --exit-code
+      - name: Verify unchanged originals and safely detach
+        if: always()
+        run: |
+          set -euxo pipefail
+          if mountpoint -q "$FIXTURE_ROOT"; then
+            sudo python3 "$GITHUB_WORKSPACE/scripts/v090-retained-source.py" "$FIXTURE_ROOT" "$DISCAVIUM_V090_RETAINED_SEED" | tee "$RUNNER_TEMP/evidence/source-after.log"
+            sed -E 's/elapsed_ms=[0-9]+ /elapsed_ms=IGNORED /' "$RUNNER_TEMP/evidence/source-before.log" > "$RUNNER_TEMP/before-stable"
+            sed -E 's/elapsed_ms=[0-9]+ /elapsed_ms=IGNORED /' "$RUNNER_TEMP/evidence/source-after.log" > "$RUNNER_TEMP/after-stable"
+            cmp "$RUNNER_TEMP/before-stable" "$RUNNER_TEMP/after-stable"
+            sudo umount "$FIXTURE_ROOT"
+          fi
+          if sudo losetup /dev/loop63 | grep -F "$RUNNER_TEMP/retained.img"; then sudo losetup -d /dev/loop63; fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: discavium-v090-retained-${{ matrix.kind }}-evidence
+          path: ${{ runner.temp }}/evidence/
+          retention-days: 30
+          if-no-files-found: error
