@@ -1,5 +1,13 @@
 # 项目当前状态
 
+**2026-12-18 — v0.9.0 艺术家与收藏管理 S0–S5 CLOSED；v0.9.0-beta.1 已公开发布。**
+
+- Owner 明确批准按既有策略发布 [v0.9.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.9.0-beta.1)。Release ID `486778321`，北京时间 2026-12-18 01:40:45（UTC 2026-12-17 17:40:45），draft=false、prerelease=true；tag 精确指向固定构建提交 `918b24b99fb38387bc302702541a27fdfa6a00be`。[一次性发布 Run 50116567311](https://github.com/sunxu/discavium/actions/runs/50116567311) SUCCESS，草稿附件重新下载逐字节核验 4/4 PASS，公开前后附件 ID、大小及摘要一致，公开后标签独立 Git 查询验证通过。一次性发布工作流已从独立 release 分支移除，未合入 main。
+- [PR #471](https://github.com/sunxu/discavium/pull/471) 生产建设完成。冻结 Artist & Collection v0.5；全局收藏范围配置、精简愿望清单、动态及手动目标、独立收藏证据生命周期等按批准范围交付。固定受审 Head `ecb6cdc678540825e7d4295680ad1eef041139b8`、Base `d3e12a4595200c66846e119c844fd3346b97dc29`、Tree `f44c5b7647ed64fea9bda87346448616a6375877`；独立 R04 PASS，R01–R03 FAIL 与修正记录保留。[PR L3-Full](https://github.com/sunxu/discavium/actions/runs/50096145181)、[主线 L3-Full](https://github.com/sunxu/discavium/actions/runs/50102706985)、[冷 L4](https://github.com/sunxu/discavium/actions/runs/50108374572) 均 13/13 SUCCESS，受测树一致；Chromium 20/20 标记通过。
+- 真实 CUE 隔离样本八轨重核、撤销、重放及原件摘要 3/3 一致；1200 项目录及同代备份恢复通过。Owner 现场 MusicBrainz 全局限流 HTTP 503 后重试成功并确认完整目录（30 个发行组，范围内 9），补齐该真实样本公网恢复证据。Linux/Windows 真实实挂 CI 通过，原生中文 IME 与 macOS 现场 FUSE 本版未重跑，保留既有风险边界；未重新生成十万首物理夹具，不外推有限样本。
+- 冷 L4 三平台原始 ZIP/manifest/二进制身份、120/120 第三方许可文件、原生启动/重启/备份及 Go 二进制漏洞扫描通过。Go 1.26.12、CGO=0、embedded_web=true、modified=false。macOS ARM64 artifact 17141504473 / Release asset 897015513，12,635,744 B，SHA-256 `752621a71f01e0f3ee3c423f17827b28bc6dc84fc3b5a599fb839e21a16d4753`；Linux AMD64 artifact 17142635231 / asset 897015518，12,899,515 B，`44596af6ceb1d34da18d036b3ca6d0c6d036c057de9443fd32bfc71bc38632d3`；Windows AMD64 artifact 17143095152 / asset 897015521，13,224,059 B，`b66dd42f347095f7869dadf785b74ea35bde748d025eeb2972e0c3b6cc70f317`。[SHA256SUMS.txt](https://github.com/sunxu/discavium/releases/download/v0.9.0-beta.1/SHA256SUMS.txt) asset 897015525，321 B，`b67c58718e5fde0c7576774316a92a207085c055211a57e6d15c9a6b4756760a`。不重新编译或打包。
+- Schema 47、application_id=0x44535647；独立空管理目录，拒绝 Schema 46 及更早管理库和备份。旧程序、管理目录、备份及原件保留；同代重启、备份及隔离恢复按已验证范围通过。回退使用旧程序与原目录。现有安装文档及下文建设中措辞属历史。发布后仅文档记录不改变固定 tag；不部署、不切换实例、不启动 v0.10.0。
+
 **2026-12-17 — v0.9.0 艺术家与收藏管理生产建设进行中（非固定交付候选）。**
 
 - Owner 已批准冻结 Artist & Collection Design Candidate v0.5 及 S0～S5 生产任务书；施工依据及固定摘要见 [DESIGN.md](../DESIGN.md)。恢复分支后保持原冻结 HTML 字节及独立交互审核 PASS，不启动新原型。
