@@ -1,4 +1,4 @@
-name: V090 inherited count sort, capacity and catalog recovery retest
+name: V090 graceful browser restart and historical identity regression
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 1d78e9be147b79374698fb9483dfb7cede960ad7
+          ref: 11177096e57e7a23090dbe1b11c4d8a71d334648
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = 1d78e9be147b79374698fb9483dfb7cede960ad7
-          test "$(git rev-parse HEAD^{tree})" = 61a92e5b4b88afac338c5ccd99767a2aeaf0f538
+          test "$(git rev-parse HEAD)" = 11177096e57e7a23090dbe1b11c4d8a71d334648
+          test "$(git rev-parse HEAD^{tree})" = 62ca1b3e50de0c6d5ddf037fbfd3d57c9c55f3ce
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -54,6 +54,10 @@ jobs:
         run: |
           set -euxo pipefail
           go test ./internal/archive -run '^(TestManagedArtistLargeDirectoryBoundary|TestPublicVirtualCapacityBoundary|TestRecheckIndependentLocalEvidenceSameIdentity)$' -count=1 -v | tee "$RUNNER_TEMP/s1-browser/capacity-recovery.log"
+      - name: Graceful shutdown real incomplete-header regression
+        run: |
+          set -euxo pipefail
+          go test ./cmd/discavium -run '^TestShutdownWithIncompleteBrowserHeader$' -count=3 -v | tee "$RUNNER_TEMP/s1-browser/graceful-shutdown.log"
       - name: Browser empty library to local artist and restart
         run: |
           set -euo pipefail
@@ -625,7 +629,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 1d78e9be147b79374698fb9483dfb7cede960ad7
+          ref: 11177096e57e7a23090dbe1b11c4d8a71d334648
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -633,8 +637,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = 1d78e9be147b79374698fb9483dfb7cede960ad7
-          test "$(git rev-parse HEAD^{tree})" = 61a92e5b4b88afac338c5ccd99767a2aeaf0f538
+          test "$(git rev-parse HEAD)" = 11177096e57e7a23090dbe1b11c4d8a71d334648
+          test "$(git rev-parse HEAD^{tree})" = 62ca1b3e50de0c6d5ddf037fbfd3d57c9c55f3ce
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -661,109 +665,4 @@ jobs:
         with:
           name: v090-historical-browser-${{ github.run_id }}
           path: ${{ runner.temp }}/historical-browser/
-          if-no-files-found: error
-  musicbrainz-service:
-    runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/sunxu/discavium-ci-linux@sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
-      options: --user 1001:1001
-    timeout-minutes: 18
-    env:
-      CGO_ENABLED: '0'
-      GOTOOLCHAIN: local
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          ref: 1d78e9be147b79374698fb9483dfb7cede960ad7
-          persist-credentials: false
-      - name: Verify identity and build actual service
-        run: |
-          set -euxo pipefail
-          git config --global --add safe.directory "$(pwd -P)"
-          test "$(git rev-parse HEAD)" = 1d78e9be147b79374698fb9483dfb7cede960ad7
-          test "$(git rev-parse HEAD^{tree})" = 61a92e5b4b88afac338c5ccd99767a2aeaf0f538
-          test -z "$(git status --porcelain)"
-          test "$(go env GOVERSION)" = go1.26.12
-          (cd web && npm ci && npm run build)
-          go mod verify
-          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium-public" ./cmd/discavium
-          mkdir -p "$RUNNER_TEMP/v090-public"
-          "$RUNNER_TEMP/discavium-public" -version > "$RUNNER_TEMP/v090-public/version.json"
-          sha256sum "$RUNNER_TEMP/discavium-public" > "$RUNNER_TEMP/v090-public/binary.sha256"
-      - name: Real public service and Chromium version-track recovery
-        run: |
-          set -euo pipefail
-          node <<'NODE'
-          const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawn}=require('node:child_process'),{chromium}=require('playwright');
-          const out=path.join(process.env.RUNNER_TEMP,'v090-public'), data=fs.mkdtempSync(path.join(os.tmpdir(),'v090-public-'));
-          const origin='http://127.0.0.1:19726',sleep=ms=>new Promise(r=>setTimeout(r,ms));
-          let child,browser;
-          async function start(){child=spawn(path.join(process.env.RUNNER_TEMP,'discavium-public'),['-data-dir',data,'-port','19726'],{stdio:['ignore','inherit','inherit']});for(let i=0;i<100;i++){try{if((await fetch(origin+'/api/health')).ok)return}catch{}await sleep(100)}throw Error('startup failed')}
-          async function stop(){if(child&&child.exitCode===null){const done=new Promise(resolve=>child.once('exit',resolve));child.kill('SIGINT');await done}}
-          function save(label,v){fs.writeFileSync(path.join(out,label+'.json'),JSON.stringify(v,null,2))}
-          async function get(p){const r=await fetch(origin+'/api'+p),body=await r.text();assert(r.ok,p+' '+r.status+' '+body.slice(0,500));return JSON.parse(body)}
-          async function post(label,p,body){const r=await fetch(origin+'/api'+p,{method:'POST',headers:{'Content-Type':'application/json','X-Discavium-Write':'1'},body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});const text=await r.text();fs.writeFileSync(path.join(out,label+'.json'),text);save(label+'.meta',{path:p,status:r.status,utc:new Date().toISOString()});console.log(label,'HTTP',r.status,'bytes',Buffer.byteLength(text));assert(r.ok,label+' HTTP '+r.status+': '+text.slice(0,500));return JSON.parse(text)}
-          async function capture(page,label){assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await page.screenshot({path:path.join(out,label+'.png'),fullPage:true})}
-          async function browserSource(page,label,endpoint,action){const promise=page.waitForResponse(r=>new URL(r.url()).pathname==='/api'+endpoint&&r.request().method()==='POST',{timeout:200000});await action();const r=await promise,raw=await r.text();fs.writeFileSync(path.join(out,label+'.json'),raw);save(label+'.meta',{path:endpoint,status:r.status(),utc:new Date().toISOString()});console.log(label,'HTTP',r.status(),'bytes',Buffer.byteLength(raw));assert(r.ok(),label+' HTTP '+r.status()+': '+raw.slice(0,500));return JSON.parse(raw)}
-          (async()=>{try{
-           await start();
-           const found=await post('artist-search','/musicbrainz/artist-search',{name:'陈粒',offset:0});
-           const artist=found.value.artists.find(a=>a.id==='53cb194a-e6da-49a6-b69d-317ac695d2ca');assert(artist&&artist.name==='陈粒');
-           const preview=await post('artist-preview','/musicbrainz/artist-preview',{id:artist.id});
-           const created=await post('artist-confirm','/musicbrainz/artist-confirm',{mbid:artist.id,evidence_key:preview.evidence_key,profile_id:1,dynamic_enabled:false});
-           const dir=await post('directory-preview','/musicbrainz/artist-directory-preview',{artist_id:created.artist.id});
-           const confirmed=await post('directory-confirm','/musicbrainz/artist-directory-confirm',{artist_id:created.artist.id,token:dir.token,evidence_key:dir.preview.evidence_key});assert(confirmed.confirmed);
-           const directory=await get('/artist-management/'+created.artist.id+'/directory?limit=50&after=0');assert.equal(directory.state,'known');save('directory',directory);
-           const group=directory.items.find(g=>g.source.id==='207fd57a-0367-40e2-b99a-3991c508d077');assert(group,'previous public group not returned');
-           const before=await get('/collections/summary');assert.equal(before.registered_releases,0);assert.equal(before.registered_archives,0);
-           browser=await chromium.launch({headless:true});const context=await browser.newContext({viewport:{width:1440,height:900}});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
-           await page.goto(origin);await page.getByRole('tab',{name:'专辑',exact:true}).click();
-           await page.getByRole('button',{name:'打开发行组 #'+group.group_id,exact:true}).click();
-           const panel=page.getByRole('region',{name:'MusicBrainz 发行版本',exact:true});
-           const versions=await browserSource(page,'group-versions','/musicbrainz/group-versions',()=>panel.getByRole('button',{name:'获取发行版本',exact:true}).click());
-           assert.equal(versions.group_mbid,group.source.id);const selected=versions.items.find(v=>v.source.id==='19b45eb4-a842-4e4d-920f-8a0608ee7649');assert(selected&&!selected.identity_conflict&&!selected.local_release_id);
-           await panel.getByRole('listitem').filter({hasText:selected.source.title}).getByRole('button',{name:'查看版本与曲目',exact:true}).waitFor();await capture(page,'01-versions-1440');
-           const detail=await browserSource(page,'version-tracks','/musicbrainz/lookup',()=>panel.getByRole('listitem').filter({hasText:selected.source.title}).getByRole('button',{name:'查看版本与曲目',exact:true}).click());
-           assert.equal(detail.value.id,selected.source.id);assert.equal(detail.value['release-group'].id,group.source.id);
-           const tracks=detail.value.media.flatMap(m=>m.tracks??[]);assert(tracks.length>0&&tracks.every(t=>t.id&&Number.isInteger(t.position)&&t.position>0));assert.equal(tracks.length,detail.value.media.reduce((n,m)=>n+m['track-count'],0));
-           await panel.getByRole('heading',{name:detail.value.title+' · 版本详情',exact:true}).waitFor();await capture(page,'02-track-detail-1440');
-           await page.setViewportSize({width:390,height:900});await capture(page,'03-track-detail-390');
-           const p=await browserSource(page,'version-preview','/musicbrainz/group-version-preview',()=>panel.getByRole('button',{name:'审核登记此发行版',exact:true}).click());
-           assert.equal(p.group_id,group.group_id);assert.equal(p.import.source.id,detail.value.id);assert.deepEqual(await get('/collections/summary'),before);
-           let dialog=page.getByRole('dialog',{name:'确认登记发行版',exact:true});await dialog.getByRole('button',{name:'取消',exact:true}).click();assert.deepEqual(await get('/collections/summary'),before);
-           await panel.getByRole('button',{name:'审核登记此发行版',exact:true}).click();await dialog.waitFor();
-           const checks=dialog.getByRole('checkbox');for(let i=0;i<await checks.count();i++){if(await checks.nth(i).isChecked())await checks.nth(i).uncheck()}
-           const date=p.edition_options.find(f=>f.field==='release_date'&&f.value!=null);assert(date);await dialog.getByLabel('发行日期：'+date.value,{exact:true}).check();
-           await capture(page,'04-selective-fields-390');
-           let receipt,submitted;
-           await page.route('**/api/musicbrainz/import-confirm',async route=>{submitted=route.request().postDataJSON();const actual=await route.fetch();assert.equal(actual.status(),200);receipt=await actual.json();save('actual-import-receipt',receipt);await route.fulfill({response:actual,json:{...receipt,edition_fields:['region']}});},{times:1});
-           await dialog.getByRole('button',{name:'确认登记',exact:true}).click();await dialog.getByText(/确认回执与冻结对象或采用字段不一致/).waitFor();assert.deepEqual(submitted.edition_fields,['release_date']);assert.equal(receipt.release.group_id,group.group_id);
-           const frozen=await page.evaluate(()=>{for(let i=0;i<sessionStorage.length;i++){const k=sessionStorage.key(i);if(k.endsWith(':discavium:musicbrainz-import'))return sessionStorage.getItem(k)}return null});assert(frozen);assert.deepEqual(JSON.parse(frozen),submitted);await capture(page,'05-mismatched-receipt-390');
-           await stop();await start();await page.reload();
-           const retry=page.getByRole('button',{name:'重试同一导入请求',exact:true});await retry.waitFor();
-           // Reject fabricated wrong grouping on the shared recovery path too, without
-           // clearing the original request. This is a deliberate response corruption
-           // harness, not a real MusicBrainz data claim.
-           await page.route('**/api/musicbrainz/import-confirm',async route=>{assert.deepEqual(route.request().postDataJSON(),submitted);const actual=await route.fetch();assert.equal(actual.status(),200);const actualReceipt=await actual.json();assert.deepEqual(actualReceipt,receipt);await route.fulfill({response:actual,json:{...actualReceipt,release:{...actualReceipt.release,group_id:999999}}});},{times:1});
-           await retry.click();await page.getByText(/导入凭据不匹配，保留原请求重试/).waitFor();
-           assert.equal(await page.evaluate(()=>{for(let i=0;i<sessionStorage.length;i++){const k=sessionStorage.key(i);if(k.endsWith(':discavium:musicbrainz-import'))return sessionStorage.getItem(k)}return null}),frozen);
-           await retry.click();await page.locator('[aria-label="发行详情头部"][data-release-id="'+receipt.release.id+'"]').waitFor();
-           assert.equal(await page.evaluate(()=>[...Array(sessionStorage.length)].map((_,i)=>sessionStorage.key(i)).some(k=>k.endsWith(':discavium:musicbrainz-import'))),false);
-           const after=await get('/collections/summary');assert.equal(after.registered_releases,1);assert.equal(after.registered_archives,0);assert.equal(after.held_associated_releases,0);
-           const state=await get('/releases/'+receipt.release.id+'/collection-state');assert.equal(state.state,'not_held');
-           const target=await get('/collection-targets/r:'+receipt.release.id);assert.equal(target.manual,false);
-           assert.equal(receipt.discs.flatMap(d=>d.tracks).length,tracks.length);
-           await capture(page,'06-recovered-release-390');assert.deepEqual(errors,[]);
-           save('summary',{artist_id:artist.id,group_mbid:group.source.id,release_mbid:detail.value.id,tracks:tracks.length,held:after.held_associated_releases,adopted_fields:submitted.edition_fields,receipt_recovered:true});
-           console.log('V090_REAL_VERSION_TRACK_BROWSER_PASS public_lookup=true exact_group=true tracks='+tracks.length+' no_collection_write=true selective_fields=true preview_cancel=true corrupted_receipt_guard=true restart_replay=true no_duplicate=true');
-          }finally{if(browser)await browser.close();await stop();fs.rmSync(data,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});
-          NODE
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with:
-          name: v090-musicbrainz-service-${{ github.run_id }}
-          path: ${{ runner.temp }}/v090-public/
           if-no-files-found: error
