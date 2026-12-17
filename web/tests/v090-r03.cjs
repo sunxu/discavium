@@ -47,6 +47,11 @@ async function api(p,b,method='POST'){const res=await fetch(origin+'/api'+p,b===
  await btn('返回发行详情').click();
  const originalArtist=btn('查看艺术家 #'+a.id+'：'+a.name);
  await originalArtist.waitFor();await p.waitForFunction(el=>document.activeElement===el,await originalArtist.elementHandle());
+ // 从关联艺术家直接打开原发行，应返回原详情并恢复原入口焦点。
+ await originalArtist.click();
+ const sameRelease=artist.getByRole('button',{name:'打开发行版 #'+releases[0].id,exact:true});
+ await sameRelease.waitFor();await sameRelease.click();
+ await originalArtist.waitFor();await p.waitForFunction(el=>document.activeElement===el,await originalArtist.elementHandle());
  console.log('V090_R03_NAVIGATION_HISTORY_CHROMIUM_PASS nested-focus-search');
 
 }finally{if(browser)await browser.close();child.kill('SIGINT');await new Promise(r=>child.exitCode!==null?r():child.once('exit',r));fs.rmSync(data,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});
