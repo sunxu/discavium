@@ -228,12 +228,21 @@ func (s *Store) CollectionReferenceStatus(ctx context.Context, id int64) (Collec
 		return out, err
 	}
 	defer tx.Rollback()
-	if _, err = readRelease(ctx, tx, id); err != nil {
+	out, err = readCollectionReferenceStatus(ctx, tx, id)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func readCollectionReferenceStatus(ctx context.Context, tx *sql.Tx, id int64) (CollectionReferenceStatus, error) {
+	out := CollectionReferenceStatus{State: "unknown"}
+	if _, err := readRelease(ctx, tx, id); err != nil {
 		return out, err
 	}
 	ref, err := scanCollectionReference(tx.QueryRowContext(ctx, "SELECT "+collectionReferenceColumns+" FROM collection_reference WHERE release_id=? ORDER BY id DESC LIMIT 1", id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return out, tx.Commit()
+		return out, nil
 	}
 	if err != nil {
 		return out, err
@@ -242,13 +251,13 @@ func (s *Store) CollectionReferenceStatus(ctx context.Context, id int64) (Collec
 	out.State = "stale"
 	p, err := readCollectionReferencePreview(ctx, tx, id)
 	if errors.Is(err, ErrInvalidReleaseData) {
-		return out, tx.Commit()
+		return out, nil
 	}
 	if err != nil {
 		return CollectionReferenceStatus{}, err
 	}
 	if p.StructureHash != ref.Preview.StructureHash {
-		return out, tx.Commit()
+		return out, nil
 	}
 	var covered, complete int64
 	query := `WITH valid_links AS (` + collectionValidLinks() + `), covered_links AS (` + collectionCoveredLinks + `)
@@ -258,7 +267,7 @@ func (s *Store) CollectionReferenceStatus(ctx context.Context, id int64) (Collec
 		return CollectionReferenceStatus{}, err
 	}
 	out.State, out.CoveredTracks, out.CompleteArchives = "confirmed", &covered, &complete
-	return out, tx.Commit()
+	return out, nil
 }
 
 func (s *Store) CollectionReferenceHistory(ctx context.Context, id, after int64, limit int) ([]CollectionReference, error) {

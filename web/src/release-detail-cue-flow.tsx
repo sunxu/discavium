@@ -1,3 +1,4 @@
+import type { Evidence } from "./independent-evidence-review";
 import {useEffect,useRef,useState} from "react";
 import {api,APIError} from "./api";
 import type {ArchiveLink,Release} from "./api";
@@ -46,7 +47,7 @@ function makePayload(releaseID:number,archiveID:number,p:Preview,mappings:Mappin
   return {request_key:crypto.randomUUID(),preview:p.request,token:p.token,coverage,mappings:mappings.map(v=>({...v})),expected_release_id:releaseID,expected_archive_link_id:link?.id??0};
 }
 type Plan={preview:Preview;payload:Reviewed};
-export function ReleaseDetailCUEFlow({release,archiveID,link,recovery,close,back,changed,active=true}:{release:Release;archiveID:number;link:ArchiveLink|null;recovery?:FrozenCUE;close:()=>void;back?:()=>void;changed:()=>void;active?:boolean}){
+export function ReleaseDetailCUEFlow({release,archiveID,link,recheck,recovery,close,back,changed,active=true}:{release:Release;archiveID:number;link:ArchiveLink|null;recheck?:Evidence;recovery?:FrozenCUE;close:()=>void;back?:()=>void;changed:()=>void;active?:boolean}){
   const [plan,setPlan]=useState<Plan>();
   const [pending,setPending]=useState<Reviewed|undefined>(recovery?.payload);
   const [receipt,setReceipt]=useState<Receipt>();
@@ -72,6 +73,7 @@ export function ReleaseDetailCUEFlow({release,archiveID,link,recovery,close,back
       if(read.signal.aborted)return;
       if(!requestEqual(next.request,p.request)||next.token!==p.token||!sameLink(link,now))throw Error("来源、采样、目标或归属已变化，请重新审核");
       const payload=makePayload(release.id,archiveID,next,mappings,coverage,now);
+      if(recheck){if(payload.mappings.length!==1||payload.mappings[0].track_id!==recheck.track_id)throw Error("重新确认必须仅选择原证据对应的曲目 #"+recheck.track_id);payload.recheck=recheck;}
       setPlan({preview:next,payload});focus();
     }catch(e){if(!read.signal.aborted)setError(String(e));}
     finally{if(controller.current===read){controller.current=null;running.current=false;if(!read.signal.aborted)setBusy(false);}}
@@ -107,6 +109,7 @@ export function ReleaseDetailCUEFlow({release,archiveID,link,recovery,close,back
     <h2 ref={heading} tabIndex={-1} className="font-semibold break-words">CUE 继续整理 · {release.title}</h2>
     <p className="text-sm">档案 #{archiveID} → 发行 #{release.id}。原件及已固定来源保持不变。</p>
     <div className="flex flex-wrap gap-2">{back&&!pending&&!receipt&&<Button type="button" variant="outline" disabled={busy} onClick={()=>{setPlan(undefined);setAck(false);back();}}>返回选择审核方式</Button>}<Button type="button" variant="outline" disabled={busy||!!pending} onClick={close}>{receipt?"返回发行详情":"取消 CUE 来源整理"}</Button></div>
+    {(recheck??pending?.recheck)&&<p className="text-sm font-medium">重新确认独立证据 #{(recheck??pending?.recheck)?.evidence_id} · 曲目 #{(recheck??pending?.recheck)?.track_id}，仅提交本项。</p>}
     <Status error={error} loading={busy}/>
     {!recovery&&!receipt&&<div hidden={!!pending||!!plan} inert={busy||!!pending||!!plan}><CUEReview archiveID={archiveID} openRelease={()=>{}} detail={{release,coverage:link?.coverage,onReturn:(p,m,c)=>void repreview(p,m,c)}}/></div>}
     {!pending&&!receipt&&plan&&target&&<section aria-label="发行详情 CUE 最终操作预览" className="space-y-3">
@@ -126,6 +129,6 @@ export function ReleaseDetailCUEFlow({release,archiveID,link,recovery,close,back
       <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy} onClick={()=>{setPlan(undefined);setAck(false);focus();}}>返回 CUE 审核并保留草稿</Button><Button type="button" disabled={!ack||busy} onClick={()=>void submit(plan.payload,false)}>确认本次 CUE 来源整理</Button></div>
     </section>}
     {pending&&!receipt&&<section aria-label="发行详情冻结 CUE 请求" className="space-y-2"><h3>请求结果待核查</h3><p>碟 #{pending.preview.target_disc_id} · 固定 {pending.mappings.length} 首</p><p className="break-all">{pending.request_key}</p><Button type="button" disabled={busy} onClick={()=>void submit(pending,true)}>重试同一 CUE 请求</Button></section>}
-    {receipt&&<section aria-label="发行详情 CUE 实际确认回执"><p role="status">档案归属 #{receipt.archive_release_link_id} · 新增固定 {receipt.mappings?.length??0} 首</p><p className="break-all">{receipt.request_key} · {receipt.confirmed_at}</p></section>}
+    {receipt&&<section aria-label="发行详情 CUE 实际确认回执"><p role="status">{receipt.rechecked_evidence?"证据 #"+receipt.rechecked_evidence.evidence_id+" 已重新确认 · ":""}档案归属 #{receipt.archive_release_link_id} · 新增固定 {receipt.mappings?.length??0} 首</p><p className="break-all">{receipt.request_key} · {receipt.confirmed_at}</p></section>}
   </section>;
 }

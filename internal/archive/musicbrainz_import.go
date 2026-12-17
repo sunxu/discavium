@@ -24,10 +24,11 @@ type MusicBrainzImportPreview struct {
 }
 
 type ReviewedMusicBrainzImport struct {
-	RequestKey    string    `json:"request_key"`
-	ReleaseMBID   string    `json:"release_mbid"`
-	EvidenceKey   string    `json:"evidence_key"`
-	EditionFields *[]string `json:"edition_fields,omitempty"`
+	RequestKey      string    `json:"request_key"`
+	ReleaseMBID     string    `json:"release_mbid"`
+	EvidenceKey     string    `json:"evidence_key"`
+	EditionFields   *[]string `json:"edition_fields,omitempty"`
+	ExpectedGroupID int64     `json:"expected_group_id,omitempty"`
 }
 
 type ImportedMusicBrainzIdentity struct {
@@ -256,7 +257,7 @@ func (s *Store) ConfirmMusicBrainzImport(ctx context.Context, input ReviewedMusi
 func confirmMusicBrainzImportTx(ctx context.Context, tx *sql.Tx, input ReviewedMusicBrainzImport, snapshot *musicbrainz.SourceResult[musicbrainz.Release]) (MusicBrainzImportReceipt, error) {
 	var out MusicBrainzImportReceipt
 	if len(input.RequestKey) < 16 || len(input.RequestKey) > 128 || strings.TrimSpace(input.RequestKey) != input.RequestKey ||
-		len(input.ReleaseMBID) != 36 || len(input.EvidenceKey) != 64 {
+		len(input.ReleaseMBID) != 36 || len(input.EvidenceKey) != 64 || input.ExpectedGroupID < 0 {
 		return out, ErrInvalidReleaseData
 	}
 	raw, err := json.Marshal(input)
@@ -288,6 +289,18 @@ func confirmMusicBrainzImportTx(ctx context.Context, tx *sql.Tx, input ReviewedM
 	}
 	if preview.EvidenceKey != input.EvidenceKey || preview.Source.ID != input.ReleaseMBID {
 		return out, ErrReleaseConflict
+	}
+	if input.ExpectedGroupID > 0 {
+		if preview.Source.ReleaseGroup == nil {
+			return out, ErrReleaseConflict
+		}
+		mbid, err := groupCatalogMBID(ctx, tx, input.ExpectedGroupID)
+		if err != nil {
+			return out, err
+		}
+		if mbid != preview.Source.ReleaseGroup.ID {
+			return out, ErrReleaseConflict
+		}
 	}
 	var bound bool
 	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM external_identity WHERE namespace='musicbrainz' AND object_type='release' AND external_id=? AND ended_at IS NULL)", input.ReleaseMBID).Scan(&bound); err != nil {

@@ -149,6 +149,9 @@ jobs:
         if: steps.classify.outputs.full == 'true'
         run: |
           node --check web/tests/business.cjs
+          node --check web/tests/v090-management.cjs
+          node --check web/tests/v090-selection.cjs
+          node --check web/tests/v090-r01.cjs
           node --check web/tests/musicbrainz-import.cjs
           node --check scripts/package-candidate.cjs
   # 固定镜像，独立并行；无跨 Job 项目产物传输。
@@ -369,6 +372,43 @@ jobs:
           grep -q "^CUE_HTOA_BROWSER_PASS " "$RUNNER_TEMP/discavium-common-business.log"
           python3 scripts/ci-web-test.py business "$RUNNER_TEMP/discavium-common-business.log"
           echo "CI_PHASE phase=common_business elapsed_seconds=$((SECONDS-start)) exit=0"
+      - name: v0.9.0 收藏管理实际浏览器合同
+        env:
+          DISCAVIUM_SCREENSHOT_DIR: ${{ github.event_name == 'pull_request' && format('{0}/discavium-ui-evidence/v090', runner.temp) || '' }}
+        run: |
+          set -euxo pipefail
+          start=$SECONDS
+          log="$RUNNER_TEMP/discavium-v090-management.log"
+          node web/tests/v090-management.cjs ./discavium.exe | tee "$log"
+          node web/tests/v090-selection.cjs ./discavium.exe | tee -a "$log"
+          node web/tests/v090-r01.cjs ./discavium.exe | tee -a "$log"
+          node web/tests/v090-r03.cjs ./discavium.exe | tee -a "$log"
+          node web/tests/v090-r04.cjs ./discavium.exe | tee -a "$log"
+          for marker in \
+            V090_GROUP_CANDIDATE_CHROMIUM_PASS \
+            V090_MANAGEMENT_LIST_CHROMIUM_PASS \
+            V090_ARTIST_PROFILE_CHROMIUM_PASS \
+            V090_MANUAL_WISH_CHROMIUM_PASS \
+            V090_SCOPE_IMPACT_CHROMIUM_PASS \
+            V090_S1_LOCAL_CHROMIUM_PASS \
+            V090_DIRECT_INVALID_REVIEW_CHROMIUM_PASS \
+            V090_EVIDENCE_REOPEN_CHROMIUM_PASS \
+            V090_EVIDENCE_RECHECK_UNDO_CHROMIUM_PASS \
+            V090_INDEPENDENT_EVIDENCE_CHROMIUM_PASS \
+            V090_FIRST_CONFIRMATION_UNDO_CHROMIUM_PASS \
+            V090_SHARED_ARCHIVE_CANDIDATE_CHROMIUM_PASS \
+            V090_VISIBLE_PAGE_SELECTION_CHROMIUM_PASS \
+            V090_DIRECTORY_ATTEMPT_CHROMIUM_PASS \
+            V090_R01_STATISTICS_CHROMIUM_PASS \
+            V090_R01_DIRECTORY_WISH_CHROMIUM_PASS \
+            V090_R01_RELATED_WISH_CHROMIUM_PASS \
+            V090_R03_NAVIGATION_HISTORY_CHROMIUM_PASS \
+            V090_R04_REPEATED_VISIT_CHROMIUM_PASS \
+            V090_R01_BINDING_UI_CONTROLLED_FAILURE_PASS \
+            ; do
+            test "$(grep -c "^$marker " "$log")" = 1
+          done
+          echo "CI_PHASE phase=v090_collection_browser elapsed_seconds=$((SECONDS-start)) exit=0"
       - name: 保存原型及真实页面截图（含失败前证据）
         if: always() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

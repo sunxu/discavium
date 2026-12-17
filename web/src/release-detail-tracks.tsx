@@ -79,7 +79,7 @@ function DiscPageList({releaseID, query, unassociated, revision, select, loaded,
     <Status error={result.error} loading={!result.ready}/>
     {result.error&&<div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={result.reload}>重新读取碟片</Button>{history.length>1&&<Button type="button" variant="outline" onClick={()=>setHistory(v=>v.slice(0,-1))}>返回上一页碟片</Button>}</div>}
     {result.data && <>
-      <label className="flex flex-wrap gap-2 text-sm items-center"><span>定位本页碟片</span><select className="max-w-full" value="" disabled={!result.ready} onChange={e=>{const id=e.target.value;if(id)document.getElementById("rd-disc-"+id)?.scrollIntoView({block:"start"});}}><option value="">选择碟片</option>{visible.map(d=><option key={d.id} value={d.id}>{discLabel(d)} · #{d.id}</option>)}</select></label>
+      <label className="flex flex-wrap gap-2 text-sm items-center"><span>定位本页碟片</span><select className="max-w-full" value="" disabled={!result.ready} onChange={e=>{const id=e.target.value;if(id)e.currentTarget.closest("section")?.querySelector<HTMLElement>('#rd-disc-'+id)?.scrollIntoView({block:"start"});}}><option value="">选择碟片</option>{visible.map(d=><option key={d.id} value={d.id}>{discLabel(d)} · #{d.id}</option>)}</select></label>
       {visible.map(d=><DiscGroup key={d.id} disc={d} query={query} unassociated={unassociated} revision={revision} select={select} loaded={loaded}/>)}
       {!result.data.length && <p role="status" className="rd-muted">没有符合条件的碟片或曲目。</p>}
       {visible.length>0&&(history.length>1||hasNext)&&<div className="rd-pagination"><Button type="button" variant="outline" disabled={!result.ready||history.length===1} onClick={()=>setHistory(v=>v.slice(0,-1))}>上一页碟片</Button><span>第 {history.length} 页</span><Button type="button" variant="outline" disabled={!result.ready||!hasNext} onClick={()=>{const last=visible.at(-1);if(result.ready&&hasNext&&last)setHistory(v=>[...v,last.id]);}}>下一页碟片</Button></div>}
@@ -103,6 +103,7 @@ function Inspector({ value, close, saved }: { value: TrackEvidence; close:()=>vo
   </section>;
 }
 export function ReleaseDetailTracks({releaseID,initialTrackID,summary,revision,unassociated,setUnassociated,onChange}:{releaseID:number;initialTrackID?:number;summary?:DetailSummary;revision:number;unassociated:boolean;setUnassociated:(v:boolean)=>void;onChange:()=>void}) {
+  const section=useRef<HTMLElement>(null);
   const [input,setInput]=useState("");
   const [query,setQuery]=useState("");
   const [selected,setSelected]=useState<TrackEvidence>();
@@ -113,7 +114,7 @@ export function ReleaseDetailTracks({releaseID,initialTrackID,summary,revision,u
   const [lookupRetry,setLookupRetry]=useState(0);
   const [lookupFailed,setLookupFailed]=useState(false);
   function cancelLookup(){initialLookup.current?.abort();initialLookup.current=null;setLookupFailed(false);}
-  function close(){const id=selected?.id;setSelected(undefined);const row=id?document.getElementById("rd-track-"+id):null;if(row&&row.getClientRects().length)row.focus();else search.current?.focus();}
+  function close(){const id=selected?.id;setSelected(undefined);const row=id?section.current?.querySelector<HTMLElement>("#rd-track-"+id):null;if(row&&row.getClientRects().length)row.focus();else search.current?.focus();}
   function submit(e:FormEvent){e.preventDefault();cancelLookup();restore.current=null;setSelected(undefined);setQuery(input.trim());setFeedback("");}
   function saved(){
     if(selected)restore.current={id:selected.id,discID:selected.disc_id};
@@ -126,7 +127,7 @@ export function ReleaseDetailTracks({releaseID,initialTrackID,summary,revision,u
     const target=restore.current;if(!target||target.discID!==discID)return;
     if(!ids.includes(target.id)){noLongerVisible();return;}
     restore.current=null;setFeedback("曲目已保存，保留当前分页与筛选。");
-    const row=document.getElementById("rd-track-"+target.id);
+    const row=section.current?.querySelector<HTMLElement>("#rd-track-"+target.id);
     if(row&&row.getClientRects().length)row.focus();else search.current?.focus();
   }
   function discsLoaded(ids:number[]){if(restore.current&&!ids.includes(restore.current.discID))noLongerVisible();}
@@ -142,7 +143,7 @@ export function ReleaseDetailTracks({releaseID,initialTrackID,summary,revision,u
     }).catch(e=>{if(!ctrl.signal.aborted){setFeedback("无法定位目标曲目："+String(e));setLookupFailed(true);}});
     return ()=>{ctrl.abort();if(initialLookup.current===ctrl)initialLookup.current=null;};
   },[releaseID,initialTrackID,lookupRetry]);
-  return <section id={"release-detail-tracks-"+releaseID} aria-label="分碟曲目" className="rd-tracks-panel">
+  return <section ref={section} id={"release-detail-tracks-"+releaseID} aria-label="分碟曲目" className="rd-tracks-panel">
     <h2 className="text-lg font-semibold">分碟曲目{summary?" · "+summary.track_count+" 首":""}</h2>
     <form className="rd-search" onSubmit={submit}><label className="rd-search-input"><span className="sr-only">搜索曲目标题或编号</span><input ref={search} className="w-full rounded-md border border-border bg-card px-3 py-2 text-sm" placeholder="搜索曲目标题或编号" value={input} onChange={e=>setInput(e.target.value)}/></label><Button type="submit">搜索曲目</Button><Button variant="outline" type="button" onClick={()=>{cancelLookup();setInput("");setQuery("");setSelected(undefined);setFeedback("");}}>清除曲目搜索</Button></form>
     <div className="flex flex-wrap gap-2"><Button variant={!unassociated?"default":"outline"} type="button" aria-pressed={!unassociated} onClick={()=>{cancelLookup();setUnassociated(false);}}>全部曲目</Button><Button variant={unassociated?"default":"outline"} type="button" aria-pressed={unassociated} onClick={()=>{cancelLookup();setUnassociated(true);}}>未关联{summary?" "+summary.unassociated_tracks+" 首":""}</Button></div>

@@ -19,6 +19,25 @@ CREATE UNIQUE INDEX external_confirmation_import_release ON external_confirmatio
 CREATE UNIQUE INDEX external_confirmation_import_source ON external_confirmation(namespace,external_release_id) WHERE operation='import';
 CREATE INDEX external_confirmation_release ON external_confirmation(namespace,operation,release_id,id);
 
+-- 艺术家/发行组目录身份凭据独立于具体发行确认，不创建虚构的发行版。
+CREATE TABLE catalog_identity_receipt (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    object_type TEXT NOT NULL CHECK(object_type IN ('artist','release_group')),
+    external_id TEXT NOT NULL,
+    artist_id INTEGER REFERENCES artist(id),
+    group_id INTEGER REFERENCES release_group(id),
+    source_json TEXT NOT NULL CHECK(json_valid(source_json) AND coalesce(json_extract(source_json,'$.id'),'')=external_id),
+    source_hash TEXT NOT NULL CHECK(length(source_hash)=64 AND source_hash NOT GLOB '*[^0-9a-f]*'),
+    fetched_at TEXT NOT NULL,
+    confirmed_at TEXT NOT NULL,
+    license TEXT NOT NULL CHECK(license='CC0-1.0'),
+    CHECK((object_type='artist' AND artist_id IS NOT NULL AND group_id IS NULL)
+       OR (object_type='release_group' AND group_id IS NOT NULL AND artist_id IS NULL))
+);
+
+CREATE INDEX catalog_identity_receipt_artist ON catalog_identity_receipt(artist_id,id);
+CREATE INDEX catalog_identity_receipt_group ON catalog_identity_receipt(group_id,id);
+
 CREATE TABLE external_identity (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     namespace TEXT NOT NULL CHECK(namespace IN ('musicbrainz','discogs')),
@@ -29,8 +48,9 @@ CREATE TABLE external_identity (
     release_id INTEGER REFERENCES release(id),
     track_id INTEGER REFERENCES release_track(id),
     recording_id INTEGER REFERENCES recording(id),
-    request_key TEXT NOT NULL,
-    operation TEXT NOT NULL CHECK(operation IN ('import','bind','map','recording')),
+    request_key TEXT,
+    catalog_receipt_id INTEGER REFERENCES catalog_identity_receipt(id),
+    operation TEXT NOT NULL CHECK(operation IN ('import','bind','map','recording','catalog')),
     ended_at TEXT,
     FOREIGN KEY(request_key,namespace,operation) REFERENCES external_confirmation(request_key,namespace,operation),
     FOREIGN KEY(request_key,release_id,external_id) REFERENCES external_confirmation(request_key,release_id,external_release_id),
@@ -41,9 +61,29 @@ CREATE TABLE external_identity (
           (object_type='track' AND track_id IS NOT NULL) OR
           (object_type='recording' AND recording_id IS NOT NULL)),
     CHECK(namespace='musicbrainz' OR object_type IN ('artist','release')),
-    CHECK(operation='import' OR (operation='bind' AND object_type='release') OR (operation='map' AND namespace='musicbrainz' AND object_type='track') OR (operation='recording' AND namespace='musicbrainz' AND object_type='recording')),
-    CHECK(ended_at IS NULL OR operation IN ('bind','map'))
+    CHECK((operation='catalog' AND namespace='musicbrainz' AND object_type IN ('artist','release_group')) OR operation='import' OR (operation='bind' AND object_type='release') OR (operation='map' AND namespace='musicbrainz' AND object_type='track') OR (operation='recording' AND namespace='musicbrainz' AND object_type='recording')),
+    CHECK(ended_at IS NULL OR operation IN ('bind','map')),
+    CHECK((operation='catalog' AND catalog_receipt_id IS NOT NULL AND request_key IS NULL)
+       OR (operation<>'catalog' AND catalog_receipt_id IS NULL AND request_key IS NOT NULL))
 );
+CREATE TRIGGER catalog_identity_scope BEFORE INSERT ON external_identity
+WHEN NEW.operation='catalog' AND NOT EXISTS (
+    SELECT 1 FROM catalog_identity_receipt c WHERE c.id=NEW.catalog_receipt_id
+       AND c.object_type=NEW.object_type AND c.external_id=NEW.external_id
+       AND c.artist_id IS NEW.artist_id AND c.group_id IS NEW.group_id
+)
+BEGIN SELECT RAISE(ABORT,'catalog identity scope mismatch'); END;
+CREATE TRIGGER catalog_identity_fixed BEFORE UPDATE ON external_identity
+WHEN OLD.operation='catalog' OR NEW.operation='catalog'
+BEGIN SELECT RAISE(ABORT,'catalog identity immutable'); END;
+CREATE TRIGGER catalog_identity_keep BEFORE DELETE ON external_identity
+WHEN OLD.operation='catalog'
+BEGIN SELECT RAISE(ABORT,'catalog identity history'); END;
+CREATE TRIGGER catalog_receipt_fixed BEFORE UPDATE ON catalog_identity_receipt
+BEGIN SELECT RAISE(ABORT,'catalog receipt immutable'); END;
+CREATE TRIGGER catalog_receipt_keep BEFORE DELETE ON catalog_identity_receipt
+BEGIN SELECT RAISE(ABORT,'catalog receipt history'); END;
+
 CREATE UNIQUE INDEX external_identity_active_source ON external_identity(namespace,object_type,external_id) WHERE ended_at IS NULL;
 CREATE UNIQUE INDEX external_identity_active_release ON external_identity(namespace,release_id) WHERE object_type='release' AND ended_at IS NULL;
 CREATE UNIQUE INDEX external_identity_binding_receipt ON external_identity(request_key) WHERE operation='bind';

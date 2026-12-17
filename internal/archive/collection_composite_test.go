@@ -90,6 +90,11 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	}
 	// 音频来源登记与持有事实分离。
 	assertTrackEvidence("registered_covered", p.Tracks[0].Samples, int64(p.Rate))
+	independent, err := s.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
+	check(t, err)
+	if len(independent) != 1 || independent[0].EvidenceID != receipt.Mappings[0].LinkID || independent[0].PhysicalLinks != 2 || independent[0].State != "confirmed" || independent[0].CUEConfirmationID == nil {
+		t.Fatal("CUE 物理成员未合并为同一明确证据", independent)
+	}
 	zero := int64(0)
 	_, err = s.SetArchiveCollection(ctx, g.ID, CollectionUpdate{SourceKind: "rip", CollectionState: "held", ExpectedRevision: &zero})
 	check(t, err)
@@ -160,6 +165,11 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	}
 	assertCoverage(0, 1)
 	assertTrackEvidence("needs_review", 0, 0)
+	independent, err = s.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
+	check(t, err)
+	if len(independent) != 1 || independent[0].EvidenceID != receipt.Mappings[0].LinkID || independent[0].PhysicalLinks != 2 || independent[0].State != "needs_review" || independent[0].CoveredLinks != 0 {
+		t.Fatal("CUE 单物理成员失效未保留同一逻辑证据", independent)
+	}
 	assertConflict(!revoke)
 	if epoch == readProjectionTestEpoch(t, s.db, r.ID) {
 		t.Fatal("来源失效未改变代际")
@@ -199,17 +209,48 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 		t.Fatal("拒绝后的代际变化")
 	}
 	assertCoverage(0, 1)
-	check(t, s.EndCUECompositeTrack(ctx, receipt.Mappings[0].LinkID))
+	if revoke {
+		reopened, err := s.ReopenIndependentCollectionEvidence(ctx, r.ID, independent[0], "composite-evidence-reopen")
+		check(t, err)
+		if reopened.State != "needs_review" || reopened.ActiveLinks != 0 || reopened.PhysicalLinks != 2 {
+			t.Fatal(reopened)
+		}
+		ended, err := s.ExcludeIndependentCollectionEvidence(ctx, r.ID, reopened, "composite-evidence-exclude-again")
+		check(t, err)
+		if ended.State != "ended" || ended.PhysicalLinks != 2 {
+			t.Fatal(ended)
+		}
+	} else {
+		check(t, s.EndCUECompositeTrack(ctx, receipt.Mappings[0].LinkID))
+	}
 	assertTrackEvidence("unassociated", 0, 0)
 	_, err = s.ConfirmTrackAsset(ctx, track.ID, link, otherMembers[0].ID, versionID)
 	check(t, err)
 	_, err = s.SetArchiveCollection(ctx, other.ID, CollectionUpdate{SourceKind: "digital", CollectionState: "held", ExpectedRevision: &zero})
 	check(t, err)
 	assertCoverage(1, 2)
+	independent, err = s.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
+	check(t, err)
+	if len(independent) != 2 || independent[0].State != "ended" || independent[0].PhysicalLinks != 2 || independent[1].State != "confirmed" || independent[1].PhysicalLinks != 1 {
+		t.Fatal("新独立来源隐藏或复制 CUE 历史", independent)
+	}
 	detail, err := s.VersionDetail(ctx, versionID)
 	check(t, err)
 	assertTrackEvidence("registered_covered", int64(detail.Metadata.TotalSamples), int64(detail.Metadata.SampleRate))
 	assertConflict(false)
+	// The first confirmation of the alternate source is independently undoable;
+	// the old CUE evidence remains ended without loss of its physical history.
+	firstUndo, err := s.UndoIndependentEvidenceConfirmation(ctx, r.ID, independent[1], "composite-other-undo")
+	check(t, err)
+	if firstUndo.State != "needs_review" || firstUndo.EvidenceID != independent[1].EvidenceID || firstUndo.ActiveLinks != 0 {
+		t.Fatal(firstUndo)
+	}
+	assertCoverage(0, 2)
+	old, err := s.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
+	check(t, err)
+	if len(old) != 2 || old[0].State != "ended" || old[0].EvidenceID != independent[0].EvidenceID {
+		t.Fatal(old)
+	}
 	for name, want := range original {
 		got, e := os.ReadFile(filepath.Join(root, name))
 		check(t, e)

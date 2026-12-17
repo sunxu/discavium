@@ -303,9 +303,18 @@ func (s *Store) EndTrackAsset(ctx context.Context, id int64) error {
 	if id <= 0 {
 		return ErrInvalidReleaseData
 	}
+	return endTrackAssetWith(ctx, s.db, id)
+}
+
+type associationExecutor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func endTrackAssetWith(ctx context.Context, db associationExecutor, id int64) error {
 	// 单条解除只对单物理关系有效；复合曲目必须经明确的整组解除入口。
 	// 在同一 UPDATE 内判定分组，避免检查与写入之间出现半组关系。
-	res, err := s.db.ExecContext(ctx, `UPDATE track_asset_link SET ended_at=coalesce(ended_at,?)
+	res, err := db.ExecContext(ctx, `UPDATE track_asset_link SET ended_at=coalesce(ended_at,?)
  WHERE id=? AND NOT EXISTS(
  SELECT 1 FROM cue_confirmation_track c JOIN cue_confirmation_track sibling
  ON sibling.confirmation_id=c.confirmation_id AND sibling.cue_track_number=c.cue_track_number
@@ -318,7 +327,7 @@ func (s *Store) EndTrackAsset(ctx context.Context, id int64) error {
 		return err
 	}
 	var exists bool
-	if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM track_asset_link WHERE id=?)", id).Scan(&exists); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM track_asset_link WHERE id=?)", id).Scan(&exists); err != nil {
 		return err
 	}
 	if exists {
@@ -337,8 +346,14 @@ func (s *Store) EndCUECompositeTrack(ctx context.Context, anchor int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := endCUECompositeTrackTx(ctx, tx, anchor); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+func endCUECompositeTrackTx(ctx context.Context, tx *sql.Tx, anchor int64) error {
 	var confirmation, number, track, archiveLink int64
-	err = tx.QueryRowContext(ctx, `SELECT c.confirmation_id,c.cue_track_number,l.track_id,l.archive_release_link_id
+	err := tx.QueryRowContext(ctx, `SELECT c.confirmation_id,c.cue_track_number,l.track_id,l.archive_release_link_id
  FROM cue_confirmation_track c JOIN track_asset_link l ON l.id=c.track_asset_link_id
  WHERE c.track_asset_link_id=? AND c.physical_position=0`, anchor).Scan(&confirmation, &number, &track, &archiveLink)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -369,7 +384,7 @@ func (s *Store) EndCUECompositeTrack(ctx context.Context, anchor int64) error {
 	if n != int64(count) {
 		return ErrReleaseConflict
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) EndTrackRecording(ctx context.Context, id int64) error {

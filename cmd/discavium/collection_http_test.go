@@ -129,6 +129,22 @@ func TestCollectionHTTP(t *testing.T) {
 	}
 	request("GET", "/api/releases/999/collection-archives", "", "", "", 404)
 	request("GET", "/api/releases/999/collection", "", "", "", 404)
+	w = request("GET", "/api/releases/1/collection-evidence?limit=1", "", "", "", 200)
+	var evidence []archive.IndependentCollectionEvidence
+	if err = json.Unmarshal(w.Body.Bytes(), &evidence); err != nil || evidence == nil || len(evidence) != 0 {
+		t.Fatal(evidence, err)
+	}
+	request("POST", "/api/releases/1/collection-evidence/exclude", "{}", "", "", 403)
+	request("POST", "/api/releases/1/collection-evidence/exclude", "null", "", "1", 400)
+	request("POST", "/api/releases/1/collection-evidence/exclude", "{}", "", "1", 400)
+	request("GET", "/api/releases/999/collection-evidence", "", "", "", 404)
+	request("GET", "/api/releases/1/collection-evidence?after=-1", "", "", "", 400)
+	w = request("GET", "/api/releases/1/collection-state", "", "", "", 200)
+	var releaseState archive.ReleaseCollectionState
+	if err = json.Unmarshal(w.Body.Bytes(), &releaseState); err != nil || releaseState.State != "not_held" || releaseState.ReferenceTracks != nil || releaseState.ReviewEvidence != 0 {
+		t.Fatal(releaseState, err)
+	}
+	request("GET", "/api/releases/999/collection-state", "", "", "", 404)
 	const refPath = "/api/releases/1/collection-reference"
 	w = request("GET", refPath, "", "", "", 200)
 	var status archive.CollectionReferenceStatus

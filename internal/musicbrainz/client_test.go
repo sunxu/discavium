@@ -212,3 +212,33 @@ func TestSharedLimiter(t *testing.T) {
 		t.Fatal("请求间隔过短")
 	}
 }
+
+func TestGroupVersionBrowseIdentity(t *testing.T) {
+	const group = "55555555-5555-4555-8555-555555555555"
+	calls := 0
+	c := testClient(t, func(r *http.Request) (*http.Response, error) {
+		calls++
+		q := r.URL.Query()
+		if q.Get("release-group") != group || q.Get("query") != "" || q.Get("limit") != "20" || q.Get("offset") != "20" || q.Get("inc") != "artist-credits+labels+media+release-groups" {
+			t.Fatal(r.URL)
+		}
+		body := `{"release-count":21,"release-offset":20,"releases":[{"id":"` + releaseID + `","title":"版本","release-group":{"id":"` + group + `","title":"发行组"}}]}`
+		if calls == 2 {
+			body = strings.ReplaceAll(body, group, recordingID)
+		}
+		return response(200, body), nil
+	})
+	r, err := c.Search(t.Context(), SearchQuery{GroupMBID: group, Offset: 20})
+	if err != nil || r.Count == nil || *r.Count != 21 || len(r.Releases) != 1 {
+		t.Fatal(r, err)
+	}
+	_, err = c.Search(t.Context(), SearchQuery{GroupMBID: group, Offset: 20})
+	requireKind(t, err, Malformed)
+	_, err = c.Search(t.Context(), SearchQuery{GroupMBID: group, Title: "不允许混合检索"})
+	requireKind(t, err, Invalid)
+	_, err = c.Search(t.Context(), SearchQuery{GroupMBID: "invalid"})
+	requireKind(t, err, Invalid)
+	if calls != 2 {
+		t.Fatal(calls)
+	}
+}
