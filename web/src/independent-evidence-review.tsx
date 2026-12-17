@@ -7,7 +7,7 @@ import {Status} from "./common";
 export type Evidence = {
  evidence_id:number;release_id:number;track_id:number;archive_id:number;archive_name:string;track_title:string;
  archive_release_link_id:number;cue_confirmation_id:number|null;cue_track_number:number|null;
- collection_state:string;state:string;physical_links:number;active_links:number;covered_links:number;can_reopen:boolean;
+ collection_state:string;state:string;physical_links:number;active_links:number;covered_links:number;can_reopen:boolean;review_revision:number;
 };
 type Action="exclude"|"reopen";
 type Frozen={evidence:Evidence;request_key:string;action?:Action};
@@ -33,7 +33,7 @@ export function EvidenceReview({evidence,action="exclude",done,cancel}:{evidence
    setFrozen(request);sent=true;
    const result=await api<Evidence>("/releases/"+request.evidence.release_id+"/collection-evidence/"+currentAction,"POST",{evidence:request.evidence,request_key:request.request_key});
    received=true;
-   if(result.evidence_id!==request.evidence.evidence_id||result.release_id!==request.evidence.release_id||result.state!==(currentAction==="exclude"?"ended":"needs_review")||reviewStorage.getItem(storageKey)!==raw)throw Error("回执与冻结证据不一致");
+   if(result.evidence_id!==request.evidence.evidence_id||result.release_id!==request.evidence.release_id||result.review_revision<=request.evidence.review_revision||result.state!==(currentAction==="exclude"?"ended":"needs_review")||reviewStorage.getItem(storageKey)!==raw)throw Error("回执与冻结证据不一致");
    reviewStorage.removeItem(storageKey);setFrozen(null);setComplete(true);
   }catch(e){
    if(sent&&!retrying&&!received&&e instanceof APIError&&[400,404,409,413,422].includes(e.status)&&reviewStorage.getItem(storageKey)===raw){reviewStorage.removeItem(storageKey);setFrozen(null);setError("证据已变化或无法确认，请关闭并重新核查。"+String(e))}

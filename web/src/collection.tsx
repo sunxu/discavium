@@ -133,13 +133,13 @@ function CollectionReferenceHistory({ path }: { path: string }) {
 type CollectionState = {state:string; reference_state:string; reference_tracks:number|null; covered_tracks:number|null; held_archives:number; unknown_archives:number; review_evidence:number};
 const collectionStateLabels:Record<string,string>={complete:"已完整收藏",held_unknown:"已收藏·完整性未知",partial:"部分收藏",needs_review:"待确认",not_held:"未确认当前持有"};
 type IndependentEvidence = Evidence;
-function EvidenceHistory({releaseID,evidenceID}:{releaseID:number;evidenceID:number}){
+function EvidenceHistory({releaseID,evidenceID,revision}:{releaseID:number;evidenceID:number;revision:number}){
  const [open,setOpen]=useState(false);
- return <details onToggle={e=>setOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm">证据变更记录</summary>{open&&<EvidenceHistoryRows releaseID={releaseID} evidenceID={evidenceID}/>}</details>
+ return <details onToggle={e=>setOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm">证据变更记录</summary>{open&&<EvidenceHistoryRows key={revision} releaseID={releaseID} evidenceID={evidenceID}/>}</details>
 }
 function EvidenceHistoryRows({releaseID,evidenceID}:{releaseID:number;evidenceID:number}){
- const data=useLoad<{id:number;action:string;at:string}[]>("/releases/"+releaseID+"/collection-evidence/"+evidenceID+"/history");
- return <><Status error={data.error} loading={!data.data&&!data.error}/>{data.data?.length?<ul className="space-y-1 text-xs">{data.data.map(e=><li key={e.id}>{new Date(e.at).toLocaleString()} · {e.action==="reopen"?"重新核查":"排除"}</li>)}</ul>:data.data&&<p className="text-xs text-muted-foreground">暂无本工作区变更记录</p>}</>
+ const data=useLoad<{id:number;action:string;at:string;before:Evidence;after:Evidence}[]>("/releases/"+releaseID+"/collection-evidence/"+evidenceID+"/history");
+ return <><Status error={data.error} loading={!data.data&&!data.error}/>{data.data?.length?<ul className="space-y-1 text-xs">{data.data.map(e=><li key={e.id}>{new Date(e.at).toLocaleString()} · {e.action==="reopen"?"重新核查":"排除"}<p>证据 #{e.before.evidence_id}：{evidenceLabels[e.before.state]} → {evidenceLabels[e.after.state]}</p><p>有效物理关系 {e.before.covered_links} / {e.before.physical_links} → {e.after.covered_links} / {e.after.physical_links} · 档案 #{e.before.archive_id}</p></li>)}</ul>:data.data&&<p className="text-xs text-muted-foreground">暂无本工作区变更记录</p>}</>
 }
 const evidenceLabels: Record<string,string> = {confirmed:"有效归属",needs_review:"待核查",ended:"已解除"};
 export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive, reviewSource, evidenceReveal, onChange }: { releaseID: number; revision?: number; openArchive?: (id: number, releaseID: number) => void; reviewSource?: (archiveID:number)=>void; evidenceReveal?:string; onChange?:()=>void }) {
@@ -180,7 +180,7 @@ export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive, r
         cells={v=>[
           <div className="space-y-1"><p>{v.track_title||"曲名未知"} · 曲目 #{v.track_id}</p><p className="text-xs text-muted-foreground">证据 #{v.evidence_id}{v.cue_confirmation_id!==null?" · 复合 CUE":""}</p></div>,
           <div className="space-y-1">{openArchive?<button type="button" className="rd-link text-left" onClick={()=>openArchive(v.archive_id,releaseID)}>{v.archive_name||"原始档案"} #{v.archive_id}</button>:<p>{v.archive_name||"原始档案"} #{v.archive_id}</p>}<p className="text-xs text-muted-foreground">{holdingLabel(v.collection_state)} · 归属 #{v.archive_release_link_id}</p></div>,
-          <div><p>{evidenceLabels[v.state]??"未知"}</p><p className="text-xs text-muted-foreground">有效物理关系 {v.covered_links} / {v.physical_links}</p>{v.state==="needs_review"&&<div className="flex flex-wrap gap-2">{reviewSource&&<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>reviewSource(v.archive_id)}>审核该档案归属</Button>}<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>setExcludeEvidence({evidence:v,action:"exclude"})}>排除此待核查归属</Button></div>}{v.state==="ended"&&v.can_reopen&&<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>setExcludeEvidence({evidence:v,action:"reopen"})}>重新核查此证据</Button>}<EvidenceHistory releaseID={releaseID} evidenceID={v.evidence_id}/></div>
+          <div><p>{evidenceLabels[v.state]??"未知"}</p><p className="text-xs text-muted-foreground">有效物理关系 {v.covered_links} / {v.physical_links}</p>{v.state==="needs_review"&&<div className="flex flex-wrap gap-2">{reviewSource&&<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>reviewSource(v.archive_id)}>审核该档案归属</Button>}<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>setExcludeEvidence({evidence:v,action:"exclude"})}>排除此待核查归属</Button></div>}{v.state==="ended"&&v.can_reopen&&<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>setExcludeEvidence({evidence:v,action:"reopen"})}>重新核查此证据</Button>}<EvidenceHistory releaseID={releaseID} evidenceID={v.evidence_id} revision={v.review_revision}/></div>
         ]}/>
     </section>}
     {excludeEvidence&&<EvidenceReview evidence={excludeEvidence.evidence} action={excludeEvidence.action} cancel={()=>setExcludeEvidence(undefined)} done={()=>{setExcludeEvidence(undefined);setEvidenceRevision(v=>v+1);facts.reload();state.reload();onChange?.()}}/>}

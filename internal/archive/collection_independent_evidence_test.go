@@ -153,9 +153,25 @@ func TestIndependentCollectionEvidenceConcurrentReview(t *testing.T) {
 	if excludedAgain.State != "ended" || excludedAgain.EvidenceID != out[0].EvidenceID {
 		t.Fatal(excludedAgain)
 	}
+	// Even when the visible ended state repeats, an old preview cannot be used
+	// as a new operation. Replaying its original request key remains safe.
+	if _, err = s.ReopenIndependentCollectionEvidence(ctx, release.ID, out[0], "old-ended-new-request"); err != ErrReleaseConflict {
+		t.Fatal("同状态的历史预览被错误接受", err)
+	}
+	reopenedAgain, err := s.ReopenIndependentCollectionEvidence(ctx, release.ID, excludedAgain, "reopen-again-evidence-request")
+	check(t, err)
+	if _, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, reopened, "old-reopened-new-request"); err != ErrReleaseConflict {
+		t.Fatal("同状态的历史预览被错误接受", err)
+	}
+	if oldReplay, err := s.ReopenIndependentCollectionEvidence(ctx, release.ID, out[0], "reopen-evidence-request"); err != nil || !reflect.DeepEqual(oldReplay, reopened) {
+		t.Fatal("历史请求重放必须保持原始回执", oldReplay, err)
+	}
+	_, err = s.ExcludeIndependentCollectionEvidence(ctx, release.ID, reopenedAgain, "exclude-third-evidence-request")
+	check(t, err)
 	history, err := s.EvidenceReviewHistory(ctx, release.ID, out[0].EvidenceID)
 	check(t, err)
-	if len(history) != 3 || history[0].Action != "exclude" || history[1].Action != "reopen" || history[2].Action != "exclude" {
+	if len(history) != 5 || history[0].Action != "exclude" || history[1].Action != "reopen" || history[2].Action != "exclude" ||
+		history[0].Before.State != "needs_review" || history[0].After.State != "ended" || history[0].Before.ReviewRevision != history[1].ID || history[0].After.ReviewRevision != history[0].ID || history[4].Before.ActiveLinks != 1 || history[4].After.ActiveLinks != 0 {
 		t.Fatal(history)
 	}
 	check(t, s.Close())

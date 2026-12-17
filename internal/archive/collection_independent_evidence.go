@@ -27,6 +27,7 @@ type IndependentCollectionEvidence struct {
 	ActiveLinks          int64  `json:"active_links"`
 	CoveredLinks         int64  `json:"covered_links"`
 	CanReopen            bool   `json:"can_reopen"`
+	ReviewRevision       int64  `json:"review_revision"`
 }
 
 func independentEvidenceCTE() string {
@@ -83,7 +84,8 @@ func readIndependentCollectionEvidence(ctx context.Context, tx *sql.Tx, releaseI
  coalesce((SELECT title FROM release_track t WHERE t.id=grouped.track_id),''),
  coalesce((SELECT name FROM archive a WHERE a.id=grouped.archive_id),''),
  CASE WHEN active_links=0 AND coalesce((SELECT action FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id ORDER BY e.id DESC LIMIT 1),'')='reopen' THEN 'needs_review' WHEN active_links=0 THEN 'ended' WHEN covered_links=physical_links THEN 'confirmed' ELSE 'needs_review' END,
- EXISTS(SELECT 1 FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id AND e.action='exclude')
+ EXISTS(SELECT 1 FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id AND e.action='exclude'),
+ coalesce((SELECT max(e.id) FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id),0)
  FROM grouped ORDER BY evidence_id LIMIT ?`
 	rows, err := tx.QueryContext(ctx, query, releaseID, releaseID, after, limit)
 	if err != nil {
@@ -93,7 +95,7 @@ func readIndependentCollectionEvidence(ctx context.Context, tx *sql.Tx, releaseI
 	out := make([]IndependentCollectionEvidence, 0, limit)
 	for rows.Next() {
 		v := IndependentCollectionEvidence{ReleaseID: releaseID}
-		if err = rows.Scan(&v.EvidenceID, &v.TrackID, &v.ArchiveID, &v.ArchiveReleaseLinkID, &v.CollectionState, &v.CUEConfirmationID, &v.CUETrackNumber, &v.PhysicalLinks, &v.ActiveLinks, &v.CoveredLinks, &v.TrackTitle, &v.ArchiveName, &v.State, &v.CanReopen); err != nil {
+		if err = rows.Scan(&v.EvidenceID, &v.TrackID, &v.ArchiveID, &v.ArchiveReleaseLinkID, &v.CollectionState, &v.CUEConfirmationID, &v.CUETrackNumber, &v.PhysicalLinks, &v.ActiveLinks, &v.CoveredLinks, &v.TrackTitle, &v.ArchiveName, &v.State, &v.CanReopen, &v.ReviewRevision); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -193,9 +195,11 @@ func (s *Store) changeIndependentCollectionEvidence(ctx context.Context, release
 
 // EvidenceReviewHistory is immutable and does not imply the audio relation is active.
 type EvidenceReviewEvent struct {
-	ID     int64  `json:"id"`
-	Action string `json:"action"`
-	At     string `json:"at"`
+	ID     int64                         `json:"id"`
+	Action string                        `json:"action"`
+	At     string                        `json:"at"`
+	Before IndependentCollectionEvidence `json:"before"`
+	After  IndependentCollectionEvidence `json:"after"`
 }
 
 func (s *Store) EvidenceReviewHistory(ctx context.Context, releaseID, evidenceID int64) ([]EvidenceReviewEvent, error) {
@@ -214,16 +218,26 @@ func (s *Store) EvidenceReviewHistory(ctx context.Context, releaseID, evidenceID
 	if len(rows) != 1 || rows[0].EvidenceID != evidenceID {
 		return nil, sql.ErrNoRows
 	}
-	records, err := tx.QueryContext(ctx, "SELECT id,action,confirmed_at FROM collection_evidence_review_event WHERE evidence_id=? ORDER BY id DESC", evidenceID)
+	records, err := tx.QueryContext(ctx, `SELECT e.id,e.action,e.confirmed_at,r.request_json,r.result_json
+ FROM collection_evidence_review_event e JOIN collection_evidence_receipt r ON r.request_key=e.request_key
+ WHERE e.evidence_id=? AND r.release_id=? ORDER BY e.id DESC`, evidenceID, releaseID)
 	if err != nil {
 		return nil, err
 	}
 	out := []EvidenceReviewEvent{}
 	for records.Next() {
 		var e EvidenceReviewEvent
-		if err = records.Scan(&e.ID, &e.Action, &e.At); err != nil {
+		var before, after string
+		if err = records.Scan(&e.ID, &e.Action, &e.At, &before, &after); err != nil {
 			records.Close()
 			return nil, err
+		}
+		if err = json.Unmarshal([]byte(before), &e.Before); err == nil {
+			err = json.Unmarshal([]byte(after), &e.After)
+		}
+		if err != nil || e.Before.EvidenceID != evidenceID || e.After.EvidenceID != evidenceID {
+			records.Close()
+			return nil, ErrReleaseConflict
 		}
 		out = append(out, e)
 	}
