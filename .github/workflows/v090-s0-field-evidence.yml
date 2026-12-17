@@ -15,15 +15,15 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 7faa018e48fe7129f2d6fc5ecc075806dfd0a382
+          ref: 83e01ffae84389de6921524796d7ec1f3559e217
           persist-credentials: false
       - name: Fixed source + actual embedded production build
         shell: bash
         run: |
           set -euxo pipefail
           git config --global --add safe.directory "$(pwd -P)"
-          test "$(git rev-parse HEAD)" = 7faa018e48fe7129f2d6fc5ecc075806dfd0a382
-          test "$(git rev-parse HEAD^{tree})" = 316d1f2b592c8c617b94e6cba2a7134ceccdf217
+          test "$(git rev-parse HEAD)" = 83e01ffae84389de6921524796d7ec1f3559e217
+          test "$(git rev-parse HEAD^{tree})" = b783e43096b5f7525eaf30930f215aac867a031a
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           (cd web && npm ci && npm run build)
@@ -34,53 +34,15 @@ jobs:
           CGO_ENABLED=0 GOTOOLCHAIN=local go build -mod=readonly -buildvcs=true -o "$d/discavium" ./cmd/discavium
           "$d/discavium" -version | tee "$d/version.json"
           go version -m "$d/discavium" | tee "$d/go-build-info.txt"
-          grep -F 'vcs.revision=7faa018e48fe7129f2d6fc5ecc075806dfd0a382' "$d/go-build-info.txt"
+          grep -F 'vcs.revision=83e01ffae84389de6921524796d7ec1f3559e217' "$d/go-build-info.txt"
           grep -F 'vcs.modified=false' "$d/go-build-info.txt"
           git ls-tree -r HEAD > "$d/git-tree.txt"
           git archive --format=zip --output="$d/source.zip" HEAD
-          node scripts/package-candidate.cjs "$d/discavium" "$d/native-package"
+          GITHUB_SHA="$(git rev-parse HEAD)" node scripts/package-candidate.cjs "$d/discavium" "$d/native-package"
           (cd "$d"; find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt; sha256sum -c SHA256SUMS.txt)
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: discavium-v090-fixed-review-core-7faa018e
+          name: discavium-v090-fixed-review-core-83e01ffa
           path: ${{ runner.temp }}/v090-review-core/
-          if-no-files-found: error
-          retention-days: 14
-  review-runtime:
-    runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/sunxu/discavium-ci-linux@sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
-      options: --user 1001:1001
-    timeout-minutes: 15
-    steps:
-      - name: Stage reusable browser runtime without product or user data
-        shell: bash
-        run: |
-          set -euxo pipefail
-          d="$RUNNER_TEMP/v090-runtime"
-          mkdir -p "$d/bin" "$d/lib"
-          cp -a /opt/discavium-browser/node_modules "$d/"
-          cp -a /opt/discavium-browsers "$d/browsers"
-          cp -L "$(command -v node)" "$d/bin/node"
-          cp -L "$(command -v flac)" "$d/bin/flac"
-          for b in "$d/bin/node" "$d/bin/flac" "$d"/browsers/chromium-*/chrome-linux64/chrome "$d"/browsers/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell; do
-            test -x "$b"
-            ldd "$b" | tee -a "$d/ldd.txt"
-            ldd "$b" | awk '/=> \/[[:print:]]+/ {print $3} /^[[:space:]]*\// {print $1}' | while read -r lib; do
-              cp -L "$lib" "$d/lib/$(basename "$lib")"
-            done
-          done
-          ! grep -q 'not found' "$d/ldd.txt"
-          export NODE_PATH="$d/node_modules" PLAYWRIGHT_BROWSERS_PATH="$d/browsers"
-          "$d/bin/node" -p 'require("playwright/package.json").version'
-          "$d/bin/flac" --version
-          "$d/bin/node" -e 'const {chromium}=require("playwright"); (async()=>{const b=await chromium.launch({headless:true});const p=await b.newPage();await p.setContent("<title>Discavium</title>");if(await p.title()!=="Discavium")throw Error("title");await b.close();console.log("V090_REVIEW_RUNTIME_SMOKE_PASS")})().catch(e=>{console.error(e);process.exit(1)})'
-          (cd "$d"; find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt; sha256sum -c SHA256SUMS.txt > /dev/null)
-          tar -C "$d" -czf "$RUNNER_TEMP/discavium-v090-linux-amd64-runtime.tar.gz" .
-          sha256sum "$RUNNER_TEMP/discavium-v090-linux-amd64-runtime.tar.gz"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: discavium-v090-linux-amd64-review-runtime
-          path: ${{ runner.temp }}/discavium-v090-linux-amd64-runtime.tar.gz
           if-no-files-found: error
           retention-days: 14
