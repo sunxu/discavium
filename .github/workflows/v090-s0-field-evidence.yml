@@ -1,4 +1,4 @@
-name: V090 graceful browser restart and historical identity regression
+name: V090 fixed page selection and historical workspace regression
 on:
   push:
     branches: [experiment/v090-s0-field-evidence]
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 11177096e57e7a23090dbe1b11c4d8a71d334648
+          ref: a01f535922aa1010a52605b02a36e15808bb2611
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -32,8 +32,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = 11177096e57e7a23090dbe1b11c4d8a71d334648
-          test "$(git rev-parse HEAD^{tree})" = 62ca1b3e50de0c6d5ddf037fbfd3d57c9c55f3ce
+          test "$(git rev-parse HEAD)" = a01f535922aa1010a52605b02a36e15808bb2611
+          test "$(git rev-parse HEAD^{tree})" = ba2a2d8bbd8a99de99abca21afe1d983811b1766
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
@@ -608,6 +608,12 @@ jobs:
             }finally{if(browser)await browser.close();await stop();fs.rmSync(data,{recursive:true,force:true});}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           NODE
+      - name: Actual fixed page selection across artist, album and wishlist
+        run: |
+          set -euxo pipefail
+          export DISCAVIUM_SCREENSHOT_DIR="$RUNNER_TEMP/s1-browser"
+          node web/tests/v090-selection.cjs "$RUNNER_TEMP/discavium" | tee "$RUNNER_TEMP/s1-browser/page-selection.log"
+          grep -q '^V090_VISIBLE_PAGE_SELECTION_CHROMIUM_PASS ' "$RUNNER_TEMP/s1-browser/page-selection.log"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
@@ -629,7 +635,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 11177096e57e7a23090dbe1b11c4d8a71d334648
+          ref: a01f535922aa1010a52605b02a36e15808bb2611
           persist-credentials: false
       - name: Verify frozen production identity and build
         run: |
@@ -637,8 +643,8 @@ jobs:
           git config --global --add safe.directory "$(pwd -P)"
           test "$(id -u)" = 1001
           test ! -w /var/run/docker.sock
-          test "$(git rev-parse HEAD)" = 11177096e57e7a23090dbe1b11c4d8a71d334648
-          test "$(git rev-parse HEAD^{tree})" = 62ca1b3e50de0c6d5ddf037fbfd3d57c9c55f3ce
+          test "$(git rev-parse HEAD)" = a01f535922aa1010a52605b02a36e15808bb2611
+          test "$(git rev-parse HEAD^{tree})" = ba2a2d8bbd8a99de99abca21afe1d983811b1766
           test -z "$(git status --porcelain)"
           test "$(go env GOVERSION)" = go1.26.12
           test "$(node --version)" = v22.23.5
