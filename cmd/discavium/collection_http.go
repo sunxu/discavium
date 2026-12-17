@@ -124,8 +124,13 @@ func registerCollectionRoutes(mux *http.ServeMux, s *archive.Store) {
 		if !ok {
 			return
 		}
+		state := r.URL.Query().Get("state")
+		if state != "" && state != "needs_review" {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
 		servePageWithError(w, r, func(ctx context.Context, after int64, limit int) ([]archive.IndependentCollectionEvidence, error) {
-			return s.ReleaseIndependentCollectionEvidence(ctx, id, after, limit)
+			return s.ReleaseIndependentCollectionEvidencePage(ctx, id, after, limit, state == "needs_review")
 		}, func(err error) { managementError(w, err) })
 	})
 	mux.HandleFunc("POST /api/releases/{id}/collection-evidence/exclude", func(w http.ResponseWriter, r *http.Request) {
@@ -191,6 +196,29 @@ func registerCollectionRoutes(mux *http.ServeMux, s *archive.Store) {
 			return
 		}
 		out, err := s.UndoIndependentEvidenceRecheck(r.Context(), id, req.Evidence, req.RequestKey)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("POST /api/releases/{id}/collection-evidence/undo-confirmation", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managementID(w, r)
+		if !ok {
+			return
+		}
+		var req *struct {
+			Evidence   archive.IndependentCollectionEvidence `json:"evidence"`
+			RequestKey string                                `json:"request_key"`
+		}
+		if !decodeManagementJSON(w, r, &req) {
+			return
+		}
+		if req == nil {
+			managementError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		out, err := s.UndoIndependentEvidenceConfirmation(r.Context(), id, req.Evidence, req.RequestKey)
 		if err != nil {
 			managementError(w, err)
 			return

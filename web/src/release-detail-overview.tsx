@@ -11,7 +11,7 @@ import "./release-detail.css";
 
 export type DetailSummary = { release_id: number; disc_count: number; track_count: number; unassociated_tracks: number };
 type Props = {
-  release: Release; revision: number; summary?: DetailSummary; summaryError: string; editor?: ReactNode;
+  release: Release; revision: number; summary?: DetailSummary; summaryError: string; editor?: ReactNode; evidence:(pending:number)=>ReactNode; target:ReactNode; targetAction:ReactNode;
   edit: () => void; cover: () => void; fields:()=>void; identity: () => void; external:()=>void; sources: () => void; reviewSource:(archiveID:number)=>void; reviewEvidence:()=>void; filterUnassociated: () => void;
   openArchive: (id: number, releaseID: number) => void;
   openArtist:(id:number)=>void;openGroup:(id:number)=>void;
@@ -23,7 +23,7 @@ function Cover({ id }: { id: number }) {
   const [failed, setFailed] = useState(false);
   return failed ? <span>封面读取失败</span> : <img src={"/api/cover-images/" + id} alt="发行摘要正面封面" onError={() => setFailed(true)}/>;
 }
-export function ReleaseDetailOverview({ release, revision, summary, summaryError, edit, cover, fields, identity, external, sources, reviewSource, reviewEvidence, filterUnassociated, editor, openArchive, openArtist, openGroup }: Props) {
+export function ReleaseDetailOverview({ release, revision, summary, summaryError, edit, cover, fields, identity, external, sources, reviewSource, reviewEvidence, filterUnassociated, editor, evidence, target, targetAction, openArchive, openArtist, openGroup }: Props) {
   const path = "/releases/" + release.id;
   const credits = useLoad<ArtistCredit[]>(path + "/credits");
   const image = useLoad<CoverView>(path + "/cover");
@@ -51,7 +51,7 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
           <p className="rd-muted">{summary ? summary.disc_count + " 碟 · " + summary.track_count + " 首已登记曲目" : "碟轨数量待读取"}</p>
           <p className="rd-muted">发行版 #{release.id}</p><Status error={credits.error || image.error || summaryError} loading={false}/>
         </div>
-        <div className="rd-actions"><Button type="button" data-rd-edit disabled={!!editor} onClick={edit}>编辑发行资料</Button><Button type="button" variant="outline" onClick={cover}>封面管理</Button></div>
+        <div className="rd-actions">{targetAction}<Button variant="outline" type="button" onClick={sources}>继续整理本地资源</Button><Button variant="outline" type="button" data-rd-edit disabled={!!editor} onClick={edit}>编辑发行资料</Button><Button type="button" variant="outline" onClick={cover}>封面管理</Button></div>
       </header>
       {editor}
     </section>
@@ -73,9 +73,12 @@ export function ReleaseDetailOverview({ release, revision, summary, summaryError
           <Facts label="当前持有档案">{facts.held??"未知"}</Facts><Facts label="持有档案的已登记轨覆盖">{facts.coverage}</Facts>
           <Facts label="独立完整原抓">{facts.complete??"未知"}</Facts><Facts label="活动音频关联">{facts.activeAudio}</Facts>
         </dl></details>
-        <ReleasePreference key={release.group_id ?? "independent"} release={release}/>
         <ReleaseDetailSources releaseID={release.id} revision={revision} openArchive={openArchive} reviewSource={reviewSource}/>
+        <p className="rd-note text-sm">仅本版有效覆盖满足指定版愿望。其他版本、替代播放不计入本版。</p>
+        {evidence(collectionState.data?.review_evidence??0)}
+        <ReleasePreference key={release.group_id ?? "independent"} release={release}/>
       </Card>
+      {target}
       <Card title="当前资料" className="rd-summary-panel">
         <Status error={metadata.error} loading={!metadata.data}/>
         <button type="button" className="rd-link text-sm self-start" onClick={identity}>管理发行身份</button>

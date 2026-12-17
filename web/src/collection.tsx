@@ -1,4 +1,4 @@
-import { EvidenceReview, hasFrozenEvidence, type Evidence } from "./independent-evidence-review";
+import { EvidenceReview, hasFrozenEvidence, type Evidence, type EvidenceAction } from "./independent-evidence-review";
 import { reviewStorage } from "./recovery-storage";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -132,33 +132,78 @@ function CollectionReferenceHistory({ path }: { path: string }) {
 
 type CollectionState = {state:string; reference_state:string; reference_tracks:number|null; covered_tracks:number|null; held_archives:number; unknown_archives:number; review_evidence:number};
 const collectionStateLabels:Record<string,string>={complete:"已完整收藏",held_unknown:"已收藏·完整性未知",partial:"部分收藏",needs_review:"待确认",not_held:"未确认当前持有"};
-type IndependentEvidence = Evidence;
 function EvidenceHistory({releaseID,evidenceID,revision}:{releaseID:number;evidenceID:number;revision:number}){
  const [open,setOpen]=useState(false);
  return <details onToggle={e=>setOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm">证据变更记录</summary>{open&&<EvidenceHistoryRows key={revision} releaseID={releaseID} evidenceID={evidenceID}/>}</details>
 }
 function EvidenceHistoryRows({releaseID,evidenceID}:{releaseID:number;evidenceID:number}){
  const data=useLoad<{id:number;action:string;at:string;before:Evidence;after:Evidence}[]>("/releases/"+releaseID+"/collection-evidence/"+evidenceID+"/history");
- return <><Status error={data.error} loading={!data.data&&!data.error}/>{data.data?.length?<ul className="space-y-1 text-xs">{data.data.map(e=><li key={e.id}>{new Date(e.at).toLocaleString()} · {e.action==="reopen"?"重新核查":e.action==="recheck"?"重新确认":e.action==="undo"?"撤销重新确认":"排除"}<p>证据 #{e.before.evidence_id}：{evidenceLabels[e.before.state]} → {evidenceLabels[e.after.state]}</p><p>有效物理关系 {e.before.covered_links} / {e.before.physical_links} → {e.after.covered_links} / {e.after.physical_links} · 档案 #{e.before.archive_id}</p></li>)}</ul>:data.data&&<p className="text-xs text-muted-foreground">暂无本工作区变更记录</p>}</>
+ return <><Status error={data.error} loading={!data.data&&!data.error}/>{data.data?.length?<ul className="space-y-1 text-xs">{data.data.map(e=><li key={e.id}>{new Date(e.at).toLocaleString()} · {e.action==="reopen"?"重新核查":e.action==="recheck"?"重新确认":e.action==="undo"?(e.before.can_undo_recheck?"撤销重新确认":"撤销确认"):"排除"}<p>证据 #{e.before.evidence_id}：{evidenceLabels[e.before.state]} → {evidenceLabels[e.after.state]}</p><p>有效物理关系 {e.before.covered_links} / {e.before.physical_links} → {e.after.covered_links} / {e.after.physical_links} · 档案 #{e.before.archive_id}</p></li>)}</ul>:data.data&&<p className="text-xs text-muted-foreground">暂无本工作区变更记录</p>}</>
 }
 const evidenceLabels: Record<string,string> = {confirmed:"有效归属",needs_review:"待核查",ended:"已解除"};
-export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive, reviewSource, evidenceReveal, onChange }: { releaseID: number; revision?: number; openArchive?: (id: number, releaseID: number) => void; reviewSource?: (archiveID:number,recheck?:Evidence)=>void; evidenceReveal?:string; onChange?:()=>void }) {
+type EvidenceWorkspaceProps = {
+  releaseID:number; pendingCount:number; revision:number;
+  openArchive:(id:number,releaseID:number)=>void;
+  reviewSource?:(archiveID:number,recheck:Evidence)=>void;
+  onChange:()=>void;
+};
+
+// Directly available from the actual collection card. Pending items use a
+// server-side filtered keyset page, not a filter applied to the first 50 links.
+export function ReleaseEvidenceWorkspace({releaseID,pendingCount,revision,openArchive,reviewSource,onChange}:EvidenceWorkspaceProps) {
+  const [all,setAll]=useState(false);
+  const [operation,setOperation]=useState<{evidence:Evidence;action:EvidenceAction}>();
+  const [localRevision,setLocalRevision]=useState(0);
+  const active=all||pendingCount>0;
+  const focus=()=>requestAnimationFrame(()=>document.getElementById("release-evidence-"+releaseID)?.focus({preventScroll:true}));
+  return <section id={"release-evidence-"+releaseID} tabIndex={-1} aria-label="独立归属证据" className="rounded-md border border-border p-3 space-y-2 min-w-0">
+    <div className="flex flex-wrap justify-between items-center gap-2">
+      <h3 className="text-sm font-semibold">{pendingCount>0?"待核查证据 "+pendingCount+" 项":"收藏证据"}</h3>
+      <button className="rd-link text-sm" type="button" aria-expanded={all} onClick={()=>setAll(v=>!v)}>{all?"仅显示待核查证据":"查看独立归属证据"}</button>
+    </div>
+    {pendingCount>0&&<p className="text-xs text-muted-foreground">新增独立确认不会解除这些证据；完整覆盖可达成目标，未决证据仍须核查。</p>}
+    {active&&<EvidenceRows key={releaseID+":"+all+":"+revision+":"+localRevision} releaseID={releaseID} all={all} render={v=><>
+      <div className="flex flex-wrap justify-between gap-2 items-start">
+        <div className="min-w-0"><p className="font-medium text-sm break-words">{v.track_title||"曲名未知"}</p><p className="text-xs text-muted-foreground">证据 #{v.evidence_id} · 曲目 #{v.track_id}{v.cue_confirmation_id!==null?" · 复合 CUE":""}</p></div>
+        <span className={v.state==="confirmed"?"text-sm rd-positive":v.state==="needs_review"?"text-sm rd-track-warning":"text-sm text-muted-foreground"}>{evidenceLabels[v.state]??"未知"}</span>
+      </div>
+      <p className="text-sm break-words"><button type="button" className="rd-link" onClick={()=>openArchive(v.archive_id,releaseID)}>{v.archive_name||"原始档案"} #{v.archive_id}</button> · {holdingLabel(v.collection_state)}</p>
+      <p className="text-xs text-muted-foreground">有效物理关系 {v.covered_links} / {v.physical_links} · 归属 #{v.archive_release_link_id}</p>
+      <div className="flex flex-wrap gap-2">
+        {v.state==="needs_review"&&<>
+          {v.active_links>0?<Button variant="outline" disabled={hasFrozenEvidence()||!reviewSource} onClick={()=>setOperation({evidence:v,action:"reopen"})}>重新核查此证据</Button>:
+          v.can_reopen&&<Button variant="outline" disabled={hasFrozenEvidence()||!reviewSource} onClick={()=>reviewSource?.(v.archive_id,v)}>重新确认此证据</Button>}
+          <Button variant="outline" disabled={hasFrozenEvidence()||!reviewSource} onClick={()=>setOperation({evidence:v,action:"exclude"})}>排除此待核查归属</Button>
+        </>}
+        {v.state==="ended"&&v.can_reopen&&<Button variant="outline" disabled={hasFrozenEvidence()||!reviewSource} onClick={()=>setOperation({evidence:v,action:"reopen"})}>重新核查此证据</Button>}
+        {v.can_undo_confirmation&&<Button variant="outline" disabled={hasFrozenEvidence()||!reviewSource} onClick={()=>setOperation({evidence:v,action:v.can_undo_recheck?"undo-recheck":"undo-confirmation"})}>{v.can_undo_recheck?"撤销此项重新确认":"撤销此项确认"}</Button>}
+      </div>
+      <EvidenceHistory releaseID={releaseID} evidenceID={v.evidence_id} revision={v.review_revision}/>
+    </>}/>}
+    {operation&&<EvidenceReview evidence={operation.evidence} action={operation.action} cancel={()=>setOperation(undefined)} done={()=>{setOperation(undefined);setLocalRevision(v=>v+1);onChange();focus()}}/>}
+  </section>
+}
+function EvidenceRows({releaseID,all,render}:{releaseID:number;all:boolean;render:(v:Evidence)=>React.ReactNode}) {
+  const [pages,setPages]=useState([0]);
+  const result=useLoad<Evidence[]>("/releases/"+releaseID+"/collection-evidence?limit=20&after="+pages.at(-1)+(all?"":"&state=needs_review"));
+  return <><Status error={result.error} loading={!result.data&&!result.error}/>
+    {result.data&&<><ul aria-label="收藏证据列表" className="divide-y divide-border">{result.data.map(v=><li key={v.evidence_id} className="py-3 space-y-2 min-w-0">{render(v)}</li>)}</ul>
+    {!result.data.length&&<p className="text-sm text-muted-foreground">本页没有{all?"":"待核查"}证据。</p>}
+    {(pages.length>1||result.data.length===20)&&<div className="flex flex-wrap gap-2"><Button variant="outline" disabled={pages.length===1} onClick={()=>setPages(v=>v.slice(0,-1))}>上一页</Button><Button variant="outline" disabled={result.data.length<20} onClick={()=>{const last=result.data?.at(-1);if(last)setPages(v=>[...v,last.evidence_id])}}>下一页</Button></div>}</>}
+  </>
+}
+export function ReleaseCollectionPanel({ releaseID, revision = 0, onChange }: { releaseID: number; revision?: number; onChange?:()=>void }) {
   const state = useLoad<ReleaseCollection>("/releases/" + releaseID + "/collection");
   const facts=useLoad<CollectionState>("/releases/"+releaseID+"/collection-state");
   useEffect(()=>{if(revision){state.reload();facts.reload();}},[revision]);
   const v = state.data;
   const [showIndividual, setShowIndividual] = useState(false);
-  const [showEvidence, setShowEvidence] = useState(!!evidenceReveal);
-  useEffect(()=>{if(evidenceReveal)setShowEvidence(true)},[evidenceReveal]);
-  const [excludeEvidence,setExcludeEvidence]=useState<{evidence:Evidence;action:"exclude"|"reopen"|"undo-recheck"}>();
-  const [evidenceRevision,setEvidenceRevision]=useState(0);
   return <Card title="发行版收藏证据">
     <Status error={facts.error} loading={!facts.data}/>
     {facts.data && <div className="rounded-md border border-border p-3 space-y-1">
       <p className="font-semibold">{collectionStateLabels[facts.data.state]??"未知"}</p>
       <p className="text-sm text-muted-foreground">{facts.data.reference_tracks===null?"完整性参考未知":("有效覆盖 "+facts.data.covered_tracks+" / "+facts.data.reference_tracks+" 首参考曲目")}</p>
       <p className="text-sm">{facts.data.review_evidence} 项独立归属待核查{facts.data.unknown_archives>0?" · "+facts.data.unknown_archives+" 份档案持有事实未知":""}</p>
-      {facts.data.review_evidence>0&&!showEvidence&&<Button variant="outline" onClick={()=>setShowEvidence(true)}>查看待核查与其他独立证据</Button>}
     </div>}
     <Status error={state.error} loading={!v} />
     {v && <Table headers={["统计口径", "数量"]} rows={[
@@ -171,19 +216,6 @@ export function ReleaseCollectionPanel({ releaseID, revision = 0, openArchive, r
     <p className="text-sm text-muted-foreground">已登记目标轨覆盖不代表完整原抓、官方曲目清单或现场可播放性；离线不取消收藏。</p>
     <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>{state.reload();facts.reload();}}>刷新发行版收藏证据</Button><Button variant="outline" onClick={() => setShowIndividual(v => !v)}>{showIndividual ? "收起逐档案覆盖证据" : "逐档案查看覆盖证据"}</Button></div>
     <CollectionReferenceReview key={releaseID} releaseID={releaseID} revision={revision} onChange={()=>{facts.reload();onChange?.()}} />
-    <Button variant="outline" aria-expanded={showEvidence} onClick={() => setShowEvidence(v => !v)}>{showEvidence ? "收起独立归属证据" : "查看独立归属证据"}</Button>
-    {showEvidence && <section aria-label="独立归属证据" className="space-y-2 min-w-0">
-      <p className="text-sm text-muted-foreground">按单项归属或复合 CUE 逻辑轨区分证据。其他有效来源不消除本项待核查；已解除关系仍可查历史。此处不包含未归版候选。</p>
-      <Paged<IndependentEvidence> key={releaseID} path={"/releases/"+releaseID+"/collection-evidence"} id={v=>v.evidence_id} refreshKey={revision+evidenceRevision}
-        emptyMessage="本版没有独立归属证据。"
-        headers={["证据与曲目","原始档案","归属状态"]}
-        cells={v=>[
-          <div className="space-y-1"><p>{v.track_title||"曲名未知"} · 曲目 #{v.track_id}</p><p className="text-xs text-muted-foreground">证据 #{v.evidence_id}{v.cue_confirmation_id!==null?" · 复合 CUE":""}</p></div>,
-          <div className="space-y-1">{openArchive?<button type="button" className="rd-link text-left" onClick={()=>openArchive(v.archive_id,releaseID)}>{v.archive_name||"原始档案"} #{v.archive_id}</button>:<p>{v.archive_name||"原始档案"} #{v.archive_id}</p>}<p className="text-xs text-muted-foreground">{holdingLabel(v.collection_state)} · 归属 #{v.archive_release_link_id}</p></div>,
-          <div><p>{evidenceLabels[v.state]??"未知"}</p><p className="text-xs text-muted-foreground">有效物理关系 {v.covered_links} / {v.physical_links}</p>{v.state==="needs_review"&&<div className="flex flex-wrap gap-2">{reviewSource&&<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>reviewSource(v.archive_id,v.active_links===0&&v.can_reopen?v:undefined)}>{v.active_links===0&&v.can_reopen?"重新确认此证据":"审核该档案归属"}</Button>}<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>setExcludeEvidence({evidence:v,action:"exclude"})}>排除此待核查归属</Button></div>}{v.state==="ended"&&v.can_reopen&&<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>setExcludeEvidence({evidence:v,action:"reopen"})}>重新核查此证据</Button>}{v.can_undo_recheck&&<Button variant="outline" disabled={hasFrozenEvidence()} onClick={()=>setExcludeEvidence({evidence:v,action:"undo-recheck"})}>撤销此项重新确认</Button>}<EvidenceHistory releaseID={releaseID} evidenceID={v.evidence_id} revision={v.review_revision}/></div>
-        ]}/>
-    </section>}
-    {excludeEvidence&&<EvidenceReview evidence={excludeEvidence.evidence} action={excludeEvidence.action} cancel={()=>setExcludeEvidence(undefined)} done={()=>{setExcludeEvidence(undefined);setEvidenceRevision(v=>v+1);facts.reload();state.reload();onChange?.()}}/>}
     {showIndividual && <div className="space-y-2"><p>各档案独立统计已登记目标轨的有效归属；人工声明不代表参考清单已确认，不能相加推定完整原抓。</p><Paged<HeldArchiveCoverage> key={releaseID} path={"/releases/"+releaseID+"/collection-archives"} id={v=>v.archive_id} headers={["档案","来源","人工声明覆盖","本档案已覆盖目标轨数"]} cells={v=>[v.archive_name,sourceLabel(v.source_kind),coverageLabel(v.declared_coverage),v.covered_known_tracks]}/></div>}
   </Card>;
 }

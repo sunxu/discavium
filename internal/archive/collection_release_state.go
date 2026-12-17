@@ -53,7 +53,7 @@ func readReleaseCollectionState(ctx context.Context, tx *sql.Tx, id int64) (Rele
 	WHERE ar.release_id=? AND ar.ended_at IS NULL`, id).Scan(&out.HeldArchives, &out.UnknownArchives); err != nil {
 		return out, err
 	}
-	if err = tx.QueryRowContext(ctx, independentEvidenceCTE()+` SELECT count(*) FROM grouped WHERE (active_links>0 AND covered_links<physical_links) OR (active_links=0 AND coalesce((SELECT action FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id ORDER BY e.id DESC LIMIT 1),'') IN ('reopen','undo'))`, id, id, 0).Scan(&out.ReviewEvidence); err != nil {
+	if err = tx.QueryRowContext(ctx, independentEvidenceCTE()+" SELECT count(*) FROM grouped WHERE "+pendingIndependentEvidence, id, id, 0).Scan(&out.ReviewEvidence); err != nil {
 		return out, err
 	}
 	switch {

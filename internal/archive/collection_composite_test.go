@@ -210,14 +210,12 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	}
 	assertCoverage(0, 1)
 	if revoke {
-		ended, err := s.ExcludeIndependentCollectionEvidence(ctx, r.ID, independent[0], "composite-evidence-request")
-		check(t, err)
-		reopened, err := s.ReopenIndependentCollectionEvidence(ctx, r.ID, ended, "composite-evidence-reopen")
+		reopened, err := s.ReopenIndependentCollectionEvidence(ctx, r.ID, independent[0], "composite-evidence-reopen")
 		check(t, err)
 		if reopened.State != "needs_review" || reopened.ActiveLinks != 0 || reopened.PhysicalLinks != 2 {
 			t.Fatal(reopened)
 		}
-		ended, err = s.ExcludeIndependentCollectionEvidence(ctx, r.ID, reopened, "composite-evidence-exclude-again")
+		ended, err := s.ExcludeIndependentCollectionEvidence(ctx, r.ID, reopened, "composite-evidence-exclude-again")
 		check(t, err)
 		if ended.State != "ended" || ended.PhysicalLinks != 2 {
 			t.Fatal(ended)
@@ -240,6 +238,19 @@ func testCompositeCollectionCoverage(t *testing.T, revoke bool) {
 	check(t, err)
 	assertTrackEvidence("registered_covered", int64(detail.Metadata.TotalSamples), int64(detail.Metadata.SampleRate))
 	assertConflict(false)
+	// The first confirmation of the alternate source is independently undoable;
+	// the old CUE evidence remains ended without loss of its physical history.
+	firstUndo, err := s.UndoIndependentEvidenceConfirmation(ctx, r.ID, independent[1], "composite-other-undo")
+	check(t, err)
+	if firstUndo.State != "needs_review" || firstUndo.EvidenceID != independent[1].EvidenceID || firstUndo.ActiveLinks != 0 {
+		t.Fatal(firstUndo)
+	}
+	assertCoverage(0, 2)
+	old, err := s.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
+	check(t, err)
+	if len(old) != 2 || old[0].State != "ended" || old[0].EvidenceID != independent[0].EvidenceID {
+		t.Fatal(old)
+	}
 	for name, want := range original {
 		got, e := os.ReadFile(filepath.Join(root, name))
 		check(t, e)

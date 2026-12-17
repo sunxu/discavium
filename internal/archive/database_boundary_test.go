@@ -248,7 +248,7 @@ func testRejectSameSchemaGeneration(t *testing.T, oldID uint32, marker string) {
 	if len(restored) != 0 || len(entries) != 2 || !bytes.Equal(got, data) || !bytes.Equal(gotManifest, body) {
 		t.Fatal("拒绝恢复产生文件或改变旧备份")
 	}
-	t.Log(marker + " schema=40 old_application_id=true source_unchanged=true backup_unchanged=true no_sidecars=true no_restore=true")
+	t.Logf("%s schema=%d old_application_id=true source_unchanged=true backup_unchanged=true no_sidecars=true no_restore=true", marker, len(schemaMigrations()))
 }
 
 func TestV060FreshDatabaseRejectsNonEmptyDirectory(t *testing.T) {

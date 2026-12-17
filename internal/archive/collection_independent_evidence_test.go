@@ -1,6 +1,7 @@
 package archive
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -182,6 +183,73 @@ func TestIndependentCollectionEvidenceConcurrentReview(t *testing.T) {
 	if afterRestart[0].State != "ended" || afterRestart[1].State != "needs_review" {
 		t.Fatal(afterRestart)
 	}
+	// Pending-filter pages must not return the ended or confirmed records.
+	pending, err := s.ReleaseIndependentCollectionEvidencePage(ctx, release.ID, 0, 1, true)
+	check(t, err)
+	if len(pending) != 1 || pending[0].EvidenceID != links[1] {
+		t.Fatal("待核查分页漏项或返回无关证据", pending)
+	}
+	targetKey := fmt.Sprintf("r:%d", release.ID)
+	yes := true
+	intent, err := s.PreviewManualTargets(ctx, ManualTargetChange{Keys: []string{targetKey}, Enable: &yes})
+	check(t, err)
+	_, err = s.ConfirmManualTargets(ctx, intent.Change, intent.EvidenceKey, "v090-evidence-undo-target")
+	check(t, err)
+	goal, err := s.CollectionTarget(ctx, targetKey)
+	check(t, err)
+	if goal.Status != "achieved" || goal.ReviewEvidence != 1 || !goal.Manual {
+		t.Fatal("完整覆盖与其他待核查不能互相覆盖", goal)
+	}
+	confirmed := afterRestart[2]
+	if !confirmed.CanUndoConfirmation || confirmed.CanUndoRecheck {
+		t.Fatal("首次确认也须能定向撤销", confirmed)
+	}
+	epoch := readProjectionTestEpoch(t, s.db, release.ID)
+	undone, err := s.UndoIndependentEvidenceConfirmation(ctx, release.ID, confirmed, "undo-first-confirmation-request")
+	check(t, err)
+	if undone.EvidenceID != confirmed.EvidenceID || undone.State != "needs_review" || undone.ActiveLinks != 0 || !undone.CanReopen || undone.CanUndoConfirmation {
+		t.Fatal(undone)
+	}
+	if readProjectionTestEpoch(t, s.db, release.ID).global <= epoch.global {
+		t.Fatal("撤销真实关系必须使旧投影失效")
+	}
+	state, err = s.ReleaseCollectionState(ctx, release.ID)
+	check(t, err)
+	if state.CoveredTracks == nil || *state.CoveredTracks != 0 || state.ReviewEvidence != 2 || state.HeldArchives != 3 {
+		t.Fatal("撤销确认不能抹去其他待核查或持有事实", state)
+	}
+	goal, err = s.CollectionTarget(ctx, targetKey)
+	check(t, err)
+	if goal.Status != "review" || goal.ReviewEvidence != 2 || !goal.Manual {
+		t.Fatal("撤销独立覆盖后应恢复该愿望的待核查状态，不能移除意愿", goal)
+	}
+	afterUndo, err := s.ReleaseIndependentCollectionEvidence(ctx, release.ID, 0, 10)
+	check(t, err)
+	if !reflect.DeepEqual(afterUndo[:2], afterRestart[:2]) {
+		t.Fatal("定向撤销修改非选中证据", afterUndo)
+	}
+	pending2, err := s.ReleaseIndependentCollectionEvidencePage(ctx, release.ID, pending[0].EvidenceID, 1, true)
+	check(t, err)
+	if len(pending2) != 1 || !reflect.DeepEqual(pending2[0], undone) {
+		t.Fatal("待核查分页与当前状态不一致", pending2)
+	}
+	check(t, s.Close())
+	s, err = Open(ctx, dir)
+	check(t, err)
+	replayedUndo, err := s.UndoIndependentEvidenceConfirmation(ctx, release.ID, confirmed, "undo-first-confirmation-request")
+	check(t, err)
+	if !reflect.DeepEqual(replayedUndo, undone) {
+		t.Fatal("重启后首次确认撤销回执变化", replayedUndo)
+	}
+	if _, err = s.UndoIndependentEvidenceConfirmation(ctx, release.ID, confirmed, "undo-first-new-request"); err != ErrReleaseConflict {
+		t.Fatal("陈旧首次确认撤销被接受", err)
+	}
+	undoHistory, err := s.EvidenceReviewHistory(ctx, release.ID, confirmed.EvidenceID)
+	check(t, err)
+	if len(undoHistory) != 1 || undoHistory[0].Action != "undo" || !reflect.DeepEqual(undoHistory[0].Before, confirmed) || !reflect.DeepEqual(undoHistory[0].After, undone) {
+		t.Fatal(undoHistory)
+	}
+	t.Log("V090_FIRST_CONFIRMATION_UNDO_PASS exact_evidence=true pending_page=true restart_replay=true other_evidence_preserved=true holding_preserved=true")
 	after, afterSize, err := sampleSnapshot(offline)
 	check(t, err)
 	if size != afterSize || !reflect.DeepEqual(before, after) {
@@ -222,10 +290,19 @@ func TestRecheckIndependentLocalEvidenceSameIdentity(t *testing.T) {
 	check(t, s.EndMember(ctx, a.ID, members[0].ID))
 	rows, err := s.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
 	check(t, err)
-	excluded, err := s.ExcludeIndependentCollectionEvidence(ctx, r.ID, rows[0], "recheck-local-exclude")
+	if rows[0].State != "needs_review" || rows[0].ActiveLinks != 1 {
+		t.Fatal(rows)
+	}
+	// Start a targeted review of the already invalid relation; do not mark it
+	// rejected just to make it eligible for actual source review.
+	reopened, err := s.ReopenIndependentCollectionEvidence(ctx, r.ID, rows[0], "recheck-local-reopen")
 	check(t, err)
-	reopened, err := s.ReopenIndependentCollectionEvidence(ctx, r.ID, excluded, "recheck-local-reopen")
-	check(t, err)
+	if reopened.EvidenceID != oldAnchor || reopened.State != "needs_review" || reopened.ActiveLinks != 0 || !reopened.CanReopen {
+		t.Fatal(reopened)
+	}
+	if _, err = s.ReopenIndependentCollectionEvidence(ctx, r.ID, rows[0], "recheck-stale-start"); err != ErrReleaseConflict {
+		t.Fatal("陈旧已失效关系重新核查被接受", err)
+	}
 	check(t, s.AddMember(ctx, a.ID, files[0].OriginalFileID))
 	members, err = s.Members(ctx, a.ID, 0, 10)
 	check(t, err)
@@ -270,7 +347,7 @@ func TestRecheckIndependentLocalEvidenceSameIdentity(t *testing.T) {
 	}
 	history, err := s.EvidenceReviewHistory(ctx, r.ID, oldAnchor)
 	check(t, err)
-	if len(history) != 3 || history[0].Action != "recheck" || history[0].Before.CurrentAnchorID != oldAnchor || history[0].After.CurrentAnchorID != receipt.Mappings[0].LinkID {
+	if len(history) != 2 || history[0].Action != "recheck" || history[0].Before.CurrentAnchorID != oldAnchor || history[0].After.CurrentAnchorID != receipt.Mappings[0].LinkID {
 		t.Fatal(history)
 	}
 	check(t, s.Close())
@@ -338,7 +415,7 @@ func TestRecheckIndependentLocalEvidenceSameIdentity(t *testing.T) {
 	}
 	history, err = s.EvidenceReviewHistory(ctx, r.ID, oldAnchor)
 	check(t, err)
-	if len(history) != 5 || history[0].Action != "recheck" || history[1].Action != "undo" || history[1].After.State != "needs_review" {
+	if len(history) != 4 || history[0].Action != "recheck" || history[1].Action != "undo" || history[1].After.State != "needs_review" {
 		t.Fatal(history)
 	}
 	after, err := os.ReadFile(filepath.Join(root, "a.flac"))
@@ -346,5 +423,5 @@ func TestRecheckIndependentLocalEvidenceSameIdentity(t *testing.T) {
 	if !reflect.DeepEqual(after, raw) {
 		t.Fatal("原件变化")
 	}
-	t.Log("V090_LOCAL_RECHECK_IDENTITY_PASS same_id=true new_link=true no_duplicate=true replay_restart=true stale_rejected=true undo=true second_recheck=true original_unchanged=true")
+	t.Log("V090_LOCAL_RECHECK_IDENTITY_PASS direct_invalid_review=true same_id=true new_link=true no_duplicate=true replay_restart=true stale_rejected=true undo=true second_recheck=true original_unchanged=true")
 }

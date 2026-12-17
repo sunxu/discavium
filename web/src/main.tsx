@@ -26,10 +26,10 @@ import { BatchPanel } from "./batch-panel";
 import { ReleaseBatchPanel } from "./release-batch-panel";
 import { FixedSourceReplacement, hasReplacementRecovery } from "./fixed-source-replacement";
 import { VirtualMountPage } from "./virtual-mount";
-import { CollectionPanel, ReleaseCollectionPanel } from "./collection";
+import { CollectionPanel, ReleaseCollectionPanel, ReleaseEvidenceWorkspace } from "./collection";
 import { ResourceBrowse, ResourceSummary } from "./resource-browse";
 import { SystemDiagnostics } from "./system-diagnostics";
-import { ManualRecovery, TargetControl, Wishlist, type Target } from "./collection-wishlist";
+import { ManualRecovery, useTargetControl, Wishlist, type Target } from "./collection-wishlist";
 import { DirectoryRefreshRecovery } from "./artist-directory-refresh";
 import { ArtistProfileRecovery } from "./artist-profile";
 import { GroupCandidateRecovery } from "./group-collection-candidates";
@@ -146,20 +146,24 @@ function ReleaseDetail({ id, initialTrackID, bindingCandidate, onChange, openArc
   const reveal = (name: string) => setEntry(v => ({ name, revision: v.revision + 1 }));
   const signal = (name: string) => entry.name === name ? name + ":" + entry.revision : undefined;
   function refresh() { detail.reload(); summary.reload(); setRevision(v => v + 1); onChange(); }
+  const targetControl=useTargetControl("r:"+id,revision,refresh);
+  function openSources(archiveID?:number) {if(!replacement){setSourceFlow(old=>old??{archiveID});requestAnimationFrame(()=>document.getElementById("release-source-review-"+id)?.scrollIntoView({block:"start"}));}}
   function filterUnassociated() { setUnassociated(true); document.getElementById("release-detail-tracks-"+id)?.scrollIntoView({ block: "start" }); }
   return <div className="space-y-4 min-w-0">
     <Status error={detail.error} loading={!release}/>
     {release && <>
       <ReleaseDetailOverview release={release} revision={revision} summary={summary.data} summaryError={summary.error}
-        edit={() => setEditing(true)} cover={() => reveal("cover")} fields={() => reveal("fields")} identity={() => reveal("identity")} external={() => reveal("external")} sources={() => {if(!replacement)setSourceFlow(old=>old??{});}} reviewSource={archiveID=>{if(!replacement)setSourceFlow(old=>old??{archiveID});}} reviewEvidence={()=>reveal("evidence")} filterUnassociated={filterUnassociated} openArchive={openArchive} openArtist={artistID=>openRelated({kind:"artist",id:artistID})} openGroup={groupID=>openRelated({kind:"group",id:groupID})}
+        edit={() => setEditing(true)} cover={() => reveal("cover")} fields={() => reveal("fields")} identity={() => reveal("identity")} external={() => reveal("external")} sources={()=>openSources()} reviewSource={openSources} reviewEvidence={()=>{const section=document.getElementById("release-evidence-"+id);section?.scrollIntoView({block:"start"});section?.focus({preventScroll:true})}} filterUnassociated={filterUnassociated} openArchive={openArchive} openArtist={artistID=>openRelated({kind:"artist",id:artistID})} openGroup={groupID=>openRelated({kind:"group",id:groupID})}
+        evidence={pendingCount=><ReleaseEvidenceWorkspace releaseID={id} pendingCount={pendingCount} revision={revision} openArchive={openArchive} onChange={refresh} reviewSource={!replacement&&!sourceFlow?(archiveID,recheck)=>{setSourceFlow({archiveID,recheck});requestAnimationFrame(()=>document.getElementById("release-source-review-"+id)?.scrollIntoView({block:"start"}))}:undefined}/>}
+        targetAction={targetControl.action}
+        target={<section aria-label="指定发行版收藏意愿" className="rounded-lg border border-border bg-card p-4 space-y-2"><h3 className="font-semibold">专辑与目标</h3>{release.group_id!==null&&<button type="button" className="rd-link text-sm" onClick={()=>openRelated({kind:"group",id:release.group_id!})}>查看专辑所有版本</button>}{targetControl.content}{targetControl.dialog}</section>}
         editor={editing ? <ReleaseDetailEditor key={id} releaseID={id} cancel={()=>setEditing(false)} done={()=>{setEditing(false);refresh();}}/> : undefined}/>
-      <TargetControl targetKey={"r:"+id} revision={revision} onChange={refresh}/>
       {!replacement&&<div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!!sourceFlow||hasDetailLocalRecovery(id)||hasDetailCUERecovery(id)} onClick={()=>setReplacement(true)}>替换固定音源</Button></div>}
       {replacement&&<FixedSourceReplacement key={id} release={release} close={()=>setReplacement(false)} changed={refresh}/>}
       {!replacement&&sourceFlow&&<div id={"release-source-review-"+id}><ReleaseDetailOrdinaryFlow release={release} initialArchiveID={sourceFlow.archiveID} recheck={sourceFlow.recheck} close={()=>setSourceFlow(null)} changed={refresh}/></div>}
       <ReleaseDetailTracks releaseID={id} initialTrackID={initialTrackID} summary={summary.data} revision={revision} unassociated={unassociated} setUnassociated={setUnassociated} onChange={refresh}/>
-      <Disclosure title="收藏证据与确认历史" reveal={signal("evidence")} focusOnReveal lazy initialOpen={hasFrozen("discavium:collection-reference:" + id)}>
-        <ReleaseCollectionPanel releaseID={id} revision={revision} openArchive={openArchive} onChange={refresh} evidenceReveal={signal("evidence")} reviewSource={!replacement&&!sourceFlow?(archiveID,recheck)=>{setSourceFlow({archiveID,recheck});requestAnimationFrame(()=>document.getElementById("release-source-review-"+id)?.scrollIntoView({block:"start"}))}:undefined}/>
+      <Disclosure title="收藏证据与确认历史" initialOpen={hasFrozen("discavium:collection-reference:" + id)} lazy>
+        <ReleaseCollectionPanel releaseID={id} revision={revision} onChange={refresh}/>
       </Disclosure>
       <Disclosure title="外部资料与字段来源" reveal={bindingCandidate??signal("external")} focusOnReveal initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-track-map:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)} lazy>
         <MusicBrainzImportHistory releaseID={id} onChange={refresh}/>

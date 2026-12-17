@@ -30,6 +30,7 @@ type IndependentCollectionEvidence struct {
 	ReviewRevision       int64  `json:"review_revision"`
 	CurrentAnchorID      int64  `json:"current_anchor_id"`
 	CanUndoRecheck       bool   `json:"can_undo_recheck"`
+	CanUndoConfirmation  bool   `json:"can_undo_confirmation"`
 }
 
 func independentEvidenceCTE() string {
@@ -64,6 +65,12 @@ func independentEvidenceCTE() string {
 // 另一份证据的有效覆盖、当前离线状态或档案持有意愿不能将这份证据的未决关系抹去。
 // 未归版候选属于其他作用域，不通过本查询推断或修改。
 func (s *Store) ReleaseIndependentCollectionEvidence(ctx context.Context, releaseID, after int64, limit int) ([]IndependentCollectionEvidence, error) {
+	return s.ReleaseIndependentCollectionEvidencePage(ctx, releaseID, after, limit, false)
+}
+
+// ReleaseIndependentCollectionEvidencePage optionally restricts the keyset page
+// to unresolved evidence, rather than filtering a page of unrelated records.
+func (s *Store) ReleaseIndependentCollectionEvidencePage(ctx context.Context, releaseID, after int64, limit int, pendingOnly bool) ([]IndependentCollectionEvidence, error) {
 	if releaseID <= 0 || !validReleasePage(after, limit) {
 		return nil, ErrInvalidReleaseData
 	}
@@ -72,7 +79,7 @@ func (s *Store) ReleaseIndependentCollectionEvidence(ctx context.Context, releas
 		return nil, err
 	}
 	defer tx.Rollback()
-	out, err := readIndependentCollectionEvidence(ctx, tx, releaseID, after, limit)
+	out, err := readIndependentCollectionEvidencePage(ctx, tx, releaseID, after, limit, pendingOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -82,6 +89,12 @@ func (s *Store) ReleaseIndependentCollectionEvidence(ctx context.Context, releas
 
 // readIndependentCollectionEvidence reads the candidate in the same transaction as a mutation.
 func readIndependentCollectionEvidence(ctx context.Context, tx *sql.Tx, releaseID, after int64, limit int) ([]IndependentCollectionEvidence, error) {
+	return readIndependentCollectionEvidencePage(ctx, tx, releaseID, after, limit, false)
+}
+
+const pendingIndependentEvidence = `(active_links>0 AND covered_links<physical_links) OR (active_links=0 AND coalesce((SELECT action FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id ORDER BY e.id DESC LIMIT 1),'') IN ('reopen','undo'))`
+
+func readIndependentCollectionEvidencePage(ctx context.Context, tx *sql.Tx, releaseID, after int64, limit int, pendingOnly bool) ([]IndependentCollectionEvidence, error) {
 	var found int64
 	if err := tx.QueryRowContext(ctx, "SELECT id FROM release WHERE id=?", releaseID).Scan(&found); err != nil {
 		return nil, err
@@ -91,10 +104,15 @@ func readIndependentCollectionEvidence(ctx context.Context, tx *sql.Tx, releaseI
  coalesce((SELECT title FROM release_track t WHERE t.id=grouped.track_id),''),
  coalesce((SELECT name FROM archive a WHERE a.id=grouped.archive_id),''),
  CASE WHEN active_links=0 AND coalesce((SELECT action FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id ORDER BY e.id DESC LIMIT 1),'') IN ('reopen','undo') THEN 'needs_review' WHEN active_links=0 THEN 'ended' WHEN covered_links=physical_links THEN 'confirmed' ELSE 'needs_review' END,
- EXISTS(SELECT 1 FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id AND e.action='exclude'),
+ EXISTS(SELECT 1 FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id AND e.action IN ('exclude','reopen','undo')),
  coalesce((SELECT max(e.id) FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id),0),anchor_id,
- active_links>0 AND covered_links=physical_links AND coalesce((SELECT action FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id ORDER BY e.id DESC LIMIT 1),'')='recheck'
- FROM grouped ORDER BY evidence_id LIMIT ?`
+ active_links>0 AND covered_links=physical_links AND coalesce((SELECT action FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id ORDER BY e.id DESC LIMIT 1),'')='recheck',
+ active_links>0 AND covered_links=physical_links
+ FROM grouped`
+	if pendingOnly {
+		query += " WHERE " + pendingIndependentEvidence
+	}
+	query += " ORDER BY evidence_id LIMIT ?"
 	rows, err := tx.QueryContext(ctx, query, releaseID, releaseID, after, limit)
 	if err != nil {
 		return nil, err
@@ -103,7 +121,7 @@ func readIndependentCollectionEvidence(ctx context.Context, tx *sql.Tx, releaseI
 	out := make([]IndependentCollectionEvidence, 0, limit)
 	for rows.Next() {
 		v := IndependentCollectionEvidence{ReleaseID: releaseID}
-		if err = rows.Scan(&v.EvidenceID, &v.TrackID, &v.ArchiveID, &v.ArchiveReleaseLinkID, &v.CollectionState, &v.CUEConfirmationID, &v.CUETrackNumber, &v.PhysicalLinks, &v.ActiveLinks, &v.CoveredLinks, &v.TrackTitle, &v.ArchiveName, &v.State, &v.CanReopen, &v.ReviewRevision, &v.CurrentAnchorID, &v.CanUndoRecheck); err != nil {
+		if err = rows.Scan(&v.EvidenceID, &v.TrackID, &v.ArchiveID, &v.ArchiveReleaseLinkID, &v.CollectionState, &v.CUEConfirmationID, &v.CUETrackNumber, &v.PhysicalLinks, &v.ActiveLinks, &v.CoveredLinks, &v.TrackTitle, &v.ArchiveName, &v.State, &v.CanReopen, &v.ReviewRevision, &v.CurrentAnchorID, &v.CanUndoRecheck, &v.CanUndoConfirmation); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -123,10 +141,20 @@ func (s *Store) ReopenIndependentCollectionEvidence(ctx context.Context, release
 // recent effective recheck, returning to its previous pending state. It never
 // restores any previous audio link or undoes an unrelated confirmation.
 func (s *Store) UndoIndependentEvidenceRecheck(ctx context.Context, releaseID int64, expected IndependentCollectionEvidence, requestKey string) (IndependentCollectionEvidence, error) {
+	if !expected.CanUndoRecheck {
+		return IndependentCollectionEvidence{}, ErrInvalidReleaseData
+	}
+	return s.UndoIndependentEvidenceConfirmation(ctx, releaseID, expected, requestKey)
+}
+
+// UndoIndependentEvidenceConfirmation withdraws the exact current effective
+// confirmation (including the original confirmation). The evidence stays pending
+// under its original ID; it does not restore older sources or change holding facts.
+func (s *Store) UndoIndependentEvidenceConfirmation(ctx context.Context, releaseID int64, expected IndependentCollectionEvidence, requestKey string) (IndependentCollectionEvidence, error) {
 	return s.changeIndependentCollectionEvidence(ctx, releaseID, expected, requestKey, "undo")
 }
 func (s *Store) changeIndependentCollectionEvidence(ctx context.Context, releaseID int64, expected IndependentCollectionEvidence, requestKey, action string) (IndependentCollectionEvidence, error) {
-	if releaseID <= 0 || expected.ReleaseID != releaseID || expected.EvidenceID <= 0 || (action == "exclude" && expected.State != "needs_review") || (action == "reopen" && expected.State != "ended") || (action == "undo" && (expected.State != "confirmed" || !expected.CanUndoRecheck)) || (action != "exclude" && action != "reopen" && action != "undo") || !validBatchKey(requestKey) {
+	if releaseID <= 0 || expected.ReleaseID != releaseID || expected.EvidenceID <= 0 || (action == "exclude" && expected.State != "needs_review") || (action == "reopen" && expected.State != "ended" && !(expected.State == "needs_review" && expected.ActiveLinks > 0)) || (action == "undo" && (expected.State != "confirmed" || !expected.CanUndoConfirmation)) || (action != "exclude" && action != "reopen" && action != "undo") || !validBatchKey(requestKey) {
 		return IndependentCollectionEvidence{}, ErrInvalidReleaseData
 	}
 	raw, err := json.Marshal(expected)
@@ -165,9 +193,9 @@ func (s *Store) changeIndependentCollectionEvidence(ctx context.Context, release
 	if !reflect.DeepEqual(current, expected) {
 		return IndependentCollectionEvidence{}, ErrReleaseConflict
 	}
-	if action == "reopen" {
+	if action == "reopen" && current.State == "ended" {
 		var explicitlyExcluded bool
-		err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM collection_evidence_review_event WHERE evidence_id=? AND action='exclude')", expected.EvidenceID).Scan(&explicitlyExcluded)
+		err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM collection_evidence_review_event WHERE evidence_id=? AND action IN ('exclude','reopen','undo'))", expected.EvidenceID).Scan(&explicitlyExcluded)
 		if err != nil {
 			return IndependentCollectionEvidence{}, err
 		}
