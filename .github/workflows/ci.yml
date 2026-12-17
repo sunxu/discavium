@@ -394,6 +394,7 @@ jobs:
             V090_FIRST_CONFIRMATION_UNDO_CHROMIUM_PASS \
             V090_SHARED_ARCHIVE_CANDIDATE_CHROMIUM_PASS \
             V090_VISIBLE_PAGE_SELECTION_CHROMIUM_PASS \
+            V090_DIRECTORY_ATTEMPT_CHROMIUM_PASS \
             ; do
             test "$(grep -c "^$marker " "$log")" = 1
           done

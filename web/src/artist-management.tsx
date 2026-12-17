@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Status, useLoad } from "./common";
 import { Button, Input } from "./ui";
+import { DirectoryAttemptStatus } from "./artist-directory-attempt";
 import { DirectoryRefreshDialog, hasFrozenDirectory } from "./artist-directory-refresh";
 import { collectionStates } from "./collection-wishlist";
 import { ScopeChangeDialog, hasFrozenScope, scopeTypeNames, type ScopeChange } from "./collection-intent-scope";
@@ -187,6 +188,7 @@ export function ArtistDirectoryWorkspace({ id, revision, openAlbum, openRelease,
             <p className="text-sm">{state.data.paused?"目录管理已暂停 · ":""}{state.data.dynamic_enabled ? "动态收藏目标已开启" : "动态收藏目标未开启"}</p>
             <p className="text-sm text-muted-foreground break-all">{state.data.musicbrainz_id ? "MusicBrainz 身份已关联 · " + state.data.musicbrainz_id : "本地登记身份 #" + state.data.id + " · 未明确关联唯一 MusicBrainz 身份"}</p>
             <p className="text-sm text-muted-foreground">最近成功：{page?.fetched_at ? new Date(page.fetched_at).toLocaleString() : "未获取"}</p>
+            <DirectoryAttemptStatus id={id} mbid={state.data.musicbrainz_id}/>
           </div>
           {state.data.musicbrainz_id && <div className="flex flex-wrap gap-2"><Button disabled={state.data.paused||hasFrozenScope()||hasFrozenDirectory()} onClick={()=>setUpdating(true)}>{page?.state === "known" ? "更新目录" : "获取目录"}</Button></div>}
         </div>

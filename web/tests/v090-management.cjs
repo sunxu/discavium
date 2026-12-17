@@ -80,6 +80,46 @@ async function screen(page,name){
     await page.reload();await page.getByRole('tab',{name:'艺术家',exact:true}).click();
     for(const row of rows)await page.getByRole('button',{name:'打开艺术家 #'+row.id,exact:true}).waitFor();
     assert.deepEqual(await request('/collections/summary'),summary);
+    // Controlled HTTP fault injection only at the browser boundary: the actual
+    // management store remains local and no fabricated catalog result is adopted.
+    const attemptID=rows[0].id,attemptMBID='53cb194a-e6da-49a6-b69d-317ac695d2ca';
+    const identityPattern=new RegExp('/api/artist-management/'+attemptID+'(?:\\?|$)');
+    await page.route(identityPattern,async route=>{const actual=await route.fetch();const j=await actual.json();await route.fulfill({response:actual,json:{...j,musicbrainz_id:attemptMBID}})});
+    const previewPattern='**/api/musicbrainz/artist-directory-preview';
+    let attemptCalls=0;
+    await page.route(previewPattern,async route=>{
+      attemptCalls++;
+      if(attemptCalls===1)await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'MusicBrainz: unavailable (HTTP 503)'})});
+      else await route.fulfill({status:200,json:{token:'controlled-unconfirmed-preview',preview:{artist_id:attemptID,artist_mbid:attemptMBID,fetched_at:new Date().toISOString(),known_count:0,changes:[],evidence_key:'controlled-unconfirmed'}}});
+    });
+    await page.getByRole('button',{name:'打开艺术家 #'+attemptID,exact:true}).click();
+    await page.getByRole('button',{name:'获取目录',exact:true}).click();
+    let attemptDialog=page.getByRole('dialog',{name:'确认目录更新'});
+    await attemptDialog.getByText('获取或确认失败',{exact:true}).waitFor();
+    const date=await attemptDialog.locator('time').getAttribute('datetime');assert(Number.isFinite(Date.parse(date)));
+    await attemptDialog.getByRole('button',{name:'关闭',exact:true}).click();
+    await page.getByText(/最近尝试（本浏览器）.*获取或确认失败，保留旧目录/).waitFor();
+    await page.getByText('最近成功：未获取',{exact:true}).waitFor();
+    await screen(page,'attempt-01-failed-1440');
+    await page.reload();await page.getByRole('tab',{name:'艺术家',exact:true}).click();
+    await page.getByRole('button',{name:'打开艺术家 #'+attemptID,exact:true}).click();
+    await page.getByText(/最近尝试（本浏览器）.*获取或确认失败，保留旧目录/).waitFor();
+    assert.equal(await page.locator('time[datetime="'+date+'"]').count(),1);
+    await page.getByRole('button',{name:'获取目录',exact:true}).click();
+    attemptDialog=page.getByRole('dialog',{name:'确认目录更新'});
+    await attemptDialog.getByText('待确认',{exact:true}).waitFor();
+    await attemptDialog.getByRole('button',{name:'关闭',exact:true}).click();
+    await page.getByText(/最近尝试（本浏览器）.*已取消，目录未变更/).waitFor();
+    await page.getByText('最近成功：未获取',{exact:true}).waitFor();
+    assert.equal((await request('/artist-management/'+attemptID+'/directory?limit=10')).state,'unknown');
+    assert.deepEqual(await request('/collections/summary'),summary);
+    await page.unroute(previewPattern);await page.unroute(identityPattern);
+    await page.getByRole('button',{name:'返回艺术家列表',exact:true}).click();
+    await page.getByRole('button',{name:'打开艺术家 #'+rows[1].id,exact:true}).click();
+    await page.getByText('最近成功：未获取',{exact:true}).waitFor();
+    assert.equal(await page.getByText(/最近尝试（本浏览器）/).count(),0);
+    await page.getByRole('button',{name:'返回艺术家列表',exact:true}).click();
+    console.log('V090_DIRECTORY_ATTEMPT_CHROMIUM_PASS controlled_http=true failure_time=true reload=true cancel=true identity_isolated=true authoritative_directory_unchanged=true');
     await page.setViewportSize({width:1440,height:900});
     await page.getByRole('button',{name:'系统设置',exact:true}).click();
     await page.getByRole('button',{name:'收藏范围',exact:true}).click();
