@@ -1,0 +1,104 @@
+name: V090 real MusicBrainz directory refresh and local preservation
+on:
+  push:
+    branches: [experiment/v090-s0-field-evidence]
+    paths: ['.github/workflows/v090-musicbrainz-refresh.yml']
+permissions:
+  contents: read
+jobs:
+  musicbrainz-service:
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/sunxu/discavium-ci-linux@sha256:05004575b839df03ec8d0b78f53fdac53b992b040f7b82b7d5bc03948498b019
+      options: --user 1001:1001
+    timeout-minutes: 18
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: a01f535922aa1010a52605b02a36e15808bb2611
+          persist-credentials: false
+      - name: Verify identity and build actual service
+        run: |
+          set -euxo pipefail
+          git config --global --add safe.directory "$(pwd -P)"
+          test "$(git rev-parse HEAD)" = a01f535922aa1010a52605b02a36e15808bb2611
+          test "$(git rev-parse HEAD^{tree})" = ba2a2d8bbd8a99de99abca21afe1d983811b1766
+          test -z "$(git status --porcelain)"
+          test "$(go env GOVERSION)" = go1.26.12
+          (cd web && npm ci && npm run build)
+          go mod verify
+          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/discavium-public" ./cmd/discavium
+          mkdir -p "$RUNNER_TEMP/v090-public"
+          "$RUNNER_TEMP/discavium-public" -version > "$RUNNER_TEMP/v090-public/version.json"
+          sha256sum "$RUNNER_TEMP/discavium-public" > "$RUNNER_TEMP/v090-public/binary.sha256"
+      - name: Real public directory refresh, source adoption and persistence
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawn}=require('node:child_process'),{randomUUID}=require('node:crypto');
+          const out=path.join(process.env.RUNNER_TEMP,'v090-public'),data=fs.mkdtempSync(path.join(os.tmpdir(),'v090-public-refresh-'));
+          const origin='http://127.0.0.1:19726',sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          let child;
+          async function start(){child=spawn(path.join(process.env.RUNNER_TEMP,'discavium-public'),['-data-dir',data,'-port','19726'],{stdio:['ignore','inherit','inherit']});for(let i=0;i<100;i++){try{if((await fetch(origin+'/api/health')).ok)return}catch{}await sleep(100)}throw Error('startup failed')}
+          async function stop(){if(child&&child.exitCode===null){const done=new Promise((resolve,reject)=>child.once('exit',(code,signal)=>code===0?resolve():reject(Error('exit '+code+'/'+signal))));child.kill('SIGINT');await done}}
+          function save(label,v){fs.writeFileSync(path.join(out,label+'.json'),JSON.stringify(v,null,2))}
+          async function get(p){const r=await fetch(origin+'/api'+p),body=await r.text();assert(r.ok,p+' '+r.status+' '+body.slice(0,500));return JSON.parse(body)}
+          async function post(label,p,body){const r=await fetch(origin+'/api'+p,{method:'POST',headers:{'Content-Type':'application/json','X-Discavium-Write':'1'},body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});const text=await r.text();fs.writeFileSync(path.join(out,label+'.json'),text);save(label+'.meta',{path:p,status:r.status,utc:new Date().toISOString()});console.log(label,'HTTP',r.status,'bytes',Buffer.byteLength(text));assert(r.ok,label+' HTTP '+r.status+': '+text.slice(0,500));return JSON.parse(text)}
+          (async()=>{try{
+           await start();
+           const mbid='53cb194a-e6da-49a6-b69d-317ac695d2ca';
+           const p=await post('artist-preview','/musicbrainz/artist-preview',{id:mbid});
+           const a=await post('artist-confirm','/musicbrainz/artist-confirm',{mbid,evidence_key:p.evidence_key,profile_id:1,dynamic_enabled:false});
+           const id=a.artist.id,profilePath='/artist-management/'+id+'/profile',directoryPath='/artist-management/'+id+'/directory?limit=500&after=0';
+           const d=await post('initial-directory-preview','/musicbrainz/artist-directory-preview',{artist_id:id});
+           await post('initial-directory-confirm','/musicbrainz/artist-directory-confirm',{artist_id:id,token:d.token,evidence_key:d.preview.evidence_key});
+           const before=await get(directoryPath);assert.equal(before.state,'known');assert.equal(before.has_more,false);assert(before.items.length>0);save('directory-before',before);
+           const manual={artist_id:id,manual:{aliases:'本地收藏测试别名'}};
+           const mp=await post('manual-profile-preview','/artist-management/profile-preview',manual);
+           await post('manual-profile-confirm','/artist-management/profile-confirm',{change:manual,evidence_key:mp.evidence_key,request_key:randomUUID()});
+           const initialProfile=await get(profilePath);assert.equal(initialProfile.fields.aliases.value,'本地收藏测试别名');assert.equal(initialProfile.fields.aliases.origin,'manual');save('profile-before',initialProfile);
+           const key='g:'+before.items[0].group_id;
+           const wish={enable:true,keys:[key]};
+           const wp=await post('wish-preview','/collection-targets/preview',wish);
+           await post('wish-confirm','/collection-targets/confirm',{change:wish,evidence_key:wp.evidence_key,request_key:randomUUID()});
+           const oldTarget=await get('/collection-targets/'+key);assert(oldTarget.manual);
+           // Separate clean process, so no in-memory source token can be reused.
+           await stop();await start();
+           assert.deepEqual(await get(directoryPath),before);assert.deepEqual(await get(profilePath),initialProfile);
+           let refreshed;
+           try{refreshed=await post('real-directory-update-preview','/musicbrainz/artist-directory-preview',{artist_id:id})}
+           catch(err){assert.deepEqual(await get(directoryPath),before);assert.deepEqual(await get(profilePath),initialProfile);assert((await get('/collection-targets/'+key)).manual);console.log('V090_REAL_DIRECTORY_FAILURE_PRESERVED_OLD_DATA');throw err}
+           assert.equal(refreshed.preview.artist_mbid,mbid);
+           assert(refreshed.preview.prior_snapshot_id>0);
+           assert(new Date(refreshed.preview.fetched_at)>new Date(before.fetched_at));
+           assert.deepEqual(await get(directoryPath),before); // preview is read-only
+           await post('real-directory-update-confirm','/musicbrainz/artist-directory-confirm',{artist_id:id,token:refreshed.token,evidence_key:refreshed.preview.evidence_key});
+           const after=await get(directoryPath);save('directory-after',after);
+           assert.equal(after.fetched_at,refreshed.preview.fetched_at);assert.equal(after.state,'known');assert.equal(after.has_more,false);
+           for(const old of before.items){const kept=after.items.find(x=>x.source.id===old.source.id);assert(kept);assert.equal(kept.group_id,old.group_id)}
+           assert((await get('/collection-targets/'+key)).manual);
+           const source=await post('real-artist-profile-source','/musicbrainz/artist-profile-source',{artist_id:id});
+           assert.equal(source.mbid,mbid);assert.deepEqual(await get(profilePath),initialProfile);
+           // Adopting only an available source name must preserve independently edited alias.
+           const field=source.values.type?'type':'name';assert(source.values[field]);
+           const adopt={artist_id:id,adopt:[field],source_key:source.evidence_key,source_mbid:mbid};
+           const ap=await post('source-profile-preview','/artist-management/profile-preview',adopt);
+           assert.equal(ap.after.aliases.value,'本地收藏测试别名');assert.deepEqual(await get(profilePath),initialProfile);
+           await post('source-profile-confirm','/artist-management/profile-confirm',{change:adopt,evidence_key:ap.evidence_key,request_key:randomUUID()});
+           const final=await get(profilePath);save('profile-after',final);assert.equal(final.fields.aliases.origin,'manual');assert.equal(final.fields.aliases.value,'本地收藏测试别名');assert.equal(final.fields[field].value,source.values[field]);
+           const summary=await get('/collections/summary');assert.equal(summary.held_associated_releases,0);assert.equal(summary.registered_archives,0);
+           console.log('V090_REAL_DIRECTORY_UPDATE_PASS artist_mbid='+mbid+' first_groups='+before.items.length+' new_groups='+after.items.length+' previous_id_preserved=true preview_readonly=true manual_alias_preserved=true selected_adoption=true wish_preserved=true no_hold=true');
+          }finally{await stop();fs.rmSync(data,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});
+          NODE
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: v090-musicbrainz-refresh-${{ github.run_id }}
+          path: ${{ runner.temp }}/v090-public/
+          if-no-files-found: error
