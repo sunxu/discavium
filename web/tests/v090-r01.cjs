@@ -34,7 +34,7 @@ await region.getByText('已选 2 张专辑',{exact:true}).waitFor();
 await btn('批量加入任意完整版本愿望',region).click();
 let dialog=page.getByRole('dialog');await dialog.getByText(/固定 2 项/).waitFor();
 await btn('取消',dialog).click();
-let w=await api('/artist-management/'+a.id+'/workspace');assert(w.items.every(i=>!i.target_manual&&i.registered_versions===1&&i.held_versions===0));
+let w=await api('/artist-management/'+a.id+'/workspace');assert(w.items.every(i=>!i.target_manual&&i.registered_versions===1&&i.held_versions===0&&i.artists.includes(a.name)));
 await btn('批量加入任意完整版本愿望',region).click();dialog=page.getByRole('dialog');await dialog.getByText(/固定 2 项/).waitFor();
 await btn('确认变更',dialog).click();await dialog.getByText('手动目标变更完成',{exact:true}).waitFor();await btn('完成',dialog).click();
 w=await api('/artist-management/'+a.id+'/workspace');assert(w.items.every(i=>i.target_manual&&!i.local_held));

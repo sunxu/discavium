@@ -11,29 +11,30 @@ import (
 
 // Scope denominator and each clickable filter depend on the same computed row set.
 type ArtistWorkspaceItem struct {
-	Key                 string `json:"key"`
-	Kind                string `json:"kind"`
-	ID                  int64  `json:"id"`
-	Title               string `json:"title"`
-	Date                string `json:"date"`
-	DateState           string `json:"date_state"`
-	ScopeType           string `json:"scope_type"`
-	ScopeState          string `json:"scope_state"`
-	State               string `json:"state"`
-	ReviewEvidence      int64  `json:"review_evidence"`
-	LocalHeld           bool   `json:"local_held"`
-	Catalog             bool   `json:"catalog"`
-	SuspectedMissing    bool   `json:"suspected_missing"`
-	Excepted            bool   `json:"excepted"`
-	Dynamic             bool   `json:"dynamic"`
-	OfficialAt          string `json:"official_at,omitempty"`
-	RegisteredVersions  int64  `json:"registered_versions"`
-	HeldVersions        int64  `json:"held_versions"`
-	SourceLocations     int64  `json:"source_locations"`
-	LastScanUnavailable int64  `json:"last_scan_unavailable"`
-	LastScanObserved    int64  `json:"last_scan_observed"`
-	TargetManual        bool   `json:"target_manual"`
-	TargetStatus        string `json:"target_status,omitempty"`
+	Key                 string   `json:"key"`
+	Kind                string   `json:"kind"`
+	ID                  int64    `json:"id"`
+	Title               string   `json:"title"`
+	Date                string   `json:"date"`
+	DateState           string   `json:"date_state"`
+	ScopeType           string   `json:"scope_type"`
+	ScopeState          string   `json:"scope_state"`
+	State               string   `json:"state"`
+	ReviewEvidence      int64    `json:"review_evidence"`
+	LocalHeld           bool     `json:"local_held"`
+	Catalog             bool     `json:"catalog"`
+	SuspectedMissing    bool     `json:"suspected_missing"`
+	Excepted            bool     `json:"excepted"`
+	Dynamic             bool     `json:"dynamic"`
+	OfficialAt          string   `json:"official_at,omitempty"`
+	RegisteredVersions  int64    `json:"registered_versions"`
+	HeldVersions        int64    `json:"held_versions"`
+	SourceLocations     int64    `json:"source_locations"`
+	LastScanUnavailable int64    `json:"last_scan_unavailable"`
+	LastScanObserved    int64    `json:"last_scan_observed"`
+	Artists             []string `json:"artists"`
+	TargetManual        bool     `json:"target_manual"`
+	TargetStatus        string   `json:"target_status,omitempty"`
 }
 type ArtistWorkspaceResult struct {
 	Known          bool                  `json:"known"`
@@ -211,7 +212,7 @@ func readArtistWorkspaceFiltered(ctx context.Context, tx *sql.Tx, artistID int64
 				if e != nil {
 					return out, e
 				}
-				row.TargetManual, row.TargetStatus = t.Manual, t.Status
+				row.TargetManual, row.TargetStatus, row.Artists = t.Manual, t.Status, t.Artists
 				where := "r.id=?"
 				if row.Kind == "g" {
 					where = "r.group_id=?"
