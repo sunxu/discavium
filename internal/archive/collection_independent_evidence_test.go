@@ -423,5 +423,26 @@ func TestRecheckIndependentLocalEvidenceSameIdentity(t *testing.T) {
 	if !reflect.DeepEqual(after, raw) {
 		t.Fatal("原件变化")
 	}
+	backupDir, backupManifest, err := s.CreateBackup(ctx)
+	check(t, err)
+	restoredDir, err := RestoreBackup(ctx, backupDir, t.TempDir())
+	check(t, err)
+	restored, err := Open(ctx, restoredDir)
+	check(t, err)
+	defer restored.Close()
+	restoredRows, err := restored.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
+	check(t, err)
+	restoredHistory, err := restored.EvidenceReviewHistory(ctx, r.ID, oldAnchor)
+	check(t, err)
+	restoredReceipt, err := restored.ConfirmLocalMatch(ctx, a.ID, q2)
+	check(t, err)
+	verified, err := VerifyBackup(ctx, backupDir)
+	check(t, err)
+	afterRestore, err := os.ReadFile(filepath.Join(root, "a.flac"))
+	check(t, err)
+	if !reflect.DeepEqual(rows, restoredRows) || !reflect.DeepEqual(history, restoredHistory) || !reflect.DeepEqual(second, restoredReceipt) || verified != backupManifest || !reflect.DeepEqual(raw, afterRestore) {
+		t.Fatal("同代恢复改变证据、确认回执、备份或原件")
+	}
+	t.Log("V090_EVIDENCE_BACKUP_RESTORE_PASS stable_identity=true history=true frozen_receipt=true backup_unchanged=true original_unchanged=true")
 	t.Log("V090_LOCAL_RECHECK_IDENTITY_PASS direct_invalid_review=true same_id=true new_link=true no_duplicate=true replay_restart=true stale_rejected=true undo=true second_recheck=true original_unchanged=true")
 }

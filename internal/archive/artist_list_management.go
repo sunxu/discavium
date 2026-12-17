@@ -20,7 +20,7 @@ type ManagedArtistRow struct {
 func (s *Store) ManagedArtistList(ctx context.Context, query, filter, sort string, after int64, limit int) ([]ManagedArtistRow, error) {
 	if !validReleasePage(after, limit) || len(query) > 4096 || !utf8.ValidString(query) || strings.ContainsRune(query, 0) ||
 		!slices.Contains([]string{"", "all", "held", "metadata", "goal", "pending", "not_updated"}, filter) ||
-		!slices.Contains([]string{"", "name", "name_desc", "pending"}, sort) {
+		!slices.Contains([]string{"", "name", "name_desc", "pending", "count"}, sort) {
 		return nil, ErrInvalidReleaseData
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -28,7 +28,11 @@ func (s *Store) ManagedArtistList(ctx context.Context, query, filter, sort strin
 		return nil, err
 	}
 	defer tx.Rollback()
-	artists, err := readCollectionArtists(ctx, tx, query, "name", 0, -1)
+	baseSort := "name"
+	if sort == "count" {
+		baseSort = "count"
+	}
+	artists, err := readCollectionArtists(ctx, tx, query, baseSort, 0, -1)
 	if err != nil {
 		return nil, err
 	}
