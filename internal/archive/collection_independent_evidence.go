@@ -28,13 +28,15 @@ type IndependentCollectionEvidence struct {
 	CoveredLinks         int64  `json:"covered_links"`
 	CanReopen            bool   `json:"can_reopen"`
 	ReviewRevision       int64  `json:"review_revision"`
+	CurrentAnchorID      int64  `json:"current_anchor_id"`
+	CanUndoRecheck       bool   `json:"can_undo_recheck"`
 }
 
 func independentEvidenceCTE() string {
 	return `WITH valid_links AS (` + registeredValidLinks() + `),
  covered_links AS (` + collectionCoveredLinks + `),
- raw_evidence AS (
- SELECT coalesce(anchor.track_asset_link_id,l.id) AS evidence_id,l.track_id,ar.archive_id,ar.id AS archive_link,a.collection_state,
+ physical_evidence AS (
+ SELECT coalesce(anchor.track_asset_link_id,l.id) AS anchor_id,l.track_id,ar.archive_id,ar.id AS archive_link,a.collection_state,
  ct.confirmation_id,ct.cue_track_number,l.id AS link_id,
  CASE WHEN l.ended_at IS NULL AND ar.ended_at IS NULL THEN 1 ELSE 0 END AS active_link,
  CASE WHEN cv.id IS NOT NULL THEN 1 ELSE 0 END AS covered_link
@@ -45,10 +47,15 @@ func independentEvidenceCTE() string {
  AND anchor.cue_track_number=ct.cue_track_number AND anchor.physical_position=0
  LEFT JOIN covered_links cv ON cv.id=l.id
  WHERE ar.release_id=?
+ ), raw_evidence AS (
+ SELECT coalesce(r.evidence_id,p.anchor_id) AS evidence_id,p.* FROM physical_evidence p
+ LEFT JOIN collection_evidence_recheck r ON r.new_anchor_id=p.anchor_id
+ WHERE (r.event_id IS NOT NULL AND r.event_id=(SELECT max(latest.event_id) FROM collection_evidence_recheck latest WHERE latest.evidence_id=r.evidence_id))
+ OR (r.event_id IS NULL AND NOT EXISTS(SELECT 1 FROM collection_evidence_recheck old WHERE old.evidence_id=p.anchor_id))
  ), grouped AS (
- SELECT evidence_id,track_id,archive_id,archive_link,collection_state,confirmation_id,cue_track_number,
+ SELECT evidence_id,anchor_id,track_id,archive_id,archive_link,collection_state,confirmation_id,cue_track_number,
  count(*) AS physical_links,sum(active_link) AS active_links,sum(covered_link) AS covered_links
- FROM raw_evidence WHERE evidence_id>? GROUP BY evidence_id,track_id,archive_id,archive_link,collection_state,confirmation_id,cue_track_number
+ FROM raw_evidence WHERE evidence_id>? GROUP BY evidence_id,anchor_id,track_id,archive_id,archive_link,collection_state,confirmation_id,cue_track_number
  )
 `
 }
@@ -83,9 +90,10 @@ func readIndependentCollectionEvidence(ctx context.Context, tx *sql.Tx, releaseI
  physical_links,active_links,covered_links,
  coalesce((SELECT title FROM release_track t WHERE t.id=grouped.track_id),''),
  coalesce((SELECT name FROM archive a WHERE a.id=grouped.archive_id),''),
- CASE WHEN active_links=0 AND coalesce((SELECT action FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id ORDER BY e.id DESC LIMIT 1),'')='reopen' THEN 'needs_review' WHEN active_links=0 THEN 'ended' WHEN covered_links=physical_links THEN 'confirmed' ELSE 'needs_review' END,
+ CASE WHEN active_links=0 AND coalesce((SELECT action FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id ORDER BY e.id DESC LIMIT 1),'') IN ('reopen','undo') THEN 'needs_review' WHEN active_links=0 THEN 'ended' WHEN covered_links=physical_links THEN 'confirmed' ELSE 'needs_review' END,
  EXISTS(SELECT 1 FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id AND e.action='exclude'),
- coalesce((SELECT max(e.id) FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id),0)
+ coalesce((SELECT max(e.id) FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id),0),anchor_id,
+ active_links>0 AND covered_links=physical_links AND coalesce((SELECT action FROM collection_evidence_review_event e WHERE e.evidence_id=grouped.evidence_id ORDER BY e.id DESC LIMIT 1),'')='recheck'
  FROM grouped ORDER BY evidence_id LIMIT ?`
 	rows, err := tx.QueryContext(ctx, query, releaseID, releaseID, after, limit)
 	if err != nil {
@@ -95,7 +103,7 @@ func readIndependentCollectionEvidence(ctx context.Context, tx *sql.Tx, releaseI
 	out := make([]IndependentCollectionEvidence, 0, limit)
 	for rows.Next() {
 		v := IndependentCollectionEvidence{ReleaseID: releaseID}
-		if err = rows.Scan(&v.EvidenceID, &v.TrackID, &v.ArchiveID, &v.ArchiveReleaseLinkID, &v.CollectionState, &v.CUEConfirmationID, &v.CUETrackNumber, &v.PhysicalLinks, &v.ActiveLinks, &v.CoveredLinks, &v.TrackTitle, &v.ArchiveName, &v.State, &v.CanReopen, &v.ReviewRevision); err != nil {
+		if err = rows.Scan(&v.EvidenceID, &v.TrackID, &v.ArchiveID, &v.ArchiveReleaseLinkID, &v.CollectionState, &v.CUEConfirmationID, &v.CUETrackNumber, &v.PhysicalLinks, &v.ActiveLinks, &v.CoveredLinks, &v.TrackTitle, &v.ArchiveName, &v.State, &v.CanReopen, &v.ReviewRevision, &v.CurrentAnchorID, &v.CanUndoRecheck); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -110,8 +118,15 @@ func (s *Store) ExcludeIndependentCollectionEvidence(ctx context.Context, releas
 func (s *Store) ReopenIndependentCollectionEvidence(ctx context.Context, releaseID int64, expected IndependentCollectionEvidence, requestKey string) (IndependentCollectionEvidence, error) {
 	return s.changeIndependentCollectionEvidence(ctx, releaseID, expected, requestKey, "reopen")
 }
+
+// UndoIndependentEvidenceRecheck withdraws only the selected evidence's most
+// recent effective recheck, returning to its previous pending state. It never
+// restores any previous audio link or undoes an unrelated confirmation.
+func (s *Store) UndoIndependentEvidenceRecheck(ctx context.Context, releaseID int64, expected IndependentCollectionEvidence, requestKey string) (IndependentCollectionEvidence, error) {
+	return s.changeIndependentCollectionEvidence(ctx, releaseID, expected, requestKey, "undo")
+}
 func (s *Store) changeIndependentCollectionEvidence(ctx context.Context, releaseID int64, expected IndependentCollectionEvidence, requestKey, action string) (IndependentCollectionEvidence, error) {
-	if releaseID <= 0 || expected.ReleaseID != releaseID || expected.EvidenceID <= 0 || (action == "exclude" && expected.State != "needs_review") || (action == "reopen" && expected.State != "ended") || (action != "exclude" && action != "reopen") || !validBatchKey(requestKey) {
+	if releaseID <= 0 || expected.ReleaseID != releaseID || expected.EvidenceID <= 0 || (action == "exclude" && expected.State != "needs_review") || (action == "reopen" && expected.State != "ended") || (action == "undo" && (expected.State != "confirmed" || !expected.CanUndoRecheck)) || (action != "exclude" && action != "reopen" && action != "undo") || !validBatchKey(requestKey) {
 		return IndependentCollectionEvidence{}, ErrInvalidReleaseData
 	}
 	raw, err := json.Marshal(expected)
@@ -161,9 +176,9 @@ func (s *Store) changeIndependentCollectionEvidence(ctx context.Context, release
 		}
 	} else if current.ActiveLinks > 0 {
 		if current.PhysicalLinks > 1 {
-			err = endCUECompositeTrackTx(ctx, tx, current.EvidenceID)
+			err = endCUECompositeTrackTx(ctx, tx, current.CurrentAnchorID)
 		} else {
-			err = endTrackAssetWith(ctx, tx, current.EvidenceID)
+			err = endTrackAssetWith(ctx, tx, current.CurrentAnchorID)
 		}
 		if err != nil {
 			return IndependentCollectionEvidence{}, err
@@ -177,7 +192,7 @@ func (s *Store) changeIndependentCollectionEvidence(ctx context.Context, release
 	if err != nil {
 		return IndependentCollectionEvidence{}, err
 	}
-	if len(result) != 1 || (action == "exclude" && result[0].State != "ended") || (action == "reopen" && result[0].State != "needs_review") {
+	if len(result) != 1 || (action == "exclude" && result[0].State != "ended") || ((action == "reopen" || action == "undo") && result[0].State != "needs_review") {
 		return IndependentCollectionEvidence{}, ErrReleaseConflict
 	}
 	resultJSON, err := json.Marshal(result[0])

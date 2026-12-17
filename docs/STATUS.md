@@ -1,5 +1,11 @@
 # 项目当前状态
 
+**2026-12-17 — v0.9.0 艺术家与收藏管理生产建设进行中（非固定交付候选）。**
+
+- Owner 已批准冻结 Artist & Collection Design Candidate v0.5 及 S0～S5 生产任务书；施工依据及固定摘要见 [DESIGN.md](../DESIGN.md)。恢复分支后保持原冻结 HTML 字节及独立交互审核 PASS，不启动新原型。
+- 建设包 V090-EVIDENCE：固定具体版独立证据排除、重开及历史；明确重新确认已结束并重新待核查的单项，真实普通分轨／CUE 关联事务赋予新音频关系而保留证据 ID，撤销该项最近一次重新确认只结束该次新关系，保留其他待核查证据。不恢复旧音频关系；拒绝已占用目标和陈旧预览，原冻结请求重放返回历史回执。证据映射为收藏管理事实，实际音频关联变更继续使虚拟投影失效。Schema 47，application_id=0x44535647；只使用隔离空库，先前开发库亦不迁移。
+- 本地 Go 全包及前端构建通过；普通分轨定向反例、实际八轨整轨 CUE 样本的确认／失效／重开／重新确认／撤销／再次确认及服务重启回放取证通过，原件三文件摘要不变。此处仅报告已执行路径，不代表完整实际浏览器或正式三平台验收。原冻结模型的待核查证据整体生命周期、已有活动音源的直接重核、首次实际确认的撤销路径、完整视觉与导航、真实公网 MusicBrainz 目录／版本获取、容量继承、A901–A920、正式 L3-Full 和独立产品审核仍未收口；不批准合并、发布、部署、切换实例或启动下一版本。私有真实音乐及完整原始证据不入仓库。
+
 **2026-12-16 — v0.8.0 虚拟曲库专项 S0–S5 CLOSED；v0.8.0-beta.1 已公开发布。**
 
 - Owner 批准按既有公开预览策略发布 [v0.8.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.8.0-beta.1)。Release ID `483503986`，北京时间 2026-12-16 00:05:56（UTC 2026-12-15 16:05:56），draft=false、prerelease=true；tag 精确指向固定构建提交 `833f95a552608d838eecb8df9ab615c973b63974`。一次性[发布 Run 49584546724](https://github.com/sunxu/discavium/actions/runs/49584546724) SUCCESS，草稿附件重新下载逐字节比对 4/4 PASS，公开后附件身份、大小、摘要复核 4/4 PASS；三平台 ZIP 沿用下列冷 L4 原始字节，不重编译或打包。[SHA256SUMS.txt](https://github.com/sunxu/discavium/releases/download/v0.8.0-beta.1/SHA256SUMS.txt) SHA-256 `0d38b198a6629e4afa5a56a4a1d7e0557dd6e0ebbb1f637f1ff8ae5bbcf7caf8`。一次性工作流已从发布分支移除，未合入 main。

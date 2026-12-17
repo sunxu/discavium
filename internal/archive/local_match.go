@@ -16,15 +16,16 @@ type ReviewedLocalTrack struct {
 }
 
 type ReviewedLocalMatch struct {
-	RequestKey            string               `json:"request_key"`
-	ReleaseID             int64                `json:"release_id"`
-	EvidenceKey           string               `json:"evidence_key"`
-	Coverage              string               `json:"coverage"`
-	Sources               []TagSource          `json:"sources"`
-	Mappings              []ReviewedLocalTrack `json:"mappings"`
-	AdditionKey           string               `json:"addition_key,omitempty"`
-	Additions             []TagSource          `json:"additions,omitempty"`
-	ExpectedArchiveLinkID *int64               `json:"expected_archive_link_id,omitempty"`
+	RequestKey            string                         `json:"request_key"`
+	ReleaseID             int64                          `json:"release_id"`
+	EvidenceKey           string                         `json:"evidence_key"`
+	Coverage              string                         `json:"coverage"`
+	Sources               []TagSource                    `json:"sources"`
+	Mappings              []ReviewedLocalTrack           `json:"mappings"`
+	AdditionKey           string                         `json:"addition_key,omitempty"`
+	Additions             []TagSource                    `json:"additions,omitempty"`
+	ExpectedArchiveLinkID *int64                         `json:"expected_archive_link_id,omitempty"`
+	Recheck               *IndependentCollectionEvidence `json:"recheck,omitempty"`
 }
 
 type LocalMatchTrackReceipt struct {
@@ -33,16 +34,17 @@ type LocalMatchTrackReceipt struct {
 }
 
 type LocalMatchReceipt struct {
-	RequestKey  string                   `json:"request_key"`
-	ArchiveID   int64                    `json:"archive_id"`
-	ReleaseID   int64                    `json:"release_id"`
-	LinkID      int64                    `json:"archive_release_link_id"`
-	Coverage    string                   `json:"coverage"`
-	Evidence    LocalReleaseCandidate    `json:"evidence"`
-	Mappings    []LocalMatchTrackReceipt `json:"mappings"`
-	ConfirmedAt string                   `json:"confirmed_at"`
-	AddedTracks []LocalTrackAddition     `json:"added_tracks,omitempty"`
-	Replaced    []FixedSourceState       `json:"replaced,omitempty"`
+	RequestKey        string                         `json:"request_key"`
+	ArchiveID         int64                          `json:"archive_id"`
+	ReleaseID         int64                          `json:"release_id"`
+	LinkID            int64                          `json:"archive_release_link_id"`
+	Coverage          string                         `json:"coverage"`
+	Evidence          LocalReleaseCandidate          `json:"evidence"`
+	Mappings          []LocalMatchTrackReceipt       `json:"mappings"`
+	ConfirmedAt       string                         `json:"confirmed_at"`
+	AddedTracks       []LocalTrackAddition           `json:"added_tracks,omitempty"`
+	Replaced          []FixedSourceState             `json:"replaced,omitempty"`
+	RecheckedEvidence *IndependentCollectionEvidence `json:"rechecked_evidence,omitempty"`
 }
 
 // ConfirmLocalMatch 只接受明确审核后的归属与逐项选定映射，不自动选择音频。
@@ -132,6 +134,14 @@ func confirmLocalMatchTxAuthorized(ctx context.Context, tx *sql.Tx, archiveID in
 		return out, nil
 	case !errors.Is(err, sql.ErrNoRows):
 		return out, err
+	}
+	if input.Recheck != nil {
+		if replacement != nil || input.ExpectedArchiveLinkID == nil || len(input.Mappings) != 1 || len(input.Additions) != 0 {
+			return out, ErrInvalidReleaseData
+		}
+		if err = validateEvidenceRecheck(ctx, tx, input.Recheck, input.ReleaseID, archiveID, input.Mappings[0].TrackID); err != nil {
+			return out, err
+		}
 	}
 	preview, err := readArchiveTagSuggestionsBounded(ctx, tx, archiveID, input.Sources, limit)
 	if err != nil {
@@ -255,6 +265,12 @@ func confirmLocalMatchTxAuthorized(ctx context.Context, tx *sql.Tx, archiveID in
 			return LocalMatchReceipt{}, err
 		}
 		out.Mappings = append(out.Mappings, LocalMatchTrackReceipt{ReviewedLocalTrack: mapping, LinkID: id})
+	}
+	if input.Recheck != nil {
+		out.RecheckedEvidence, err = recordEvidenceRecheck(ctx, tx, input.Recheck, out.Mappings[0].LinkID, input.RequestKey)
+		if err != nil {
+			return LocalMatchReceipt{}, err
+		}
 	}
 	raw, err = json.Marshal(out)
 	if err != nil {

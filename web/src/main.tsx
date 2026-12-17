@@ -1,3 +1,4 @@
+import type { Evidence } from "./independent-evidence-review";
 import { reviewStorage, initializeRecoveryScope } from "./recovery-storage";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -138,7 +139,7 @@ function ReleaseDetail({ id, initialTrackID, bindingCandidate, onChange, openArc
   const [editing, setEditing] = useState(false);
   const [unassociated, setUnassociated] = useState(false);
   const [replacement,setReplacement] = useState(()=>hasReplacementRecovery(id));
-  const [sourceFlow,setSourceFlow] = useState<{archiveID?:number} | null>(()=>(hasDetailLocalRecovery(id)||hasDetailCUERecovery(id))?{}:null);
+  const [sourceFlow,setSourceFlow] = useState<{archiveID?:number;recheck?:Evidence} | null>(()=>(hasDetailLocalRecovery(id)||hasDetailCUERecovery(id))?{}:null);
   const [entry, setEntry] = useState({ name: "", revision: 0 });
   useEffect(() => { if (detail.data?.id === id) setLastRelease(detail.data); }, [detail.data, id]);
   const release = detail.data?.id === id ? detail.data : lastRelease?.id === id ? lastRelease : undefined;
@@ -155,10 +156,10 @@ function ReleaseDetail({ id, initialTrackID, bindingCandidate, onChange, openArc
       <TargetControl targetKey={"r:"+id} revision={revision} onChange={refresh}/>
       {!replacement&&<div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!!sourceFlow||hasDetailLocalRecovery(id)||hasDetailCUERecovery(id)} onClick={()=>setReplacement(true)}>替换固定音源</Button></div>}
       {replacement&&<FixedSourceReplacement key={id} release={release} close={()=>setReplacement(false)} changed={refresh}/>}
-      {!replacement&&sourceFlow&&<div id={"release-source-review-"+id}><ReleaseDetailOrdinaryFlow release={release} initialArchiveID={sourceFlow.archiveID} close={()=>setSourceFlow(null)} changed={refresh}/></div>}
+      {!replacement&&sourceFlow&&<div id={"release-source-review-"+id}><ReleaseDetailOrdinaryFlow release={release} initialArchiveID={sourceFlow.archiveID} recheck={sourceFlow.recheck} close={()=>setSourceFlow(null)} changed={refresh}/></div>}
       <ReleaseDetailTracks releaseID={id} initialTrackID={initialTrackID} summary={summary.data} revision={revision} unassociated={unassociated} setUnassociated={setUnassociated} onChange={refresh}/>
       <Disclosure title="收藏证据与确认历史" reveal={signal("evidence")} focusOnReveal lazy initialOpen={hasFrozen("discavium:collection-reference:" + id)}>
-        <ReleaseCollectionPanel releaseID={id} revision={revision} openArchive={openArchive} onChange={refresh} evidenceReveal={signal("evidence")} reviewSource={!replacement&&!sourceFlow?archiveID=>{setSourceFlow({archiveID});requestAnimationFrame(()=>document.getElementById("release-source-review-"+id)?.scrollIntoView({block:"start"}))}:undefined}/>
+        <ReleaseCollectionPanel releaseID={id} revision={revision} openArchive={openArchive} onChange={refresh} evidenceReveal={signal("evidence")} reviewSource={!replacement&&!sourceFlow?(archiveID,recheck)=>{setSourceFlow({archiveID,recheck});requestAnimationFrame(()=>document.getElementById("release-source-review-"+id)?.scrollIntoView({block:"start"}))}:undefined}/>
       </Disclosure>
       <Disclosure title="外部资料与字段来源" reveal={bindingCandidate??signal("external")} focusOnReveal initialOpen={hasFrozen("discavium:musicbrainz-binding:" + id) || hasFrozen("discavium:musicbrainz-track-map:" + id) || hasFrozen("discavium:musicbrainz-fields:" + id) || hasFrozen("discavium:musicbrainz-recording:" + id)} lazy>
         <MusicBrainzImportHistory releaseID={id} onChange={refresh}/>

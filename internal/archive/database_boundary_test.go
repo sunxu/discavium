@@ -32,7 +32,7 @@ func TestFreshDatabaseBoundary(t *testing.T) {
 	check(t, checkCurrentDatabaseHeader(filepath.Join(dir, "discavium.db")))
 	header, err := os.ReadFile(filepath.Join(dir, "discavium.db"))
 	check(t, err)
-	if len(header) < 100 || binary.BigEndian.Uint32(header[68:72]) != 0x44535646 || len(schemaMigrations()) != 46 {
+	if len(header) < 100 || binary.BigEndian.Uint32(header[68:72]) != 0x44535647 || len(schemaMigrations()) != 47 {
 		t.Fatal("v0.9 空库格式或 Schema 不符")
 	}
 	s, err = Open(ctx, dir)
@@ -184,6 +184,10 @@ func TestV070RejectV060SameSchema(t *testing.T) {
 	testRejectSameSchemaGeneration(t, 0x44535636, "V070_OLD_GENERATION_REJECT_PASS")
 }
 
+func TestV090RejectPriorDevelopmentGeneration(t *testing.T) {
+	testRejectSameSchemaGeneration(t, 0x44535646, "V090_PRIOR_DEVELOPMENT_GENERATION_REJECT_PASS")
+}
+
 func testRejectSameSchemaGeneration(t *testing.T, oldID uint32, marker string) {
 	t.Helper()
 	ctx := t.Context()
@@ -196,7 +200,7 @@ func testRejectSameSchemaGeneration(t *testing.T, oldID uint32, marker string) {
 	path := filepath.Join(dir, "discavium.db")
 	data, err := os.ReadFile(path)
 	check(t, err)
-	if len(data) < 100 || len(schemaMigrations()) != 46 {
+	if len(data) < 100 || len(schemaMigrations()) != 47 {
 		t.Fatal("测试库 Schema 或文件头无效")
 	}
 	binary.BigEndian.PutUint32(data[68:72], oldID)

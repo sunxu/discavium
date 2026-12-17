@@ -1,3 +1,4 @@
+import type { Evidence } from "./independent-evidence-review";
 import { useEffect, useRef, useState } from "react";
 import { api, APIError } from "./api";
 import type { Archive, ArchiveLink, Release } from "./api";
@@ -45,7 +46,7 @@ function sameLink(a:ArchiveLink|null,b:ArchiveLink|null){
   return a===null&&b===null||a!==null&&b!==null&&a.id===b.id&&a.archive_id===b.archive_id&&a.release_id===b.release_id&&a.coverage===b.coverage&&a.ended_at===b.ended_at;
 }
 
-export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,changed}:{release:Release;initialArchiveID?:number;close:()=>void;changed:()=>void}) {
+export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,recheck,close,changed}:{release:Release;initialArchiveID?:number;recheck?:Evidence;close:()=>void;changed:()=>void}) {
   const releaseID=release.id,title=release.title;
   const [cueMode,setCueMode]=useState(false);
   const [cueGeneration,setCueGeneration]=useState<number>();
@@ -67,6 +68,7 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
   function focus(){requestAnimationFrame(()=>heading.current?.focus());}
   async function choose(archiveID:number){
     if(running.current||pending||receipt||recoveryBlock)return;
+    if(recheck&&archiveID!==recheck.archive_id){setError("只能审核本次选中的证据档案");return;}
     running.current=true;setBusy(true);setError("");setPlan(undefined);setAck(false);
     const controller=new AbortController();reading.current=controller;
     try{
@@ -108,6 +110,7 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
       },crypto.randomUUID(),controller.signal);
       if(controller.signal.aborted)return;
       if(p.rows.some(v=>!v.sourceDisplay?.path||!Number.isSafeInteger(v.sourceDisplay.location_id)||v.sourceDisplay.location_id<=0||!Number.isSafeInteger(v.sourceDisplay.storage_id)||v.sourceDisplay.storage_id<=0))throw Error("已审核文件位置证据不完整，请返回审核重新选择。");
+      if(recheck){if(p.payload.mappings.length!==1||p.payload.mappings[0].track_id!==recheck.track_id)throw Error("重新确认必须仅选择原证据对应的曲目 #"+recheck.track_id);p.payload.recheck=recheck;}
       setPlan(p);setStage("preview");focus();
     }catch(e){if(!controller.signal.aborted)setError(String(e));}
     finally{if(reading.current===controller){reading.current=null;running.current=false;if(!controller.signal.aborted)setBusy(false);}}
@@ -149,10 +152,11 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
   if(cueRecovery)return <ReleaseDetailCUEFlow key={cueRecovery.archiveID} release={release} archiveID={cueRecovery.archiveID} link={null} recovery={cueRecovery} close={close} changed={changed}/>;
   const retainCue=choice!==undefined&&cueGeneration===choice.generation&&!receipt&&!pending;
   return <>
-  {retainCue&&<div hidden={!cueMode} inert={!cueMode}><ReleaseDetailCUEFlow key={choice!.source.id+":"+choice!.generation} release={release} archiveID={choice!.source.id} link={choice!.link} active={cueMode} close={close} changed={changed} back={()=>{setCueMode(false);focus();}}/></div>}
+  {retainCue&&<div hidden={!cueMode} inert={!cueMode}><ReleaseDetailCUEFlow key={choice!.source.id+":"+choice!.generation} release={release} archiveID={choice!.source.id} link={choice!.link} recheck={recheck} active={cueMode} close={close} changed={changed} back={()=>{setCueMode(false);focus();}}/></div>}
   <section hidden={cueMode} inert={cueMode} aria-label="发行详情来源整理" className="rounded-lg border border-border bg-card p-3 space-y-3 min-w-0">
     <div className="flex flex-wrap justify-between gap-2"><h2 ref={heading} tabIndex={-1} className="font-semibold break-words">继续整理 · {title}</h2><Button type="button" variant="outline" disabled={locked} onClick={close}>{receipt?"完成":"取消来源整理"}</Button></div>
     <p className="text-sm">目标发行 #{releaseID}。普通分轨与 CUE 审核仅返回明确草稿；最终确认前不写入。保留原固定音源。</p>
+    {(recheck??pending?.payload.recheck)&&<p className="text-sm font-medium">重新确认独立证据 #{(recheck??pending?.payload.recheck)?.evidence_id} · 曲目 #{(recheck??pending?.payload.recheck)?.track_id}，仅提交本项。</p>}
     <Status error={error} loading={busy}/>
     {!pending&&!receipt&&!recoveryBlock&&stage==="choose"&&<Card title="选择已有原始资源">
       <Paged<Source> path="/archives/browse" id={v=>v.id} objectRow={v=><div className="space-y-2" data-choice-archive-id={v.id}>
@@ -166,7 +170,7 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
     </Card>}
     {!receipt&&choice&&<div hidden={stage!=="review"||!!pending} inert={busy||!!pending}>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" disabled={busy} onClick={()=>{setStage("choose");setPlan(undefined);setAck(false);focus();}}>返回选择档案</Button>
+        {!recheck&&<Button type="button" variant="outline" disabled={busy} onClick={()=>{setStage("choose");setPlan(undefined);setAck(false);focus();}}>返回选择档案</Button>}
         <Button type="button" variant="outline" disabled={busy} onClick={()=>{setCueGeneration(choice.generation);setCueMode(true);}}>改用 CUE 整轨分轨审核</Button>
         <span className="font-medium break-words">{choice.source.name} · #{choice.source.id}</span>
       </div>
@@ -193,6 +197,6 @@ export function ReleaseDetailOrdinaryFlow({release,initialArchiveID,close,change
       <p className="break-all text-sm">请求键：{pending.payload.request_key}</p><p className="text-sm">只能重试原冻结请求，不可覆盖、取消或改写。</p>
       <Button type="button" disabled={busy} onClick={()=>void submit(pending,true)}>重试同一归属请求</Button>
     </section>}
-    {receipt&&<section aria-label="发行详情实际确认回执" className="space-y-2"><h3 className="font-semibold">已确认本次来源整理</h3><p role="status">档案归属 #{receipt.archive_release_link_id} · 发行 #{receipt.release_id} · 新增固定 {receipt.mappings.length} 首</p><p className="rd-muted break-all">请求键：{receipt.request_key} · {receipt.confirmed_at}</p><ul>{receipt.mappings.map(v=><li key={v.track_asset_link_id}>曲目 #{v.track_id} · 成员 #{v.archive_member_id} · 关系 #{v.track_asset_link_id}</li>)}</ul><Button type="button" onClick={close}>返回发行详情</Button></section>}
+    {receipt&&<section aria-label="发行详情实际确认回执" className="space-y-2"><h3 className="font-semibold">已确认本次来源整理</h3><p role="status">{receipt.rechecked_evidence?"证据 #"+receipt.rechecked_evidence.evidence_id+" 已重新确认 · ":""}档案归属 #{receipt.archive_release_link_id} · 发行 #{receipt.release_id} · 新增固定 {receipt.mappings.length} 首</p><p className="rd-muted break-all">请求键：{receipt.request_key} · {receipt.confirmed_at}</p><ul>{receipt.mappings.map(v=><li key={v.track_asset_link_id}>曲目 #{v.track_id} · 成员 #{v.archive_member_id} · 关系 #{v.track_asset_link_id}</li>)}</ul><Button type="button" onClick={close}>返回发行详情</Button></section>}
   </section></>;
 }

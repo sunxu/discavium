@@ -189,3 +189,162 @@ func TestIndependentCollectionEvidenceConcurrentReview(t *testing.T) {
 	}
 	t.Log("V090_INDEPENDENT_EVIDENCE_PASS separate_pending=true simultaneous_coverage=true targeted_end=true offline_neutral=true no_original_write=true")
 }
+
+func TestRecheckIndependentLocalEvidenceSameIdentity(t *testing.T) {
+	ctx := t.Context()
+	root, dir := t.TempDir(), t.TempDir()
+	raw := tagFixture(t, []string{"ALBUM=Album", "TITLE=First", "DISCNUMBER=1", "TRACKNUMBER=1"})
+	check(t, os.WriteFile(filepath.Join(root, "a.flac"), raw, 0600))
+	s, err := Open(ctx, dir)
+	check(t, err)
+	defer func() { s.Close() }()
+	_, err = s.Scan(ctx, root, true)
+	check(t, err)
+	files, err := s.List(ctx, 0, 10)
+	check(t, err)
+	a, err := s.CreateGroup(ctx, "source")
+	check(t, err)
+	check(t, s.AddMember(ctx, a.ID, files[0].OriginalFileID))
+	members, err := s.Members(ctx, a.ID, 0, 10)
+	check(t, err)
+	r, err := s.CreateRelease(ctx, Release{Title: "Album"})
+	check(t, err)
+	one := int64(1)
+	d, err := s.CreateDisc(ctx, Disc{ReleaseID: r.ID, Number: &one})
+	check(t, err)
+	title := "First"
+	track, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: d.ID, Number: &one, Title: &title})
+	check(t, err)
+	link, err := s.ConfirmArchiveRelease(ctx, a.ID, r.ID, "partial")
+	check(t, err)
+	oldAnchor, err := s.ConfirmTrackAsset(ctx, track.ID, link, members[0].ID, files[0].VersionID)
+	check(t, err)
+	check(t, s.EndMember(ctx, a.ID, members[0].ID))
+	rows, err := s.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
+	check(t, err)
+	excluded, err := s.ExcludeIndependentCollectionEvidence(ctx, r.ID, rows[0], "recheck-local-exclude")
+	check(t, err)
+	reopened, err := s.ReopenIndependentCollectionEvidence(ctx, r.ID, excluded, "recheck-local-reopen")
+	check(t, err)
+	check(t, s.AddMember(ctx, a.ID, files[0].OriginalFileID))
+	members, err = s.Members(ctx, a.ID, 0, 10)
+	check(t, err)
+	var source TagSource
+	for _, m := range members {
+		if m.EndedAt == nil {
+			source = TagSource{MemberID: m.ID, VersionID: files[0].VersionID}
+		}
+	}
+	p, err := s.LocalReleaseCandidatesQuery(ctx, a.ID, []TagSource{source}, ReleaseQuery{ID: r.ID})
+	check(t, err)
+	if len(p.Candidates) != 1 {
+		t.Fatal(p)
+	}
+	q := ReviewedLocalMatch{RequestKey: "recheck-local-real-confirm", ReleaseID: r.ID, EvidenceKey: p.Candidates[0].EvidenceKey, Coverage: "partial", Sources: []TagSource{source}, Mappings: []ReviewedLocalTrack{{TagSource: source, TrackID: track.ID}}, ExpectedArchiveLinkID: &link, Recheck: &reopened}
+	forged := q
+	bad := reopened
+	bad.ReviewRevision--
+	forged.Recheck = &bad
+	forged.RequestKey = "recheck-local-stale-confirm"
+	if _, err = s.ConfirmLocalMatch(ctx, a.ID, forged); err != ErrReleaseConflict {
+		t.Fatal("陈旧重新核查被接受", err)
+	}
+	beforeRecheck := readProjectionTestEpoch(t, s.db, r.ID)
+	receipt, err := s.ConfirmLocalMatch(ctx, a.ID, q)
+	check(t, err)
+	if receipt.RecheckedEvidence == nil || receipt.RecheckedEvidence.EvidenceID != oldAnchor || receipt.RecheckedEvidence.CurrentAnchorID == oldAnchor || receipt.RecheckedEvidence.State != "confirmed" {
+		t.Fatal(receipt)
+	}
+	if readProjectionTestEpoch(t, s.db, r.ID).global <= beforeRecheck.global {
+		t.Fatal("实际新音源关联必须使旧投影失效")
+	}
+	rows, err = s.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
+	check(t, err)
+	if len(rows) != 1 || !reflect.DeepEqual(rows[0], *receipt.RecheckedEvidence) {
+		t.Fatal("同一证据不应重复计入", rows)
+	}
+	state, err := s.ReleaseCollectionState(ctx, r.ID)
+	check(t, err)
+	if state.ReviewEvidence != 0 {
+		t.Fatal(state)
+	}
+	history, err := s.EvidenceReviewHistory(ctx, r.ID, oldAnchor)
+	check(t, err)
+	if len(history) != 3 || history[0].Action != "recheck" || history[0].Before.CurrentAnchorID != oldAnchor || history[0].After.CurrentAnchorID != receipt.Mappings[0].LinkID {
+		t.Fatal(history)
+	}
+	check(t, s.Close())
+	s, err = Open(ctx, dir)
+	check(t, err)
+	again, err := s.ConfirmLocalMatch(ctx, a.ID, q)
+	check(t, err)
+	if !reflect.DeepEqual(receipt, again) {
+		t.Fatal("重启回执变化", again)
+	}
+	if _, err = s.ConfirmLocalMatch(ctx, a.ID, forged); err != ErrReleaseConflict {
+		t.Fatal(err)
+	}
+	if !receipt.RecheckedEvidence.CanUndoRecheck {
+		t.Fatal("确认结果不得失去撤销入口")
+	}
+	beforeUndo := readProjectionTestEpoch(t, s.db, r.ID)
+	undone, err := s.UndoIndependentEvidenceRecheck(ctx, r.ID, *receipt.RecheckedEvidence, "recheck-local-undo")
+	check(t, err)
+	if undone.EvidenceID != oldAnchor || undone.State != "needs_review" || undone.ActiveLinks != 0 || undone.CanUndoRecheck {
+		t.Fatal(undone)
+	}
+	if readProjectionTestEpoch(t, s.db, r.ID).global <= beforeUndo.global {
+		t.Fatal("撤销实际音源关联必须使旧投影失效")
+	}
+	undoReplay, err := s.UndoIndependentEvidenceRecheck(ctx, r.ID, *receipt.RecheckedEvidence, "recheck-local-undo")
+	check(t, err)
+	if !reflect.DeepEqual(undone, undoReplay) {
+		t.Fatal(undoReplay)
+	}
+	if _, err = s.UndoIndependentEvidenceRecheck(ctx, r.ID, *receipt.RecheckedEvidence, "recheck-local-undo-again"); err != ErrReleaseConflict {
+		t.Fatal(err)
+	}
+	// An old confirmation replay is receipt-only; it cannot restore its ended link.
+	again, err = s.ConfirmLocalMatch(ctx, a.ID, q)
+	check(t, err)
+	if !reflect.DeepEqual(again, receipt) {
+		t.Fatal(again)
+	}
+	rows, err = s.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
+	check(t, err)
+	if len(rows) != 1 || !reflect.DeepEqual(rows[0], undone) {
+		t.Fatal(rows)
+	}
+	state, err = s.ReleaseCollectionState(ctx, r.ID)
+	check(t, err)
+	if state.ReviewEvidence != 1 {
+		t.Fatal(state)
+	}
+	p, err = s.LocalReleaseCandidatesQuery(ctx, a.ID, []TagSource{source}, ReleaseQuery{ID: r.ID})
+	check(t, err)
+	q2 := q
+	q2.RequestKey = "recheck-local-second-confirm"
+	q2.EvidenceKey = p.Candidates[0].EvidenceKey
+	q2.Recheck = &undone
+	second, err := s.ConfirmLocalMatch(ctx, a.ID, q2)
+	check(t, err)
+	if second.RecheckedEvidence.EvidenceID != oldAnchor || second.RecheckedEvidence.CurrentAnchorID == receipt.RecheckedEvidence.CurrentAnchorID {
+		t.Fatal(second)
+	}
+	rows, err = s.ReleaseIndependentCollectionEvidence(ctx, r.ID, 0, 10)
+	check(t, err)
+	if len(rows) != 1 || rows[0].State != "confirmed" {
+		t.Fatal(rows)
+	}
+	history, err = s.EvidenceReviewHistory(ctx, r.ID, oldAnchor)
+	check(t, err)
+	if len(history) != 5 || history[0].Action != "recheck" || history[1].Action != "undo" || history[1].After.State != "needs_review" {
+		t.Fatal(history)
+	}
+	after, err := os.ReadFile(filepath.Join(root, "a.flac"))
+	check(t, err)
+	if !reflect.DeepEqual(after, raw) {
+		t.Fatal("原件变化")
+	}
+	t.Log("V090_LOCAL_RECHECK_IDENTITY_PASS same_id=true new_link=true no_duplicate=true replay_restart=true stale_rejected=true undo=true second_recheck=true original_unchanged=true")
+}

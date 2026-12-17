@@ -69,15 +69,16 @@ func cueMappingTargetAllowed(target CUETargetTrack, mapping CUETrackMapping, dis
 }
 
 type ReviewedCUE struct {
-	RequestKey            string                `json:"request_key"`
-	Preview               CUEPreviewRequest     `json:"preview"`
-	Token                 string                `json:"token"`
-	Coverage              string                `json:"coverage"`
-	Mappings              []CUETrackMapping     `json:"mappings"`
-	Unassociated          []int                 `json:"unassociated,omitempty"`
-	Registration          *CUERegistrationInput `json:"registration,omitempty"`
-	ExpectedArchiveLinkID *int64                `json:"expected_archive_link_id,omitempty"`
-	ExpectedReleaseID     int64                 `json:"expected_release_id,omitempty"`
+	RequestKey            string                         `json:"request_key"`
+	Preview               CUEPreviewRequest              `json:"preview"`
+	Token                 string                         `json:"token"`
+	Coverage              string                         `json:"coverage"`
+	Mappings              []CUETrackMapping              `json:"mappings"`
+	Unassociated          []int                          `json:"unassociated,omitempty"`
+	Registration          *CUERegistrationInput          `json:"registration,omitempty"`
+	ExpectedArchiveLinkID *int64                         `json:"expected_archive_link_id,omitempty"`
+	ExpectedReleaseID     int64                          `json:"expected_release_id,omitempty"`
+	Recheck               *IndependentCollectionEvidence `json:"recheck,omitempty"`
 }
 type CUEConfirmedTrack struct {
 	CUETrackMapping
@@ -85,16 +86,18 @@ type CUEConfirmedTrack struct {
 	AdditionalLinkIDs []int64 `json:"additional_track_asset_link_ids,omitempty"`
 }
 type CUEConfirmationReceipt struct {
-	RequestKey           string                 `json:"request_key"`
-	ArchiveReleaseLinkID int64                  `json:"archive_release_link_id"`
-	Preview              CUEPreview             `json:"preview"`
-	Mappings             []CUEConfirmedTrack    `json:"mappings"`
-	Unassociated         []int                  `json:"unassociated,omitempty"`
-	Coverage             string                 `json:"coverage"`
-	ConfirmedAt          string                 `json:"confirmed_at"`
-	Registration         *CUERegistrationResult `json:"registration,omitempty"`
-	ReleaseTrackCount    *int                   `json:"release_track_count,omitempty"`
-	Replaced             []FixedSourceState     `json:"replaced,omitempty"`
+	RequestKey           string                         `json:"request_key"`
+	ArchiveReleaseLinkID int64                          `json:"archive_release_link_id"`
+	Preview              CUEPreview                     `json:"preview"`
+	Mappings             []CUEConfirmedTrack            `json:"mappings"`
+	Unassociated         []int                          `json:"unassociated,omitempty"`
+	Coverage             string                         `json:"coverage"`
+	ConfirmedAt          string                         `json:"confirmed_at"`
+	Registration         *CUERegistrationResult         `json:"registration,omitempty"`
+	ReleaseTrackCount    *int                           `json:"release_track_count,omitempty"`
+	Replaced             []FixedSourceState             `json:"replaced,omitempty"`
+	RecheckedEvidence    *IndependentCollectionEvidence `json:"rechecked_evidence,omitempty"`
+	RecheckEvidenceID    int64                          `json:"recheck_evidence_id,omitempty"`
 }
 
 func readCUEReceipt(ctx context.Context, db metadataReader, key, digest string) (CUEConfirmationReceipt, bool, error) {
@@ -112,6 +115,20 @@ func readCUEReceipt(ctx context.Context, db metadataReader, key, digest string) 
 	}
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return CUEConfirmationReceipt{}, false, err
+	}
+	if out.RecheckEvidenceID > 0 {
+		var result string
+		if err := db.QueryRowContext(ctx, `SELECT r.result_json FROM collection_evidence_receipt r JOIN collection_evidence_review_event e ON e.request_key=r.request_key WHERE r.request_key=? AND e.evidence_id=? AND e.action='recheck'`, key, out.RecheckEvidenceID).Scan(&result); err != nil {
+			return CUEConfirmationReceipt{}, false, err
+		}
+		var v IndependentCollectionEvidence
+		if err := json.Unmarshal([]byte(result), &v); err != nil {
+			return CUEConfirmationReceipt{}, false, err
+		}
+		if v.EvidenceID != out.RecheckEvidenceID || len(out.Mappings) != 1 || v.CurrentAnchorID != out.Mappings[0].LinkID {
+			return CUEConfirmationReceipt{}, false, ErrReleaseConflict
+		}
+		out.RecheckedEvidence = &v
 	}
 	return out, true, nil
 }
@@ -277,6 +294,14 @@ func (s *Store) applyReviewedCUETx(ctx context.Context, tx *sql.Tx, input Review
 			return CUEConfirmationReceipt{}, ErrReleaseConflict
 		}
 	}
+	if input.Recheck != nil {
+		if len(replaced) != 0 || input.Registration != nil || input.ExpectedArchiveLinkID == nil || len(mappings) != 1 || work.Target == nil {
+			return CUEConfirmationReceipt{}, ErrInvalidReleaseData
+		}
+		if err = validateEvidenceRecheck(ctx, tx, input.Recheck, work.Target.Release.ID, input.Preview.ArchiveID, mappings[0].TrackID); err != nil {
+			return CUEConfirmationReceipt{}, err
+		}
+	}
 	link, err := confirmArchiveReleaseTx(ctx, tx, input.Preview.ArchiveID, work.Target.Release.ID, input.Coverage)
 	if err != nil {
 		return CUEConfirmationReceipt{}, err
@@ -334,6 +359,9 @@ func (s *Store) applyReviewedCUETx(ctx context.Context, tx *sql.Tx, input Review
 		}
 		receipt.Mappings = append(receipt.Mappings, CUEConfirmedTrack{CUETrackMapping: mapping, LinkID: ids[0], AdditionalLinkIDs: append([]int64(nil), ids[1:]...)})
 	}
+	if input.Recheck != nil {
+		receipt.RecheckEvidenceID = input.Recheck.EvidenceID
+	}
 	raw, err := json.Marshal(receipt)
 	if err != nil {
 		return CUEConfirmationReceipt{}, err
@@ -363,6 +391,13 @@ func (s *Store) applyReviewedCUETx(ctx context.Context, tx *sql.Tx, input Review
 				return CUEConfirmationReceipt{}, err
 			}
 		}
+	}
+	if input.Recheck != nil {
+		receipt.RecheckedEvidence, err = recordEvidenceRecheck(ctx, tx, input.Recheck, receipt.Mappings[0].LinkID, input.RequestKey)
+		if err != nil {
+			return CUEConfirmationReceipt{}, err
+		}
+		// 固定 CUE 回执保存证据 ID；重放时从同事务不可变证据回执读取完整快照。
 	}
 	// 小型 CUE 再读原字节摘要，音频已在同一持有句柄中逐帧核查。
 	data, err := io.ReadAll(io.NewSectionReader(c.file, 0, frozen.cue.size))

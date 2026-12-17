@@ -1,3 +1,4 @@
+import {recheckReceiptMatches,type Evidence} from "./independent-evidence-review";
 import { reviewStorage } from "./recovery-storage";
 import { assertReplacementClear } from "./fixed-source-pending";
 import { revokeRegisteredRebind } from "./cue-partial-review";
@@ -33,8 +34,8 @@ type CUEPerformerSelection = CUEPerformerCandidate & { artist_id: number; new_ar
 const performerLabel = (v: CUEPerformerCandidate) => v.track_number ? "曲目 " + v.track_number + " 署名" : "发行署名";
 type RegistrationProposal = { preview: Preview; document: Inspection["document"]; draft_release?: Release; draft_disc?: Disc; tracks: RegistrationTrack[]; initial_fields: CUEInitialField[]; initial_credits: CUEPerformerCandidate[] };
 export type RegistrationInput = { new_release?: Release; new_disc?: Disc; additions: Track[]; adopted_fields?: CUEInitialSelection[]; adopted_credits?: CUEPerformerSelection[] };
-export type Reviewed = { request_key: string; preview: Request; token: string; coverage: string; mappings: Mapping[]; unassociated?:number[]; registration?: RegistrationInput; expected_archive_link_id?: number; expected_release_id?: number };
-export type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; registration?: { created_release: boolean; target: Target; added_track_ids: number[]; document: Inspection["document"]; initial_adoptions?: (CUEInitialField & {target_id: number})[]; initial_credits?: (CUEPerformerSelection & {target_id: number})[] }; unassociated?:number[]; mappings: (Mapping & { track_asset_link_id: number; additional_track_asset_link_ids?: number[] })[]; coverage: string; confirmed_at: string; release_track_count?: number };
+export type Reviewed = { request_key: string; preview: Request; token: string; coverage: string; mappings: Mapping[]; unassociated?:number[]; registration?: RegistrationInput; expected_archive_link_id?: number; expected_release_id?: number; recheck?:Evidence };
+export type Receipt = { request_key: string; archive_release_link_id: number; preview: Preview; registration?: { created_release: boolean; target: Target; added_track_ids: number[]; document: Inspection["document"]; initial_adoptions?: (CUEInitialField & {target_id: number})[]; initial_credits?: (CUEPerformerSelection & {target_id: number})[] }; unassociated?:number[]; mappings: (Mapping & { track_asset_link_id: number; additional_track_asset_link_ids?: number[] })[]; coverage: string; confirmed_at: string; release_track_count?: number; recheck_evidence_id?:number; rechecked_evidence?:Evidence };
 export const cueEncodings = ["UTF-8", "UTF-16LE", "UTF-16BE", "UTF-32LE", "UTF-32BE", "GB18030", "GBK", "Big5", "Shift_JIS", "EUC-JP", "EUC-KR", "Windows-1251", "Windows-1252"];
 export const cueStorageKey = (id: number) => "discavium:cue-confirm:" + id;
 const key = cueStorageKey;
@@ -53,6 +54,7 @@ export const registrationState = (s: string) => ({new:"可新建",missing:"可�
 export const receiptTarget = (v: Receipt) => v.registration?.target ?? v.preview.target;
 export function receiptMatches(value: Receipt, payload: Reviewed) {
   const target = receiptTarget(value);
+  if(!recheckReceiptMatches(payload.recheck,value.rechecked_evidence,value.mappings?.[0]?.track_asset_link_id))return false;
   if (value.request_key !== payload.request_key || value.preview.token !== payload.token || !requestEqual(value.preview.request,payload.preview) || value.coverage !== payload.coverage || !validID(value.archive_release_link_id) || !target || !validID(target.release.id) || !validID(target.disc.id) || target.disc.release_id !== target.release.id) return false;
   if (payload.expected_archive_link_id !== undefined && (target.release.id !== payload.expected_release_id || (payload.expected_archive_link_id !== 0 && value.archive_release_link_id !== payload.expected_archive_link_id))) return false;
   if(JSON.stringify(value.unassociated??[])!==JSON.stringify(payload.unassociated??[]))return false;
