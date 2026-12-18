@@ -26,6 +26,20 @@ func (m *Manager) clearTransitionReservation() error {
 // prepare 在实际管理锁内保存合法草稿并准备当前数据；不改变旧快照。
 // 返回成功只表示实际会话可用，最近成功路径由控制器据此记录。
 func (m *Manager) ApplyConfigured(ctx context.Context, path string, configID int64, prepare ConfiguredPrepare) error {
+	return m.applyConfigured(ctx, path, configID, nil, prepare)
+}
+
+// ApplyConfiguredWithDraft 在同一管理锁内保存合法草稿、预检路径，再执行耗时准备。
+// 路径预检失败仍保留合法草稿和旧实际挂载，不清空或强卸。
+func (m *Manager) ApplyConfiguredWithDraft(ctx context.Context, path string, configID int64, save func(context.Context) error, prepare ConfiguredPrepare) error {
+	if save == nil {
+		return archive.ErrInvalidReleaseData
+	}
+	return m.applyConfigured(ctx, path, configID, save, prepare)
+}
+
+func (m *Manager) applyConfigured(ctx context.Context, path string, configID int64, save func(context.Context) error, prepare ConfiguredPrepare) error {
+	path = archive.MountPathIdentity(path)
 	if path == "" || configID <= 0 || prepare == nil {
 		return archive.ErrInvalidReleaseData
 	}
@@ -45,6 +59,16 @@ func (m *Manager) ApplyConfigured(ctx context.Context, path string, configID int
 	}
 	if m.status.State != "idle" {
 		m.status.Pending = true
+	}
+	if save != nil {
+		if err := save(ctx); err != nil {
+			return m.fail(err)
+		}
+	}
+	if m.pathPreflight != nil && (m.session == nil || path != m.status.Path) {
+		if err := m.pathPreflight(ctx, path, m.status.Path); err != nil {
+			return m.fail(err)
+		}
 	}
 	generation := m.dirtyGeneration.Load()
 	candidate, err := prepare(ctx, m.previous)

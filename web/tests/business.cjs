@@ -3532,7 +3532,7 @@ async function run() {
       await shot(cp,"ir080-05-applying",true);
       await eventually(()=>!!realResponse,"实际生产主操作响应已取得");
       assert.equal(realResponse.status(),409);
-      assert.match(await realResponse.text(),/虚拟挂载路径不安全或已保留/);
+      assert.match(await realResponse.text(),/挂载路径\/not_empty: 目标目录非空/);
     }finally{
       releaseResponse();
       // 等待响应真正交还 Chromium，再解除拦截；保留任何实际传输错误。
@@ -3540,7 +3540,11 @@ async function run() {
       await cp.unroute(applyURL,holdApplyResponse);
       if(!outcome.ok)throw outcome.error;
     }
-    await lib.getByRole("alert").filter({hasText:/挂载操作未完成：.*虚拟挂载路径不安全或已保留/}).waitFor();
+    const pathInput=lib.getByLabel("目标挂载路径",{exact:true});
+    await lib.getByRole("alert").filter({hasText:/目标目录非空.*另一个空目录/}).waitFor();
+    assert.equal(await pathInput.inputValue(),blockedRoot);
+    assert.equal(await pathInput.getAttribute("aria-invalid"),"true");
+    await eventually(()=>pathInput.evaluate(el=>el===document.activeElement),"路径失败恢复焦点");
     await lib.getByText("当前预览 2 首 · 未输出 0 项",{exact:true}).waitFor();
     assert.equal(await lib.getByRole("status",{name:"挂载操作进度"}).count(),0);
     assert.equal(await button(lib,"挂载此配置").isEnabled(),true);

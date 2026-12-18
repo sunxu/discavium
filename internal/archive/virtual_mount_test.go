@@ -114,3 +114,104 @@ func TestVirtualMountTransitionReservation(t *testing.T) {
 	check(t, err)
 	check(t, release())
 }
+
+func TestMountPathTrailingIdentityAndRecovery(t *testing.T) {
+	ctx := t.Context()
+	base, err := CanonicalDir(t.TempDir())
+	check(t, err)
+	data := filepath.Join(base, "management")
+	check(t, os.Mkdir(data, 0700))
+	target := filepath.Join(base, "mount")
+	absent := runtime.GOOS == "windows"
+	if !absent {
+		check(t, os.Mkdir(target, 0700))
+	}
+	s, err := Open(ctx, data)
+	check(t, err)
+	defer s.Close()
+	suffix := string(os.PathSeparator)
+	typed := func(e error, reason string) {
+		t.Helper()
+		var me *MountPathError
+		if !errors.As(e, &me) || !errors.Is(e, ErrVirtualMountPath) || me.Reason != reason || me.Message == "" {
+			t.Fatalf("expected %s, actual %v", reason, e)
+		}
+	}
+	for _, path := range []string{target, target + suffix, target + suffix + suffix} {
+		if MountPathIdentity(path) != target {
+			t.Fatal("尾分隔符身份不一致", path)
+		}
+		check(t, s.PreflightVirtualMountPath(ctx, path, ""))
+	}
+	// 内部 . 或 .. 不因尾部修正而变成另一个安全目录。
+	for _, path := range []string{"relative", base + suffix + "." + suffix + "mount" + suffix, base + suffix + ".." + suffix + "mount" + suffix, filepath.VolumeName(base) + suffix} {
+		_, _, e := inspectMountPath(path, absent)
+		typed(e, "format")
+	}
+	if runtime.GOOS != "windows" {
+		literal := filepath.Join(base, "backslash\\")
+		check(t, os.Mkdir(literal, 0700))
+		p, _, e := inspectMountPath(literal+"/", false)
+		check(t, e)
+		if p != literal {
+			t.Fatal("POSIX 反斜杠被错误删除")
+		}
+	}
+	p, release, e := s.ReserveVirtualMount(ctx, target+suffix)
+	check(t, e)
+	if p != target {
+		t.Fatal("实际身份不一致")
+	}
+	check(t, s.CheckReservedVirtualMount(ctx, target+suffix))
+	check(t, s.RememberVirtualLibraryMountPath(ctx, p+suffix))
+	remembered, e := s.LastVirtualLibraryMountPath(ctx)
+	check(t, e)
+	if remembered != target {
+		t.Fatal(remembered)
+	}
+	typed(s.PreflightVirtualMountPath(ctx, filepath.Join(base, "other"), ""), func() string {
+		if absent {
+			return "conflict"
+		}
+		return "missing"
+	}())
+	check(t, release())
+	missing := filepath.Join(base, "missing", "target")
+	_, _, e = inspectMountPath(missing, absent)
+	if absent {
+		typed(e, "parent_missing")
+	} else {
+		typed(e, "missing")
+	}
+	if absent {
+		check(t, os.Mkdir(target, 0700))
+	}
+	occupied := filepath.Join(target, "preserve.txt")
+	check(t, os.WriteFile(occupied, []byte("keep"), 0600))
+	_, _, e = inspectMountPath(target, absent)
+	if absent {
+		typed(e, "exists")
+	} else {
+		typed(e, "not_empty")
+	}
+	got, e := os.ReadFile(occupied)
+	check(t, e)
+	if string(got) != "keep" {
+		t.Fatal("非空目录内容改变")
+	}
+	if !absent {
+		_, _, e = inspectMountPath(occupied, false)
+		typed(e, "not_directory")
+		// 拒绝链接路径，不尝试删除或清空链接指向目录。
+		link := filepath.Join(base, "alias")
+		check(t, os.Symlink(target, link))
+		_, _, e = inspectMountPath(link+suffix, false)
+		typed(e, "not_directory")
+	}
+	typed(s.PreflightVirtualMountPath(ctx, data, ""), func() string {
+		if absent {
+			return "exists"
+		}
+		return "not_empty"
+	}())
+}

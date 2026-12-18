@@ -108,6 +108,7 @@ func TestConfiguredApplyPreservesOldMount(t *testing.T) {
 		t.Fatal("失败后重试未发布", s)
 	}
 	must(m.ApplyConfigured(ctx, "new", 2, prepare))
+	must(m.ApplyConfigured(ctx, "new/", 2, prepare))
 	if b.starts != 3 {
 		t.Fatal("无变化重复挂载", b.starts)
 	}

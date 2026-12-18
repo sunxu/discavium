@@ -6,6 +6,19 @@ import { Button, Input } from "./ui";
 import "./virtual-library.css";
 
 const endpoint = "/virtual-mount";
+// 仅比较服务端平台的尾分隔符，不修剪目标真实文件名中的空格或 POSIX 反斜杠。
+function mountPathIdentity(path:string,os:string):string {
+  if(os==="windows"){
+    const clean=path.replace(/[\\/]+$/,"");
+    return /^[A-Za-z]:$/.test(clean)||!clean?path:clean;
+  }
+  if(os==="linux"||os==="darwin")return path.replace(/\/+$/,"")||path;
+  return path;
+}
+function mountPathFailure(e:unknown):string {
+  return e instanceof APIError && e.status===409 ? e.message.match(/^409 挂载路径\/[a-z_]+: ([\s\S]+)$/)?.[1]??"" : "";
+}
+
 type Naming = { release_template: string; disc_template: string; track_template: string; layout: string };
 type Settings = { strategy: string; unset: string; availability: string; artist_id: number; album_kind: string; album_id: number; release_id: number; holding: string; naming: Naming };
 type Config = { id: number; revision: number; name: string; settings: Settings };
@@ -215,6 +228,8 @@ export function VirtualMountPage({ openRelease = () => {}, openGroup=()=>{}, act
   const [state, setState] = useState<MountStatus>();
   const [path, setPath] = useState("");
   const [lastPath, setLastPath] = useState("");
+ const [mountOS,setMountOS]=useState("");
+ const [pathError,setPathError]=useState("");
   const [tab, setTab] = useState<Tab>("config");
   const [preview, setPreview] = useState<Preview>();
   const [error, setError] = useState("");
@@ -241,7 +256,7 @@ export function VirtualMountPage({ openRelease = () => {}, openGroup=()=>{}, act
   const initialized = useRef(false);
   const dirty = !!draft && !equal(configs.find(c => c.id === draft.id), draft);
   const saved = configs.find(c => c.id === draft?.id);
-  useEffect(() => { onDraftState?.(dirty || !!state && path.trim() !== (state.path || lastPath)); }, [dirty, state, path, lastPath, onDraftState]);
+  useEffect(() => { onDraftState?.(dirty || !!state && mountPathIdentity(path,mountOS) !== (state.path || lastPath)); }, [dirty, state, path, lastPath, mountOS, onDraftState]);
   const draftKey = JSON.stringify(draft);
   const [previewKey, setPreviewKey] = useState("");
   const currentPreview = previewKey === draftKey && !busy && !calculating ? preview : undefined;
@@ -259,7 +274,7 @@ export function VirtualMountPage({ openRelease = () => {}, openGroup=()=>{}, act
   const mounted = state?.state === "mounted";
   const disabled = busy || calculating || !draft;
   const actual = configs.find(c => c.id === state?.config_id);
-  const pathChanged = mounted && !!state && path.trim() !== state.path;
+  const pathChanged = mounted && !!state && mountPathIdentity(path,mountOS) !== state.path;
   const needApply = mounted && (pathChanged || state?.config_id !== draft?.id || state?.pending || state?.check_needed || !!(currentPreview?.impact && currentPreview.impact.added + currentPreview.impact.removed + currentPreview.impact.renamed + currentPreview.impact.updated) || !!saved && !!draft && !equal(saved.settings, draft.settings));
   async function refreshStatus() {
     const next = await api<MountStatus>(endpoint);
@@ -278,9 +293,9 @@ export function VirtualMountPage({ openRelease = () => {}, openGroup=()=>{}, act
   useEffect(() => {
     let ignore = false;
     if (!active) return;
-    if (!initialized.current) void Promise.all([configList(), refreshStatus(), api<{path:string}>(endpoint + "/last-path")]).then(([list, status, remembered]) => {
+    if (!initialized.current) void Promise.all([configList(), refreshStatus(), api<{path:string;os:string}>(endpoint + "/last-path")]).then(([list, status, remembered]) => {
       if (ignore) return;
-      initialized.current = true; setLastPath(remembered.path); setPath(status.path || remembered.path); setDraft(list.find(c => c.id === status.config_id) ?? list[0]);
+      initialized.current = true; setMountOS(remembered.os); setLastPath(remembered.path); setPath(status.path || remembered.path); setDraft(list.find(c => c.id === status.config_id) ?? list[0]);
     }).catch(e => { if (!ignore) setError(String(e)); });
     else { if (!operation.current) void refreshStatus().catch(e => setStatusWarning("暂未能重新确认实际挂载状态："+String(e))); setRevision(v => v + 1); }
     return () => { ignore = true; };
@@ -314,14 +329,19 @@ export function VirtualMountPage({ openRelease = () => {}, openGroup=()=>{}, act
   async function action(run: () => Promise<void>, mountMessage = "") {
     if (operation.current || calculating) return;
     operation.current = true; setBusy(true); setError("");
-    if (mountMessage) { setMountProgress(mountMessage); setNotice(""); }
+    if (mountMessage) { setMountProgress(mountMessage); setNotice(""); setPathError(""); }
+    let pathFailure="";
     try { await run(); }
-    catch (e) { setError((mountMessage ? "挂载操作未完成：" : "") + String(e) + "；请检查保存配置和实际挂载状态。"); }
+    catch (e) {
+      pathFailure=mountMessage?mountPathFailure(e):"";
+      if(pathFailure){setPathError(pathFailure);setTab("config");}
+      else setError((mountMessage ? "挂载操作未完成：" : "") + String(e) + "；请检查保存配置和实际挂载状态。");
+    }
     finally {
       if (mountMessage) setMountProgress("主操作已返回，正在核对实际挂载状态。");
       try { await refreshStatus(); }
       catch (e) { setStatusWarning("暂未能重新确认实际挂载状态："+String(e)); }
-      finally { operation.current = false; setMountProgress(""); setBusy(false); }
+      finally { operation.current = false; setMountProgress(""); setBusy(false); if(pathFailure)requestAnimationFrame(()=>{const el=document.getElementById("vl-path");el?.focus();el?.scrollIntoView({block:"nearest"});}); }
     }
   }
   async function save() {
@@ -332,7 +352,7 @@ export function VirtualMountPage({ openRelease = () => {}, openGroup=()=>{}, act
     if (!draft) return;
     const message = mounted ? pathChanged ? "正在准备并更换挂载路径…" : "正在准备并应用刷新…" : "正在准备并挂载此配置…";
     await action(async () => {
-      try { const result = await api<{ config: Config; status: MountStatus }>(endpoint + "/apply", "POST", { config: draft, path: path.trim() }); setDraft(result.config); setState(result.status); setLastPath(result.status.path); setPath(result.status.path); setNotice("已应用并确认实际挂载。"); }
+      try { const result = await api<{ config: Config; status: MountStatus }>(endpoint + "/apply", "POST", { config: draft, path: path }); setDraft(result.config); setState(result.status); setLastPath(result.status.path); setPath(result.status.path); setNotice("已应用并确认实际挂载。"); }
       finally {
         setMountProgress("主操作已返回，正在核对保存配置和实际挂载状态。");
         // 读取配置失败不能覆盖原始主操作结果。
@@ -407,7 +427,7 @@ export function VirtualMountPage({ openRelease = () => {}, openGroup=()=>{}, act
   return <div className="vl-workspace">
     <header className="vl-head"><div><h2 className="vl-page-title">虚拟曲库</h2><p className="vl-muted">选择曲库配置，预览并挂载。</p></div><div className="vl-row"><Button disabled={disabled || !!block || state.closing || state.state === "uncertain"} onClick={() => void apply()}>{mounted ? pathChanged ? "应用并更换挂载路径" : needApply ? "应用配置并刷新" : "刷新曲库" : "挂载此配置"}</Button><Button variant="outline" disabled={disabled || state.state === "idle"} onClick={() => void action(async () => { await api(endpoint + "/unmount","POST",{}); setNotice("已正常卸载。"); }, "正在正常卸载…")}>卸载</Button></div></header>
     {mountProgress ? <div className="vl-notice" role="status" aria-label="挂载操作进度"><strong>{mountProgress}</strong><p className="vl-small">首次大曲库准备可能较久；操作完成后核对实际发布状态。</p></div> : busy ? <div className="vl-notice" role="status">正在处理配置…</div> : calculating ? <div className="vl-notice vl-row vl-between" role="status"><span>正在准备拟输出；首次大曲库准备可能较久，原挂载保持不变。</span><Button variant="outline" onClick={cancelPreview}>取消预览</Button></div> : block && (nameProblem || previewError || zero || !path.trim()) ? <div className="vl-notice vl-row vl-between" role="status"><span>无法挂载：{block}</span><Button variant="outline" disabled={busy} onClick={locateBlocked}>{nameProblem ? "修正配置名称" : ruleError ? "修正命名规则" : previewInvalid ? "修正配置" : previewError ? "重试预览" : zero ? currentPreview?.issue_count ? "查看未输出项" : "修正收藏范围" : !path.trim() ? "填写路径" : "更新预览"}</Button></div> : !currentPreview && <div className="vl-notice" role="status">等待拟输出计算…</div>}
-    <section className="vl-card" aria-label="当前挂载状态"><div className="vl-row"><h2 className={mounted ? "vl-success" : ""}>{states[state.state] ?? state.state}</h2><span className="vl-small">{mountProgress || statusWarning ? "最近确认的实际状态" : mounted ? needApply ? "需要应用刷新" : "与当前配置一致" : "尚未发布"}</span></div><div className="vl-facts"><div><small>当前挂载配置</small><strong>{mounted ? actual?.name ?? "—" : "—"}</strong></div><div><small>实际挂载路径</small><strong className="vl-path">{mounted ? state.path : "—"}</strong></div></div><p className="vl-small">{mountProgress ? "当前显示最近确认的实际挂载；新配置尚待主操作结果确认。" : statusWarning ? "实际状态尚待重新确认，不以草稿或预览推断挂载结果。" : mounted ? needApply ? "原挂载内容保持不变，应用后才更新。" : "当前挂载内容已与所选配置同步。" : "选择配置后可直接挂载，不需要单独准备。"}</p>{pathChanged && <p className="vl-notice">拟挂载路径：{path}（尚未应用）</p>}<p className="vl-small">{mounted ? "已挂载 " + state.file_count + " 首 · " : ""}{currentPreview ? "当前预览 " + currentPreview.stats.ready + " 首 · 未输出 " + currentPreview.issue_count + " 项" : mountProgress ? "拟输出待主操作完成后重新计算" : calculating || !previewError ? "正在等待拟输出计算…" : "当前预览及未输出项无法计算"}</p>{!mountProgress && mounted && needApply && (currentPreview?.impact ? <Impact key={currentPreview.preview_id} preview={currentPreview}/> : <p className="vl-small">刷新影响：—（{previewError?"无法计算":"尚未计算"}）</p>)}{!mountProgress && state.last_error && <p role="alert">{state.last_error}</p>}{statusWarning && !mountProgress && <div className="vl-row"><p role="alert">{statusWarning}</p><Button variant="outline" disabled={disabled} onClick={()=>void action(async()=>{await configList();setNotice("已重新读取保存配置。");})}>重新读取实际状态</Button></div>}</section>
+    <section className="vl-card" aria-label="当前挂载状态"><div className="vl-row"><h2 className={mounted ? "vl-success" : ""}>{states[state.state] ?? state.state}</h2><span className="vl-small">{mountProgress || statusWarning ? "最近确认的实际状态" : mounted ? needApply ? "需要应用刷新" : "与当前配置一致" : "尚未发布"}</span></div><div className="vl-facts"><div><small>当前挂载配置</small><strong>{mounted ? actual?.name ?? "—" : "—"}</strong></div><div><small>实际挂载路径</small><strong className="vl-path">{mounted ? state.path : "—"}</strong></div></div><p className="vl-small">{mountProgress ? "当前显示最近确认的实际挂载；新配置尚待主操作结果确认。" : statusWarning ? "实际状态尚待重新确认，不以草稿或预览推断挂载结果。" : mounted ? needApply ? "原挂载内容保持不变，应用后才更新。" : "当前挂载内容已与所选配置同步。" : "选择配置后可直接挂载，不需要单独准备。"}</p>{pathChanged && <p className="vl-notice">拟挂载路径：{path}（尚未应用）</p>}<p className="vl-small">{mounted ? "已挂载 " + state.file_count + " 首 · " : ""}{currentPreview ? "当前预览 " + currentPreview.stats.ready + " 首 · 未输出 " + currentPreview.issue_count + " 项" : mountProgress ? "拟输出待主操作完成后重新计算" : calculating || !previewError ? "正在等待拟输出计算…" : "当前预览及未输出项无法计算"}</p>{!mountProgress && mounted && needApply && (currentPreview?.impact ? <Impact key={currentPreview.preview_id} preview={currentPreview}/> : <p className="vl-small">刷新影响：—（{previewError?"无法计算":"尚未计算"}）</p>)}{!mountProgress && !pathError && state.last_error && <p role="alert">{state.last_error}</p>}{statusWarning && !mountProgress && <div className="vl-row"><p role="alert">{statusWarning}</p><Button variant="outline" disabled={disabled} onClick={()=>void action(async()=>{await configList();setNotice("已重新读取保存配置。");})}>重新读取实际状态</Button></div>}</section>
     <div role="tablist" aria-label="虚拟曲库工作区" className="vl-tabs">{([["config","曲库配置"],["naming","命名模板"],["issues","未输出项"]] as [Tab,string][]).map(([k,label]) => <button key={k} role="tab" aria-selected={tab===k} onClick={() => setTab(k)}>{label}</button>)}</div>
     {tab === "config" && <>
       <section className="vl-card"><div className="vl-row vl-between"><div className="vl-title"><h2>配置与输出规则</h2><p>选择要使用的曲库配置及发行展示方式。</p></div><Button variant="outline" disabled={disabled} onClick={copy}>复制为新配置</Button></div>
@@ -420,7 +440,7 @@ export function VirtualMountPage({ openRelease = () => {}, openGroup=()=>{}, act
         <Picker key={"album:"+draft.settings.artist_id} title="专辑" kind="album" selected={choices.album} path={endpoint+"/album-options?artist_id="+draft.settings.artist_id} disabled={busy} choose={v => void cascade("album",v)}/>
         <Picker key={"release:"+draft.settings.artist_id+":"+draft.settings.album_kind+":"+draft.settings.album_id} title="发行版" kind="release" selected={choices.release} path={"/releases/query?"+releaseQuery.toString()} disabled={busy} choose={v => { setChoices(old => ({...old,release:v})); settings({release_id:v?.id ?? 0}); }}/>
         <Select title="收藏状态" value={draft.settings.holding} options={[["","全部状态"],["held","已收藏"],["unknown","未确认"],["former","曾收藏"],["lost","已遗失"],["unassociated","未关联"]]} change={holding => settings({holding})} disabled={busy}/></div><p className="vl-small">全部条件同时生效，不按同名推断身份。</p></>,"按已登记实体搜索选择，条件同时生效。")}
-      {panel("挂载位置",<><Field title="目标挂载路径"><Input id="vl-path" aria-label="目标挂载路径" value={path} disabled={busy} onChange={e => setPath(e.target.value)} placeholder="绝对路径"/></Field><p className="vl-small">{pathChanged ? "目标路径尚未应用；成功挂载后才更新记忆。" : lastPath ? "使用最近一次成功挂载路径。" : "Linux/macOS 选择已有空绝对目录；Windows 选择尚不存在的绝对目录。"}</p><div className="vl-row"><Button variant="outline" disabled={disabled || !!nameProblem || previewInvalid} onClick={() => void save()}>保存配置</Button><span className="vl-small">{dirty ? "配置有未保存修改" : "配置已保存"}</span><Button className="vl-delete" variant="outline" disabled={disabled || draft.id === state.config_id || configs.length <= 1} onClick={remove}>删除配置</Button></div></>,"设置下一次挂载的位置；成功后记住该路径。")}
+      {panel("挂载位置",<><Field title="目标挂载路径"><Input id="vl-path" aria-label="目标挂载路径" value={path} disabled={busy} aria-invalid={!!pathError} aria-describedby={pathError?"vl-path-error":undefined} onChange={e => {setPath(e.target.value);setPathError("");}} placeholder="绝对路径"/>{pathError&&<small id="vl-path-error" role="alert">{pathError}</small>}</Field><p className="vl-small">{pathChanged ? "目标路径尚未应用；成功挂载后才更新记忆。" : lastPath ? "使用最近一次成功挂载路径。" : "Linux/macOS 选择已有空绝对目录；Windows 选择尚不存在的绝对目录。"}</p><div className="vl-row"><Button variant="outline" disabled={disabled || !!nameProblem || previewInvalid} onClick={() => void save()}>保存配置</Button><span className="vl-small">{dirty ? "配置有未保存修改" : "配置已保存"}</span><Button className="vl-delete" variant="outline" disabled={disabled || draft.id === state.config_id || configs.length <= 1} onClick={remove}>删除配置</Button></div></>,"设置下一次挂载的位置；成功后记住该路径。")}
     </>}
     {tab === "naming" && <section className="vl-card"><div className="vl-row vl-between"><h2>命名模板</h2><span className="vl-small">{draft.name}</span></div><div className="vl-fields"><Select title="命名预设" value={preset} options={Object.entries(presetLabels).map(([k,v])=>[k,v])} change={v=> { if(v==="custom"){setCustomSelected(true);setAdvanced(true);}else if(presets[v]){setCustomSelected(false);setAdvanced(false);naming(presets[v]);} }} disabled={busy}/><Select title="碟片布局" value={n.layout} options={[["multi","仅多碟建立子目录"],["always","全部碟片建立子目录"],["flat","平铺"]]} change={layout=>{setCustomSelected(true);naming({layout});}} disabled={busy}/></div><div className="vl-notice"><small>组织方式</small><p>{presetDescriptions[preset]}</p></div><p className="vl-notice" role="status">{mountProgress ? "主操作进行中，完成后重新校验命名规则。" : previewError ? (ruleError ? "命名规则错误：" : previewInvalid ? "配置错误：" : "预览尚未完成：") + previewError : currentPreview ? "当前命名规则有效。" : "等待服务端校验。"}</p><details className="vl-advanced" open={advanced} onToggle={e=>setAdvanced(e.currentTarget.open)}><summary>高级编辑 · 自定义命名表达式</summary><div className="vl-advanced-body">{editor("release_template","发行目录模板")}<div className="vl-fields">{editor("disc_template","碟片目录模板")}{editor("track_template","曲目文件名模板（不含扩展名）")}</div><div className="vl-row"><Select title="插入字段（当前编辑框）" value={insertField} options={fields.filter(f=>f[2]<=scope).map(f=>[f[0],f[1]+" · "+f[0]])} change={setInsertField}/><Button variant="outline" disabled={busy} onClick={insert}>插入</Button></div><p className="vl-small">字段支持补零、默认值和单层可选区段。模板只生成名称，不更改标签。</p></div></details><div className="vl-row"><Button variant="outline" disabled={disabled || previewInvalid || !!nameProblem} onClick={() => void save()}>保存配置</Button><Button variant="outline" disabled={busy} onClick={() => {if(saved){setCustomSelected(false);setAdvanced(false);naming(saved.settings.naming);}}}>还原已保存命名规则</Button></div></section>}
     {tab === "issues" && <section className="vl-card"><div className="vl-row vl-between"><h2>未输出项</h2><div className="vl-row"><small>{currentPreview?.issue_count ?? "—"} 项</small><Button variant="outline" disabled={disabled} onClick={()=>setRevision(v=>v+1)}>更新预览</Button></div></div>{groupResult&&<p role="status" className="vl-notice">{groupResult}</p>}{currentPreview ? <Issues key={currentPreview.preview_id} preview={currentPreview} openRelease={openRelease} openGroup={id=>{returningGroup.current={id,revision:returnRevision};setGroupResult("");openGroup(id);}}/> : <p className="vl-small" role={previewError?"alert":"status"}>{mountProgress ? "主操作进行中，完成后重新计算未输出项。" : previewError ? "无法计算未输出项："+previewError : "等待拟输出结果。"}</p>}</section>}
