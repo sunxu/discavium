@@ -24,6 +24,16 @@ target_include_directories(discavium-ape-fixture PRIVATE "${MAC_SDK}/Shared")
 target_link_libraries(discavium-ape-fixture PRIVATE MAC)
 # 单个解码可执行文件，不要求额外安装 libMAC 或 VC++ Redistributable。
 if(MSVC)
+  # SDK 的跨平台 CMake 使用 GCC/Clang 警告选项；MSVC 将 -Wextra 解释为无效 /Wextra。
+  # 仅适配构建参数，不修改固定 SDK 字节或解码算法。
+  foreach(target shared objects)
+    get_target_property(sdk_options ${target} COMPILE_OPTIONS)
+    if(sdk_options)
+      list(FILTER sdk_options EXCLUDE REGEX "^-W(all|extra|pedantic)$")
+      set_property(TARGET ${target} PROPERTY COMPILE_OPTIONS "${sdk_options}")
+    endif()
+    target_compile_options(${target} PRIVATE /W3)
+  endforeach()
   foreach(target shared objects discavium-ape discavium-ape-fixture)
     set_property(TARGET ${target} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   endforeach()
