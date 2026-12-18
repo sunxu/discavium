@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import sys
 import zipfile
 
 SHA256 = "b733abc63555d5ae1cc70075a07d2ab1bd6527a6093c820382f82dd6a9dbd10c"
@@ -18,6 +19,9 @@ def run(*args, **kwargs):
 
 
 def main():
+    # Windows runner 的重定向管道默认代码页可能无法输出中文 Go 验收日志。
+    sys.stdout.reconfigure(encoding="utf-8", errors="strict")
+    sys.stderr.reconfigure(encoding="utf-8", errors="strict")
     p = argparse.ArgumentParser()
     p.add_argument("--work", required=True, type=Path)
     p.add_argument("--sdk", type=Path, help="使用同摘要的本地 SDK ZIP；默认仓库内固定官方原件")
