@@ -751,6 +751,10 @@ jobs:
           DISCAVIUM_TEST_MOUNT: '1'
         run: go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestReal(CUE)?MountAcceptance$'
 
+      - name: Linux APE 虚拟 WAV 独立解码工具
+        if: matrix.role == 'full' && runner.os == 'Linux'
+        run: bash scripts/ci-linux-tools.sh ffmpeg
+
       - name: S0 APE SDK 实际驱动技术挂载（非正式产品验收）
         if: (matrix.role == 'full' || matrix.role == 'mount') && runner.os != 'macOS'
         env:
