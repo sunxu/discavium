@@ -5,6 +5,7 @@ import hashlib
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
 import sys
 import zipfile
@@ -16,6 +17,45 @@ SOURCE = Path(__file__).resolve().parent
 
 def run(*args, **kwargs):
     subprocess.run([str(a) for a in args], check=True, **kwargs)
+
+
+def verify_linkage(helper):
+    """实际二进制动态依赖闭包；拒绝额外 libMAC 或需手工安装的 C++ 运行时。"""
+    system = platform.system()
+    if system == "Linux":
+        report = subprocess.check_output(["ldd", str(helper)], text=True, encoding="utf-8")
+        if "not found" in report:
+            raise RuntimeError("Linux 解码组件存在缺失动态依赖")
+        for name in re.findall(r"^\s*(\S+)", report, re.MULTILINE):
+            if name.startswith("linux-vdso") or name.startswith("/lib"):
+                continue
+            if not re.fullmatch(r"lib(?:stdc\+\+|gcc_s|c|m|pthread|dl|rt)\.so(?:\.[0-9]+)*", name):
+                raise RuntimeError("解码组件出现未批准 Linux 动态依赖: " + name)
+    elif system == "Darwin":
+        report = subprocess.check_output(["otool", "-L", str(helper)], text=True, encoding="utf-8")
+        for line in report.splitlines()[1:]:
+            path = line.strip().split(" (compatibility", 1)[0]
+            if not path.startswith(("/usr/lib/", "/System/Library/")):
+                raise RuntimeError("解码组件依赖非系统 macOS 库: " + path)
+    elif system == "Windows":
+        vswhere = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+        vs = subprocess.check_output([str(vswhere), "-latest", "-products", "*", "-requires",
+                                      "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"],
+                                     text=True, encoding="utf-8").strip()
+        tools = sorted(Path(vs).glob("VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe"))
+        if not tools:
+            raise RuntimeError("缺少 MSVC 二进制依赖检查工具")
+        report = subprocess.check_output([str(tools[-1]), "/DEPENDENTS", str(helper)], text=True, encoding="utf-8", errors="replace")
+        names = re.findall(r"^\s+([A-Za-z0-9_.-]+\.dll)\s*$", report, re.MULTILINE | re.IGNORECASE)
+        if not names:
+            raise RuntimeError("未取得 Windows 原生动态依赖")
+        for name in names:
+            if re.match(r"(?:vcruntime|msvcp|concrt|macdll|libmac)", name, re.IGNORECASE) or not (Path(os.environ["SystemRoot"]) / "System32" / name).is_file():
+                raise RuntimeError("解码组件依赖额外 Windows DLL: " + name)
+    else:
+        raise RuntimeError("未批准的原生平台")
+    print(report, flush=True)
+    print("APE_SDK_LINKAGE_PASS", system, platform.machine(), flush=True)
 
 
 def main():
@@ -53,18 +93,19 @@ def main():
     if not helper.is_file() or not encoder.is_file():
         raise RuntimeError("原生组件缺失")
     digest = hashlib.file_digest(helper.open("rb"), "sha256").hexdigest()
+    verify_linkage(helper)
     print("APE_SDK_BUILD_PASS", platform.system(), platform.machine(), SHA256, digest, flush=True)
     if opts.test:
         env = dict(os.environ, CGO_ENABLED="0", APE_TEST_HELPER=str(helper), APE_TEST_ENCODER=str(encoder))
-        result = subprocess.run(["go", "test", "-mod=readonly", "-count=1", "-v", "./internal/ape", "-run", "^TestRealSDK"], cwd=SOURCE.parent.parent, env=env, capture_output=True, text=True, encoding="utf-8")
+        result = subprocess.run(["go", "test", "-mod=readonly", "-count=1", "-v", "./internal/ape", "./internal/archive", "-run", "^TestReal(SDK|MultiFormatAPEScan)"], cwd=SOURCE.parent.parent, env=env, capture_output=True, text=True, encoding="utf-8")
         print(result.stdout, end="", flush=True)
         print(result.stderr, end="", flush=True)
-        if result.returncode or "--- PASS: TestRealSDKWave (" not in result.stdout or "--- PASS: TestRealSDKProtection (" not in result.stdout:
+        if result.returncode or "--- PASS: TestRealSDKWave (" not in result.stdout or "--- PASS: TestRealSDKProtection (" not in result.stdout or "--- PASS: TestRealMultiFormatAPEScan (" not in result.stdout:
             raise RuntimeError("实际 SDK 验收失败或关键测试缺失")
         print("APE_SDK_NATIVE_TEST_PASS", platform.system(), platform.machine(), flush=True)
     if os.environ.get("GITHUB_ENV"):
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-            env.write(f"APE_PACKAGE_HELPER={helper}\nAPE_HELPER_SHA256={digest}\n")
+            env.write(f"APE_PACKAGE_HELPER={helper}\nAPE_PACKAGE_ENCODER={encoder}\nAPE_HELPER_SHA256={digest}\n")
 
 
 if __name__ == "__main__":

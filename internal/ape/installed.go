@@ -14,6 +14,9 @@ import (
 // 由同一原生构建绑定组件实际 SHA-256；无固定身份的普通开发构建不擅自采用外部工具。
 var installedHelperSHA256 string
 
+// InstalledHelperDigest 是与主程序同次构建固定的组件身份；不声明实际组件存在或可用。
+func InstalledHelperDigest() string { return installedHelperSHA256 }
+
 // OpenInstalled 只接受主程序安装目录中的固定组件，不搜索 PATH，不接收用户提供的程序路径。
 func OpenInstalled(ctx context.Context, source *os.File) (*Decoder, error) {
 	executable, err := os.Executable()

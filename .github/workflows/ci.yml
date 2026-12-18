@@ -677,11 +677,17 @@ jobs:
         shell: powershell
         run: ./scripts/ci-windows-tools.ps1 -Tool Flac
       - name: APE SDK 13.61 原生组件与真实 PCM 验证
-        if: matrix.role == 'full' || matrix.role == 'native' || matrix.role == 'delivery'
+        if: matrix.role == 'full' || matrix.role == 'native' || matrix.role == 'delivery' || matrix.role == 'mount'
+        env:
+          CI_ROLE: ${{ matrix.role }}
         run: |
           set -euo pipefail
-          python native/ape/build.py --work "$RUNNER_TEMP/discavium-ape" --test | tee "$RUNNER_TEMP/discavium-ape-native.log"
-          test "$(grep -c '^APE_SDK_NATIVE_TEST_PASS ' "$RUNNER_TEMP/discavium-ape-native.log")" = 1
+          if [ "$CI_ROLE" = mount ]; then
+            python native/ape/build.py --work "$RUNNER_TEMP/discavium-ape"
+          else
+            python native/ape/build.py --work "$RUNNER_TEMP/discavium-ape" --test | tee "$RUNNER_TEMP/discavium-ape-native.log"
+            test "$(grep -c '^APE_SDK_NATIVE_TEST_PASS ' "$RUNNER_TEMP/discavium-ape-native.log")" = 1
+          fi
       - name: 编译与测试
         env:
           CI_ROLE: ${{ matrix.role }}
@@ -744,6 +750,15 @@ jobs:
         env:
           DISCAVIUM_TEST_MOUNT: '1'
         run: go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestReal(CUE)?MountAcceptance$'
+
+      - name: S0 APE SDK 实际驱动技术挂载（非正式产品验收）
+        if: (matrix.role == 'full' || matrix.role == 'mount') && runner.os != 'macOS'
+        env:
+          DISCAVIUM_TEST_APE_MOUNT: '1'
+        run: |
+          set -euo pipefail
+          APE_TEST_HELPER="$APE_PACKAGE_HELPER" APE_TEST_ENCODER="$APE_PACKAGE_ENCODER" go test -mod=readonly -count=1 -v -timeout 4m ./internal/virtualmount -run '^TestRealAPETechnicalMount$' | tee "$RUNNER_TEMP/discavium-ape-mount.log"
+          test "$(grep -c 'APE_TECHNICAL_MOUNT_PASS actual_driver=true' "$RUNNER_TEMP/discavium-ape-mount.log")" = 1
 
       - name: C3 真实挂载容量有限回归（32首）
         if: (matrix.role == 'full' || matrix.role == 'mount') && runner.os != 'macOS'

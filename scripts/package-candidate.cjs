@@ -35,6 +35,7 @@ if (platform !== "windows") fs.chmodSync(apeBinary, 0o755);
 const apeBytes = fs.readFileSync(apeBinary);
 const apeComponent = { filename: apeFilename, sdk: "13.61", bytes: apeBytes.length, sha256: createHash("sha256").update(apeBytes).digest("hex") };
 assert.equal(apeComponent.sha256, process.env.APE_HELPER_SHA256, "组件实际摘要必须与主程序构建输入一致");
+assert.equal(apeComponent.sha256, version.ape_helper_sha256, "组件实际摘要必须与候选主程序运行时报告的构建身份一致");
 const manifest = { ...version, filename, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), components: [apeComponent] };
 fs.writeFileSync(path.join(output, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
 fs.copyFileSync("docs/INSTALL_UPGRADE.md", path.join(output, "INSTALL_UPGRADE.md"), fs.constants.COPYFILE_EXCL);
