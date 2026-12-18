@@ -19,6 +19,7 @@ type VersionDetail struct {
 	ParseState     string         `json:"parse_state"`
 	ParseError     *string        `json:"parse_error"`
 	Metadata       *flac.Metadata `json:"metadata"`
+	Audio          *AudioMetadata `json:"audio,omitempty"`
 }
 
 // VersionDetail 查询已有历史观察，不声明当前文件可读，也不触发扫描。
@@ -37,9 +38,18 @@ func readVersionDetail(ctx context.Context, db metadataReader, id int64) (Versio
 		return v, err
 	}
 	if raw.Valid {
-		v.Metadata = new(flac.Metadata)
-		if err := json.Unmarshal([]byte(raw.String), v.Metadata); err != nil {
-			return VersionDetail{}, err
+		if v.Format == "flac" {
+			v.Metadata = new(flac.Metadata)
+			if err = json.Unmarshal([]byte(raw.String), v.Metadata); err != nil {
+				return VersionDetail{}, err
+			}
+		} else if v.Format == "wav" || v.Format == "ape" {
+			v.Audio = new(AudioMetadata)
+			if err = json.Unmarshal([]byte(raw.String), v.Audio); err != nil {
+				return VersionDetail{}, err
+			}
+		} else {
+			return VersionDetail{}, ErrInvalidReleaseData
 		}
 	}
 	return v, nil

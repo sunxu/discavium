@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/sunxu/discavium/internal/flac"
 )
 
 type ScanResult struct {
@@ -326,11 +324,11 @@ func (s *Store) observe(ctx context.Context, root *os.Root, rel string, info fs.
 		}
 		return false, false, e
 	}
-	format := strings.TrimPrefix(strings.ToLower(filepath.Ext(rel)), ".")
+	format := identifyAudioFormat(f, before.Size(), strings.TrimPrefix(strings.ToLower(filepath.Ext(rel)), "."))
 	state := "registered_only"
 	var metadata, parseError sql.NullString
-	if format == "flac" {
-		m, e := flac.Parse(f, before.Size())
+	if supportedAudioFormat(format) {
+		m, e := inspectAudio(f, before.Size(), format)
 		if e != nil {
 			state = "parse_error"
 			parseError = sql.NullString{String: e.Error(), Valid: true}

@@ -140,6 +140,8 @@ func Inspect(r io.ReaderAt, size int64) (Info, error) {
 			out.DataOffset = start
 			out.DataBytes = n
 			gotData = true
+		case "id3 ", "ID3 ":
+			out.TagsIncomplete = true
 		case "LIST":
 			if n >= 4 {
 				var list [4]byte
