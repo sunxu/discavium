@@ -6,11 +6,10 @@ import os
 from pathlib import Path
 import platform
 import subprocess
-import urllib.request
 import zipfile
 
 SHA256 = "b733abc63555d5ae1cc70075a07d2ab1bd6527a6093c820382f82dd6a9dbd10c"
-URL = "https://www.monkeysaudio.com/files/MAC_1361_SDK.zip"
+SDK_NAME = "MAC_1361_SDK.zip"
 SOURCE = Path(__file__).resolve().parent
 
 
@@ -21,18 +20,14 @@ def run(*args, **kwargs):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--work", required=True, type=Path)
-    p.add_argument("--sdk", type=Path, help="使用同摘要的本地 SDK ZIP；否则获取固定官方 URL")
+    p.add_argument("--sdk", type=Path, help="使用同摘要的本地 SDK ZIP；默认仓库内固定官方原件")
     p.add_argument("--test", action="store_true", help="真实组件及合成 PCM 正反例")
     opts = p.parse_args()
     work = opts.work.resolve()
     work.mkdir(parents=True, exist_ok=False)
-    archive = opts.sdk.resolve() if opts.sdk else work / "MAC_1361_SDK.zip"
-    if not opts.sdk:
-        with urllib.request.urlopen(URL, timeout=30) as response, archive.open("xb") as out:
-            data = response.read(2 << 20)
-            if len(data) != 1791766 or response.read(1):
-                raise RuntimeError("SDK ZIP 字节数不匹配")
-            out.write(data)
+    archive = opts.sdk.resolve() if opts.sdk else SOURCE / SDK_NAME
+    if archive.stat().st_size != 1791766:
+        raise RuntimeError("SDK ZIP 字节数不匹配")
     if hashlib.file_digest(archive.open("rb"), "sha256").hexdigest() != SHA256:
         raise RuntimeError("SDK ZIP SHA-256 不匹配")
     sdk = work / "sdk"
