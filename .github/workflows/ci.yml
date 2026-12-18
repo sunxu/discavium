@@ -676,6 +676,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./scripts/ci-windows-tools.ps1 -Tool Flac
+      - name: APE SDK 13.61 原生组件与真实 PCM 验证
+        if: matrix.role == 'full' || matrix.role == 'native' || matrix.role == 'delivery'
+        run: |
+          set -euo pipefail
+          python native/ape/build.py --work "$RUNNER_TEMP/discavium-ape" --test | tee "$RUNNER_TEMP/discavium-ape-native.log"
+          test "$(grep -c '^APE_SDK_NATIVE_TEST_PASS ' "$RUNNER_TEMP/discavium-ape-native.log")" = 1
       - name: 编译与测试
         env:
           CI_ROLE: ${{ matrix.role }}
@@ -722,7 +728,8 @@ jobs:
           git status --short --untracked-files=all
           test -z "$(git status --porcelain --untracked-files=all)"
           if [ "$CI_ROLE" != native ] && [ "$CI_ROLE" != mount ]; then
-            timed go_build go build -mod=readonly -buildvcs=true -o discavium.exe ./cmd/discavium
+            test "${APE_HELPER_SHA256:-}" != ""
+            timed go_build go build -mod=readonly -buildvcs=true -ldflags "-X github.com/sunxu/discavium/internal/ape.installedHelperSHA256=$APE_HELPER_SHA256" -o discavium.exe ./cmd/discavium
             go version -m discavium.exe
           fi
       - name: Linux FUSE 实际挂载依赖

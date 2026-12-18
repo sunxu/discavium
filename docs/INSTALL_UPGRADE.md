@@ -11,6 +11,8 @@
 
 核对 manifest 中的 sha256、bytes、os、arch、revision、CGO=0、embedded_web=true、modified=false。仅从可信 CI 取得候选包。不要为绕过系统安全告警禁用 Gatekeeper 或签名验证。Go、Node 和 FLAC 测试工具不是运行单文件管理服务的依赖；实际挂载仍需要对应系统驱动。
 
+v0.10.0 开发候选另外包含同平台 `discavium-ape`（Windows 为 `discavium-ape.exe`），不要求用户安装额外 APE 解码器。保留与主程序相邻的组件，核对 manifest.components 的 SDK 版本、文件大小和 SHA-256；macOS/Linux 同样核对执行权限。若组件缺失或摘要不符，APE 解码不得启用，不替换为 PATH 中程序。旧版本无需该组件。原许可见 third-party-licenses/native/monkeys-audio-13.61/。
+
 CI 当前仅验证 Ubuntu 24.04、macOS 15、Windows Server 2025 runner 的原生架构；实际架构以 manifest 为准。Linux 使用 FUSE3（fuse3、/dev/fuse、普通用户访问权限）；macOS 使用兼容 FSKit 的 macFUSE、已授权扩展和系统权限；Windows 使用 WinFsp（CI 2.2.26323）。先确认现有驱动及版本，不自动安装或升级系统驱动，不在管理员/root 权限下默认运行管理服务。macOS CI 不证明 FSKit 实挂；当前真实挂载证据见 E04。
 
 ## 2. 首次启动（独立测试库）
