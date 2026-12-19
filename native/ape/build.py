@@ -97,10 +97,10 @@ def main():
     print("APE_SDK_BUILD_PASS", platform.system(), platform.machine(), SHA256, digest, flush=True)
     if opts.test:
         env = dict(os.environ, CGO_ENABLED="0", APE_TEST_HELPER=str(helper), APE_TEST_ENCODER=str(encoder))
-        result = subprocess.run(["go", "test", "-mod=readonly", "-count=1", "-v", "./internal/ape", "./internal/archive", "-run", "^TestReal(SDK|MultiFormatAPEScan|RawAPEProductionPath)"], cwd=SOURCE.parent.parent, env=env, capture_output=True, text=True, encoding="utf-8")
+        result = subprocess.run(["go", "test", "-mod=readonly", "-count=1", "-v", "./internal/ape", "./internal/archive", "-run", "^TestReal(SDK|MultiFormatAPEScan|RawAPEProductionPath|PCMCUECompositeView)"], cwd=SOURCE.parent.parent, env=env, capture_output=True, text=True, encoding="utf-8")
         print(result.stdout, end="", flush=True)
         print(result.stderr, end="", flush=True)
-        if result.returncode or "--- PASS: TestRealSDKWave (" not in result.stdout or "--- PASS: TestRealSDKProtection (" not in result.stdout or "--- PASS: TestRealMultiFormatAPEScan (" not in result.stdout or "--- PASS: TestRealRawAPEProductionPath (" not in result.stdout:
+        if result.returncode or "--- PASS: TestRealSDKWave (" not in result.stdout or "--- PASS: TestRealSDKProtection (" not in result.stdout or "--- PASS: TestRealMultiFormatAPEScan (" not in result.stdout or "--- PASS: TestRealRawAPEProductionPath (" not in result.stdout or "--- PASS: TestRealPCMCUECompositeView (" not in result.stdout:
             raise RuntimeError("实际 SDK 验收失败或关键测试缺失")
         print("APE_SDK_NATIVE_TEST_PASS", platform.system(), platform.machine(), flush=True)
     if os.environ.get("GITHUB_ENV"):

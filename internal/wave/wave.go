@@ -285,7 +285,8 @@ func NewView(f Format, segments []Segment) (*View, error) {
 	le.PutUint32(h[hsize-4:], uint32(v.dataBytes))
 	return v, nil
 }
-func (v *View) Size() int64 { return v.size }
+func (v *View) Size() int64       { return v.size }
+func (v *View) HeaderSize() int64 { return int64(len(v.header)) }
 func (v *View) ReadAt(p []byte, off int64) (int, error) {
 	if off < 0 {
 		return 0, ErrInvalid
