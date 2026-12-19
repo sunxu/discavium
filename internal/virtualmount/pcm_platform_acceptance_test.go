@@ -207,6 +207,32 @@ func TestRealPCMCUEMountAcceptance(t *testing.T) {
 	}
 	must(a.Close())
 	must(b.Close())
+	// 保留既有完整 PCM/重挂验收，另外连续跨越内核异步 RELEASE 与新 OPEN。
+	// 不增加物理音源、不等待人为静默窗口、不重试失败的系统调用。
+	for round := 0; round < 6; round++ {
+		first, err := os.Open(filepath.Join(point, filepath.FromSlash(apeFiles[0].Path)))
+		must(err)
+		tail, err := os.Open(filepath.Join(point, filepath.FromSlash(last.Path)))
+		if err != nil {
+			first.Close()
+			must(err)
+		}
+		must(first.Close())
+		must(tail.Close())
+		next, err := os.Open(filepath.Join(point, filepath.FromSlash(apeFiles[(round+1)%len(apeFiles)].Path)))
+		must(err)
+		buf := make([]byte, 512)
+		item := apeFiles[(round+1)%len(apeFiles)]
+		offset := item.Size - int64(len(buf)) - int64(round+1)
+		n, err := next.ReadAt(buf, offset)
+		cerr := next.Close()
+		must(err)
+		must(cerr)
+		if n != len(buf) || !bytes.Equal(buf, want[item.TrackID][offset:offset+int64(n)]) {
+			t.Fatal("异步释放后立即打开 PCM 不一致", round)
+		}
+	}
+	t.Log("PCM_MOUNT_RELEASE_CHURN_PASS actual_driver=true rounds=6 opens=18 immediate_reopen=true independent_pcm=true")
 	for pass := 0; pass < 2; pass++ {
 		for _, f := range snap.Files() {
 			p := filepath.Join(point, filepath.FromSlash(f.Path))
