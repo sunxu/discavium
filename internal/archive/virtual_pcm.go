@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 
 	"github.com/sunxu/discavium/internal/ape"
@@ -20,12 +21,54 @@ var (
 
 func pcmLayoutError(err error) error {
 	if errors.Is(err, ape.ErrDecoder) {
-		return fmt.Errorf("%w: %v", errPCMDecoder, err)
+		return fmt.Errorf("%w: %w", errPCMDecoder, err)
 	}
 	if errors.Is(err, ErrVirtualLayout) {
-		return fmt.Errorf("%w: %v", errPCMLayout, err)
+		return fmt.Errorf("%w: %w", errPCMLayout, err)
 	}
 	return err
+}
+
+// 只记录固定阶段和错误类别，不记录音乐路径、标题、原始错误文本或私有身份。
+type pcmOpenStageError struct {
+	stage string
+	err   error
+}
+
+func (e *pcmOpenStageError) Error() string { return e.stage + ": " + e.err.Error() }
+func (e *pcmOpenStageError) Unwrap() error { return e.err }
+func pcmOpenStage(stage string, err error) error {
+	var prior *pcmOpenStageError
+	if errors.As(err, &prior) {
+		return err
+	}
+	return &pcmOpenStageError{stage, err}
+}
+func logPCMOpenFailure(err error) {
+	stage, kind := "unknown", "other"
+	var detail *pcmOpenStageError
+	if errors.As(err, &detail) {
+		stage = detail.stage
+	}
+	switch {
+	case errors.Is(err, context.Canceled):
+		kind = "canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		kind = "timeout"
+	case errors.Is(err, ErrVirtualResourceLimit):
+		kind = "resource_limit"
+	case errors.Is(err, ape.ErrDecoder):
+		kind = "decoder"
+	case errors.Is(err, ErrReleaseConflict):
+		kind = "source_conflict"
+	case errors.Is(err, errVirtualSiteUnavailable):
+		kind = "site_unavailable"
+	case errors.Is(err, ErrVirtualLayout):
+		kind = "layout"
+	case errors.Is(err, ErrContentConflict):
+		kind = "content_conflict"
+	}
+	slog.Warn("虚拟 PCM 打开失败", "stage", stage, "kind", kind)
 }
 func (p virtualTrackPlan) isPCM() bool {
 	return p.cue != nil && p.cue.SourceFormat != "" || p.composite != nil && p.composite.Parts[0].detail.Format != "flac"
@@ -111,12 +154,12 @@ func (s *Store) acquirePCM(ctx context.Context, resources *virtualResources, e f
 	var spans []cue.Span
 	if e.composite != nil {
 		if err := s.checkCompositeCUE(e.composite); err != nil {
-			return nil, err
+			return nil, pcmOpenStage("cue_evidence", err)
 		}
 		parts, spans = e.composite.Parts, e.composite.Spans
 	} else if e.cue != nil {
 		if err := s.checkVirtualCUE(e.cue); err != nil {
-			return nil, err
+			return nil, pcmOpenStage("cue_evidence", err)
 		}
 		parts = []frozenCompositePart{{Ref: e.file.Source, Start: e.cue.Start, End: e.cue.End, FrameSHA256: e.cue.FrameSHA256, Metadata: e.metadataHash, observed: e.observation, SourceFormat: e.cue.SourceFormat}}
 		spans = e.cue.Spans
@@ -128,7 +171,7 @@ func (s *Store) acquirePCM(ctx context.Context, resources *virtualResources, e f
 	}
 	_, release, err := resources.reserveSources(ctx, s, e, len(parts))
 	if err != nil {
-		return nil, err
+		return nil, pcmOpenStage("resource_reservation", err)
 	}
 	l := &pcmSnapshotLease{release: release}
 	keep := false
@@ -144,29 +187,29 @@ func (s *Store) acquirePCM(ctx context.Context, resources *virtualResources, e f
 		}
 		o, err := s.openFixedObservation(p.observed)
 		if err != nil {
-			return nil, errVirtualSiteUnavailable
+			return nil, pcmOpenStage("open_fixed_source", errVirtualSiteUnavailable)
 		}
 		l.observations = append(l.observations, o)
 		raw, err := inspectAudio(o.file, p.observed.size, p.SourceFormat)
 		a, ok := raw.(AudioMetadata)
 		if err != nil || !ok {
-			return nil, ErrReleaseConflict
+			return nil, pcmOpenStage("inspect_container", ErrReleaseConflict)
 		}
 		h, err := rawMetadataHash(a)
 		if err != nil || h != p.Metadata {
-			return nil, ErrReleaseConflict
+			return nil, pcmOpenStage("metadata_identity", ErrReleaseConflict)
 		}
 		if err := resources.verifyPCMContainer(ctx, o, p.FrameSHA256); err != nil {
-			return nil, err
+			return nil, pcmOpenStage("container_digest", err)
 		}
 		sources = append(sources, pcmCueSource{o, VersionDetail{ID: p.Ref.VersionID, Size: p.observed.size, Format: p.SourceFormat, ParseState: "metadata_parsed", Audio: &a}})
 	}
 	l.view, err = buildPCMCUEView(ctx, sources, spans)
 	if err != nil {
-		return nil, pcmLayoutError(err)
+		return nil, pcmOpenStage("build_view", pcmLayoutError(err))
 	}
 	if !l.stable() {
-		return nil, ErrReleaseConflict
+		return nil, pcmOpenStage("final_source_stability", ErrReleaseConflict)
 	}
 	keep = true
 	return l, nil
@@ -225,11 +268,14 @@ func (s *Store) verifyPCMProjectionSite(ctx context.Context, r *virtualResources
 func (v *VirtualSnapshot) openPCM(ctx context.Context, e frozenVirtualTrack) (*VirtualTrack, error) {
 	l, err := v.store.acquirePCM(ctx, v.resources, e)
 	if err != nil {
+		logPCMOpenFailure(err)
 		return nil, err
 	}
 	if l.view.Size() != e.file.Size || l.view.HeaderSize() != e.file.HeaderSize || !l.stable() {
 		l.close()
-		return nil, ErrReleaseConflict
+		err := pcmOpenStage("frozen_view_match", ErrReleaseConflict)
+		logPCMOpenFailure(err)
+		return nil, err
 	}
 	return &VirtualTrack{ref: e.file.Source, observation: l.observations[0], additionalObservations: l.observations[1:], view: l.view, size: l.view.Size(), headerSize: l.view.HeaderSize(), beforeClose: l.view.Close, release: l.release}, nil
 }

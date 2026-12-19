@@ -47,7 +47,7 @@ func acquireSharedPCMDecoder(ctx context.Context, obs *verifiedObservation) (*ap
 		return acquirePrivatePCMDecoder(ctx, obs.file, ape.OpenInstalled)
 	}
 	if !virtualObservationStable(obs) {
-		return nil, nil, ErrReleaseConflict
+		return nil, nil, pcmOpenStage("decoder_source_stability", ErrReleaseConflict)
 	}
 	key := pcmDecoderKey{obs.source, obs.contentChange}
 	pcmSharedDecoders.Lock()
@@ -69,7 +69,7 @@ func acquireSharedPCMDecoder(ctx context.Context, obs *verifiedObservation) (*ap
 	}
 	if entry := pcmSharedDecoders.values[key]; entry != nil {
 		if !virtualObservationStable(obs) || frameChangeToken(entry.file) != key.change {
-			return nil, nil, ErrReleaseConflict
+			return nil, nil, pcmOpenStage("decoder_shared_identity", ErrReleaseConflict)
 		}
 		entry.refs++
 		return entry.decoder, drop, nil
@@ -78,7 +78,7 @@ func acquireSharedPCMDecoder(ctx context.Context, obs *verifiedObservation) (*ap
 	// 在原授权根内重新打开，并要求与被验证的原只读句柄相同物理身份及变化值。
 	f, err := obs.root.Open(obs.source.path)
 	if err != nil {
-		return nil, nil, ErrReleaseConflict
+		return nil, nil, pcmOpenStage("decoder_source_reopen", ErrReleaseConflict)
 	}
 	keep := false
 	defer func() {
@@ -92,7 +92,7 @@ func acquireSharedPCMDecoder(ctx context.Context, obs *verifiedObservation) (*ap
 	}
 	verified, err := obs.file.Stat()
 	if err != nil || !os.SameFile(current, verified) || frameChangeToken(f) != key.change || !virtualObservationStable(obs) {
-		return nil, nil, ErrReleaseConflict
+		return nil, nil, pcmOpenStage("decoder_reopen_identity", ErrReleaseConflict)
 	}
 	select {
 	case <-ctx.Done():
@@ -104,12 +104,12 @@ func acquireSharedPCMDecoder(ctx context.Context, obs *verifiedObservation) (*ap
 	d, err := ape.OpenInstalled(ctx, f)
 	if err != nil {
 		<-pcmAPEWorkers
-		return nil, nil, err
+		return nil, nil, pcmOpenStage("decoder_start", err)
 	}
 	if !virtualObservationStable(obs) || frameChangeToken(f) != key.change {
 		d.Close()
 		<-pcmAPEWorkers
-		return nil, nil, ErrReleaseConflict
+		return nil, nil, pcmOpenStage("decoder_final_identity", ErrReleaseConflict)
 	}
 	pcmSharedDecoders.values[key] = &pcmSharedDecoder{d, f, 1}
 	keep = true
