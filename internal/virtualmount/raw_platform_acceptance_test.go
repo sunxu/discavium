@@ -40,6 +40,7 @@ func TestRealRawMountAcceptance(t *testing.T) {
 	must(err)
 	root, point := filepath.Join(temp, "source"), filepath.Join(temp, "mount")
 	must(os.Mkdir(root, 0700))
+	must(os.Mkdir(filepath.Join(temp, "data"), 0700))
 	if runtime.GOOS != "windows" {
 		must(os.Mkdir(point, 0700))
 	}
