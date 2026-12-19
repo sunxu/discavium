@@ -1,4 +1,4 @@
-// 复用 CI 已构建的单文件程序，不重新编译，不读取用户数据。
+// 复用 CI 已构建的主程序与原生解码组件，不重新编译，不读取用户数据。
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -60,10 +60,10 @@ async function get(route) {
   assert.equal(response.status, 200, route);
   return response;
 }
-async function start() {
+async function start(executable = binary) {
   const p = await port();
   origin = "http://127.0.0.1:" + p;
-  child = spawn(binary, ["-data-dir", data, "-port", String(p)], { cwd: temp, stdio: ["ignore", "ignore", "inherit"] });
+  child = spawn(executable, ["-data-dir", data, "-port", String(p)], { cwd: temp, stdio: ["ignore", "ignore", "inherit"] });
   for (let i = 0; i < 60; i++) {
     if (child.exitCode !== null || child.signalCode !== null) throw new Error("候选进程提前退出");
     try { if ((await (await get("/api/health")).json()).status === "ok") return; } catch {}
@@ -90,6 +90,66 @@ async function stop() {
   }
   if (c.exitCode === null && c.signalCode === null) { c.kill("SIGKILL"); await exited; }
 }
+// 由安装目录中的主程序正式确认整轨 APE，而不是只验证组件文件存在。
+// 同一个冻结请求在缺少组件的独立目录必须拒绝，随后真实包可正常完成。
+async function testPackagedAPE(before) {
+  assert.ok(path.isAbsolute(process.env.APE_PACKAGE_ENCODER ?? ""), "缺少同一 SDK 的测试编码器");
+  const source = fs.mkdirSync(path.join(temp, "music"), { recursive: true });
+  const wav = path.join(temp, "fixture.wav"), ape = path.join(source, "Album.ape"), cue = path.join(source, "Album.cue");
+  const count = 44100 * 6, wave = Buffer.alloc(44 + count * 4);
+  wave.write("RIFF", 0); wave.writeUInt32LE(wave.length - 8, 4); wave.write("WAVEfmt ", 8);
+  wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(2, 22);
+  wave.writeUInt32LE(44100, 24); wave.writeUInt32LE(176400, 28); wave.writeUInt16LE(4, 32);
+  wave.writeUInt16LE(16, 34); wave.write("data", 36); wave.writeUInt32LE(count * 4, 40);
+  for (let i = 0; i < count; i++) { const v = (i * 17) % 30000; wave.writeInt16LE(v, 44 + i * 4); wave.writeInt16LE(-v, 46 + i * 4); }
+  fs.writeFileSync(wav, wave);
+  execFileSync(process.env.APE_PACKAGE_ENCODER, [wav, ape, "5000"], {stdio:"inherit"});
+  fs.writeFileSync(cue, 'TITLE "Delivery PCM"\nFILE "Album.ape" WAVE\nTRACK 01 AUDIO\nTITLE "One"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE "Two"\nINDEX 01 00:03:00\n');
+  const digest = p => createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+  const hashes = [digest(ape), digest(cue)];
+  const scan = cli("-data-dir", data, "-scan", source);
+  assert.equal(scan.observed, 2);
+  const badDir = fs.mkdirSync(path.join(temp, "without-helper"), {recursive:true});
+  const isolated = path.join(badDir, filename);
+  fs.copyFileSync(binary, isolated, fs.constants.COPYFILE_EXCL);
+  if (platform !== "windows") fs.chmodSync(isolated, 0o755);
+  assert.equal(digest(isolated), manifest.sha256);
+  async function post(route, payload) {
+    return fetch(origin + route, {method:"POST",headers:{"Content-Type":"application/json","X-Discavium-Write":"1"},body:JSON.stringify(payload),signal:AbortSignal.timeout(60000)});
+  }
+  await start(isolated);
+  const files = await (await get("/api/files?storage_id=" + scan.storage_id + "&dir=.")).json();
+  assert.equal(files.length, 2);
+  const binding = name => { const f = files.find(v=>v.relative_path===name); assert.ok(f); return {location_id:f.location_id,original_file_id:f.original_file_id,version_id:f.version_id}; };
+  const planReq = {cue:binding("Album.cue"), audio:binding("Album.ape"), mode:0,show_short_htoa:false};
+  const planResp = await post("/api/archives/ungrouped-cue-plan",planReq);
+  assert.equal(planResp.status,200, "仅采样计划不应依赖解码组件");
+  const plan = await planResp.json();
+  assert.deepEqual(plan.source_formats, ["ape"]);
+  assert.equal(plan.tracks.length,2);
+  const input = {request_key:"delivery-ape-request-01",name:"Delivery PCM",holding:"held",sources:[planReq.cue,planReq.audio],cue:{ack:true,plan:planReq,token:plan.token,coverage:"whole",registration:{new_release:plan.draft_release,new_disc:plan.draft_disc,additions:plan.tracks.map(t=>t.draft)}}};
+  const failure = await post("/api/archives/ungrouped-confirm",input);
+  const failureText=await failure.text();
+  assert.equal(failure.status,409,"缺失组件不得提交实际 APE 曲目："+failureText);
+  assert.match(failureText,/APE 解码组件或音频读取不可用/);
+  assert.deepEqual(await (await get("/api/archives")).json(),before,"失败不得建档");
+  assert.deepEqual(await (await get("/api/releases?limit=100")).json(),[],"失败不得建发行");
+  await stop();
+  await start();
+  const confirmed = await post("/api/archives/ungrouped-confirm",input);
+  const confirmationText = await confirmed.text();
+  assert.equal(confirmed.status,200,confirmationText);
+  const result = JSON.parse(confirmationText);
+  assert.equal(result.cue.mappings.length,2);
+  assert.equal(result.archive.collection_state,"held");
+  const replay = await post("/api/archives/ungrouped-confirm",input);
+  assert.equal(replay.status,200);
+  assert.deepEqual(await replay.json(),result);
+  assert.deepEqual([digest(ape),digest(cue)],hashes);
+  await stop();
+  assert.equal(digest(apeBinary),apeComponent.sha256);
+  console.log("APE_PACKAGED_PRODUCT_PASS os="+platform+" arch="+arch+" missing_component_status="+failure.status+" missing_component_no_write=true exact_request_recovered=true actual_decoder=true receipt_replay=true original_unchanged=true helper_sha256="+apeComponent.sha256+" failure="+JSON.stringify(failureText));
+}
 async function test() {
   assert.throws(() => cli("-version", "-data-dir", data), "version 不接受管理操作参数");
   assert.equal(fs.readdirSync(data).length, 0, "version 不打开管理库");
@@ -110,6 +170,7 @@ async function test() {
   await start();
   assert.deepEqual(await (await get("/api/archives")).json(), before);
   await stop();
+  await testPackagedAPE(before);
   const backup = cli("-data-dir", data, "-backup");
   assert.deepEqual(cli("-verify-backup", backup.directory), backup.manifest);
   assert.equal(createHash("sha256").update(fs.readFileSync(binary)).digest("hex"), manifest.sha256);
