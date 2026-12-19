@@ -3557,10 +3557,19 @@ async function run() {
     cp.once("dialog",d=>d.accept());
   }
   {
-    // 真实登记 WAV 与缺失 FILE，复用前面独立编码产生的 WAV，不增加格式能力。
+    // 真实登记非本版支持的 IEEE FLOAT WAV 与缺失 FILE。整数 PCM WAV 已成为 P0，不能再用它验证不支持边界。
     const boundaryRoot=path.join(tmp,"cue-format-boundary");
     fs.mkdirSync(boundaryRoot);
-    fs.copyFileSync(path.join(tmp,"A.wav"),path.join(boundaryRoot,"unsupported.wav"));
+    const floatFrames=4410;
+    const floatWave=Buffer.alloc(58+floatFrames*8);
+    floatWave.write("RIFF",0);floatWave.writeUInt32LE(floatWave.length-8,4);
+    floatWave.write("WAVEfmt ",8);floatWave.writeUInt32LE(18,16);
+    floatWave.writeUInt16LE(3,20);floatWave.writeUInt16LE(2,22);floatWave.writeUInt32LE(44100,24);
+    floatWave.writeUInt32LE(352800,28);floatWave.writeUInt16LE(8,32);floatWave.writeUInt16LE(32,34);floatWave.writeUInt16LE(0,36);
+    floatWave.write("fact",38);floatWave.writeUInt32LE(4,42);floatWave.writeUInt32LE(floatFrames,46);
+    floatWave.write("data",50);floatWave.writeUInt32LE(floatFrames*8,54);
+    for(let i=0;i<floatFrames;i++){floatWave.writeFloatLE(Math.sin(i/13)/2,58+i*8);floatWave.writeFloatLE(-Math.sin(i/13)/2,62+i*8);}
+    fs.writeFileSync(path.join(boundaryRoot,"unsupported.wav"),floatWave);
     fs.writeFileSync(path.join(boundaryRoot,"boundary.cue"),'FILE "unsupported.wav" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nFILE "absent.flac" WAVE\nTRACK 02 AUDIO\nINDEX 01 00:00:00\n');
     const boundarySnapshot=()=>fs.readdirSync(boundaryRoot).sort().map(name=>[name,createHash("sha256").update(fs.readFileSync(path.join(boundaryRoot,name))).digest("hex")]);
     const boundaryBefore=boundarySnapshot();
@@ -3591,7 +3600,7 @@ async function run() {
     assert.equal(await button(bp,"审核 CUE 建档草案").isEnabled(),false);
     assert.deepEqual(await api("/releases?limit=500"),previousReleases);
     assert.deepEqual(boundarySnapshot(),boundaryBefore);
-    console.log("V040_CUE_FORMAT_BOUNDARY_BROWSER_PASS real_wav=true missing=true no_eligible=true blocked=true read_only=true source_unchanged=true");
+    console.log("V040_CUE_FORMAT_BOUNDARY_BROWSER_PASS real_wav=true unsupported_ieee_float=true missing=true no_eligible=true blocked=true read_only=true source_unchanged=true");
     const empty=await cuePost("/releases",{title:"Collection Unknown Denominator"});
     await button(cp, "音乐收藏").click();
     await cp.getByRole("tab",{name:"发行版",exact:true}).click();
