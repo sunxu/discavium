@@ -169,6 +169,7 @@ type Store struct {
 	virtualConfig VirtualConfig
 	prepareSlot   chan struct{}
 	verifyMu      sync.Mutex
+	cueReview     cueReviewCache
 }
 
 // 管理目录须由操作人显式建立；不在扫描目录创建任何文件。

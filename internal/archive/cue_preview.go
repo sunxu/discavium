@@ -412,6 +412,10 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 	if trace != nil {
 		trace.parse += time.Since(started)
 	}
+	cDigest := sha256.Sum256(data)
+	if trace != nil {
+		trace.cueDigest = cDigest
+	}
 	// 逐源验证并释放索引，不同时持有多份完整索引。
 	budget := int64(s.virtualConfig.HeaderMiB) << 20
 	evidence := make([]CUEAudioEvidence, 0, len(sources))
@@ -420,32 +424,13 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 			evidence = append(evidence, CUEAudioEvidence{Path: sources[i].observed.path})
 			continue
 		}
-		started = time.Now()
-		counter := &cueCountingReaderAt{ReaderAt: a.file}
-		idx, err := flac.BuildFrameIndex(ctx, counter, sources[i].observed.size, budget)
-		if trace != nil {
-			elapsed := time.Since(started)
-			trace.frames += elapsed
-			trace.attempts++
-			trace.bytes += counter.read
-			result := "failed"
-			if err == nil {
-				trace.builds++
-				result = "built"
-			}
-			trace.sources = append(trace.sources, cueReviewSourceTrace{id: cueTraceID(a.source.key), bytes: counter.read, elapsed: elapsed, result: result})
-		}
+		digest, err := trace.frameEvidence(ctx, a, specs[i].Samples, budget)
 		if err != nil {
 			return CUEPreview{}, err
 		}
-		if idx.TotalSamples() != specs[i].Samples {
-			return CUEPreview{}, ErrReleaseConflict
-		}
-		digest := idx.FrameEvidence()
 		evidence = append(evidence, CUEAudioEvidence{sources[i].observed.path, hex.EncodeToString(digest[:])})
 	}
 	started = time.Now()
-	cDigest := sha256.Sum256(data)
 	if len(frozen.excluded) > 0 && hex.EncodeToString(cDigest[:]) != req.ExpectedCUESHA256 {
 		return CUEPreview{}, ErrReleaseConflict
 	}
@@ -499,6 +484,9 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 		if err := apply(out, frozen, c, audio); err != nil {
 			return CUEPreview{}, err
 		}
+	}
+	if !trace.stableFrames(audio) {
+		return CUEPreview{}, ErrReleaseConflict
 	}
 	if trace != nil {
 		trace.mapping += time.Since(started)

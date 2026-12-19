@@ -16,6 +16,10 @@ type cueReviewTrace struct {
 	attempts, builds, reused          int
 	bytes                             int64
 	sources                           []cueReviewSourceTrace
+	prior                             cueReviewWitness
+	priorReason, expected             string
+	cueDigest                         [32]byte
+	captured                          []cueReviewFrame
 }
 
 type cueReviewSourceTrace struct {
@@ -45,6 +49,9 @@ func cueTraceID(v string) string {
 }
 
 func (t *cueReviewTrace) report(token string, err error) {
+	if t.expected != "" {
+		token = t.expected
+	}
 	total := time.Since(t.start)
 	remaining := max(0, total-t.authorize-t.parse-t.frames-t.mapping)
 	result := "ok"
@@ -53,9 +60,9 @@ func (t *cueReviewTrace) report(token string, err error) {
 	}
 	// 不写入原始路径、文件名、标签、CUE 内容、令牌或错误详情。
 	for _, f := range t.sources {
-		slog.Info("CUE 审核来源", "review", cueTraceID(token), "stage", t.stage, "source", f.id, "result", f.result, "scan_bytes", f.bytes, "frame_ms", float64(f.elapsed.Microseconds())/1000)
+		slog.Info("CUE 审核来源", "review", cueTraceID(token), "stage", t.stage, "attempt", t.start.UnixNano(), "source", f.id, "result", f.result, "scan_bytes", f.bytes, "frame_ms", float64(f.elapsed.Microseconds())/1000)
 	}
-	slog.Info("CUE 审核阶段", "review", cueTraceID(token), "stage", t.stage, "result", result,
+	slog.Info("CUE 审核阶段", "review", cueTraceID(token), "stage", t.stage, "attempt", t.start.UnixNano(), "prior_attempt", t.prior.origin, "result", result,
 		"attempts", t.attempts, "builds", t.builds, "reused", t.reused, "scan_bytes", t.bytes,
 		"source_ms", float64(t.authorize.Microseconds())/1000, "cue_ms", float64(t.parse.Microseconds())/1000,
 		"frame_ms", float64(t.frames.Microseconds())/1000, "mapping_ms", float64(t.mapping.Microseconds())/1000,

@@ -131,6 +131,14 @@ func (s *Store) PreviewUngroupedCUEForExternal(ctx context.Context, req Ungroupe
 }
 
 func (s *Store) previewUngroupedCUERead(ctx context.Context, req UngroupedCUEPlanRequest, stage, token string) (UngroupedCUEPlan, error) {
+	trace := &cueReviewTrace{start: time.Now(), stage: stage, expected: token}
+	requestHash := cueReviewRequestHash(req)
+	if stage == "external_preview" {
+		if !validCUEDigest(token) {
+			return UngroupedCUEPlan{}, ErrInvalidReleaseData
+		}
+		trace.prior, trace.priorReason = s.cueReview.take(token, requestHash, time.Now())
+	}
 	if err := ctx.Err(); err != nil {
 		return UngroupedCUEPlan{}, err
 	}
@@ -140,7 +148,17 @@ func (s *Store) previewUngroupedCUERead(ctx context.Context, req UngroupedCUEPla
 	default:
 		return UngroupedCUEPlan{}, ErrVirtualPreparationBusy
 	}
-	return s.previewUngroupedCUEPlan(ctx, req, nil, &cueReviewTrace{start: time.Now(), stage: stage})
+	out, err := s.previewUngroupedCUEPlan(ctx, req, nil, trace)
+	if err != nil {
+		return UngroupedCUEPlan{}, err
+	}
+	if err = ctx.Err(); err != nil {
+		return UngroupedCUEPlan{}, err
+	}
+	if stage == "plan" && len(req.ExcludedAudio) == 0 && len(trace.captured) == len(req.audioSources()) {
+		s.cueReview.put(out.Token, cueReviewWitness{request: requestHash, cue: trace.cueDigest, at: time.Now(), origin: trace.start.UnixNano(), frames: trace.captured})
+	}
+	return out, nil
 }
 
 func (s *Store) previewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPlanRequest, apply func(UngroupedCUEPlan, CUERegistrationProposal, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error, traces ...*cueReviewTrace) (UngroupedCUEPlan, error) {
@@ -182,6 +200,9 @@ func (s *Store) previewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPla
 		}
 		return nil
 	}, trace)
+	if err == nil && trace.stage == "external_preview" && out.Token != trace.expected {
+		err = ErrReleaseConflict
+	}
 	trace.report(out.Token, err)
 	if err != nil {
 		return UngroupedCUEPlan{}, err

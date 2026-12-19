@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -137,9 +139,77 @@ func TestCUEExternalReviewWork(t *testing.T) {
 		}
 		trace := logs.String()
 		t.Logf("round=%d http_plan_ms=%.3f http_preview_ms=%.3f total_ms=%.3f\n%s", i+1, planMS, previewMS, planMS+previewMS, trace)
-		if strings.Count(trace, " builds=1 ") != 2 || strings.Count(trace, " reused=0 ") != 2 {
-			t.Fatal("修正前完整构建次数不符", trace)
+		if strings.Contains(trace, "result=built_untrusted_change_observation") {
+			if os.Getenv("DISCAVIUM_FIX01_SAMPLE") != "" || strings.Count(trace, " builds=1 ") != 2 {
+				t.Fatal("指定实际长样本必须验证可靠变化观察；未知文件系统应完整重验", trace)
+			}
+			t.Log("未知文件系统变化观察，安全回退完整构建")
+		} else if strings.Count(trace, " builds=1 ") != 1 || strings.Count(trace, " builds=0 reused=1 scan_bytes=0 ") != 1 {
+			t.Fatal("实际两请求未消除重复构建", trace)
 		}
+	}
+	if rounds == 1 {
+		var p archive.UngroupedCUEPlan
+		call("/api/archives/ungrouped-cue-plan", req, &p, 200)
+		body := map[string]any{"plan": req, "token": p.Token, "release_mbid": releaseID}
+		call("/api/musicbrainz/ungrouped-cue-preview", body, nil, 200)
+		logs.Reset()
+		call("/api/musicbrainz/ungrouped-cue-preview", body, nil, 200)
+		if !strings.Contains(logs.String(), " builds=1 reused=0 ") {
+			t.Fatal("一次性复用已消费仍使用", logs.String())
+		}
+		call("/api/archives/ungrouped-cue-plan", req, &p, 200)
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		if _, e := s.PreviewUngroupedCUEForExternal(cancelled, req, p.Token); !errors.Is(e, context.Canceled) {
+			t.Fatal(e)
+		}
+		logs.Reset()
+		call("/api/musicbrainz/ungrouped-cue-preview", body, nil, 200)
+		if !strings.Contains(logs.String(), " builds=1 reused=0 ") {
+			t.Fatal("取消后的复用未失效", logs.String())
+		}
+		call("/api/archives/ungrouped-cue-plan", req, &p, 200)
+		wrong := req
+		wrong.ShowShortHTOA = !wrong.ShowShortHTOA
+		logs.Reset()
+		call("/api/musicbrainz/ungrouped-cue-preview", map[string]any{"plan": wrong, "token": p.Token, "release_mbid": releaseID}, nil, 409)
+		if strings.Contains(logs.String(), " reused=1 ") {
+			t.Fatal("不同请求复用", logs.String())
+		}
+		// 复用前原件原地损坏并恢复 mtime：必须重新实际核验，不能依赖用户可设置时间。
+		call("/api/archives/ungrouped-cue-plan", req, &p, 200)
+		st, e := os.Stat(sourcePath)
+		if e != nil {
+			t.Fatal(e)
+		}
+		bad := bytes.Clone(audio)
+		bad[len(bad)-1] ^= 1
+		if e = os.WriteFile(sourcePath, bad, 0600); e != nil {
+			t.Fatal(e)
+		}
+		if e = os.Chtimes(sourcePath, st.ModTime(), st.ModTime()); e != nil {
+			t.Fatal(e)
+		}
+		logs.Reset()
+		if _, e = s.PreviewUngroupedCUEForExternal(ctx, req, p.Token); e == nil {
+			t.Fatal("损坏源经复用产生有效结果")
+		}
+		if strings.Contains(logs.String(), " reused=1 ") {
+			t.Fatal("修改源仍复用", logs.String())
+		}
+		if e = os.WriteFile(sourcePath, audio, 0600); e != nil {
+			t.Fatal(e)
+		}
+		if e = os.Chtimes(sourcePath, st.ModTime(), st.ModTime()); e != nil {
+			t.Fatal(e)
+		}
+		logs.Reset()
+		call("/api/musicbrainz/ungrouped-cue-preview", body, nil, 200)
+		if !strings.Contains(logs.String(), " builds=1 reused=0 ") {
+			t.Fatal("恢复后的全量重验缺失", logs.String())
+		}
+		t.Log("FIX01_CONSUME_CANCEL_CHANGE_PASS")
 	}
 	for p, expected := range map[string][]byte{sourcePath: audio, cuePath: cueBytes} {
 		got, e := os.ReadFile(p)
