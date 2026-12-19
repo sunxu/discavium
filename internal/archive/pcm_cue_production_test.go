@@ -181,6 +181,55 @@ func runPCMCUEProductionPath(t *testing.T, firstFormat, secondFormat string) {
 	snap, err := s.PrepareMountSnapshot(ctx, []int64{releaseID})
 	check(t, err)
 	verify(snap)
+	// FUSE RELEASE 可能迟于 close，多个逻辑视图必须复用同一固定物理音源。
+	// 保持三份有效读取租约，验证关闭最早句柄后仍能真正解码，而不扩大两工作器预算。
+	if firstFormat == "ape" {
+		var hidden, first, composite VirtualFile
+		for _, f := range snap.Files() {
+			if f.HTOAConfirmationID != 0 {
+				hidden = f
+			} else if byTrack[f.TrackID] == 1 {
+				first = f
+			} else if byTrack[f.TrackID] == 2 {
+				composite = f
+			}
+		}
+		obs, err := s.openFixedObservation(snap.entries[hidden.Path].composite.Parts[0].observed)
+		check(t, err)
+		change := frameChangeToken(obs.file)
+		obs.close()
+		if change != "" {
+			a, err := snap.Open(ctx, hidden.Path)
+			check(t, err)
+			defer a.Close()
+			b, err := snap.Open(ctx, first.Path)
+			check(t, err)
+			defer b.Close()
+			c, err := snap.Open(ctx, composite.Path)
+			check(t, err)
+			defer c.Close()
+			if len(pcmAPEWorkers) != 2 {
+				t.Fatal("逻辑句柄扩大物理工作器", len(pcmAPEWorkers))
+			}
+			check(t, a.Close())
+			for i, h := range []*VirtualTrack{b, c} {
+				buf := make([]byte, 4096)
+				n, err := h.ReadAt(buf, 44)
+				check(t, err)
+				if n != len(buf) || !bytes.Equal(buf, expected[i+1][:len(buf)]) {
+					t.Fatal("共享源提前关闭", i)
+				}
+			}
+			check(t, b.Close())
+			check(t, c.Close())
+			if len(pcmAPEWorkers) != 0 {
+				t.Fatal("共享源租约泄漏")
+			}
+			t.Log("PCM_SHARED_DECODER_PASS logical_handles=3 physical_workers=2 independent_close=true")
+		} else {
+			t.Log("可靠变化值不可用，保持独立工作器安全路径")
+		}
+	}
 	check(t, s.Close())
 	s = nil
 	s, err = Open(ctx, data)

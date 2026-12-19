@@ -30,18 +30,18 @@ type pcmCueOpener func(context.Context, *os.File) (*ape.Decoder, error)
 type pcmCueLease struct {
 	*wave.View
 	decoders    map[int]*ape.Decoder
+	drops       []func()
 	releaseOnce sync.Once
 }
 
 // 调用方持有已授权的只读观察直至关闭租约，不能传入用户提供的解码器路径。
 func buildPCMCUEView(ctx context.Context, sources []pcmCueSource, spans []cue.Span) (*pcmCueLease, error) {
-	return buildPCMCUEViewWithOpener(ctx, sources, spans, ape.OpenInstalled)
+	return buildPCMCUEViewWithAcquirer(ctx, sources, spans, acquireSharedPCMDecoder)
 }
 func (v *pcmCueLease) Close() {
 	v.releaseOnce.Do(func() {
-		for _, d := range v.decoders {
-			d.Close()
-			<-pcmAPEWorkers
+		for i := len(v.drops) - 1; i >= 0; i-- {
+			v.drops[i]()
 		}
 	})
 }
@@ -70,7 +70,15 @@ func pcmCueFormat(v VersionDetail) (wave.Format, int64, error) {
 
 // 依据实际物理区间；声明 PREGAP/POSTGAP 没有原件采样，保留在审核证据，
 // 不凭声明合成一段不存在的 PCM。跨 FILE 不进行重采样/自动声道扩展。
-func buildPCMCUEViewWithOpener(ctx context.Context, sources []pcmCueSource, spans []cue.Span, open pcmCueOpener) (result *pcmCueLease, err error) {
+func buildPCMCUEViewWithOpener(ctx context.Context, sources []pcmCueSource, spans []cue.Span, open pcmCueOpener) (*pcmCueLease, error) {
+	return buildPCMCUEViewWithAcquirer(ctx, sources, spans, func(ctx context.Context, obs *verifiedObservation) (*ape.Decoder, func(), error) {
+		return acquirePrivatePCMDecoder(ctx, obs.file, open)
+	})
+}
+
+type pcmCueAcquirer func(context.Context, *verifiedObservation) (*ape.Decoder, func(), error)
+
+func buildPCMCUEViewWithAcquirer(ctx context.Context, sources []pcmCueSource, spans []cue.Span, acquire pcmCueAcquirer) (result *pcmCueLease, err error) {
 	if len(sources) == 0 || len(spans) == 0 || len(spans) > 200 {
 		return nil, ErrVirtualLayout
 	}
@@ -119,18 +127,12 @@ func buildPCMCUEViewWithOpener(ctx context.Context, sources []pcmCueSource, span
 		case "ape":
 			d := lease.decoders[span.Source]
 			if d == nil {
-				select {
-				case <-ctx.Done():
-					return nil, ctx.Err()
-				case pcmAPEWorkers <- struct{}{}:
-				default:
-					return nil, ErrVirtualResourceLimit
-				}
-				d, e = open(ctx, obs.file)
+				var drop func()
+				d, drop, e = acquire(ctx, obs)
 				if e != nil {
-					<-pcmAPEWorkers
 					return nil, e
 				}
+				lease.drops = append(lease.drops, drop)
 				lease.decoders[span.Source] = d
 				if d.Format() != *src.detail.Audio.APE {
 					return nil, ErrReleaseConflict
