@@ -2645,7 +2645,7 @@ async function run() {
   assert.deepEqual(await api("/releases?limit=500"),releaseBefore);
   console.log("V070_REGISTERED_REVIEW_NAVIGATION_PASS ordinary=true cue=true four_sections=true focus=true evidence_retained=true no_write=true");
   await panel.getByRole("status").filter({hasText:/已选 1 个 FLAC 来源。 CUE 声明 1 个 FILE；已绑定候选 1；待绑定 0；无可用精确候选 0；歧义引用 0/}).waitFor();
-  await panel.getByText(/CUE 的 WAVE 声明可指向 FLAC，并不表示支持 WAV/).waitFor();
+  await panel.getByText(/支持 FLAC、WAV 和 APE；实际格式依据登记的容器解析/).waitFor();
   const identifiers=panel.locator("summary").filter({hasText:/^固定来源技术标识$/}).locator("..");
   assert.equal(await identifiers.evaluate(el=>el.open),false);
   await panel.getByText("固定来源技术标识",{exact:true}).click();
@@ -6878,6 +6878,8 @@ async function run() {
         await library.locator(".vl-issue").first().waitFor();
         if(!(await row.count()))await button(library,"加载更多").click();
         await row.waitFor();
+        await row.getByText("技术证据",{exact:true}).click();
+        assert.equal(await row.locator("details").evaluate(el=>el.open),true);
         const response=rp.waitForResponse(r=>r.url().endsWith("/api/releases/"+target.id+"/detail-tracks/"+tr.id));
         await button(row,"查看发行版").click();
         const actual=await response;
@@ -6893,6 +6895,10 @@ async function run() {
         await button(rp,"返回未输出项").click();
         await library.getByText("当前预览 0 首 · 未输出 56 项",{exact:true}).waitFor();
         assert.equal(await library.getByRole("tab",{name:"未输出项",exact:true}).getAttribute("aria-selected"),"true");
+        await row.waitFor();
+        await eventually(async()=>button(row,"查看发行版").evaluate(el=>document.activeElement===el),"返回原未输出项焦点");
+        assert.equal(await row.locator("details").evaluate(el=>el.open),true);
+        if(tr.id===late.id)await button(library,"上一组未输出项").waitFor();
       };
       await verifyRoute(first);await verifyRoute(late);
       assert.deepEqual((await api("/virtual-mount/configs"))[0],cfg);
