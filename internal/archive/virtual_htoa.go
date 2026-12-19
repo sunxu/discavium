@@ -96,8 +96,7 @@ func readVirtualHTOA(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, naming
 			return nil, ErrReleaseConflict
 		}
 		b, src, ev := bindings[sp.Source], sources[sp.Source], evidence[sp.Source]
-		if src.detail.Metadata == nil || uint64(sp.End) > src.detail.Metadata.TotalSamples || int(src.detail.Metadata.SampleRate) != q.Rate ||
-			int(src.detail.Metadata.BitsPerSample) != q.Bits || src.observed.path != ev.Path || !validCUEDigest(ev.FrameEvidenceSHA256) {
+		if !cueReceiptSourceMatches(q, sp.Source, src.detail, sp.End) || src.observed.path != ev.Path || !validCUEDigest(ev.FrameEvidenceSHA256) {
 			return nil, ErrReleaseConflict
 		}
 		var locations int
@@ -155,6 +154,14 @@ func readVirtualHTOA(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, naming
 		return nil, err
 	}
 	entry := &frozenVirtualTrack{file: file, comments: comments, cover: cover.Effective.Image, composite: composite}
+	if composite.Parts[0].SourceFormat != "" {
+		entry.file.Format = "wav"
+		entry.file.Path = path.Join(path.Dir(normalPath), fmt.Sprintf("00 - HTOA [c%d].wav", id))
+		entry.cover = nil
+		entry.comments = nil
+		file = entry.file
+		comments = nil
+	}
 	if entry.cover != nil {
 		entry.file.HeaderSize += entry.cover.ByteLength
 	}
@@ -178,6 +185,9 @@ func readVirtualHTOA(ctx context.Context, tx *sql.Tx, p virtualTrackPlan, naming
 // 先复用原共享索引、样本视图及租约计算精确属性；派生00不污染普通轨属性表。
 // 初版只在当前快照保存00属性，下次准备重新计算；不新增缓存迁移。
 func (v *VirtualSnapshot) prepareHTOA(ctx context.Context, entry *frozenVirtualTrack) error {
+	if entry.file.Format == "wav" {
+		return v.preparePCMHTOA(ctx, entry)
+	}
 	if len(entry.composite.Parts) > v.resources.maxHandles {
 		return ErrVirtualResourceLimit
 	}

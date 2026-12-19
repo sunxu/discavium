@@ -167,7 +167,7 @@ func readUngroupedCUEReferences(ctx context.Context, tx *sql.Tx, req UngroupedCU
 		switch {
 		case conflict || observation != "observed_unverified":
 			a.State = "unavailable"
-		case a.Format != "flac" || a.ParseState != "metadata_parsed":
+		case !supportedAudioFormat(a.Format) || a.ParseState != "metadata_parsed":
 			a.State = "unsupported"
 		default:
 			a.State = "candidate"

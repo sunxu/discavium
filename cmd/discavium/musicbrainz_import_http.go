@@ -82,7 +82,7 @@ func registerMusicBrainzImportRoutes(mux *http.ServeMux, source cachedMusicBrain
 		}
 		ctx, cancel := mountContext(w, r)
 		defer cancel()
-		plan, err := s.PreviewUngroupedCUEPlan(ctx, input.Plan)
+		plan, err := s.PreviewUngroupedCUEForExternal(ctx, input.Plan, input.Token)
 		if err != nil {
 			cueHTTPError(w, err)
 			return

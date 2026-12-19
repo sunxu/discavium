@@ -109,7 +109,7 @@ func (s *Store) Groups(ctx context.Context, after int64, limit int) ([]Group, er
 }
 
 const additionalSourceCondition = `EXISTS(SELECT 1 FROM archive_member m JOIN content_version v ON v.original_file_id=m.original_file_id
-			WHERE m.archive_id=a.id AND m.ended_at IS NULL AND v.format='flac')
+			WHERE m.archive_id=a.id AND m.ended_at IS NULL AND v.format IN ('flac','wav','ape'))
 		AND EXISTS(SELECT 1 FROM archive_release_link ar WHERE ar.archive_id=a.id AND ar.ended_at IS NULL
 			AND NOT EXISTS(SELECT 1 FROM track_asset_link l JOIN archive_member m ON m.id=l.archive_member_id
 				WHERE l.archive_release_link_id=ar.id AND l.ended_at IS NULL AND m.ended_at IS NULL AND m.archive_id=a.id)

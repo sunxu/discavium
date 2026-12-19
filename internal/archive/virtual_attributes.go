@@ -21,6 +21,7 @@ type VirtualAttributes struct {
 	Dependency string
 	Layout     flac.ViewLayout
 	Reused     bool
+	rawChange  string
 }
 
 // 依赖实际输出，而不是全库 revision 或最近扫描号。不同来源、版本、位置、
@@ -38,6 +39,16 @@ func virtualAttributeDependency(p virtualTrackPlan, comments []string) (string, 
 	}{VirtualOutputVersion, p.ref, [5]int64{x.storage, x.binding, x.version, x.size, x.mtime}, [4]string{x.root, x.rootKey, x.path, x.key}, p.detail.Metadata, comments, p.cover.Effective.Image})
 	if err != nil {
 		return "", err
+	}
+	if p.detail.Audio != nil {
+		raw, err = json.Marshal(struct {
+			Base   json.RawMessage
+			Format string
+			Audio  *AudioMetadata
+		}{raw, p.detail.Format, p.detail.Audio})
+		if err != nil {
+			return "", err
+		}
 	}
 	if p.cue != nil {
 		raw, err = json.Marshal(struct {
@@ -116,6 +127,12 @@ func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virt
 	out.Dependency, err = virtualAttributeDependency(p, comments)
 	if err != nil {
 		return out, err
+	}
+	if p.isRaw() {
+		return s.prepareRawAttribute(ctx, p, out)
+	}
+	if p.isPCM() {
+		return s.preparePCMAttribute(ctx, p, resources, out)
 	}
 	out.Layout, out.Reused, err = readVirtualAttribute(ctx, s.db, p, out.Dependency)
 	if err != nil {

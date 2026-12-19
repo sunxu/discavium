@@ -12,6 +12,7 @@ import (
 	"path"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/sunxu/discavium/internal/cue"
 	"github.com/sunxu/discavium/internal/flac"
@@ -115,6 +116,7 @@ type CUEPreview struct {
 	CUESHA256           string             `json:"cue_sha256"`
 	FrameEvidenceSHA256 string             `json:"frame_evidence_sha256"`
 	AdditionalEvidence  []CUEAudioEvidence `json:"additional_evidence,omitempty"`
+	SourceFormats       []string           `json:"source_formats,omitempty"`
 	Rate                int                `json:"rate"`
 	Bits                int                `json:"bits"`
 	Tracks              []CUETrackPreview  `json:"tracks"`
@@ -258,7 +260,7 @@ func readCUEPreviewSourceMode(ctx context.Context, tx *sql.Tx, req CUEPreviewReq
 		if err != nil {
 			return out, err
 		}
-		if detail.Format != "flac" || detail.ParseState != "metadata_parsed" || detail.Metadata == nil || detail.Size != observed.size || detail.Metadata.TotalSamples == 0 {
+		if !validCUEAudio(detail) || detail.Size != observed.size {
 			return out, ErrInvalidReleaseData
 		}
 		if i == 1 {
@@ -332,7 +334,12 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply fun
 
 // 共享真实文件句柄、帧索引、采样规划及重复核查。来源授权由调用方提供；
 // 正式成员预览的请求及历史令牌算法保持不变。
-func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest, read func(context.Context) (cuePreviewSource, error), apply func(CUEPreview, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error) (CUEPreview, error) {
+func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest, read func(context.Context) (cuePreviewSource, error), apply func(CUEPreview, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error, traces ...*cueReviewTrace) (CUEPreview, error) {
+	var trace *cueReviewTrace
+	if len(traces) > 0 {
+		trace = traces[0]
+	}
+	started := time.Now()
 	frozen, err := read(ctx)
 	if err != nil {
 		return CUEPreview{}, err
@@ -364,6 +371,10 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 	if !cueSourceStable(frozen, c, audio) {
 		return CUEPreview{}, ErrReleaseConflict
 	}
+	if trace != nil {
+		trace.authorize += time.Since(started)
+	}
+	started = time.Now()
 	data, err := io.ReadAll(io.NewSectionReader(c.file, 0, frozen.cue.size))
 	if err != nil {
 		return CUEPreview{}, err
@@ -373,24 +384,14 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 	}
 	sources := frozen.audioSources()
 	specs := make([]cue.Source, 0, len(sources))
-	metadata := make([]flac.Metadata, 0, len(sources))
 	observations := make([]any, 0, len(sources))
 	for i, a := range audio {
 		f := sources[i]
-		m := *f.detail.Metadata
-		if a != nil {
-			actual, err := flac.Parse(a.file, f.observed.size)
-			if err != nil {
-				return CUEPreview{}, err
-			}
-			if !reflect.DeepEqual(actual, m) {
-				return CUEPreview{}, ErrReleaseConflict
-			}
-			m = actual
+		if a != nil && !cueAudioMetadataStable(a, f.detail) {
+			return CUEPreview{}, ErrReleaseConflict
 		}
-		metadata = append(metadata, m)
+		specs = append(specs, cueSourceSpec(f))
 		observations = append(observations, previewObservationToken(f.observed))
-		specs = append(specs, cue.Source{Name: path.Base(f.observed.path), Samples: int64(m.TotalSamples), Rate: int(m.SampleRate), Bits: int(m.BitsPerSample), Channels: int(m.Channels)})
 	}
 	plan, actualEncoding, err := cue.DecodePlan(data, req.Encoding, specs, req.Mode, req.ShowShortHTOA)
 	if err != nil {
@@ -398,6 +399,13 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 			return CUEPreview{}, err
 		}
 		return CUEPreview{}, fmt.Errorf("%w: %v", ErrCUEPlan, err)
+	}
+	if trace != nil {
+		trace.parse += time.Since(started)
+	}
+	cDigest := sha256.Sum256(data)
+	if trace != nil {
+		trace.cueDigest = cDigest
 	}
 	// 逐源验证并释放索引，不同时持有多份完整索引。
 	budget := int64(s.virtualConfig.HeaderMiB) << 20
@@ -407,21 +415,24 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 			evidence = append(evidence, CUEAudioEvidence{Path: sources[i].observed.path})
 			continue
 		}
-		idx, err := flac.BuildFrameIndex(ctx, a.file, sources[i].observed.size, budget)
+		var digest [32]byte
+		var err error
+		if sources[i].detail.Format == "flac" {
+			digest, err = trace.frameEvidence(ctx, a, specs[i].Samples, budget)
+		} else {
+			digest, err = trace.pcmEvidence(ctx, a, specs[i].Samples)
+		}
 		if err != nil {
 			return CUEPreview{}, err
 		}
-		if idx.TotalSamples() != specs[i].Samples {
-			return CUEPreview{}, ErrReleaseConflict
-		}
-		digest := idx.FrameEvidence()
 		evidence = append(evidence, CUEAudioEvidence{sources[i].observed.path, hex.EncodeToString(digest[:])})
 	}
-	cDigest := sha256.Sum256(data)
+	started = time.Now()
 	if len(frozen.excluded) > 0 && hex.EncodeToString(cDigest[:]) != req.ExpectedCUESHA256 {
 		return CUEPreview{}, ErrReleaseConflict
 	}
 	out := CUEPreview{Target: frozen.target, Request: req, DecodedEncoding: actualEncoding, CUEPath: frozen.cue.path, AudioPath: evidence[0].Path, CUESHA256: hex.EncodeToString(cDigest[:]), FrameEvidenceSHA256: evidence[0].FrameEvidenceSHA256, Rate: specs[0].Rate, Bits: specs[0].Bits, Hidden: plan.Hidden, Indexes: plan.Indexes}
+	out.SourceFormats = cueSourceFormats(sources)
 	if len(evidence) > 1 {
 		out.AdditionalEvidence = evidence[1:]
 	}
@@ -440,7 +451,7 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 		switch {
 		case track.Number == 0:
 			p.Reason = "HTOA 保留为独立证据，暂不自动录入正式曲目"
-		case !physical:
+		case !physical || !cueTrackFormatsSupported(p, sources):
 			p.Reason = "区间或来源数量超出当前确认范围"
 		case blocked:
 			p.Reason = "依赖待核查 FILE，保持未关联"
@@ -463,7 +474,7 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 	if !reflect.DeepEqual(now, frozen) || !cueSourceStable(frozen, c, audio) {
 		return CUEPreview{}, ErrReleaseConflict
 	}
-	out.Token, err = sealCUEPreview(out, previewObservationToken(c.source), observations, metadata)
+	out.Token, err = sealCUEPreviewSources(out, previewObservationToken(c.source), observations, sources)
 	if err != nil {
 		return CUEPreview{}, err
 	}
@@ -471,6 +482,12 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 		if err := apply(out, frozen, c, audio); err != nil {
 			return CUEPreview{}, err
 		}
+	}
+	if !trace.stableFrames(audio) {
+		return CUEPreview{}, ErrReleaseConflict
+	}
+	if trace != nil {
+		trace.mapping += time.Since(started)
 	}
 	return out, nil
 }

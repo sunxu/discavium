@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/sunxu/discavium/internal/ape"
 	"github.com/sunxu/discavium/internal/archive"
 	"github.com/sunxu/discavium/internal/cue"
 )
@@ -165,6 +166,8 @@ func cueHTTPError(w http.ResponseWriter, err error) {
 		http.Error(w, "CUE 编码存在歧义，请明确选择编码", http.StatusConflict)
 	case errors.Is(err, cue.ErrEncoding):
 		http.Error(w, "CUE 编码无效或不支持", http.StatusUnprocessableEntity)
+	case errors.Is(err, ape.ErrDecoder):
+		http.Error(w, "APE 解码组件或音频读取不可用；请核对同目录交付组件及固定音源，保留原审核请求，恢复后重试", http.StatusConflict)
 	case errors.Is(err, archive.ErrCUEPlan):
 		http.Error(w, "CUE 结构、文件引用或采样区间不支持", http.StatusUnprocessableEntity)
 	case errors.Is(err, archive.ErrVirtualPreparationBusy), errors.Is(err, archive.ErrVirtualSourceUnavailable), errors.Is(err, archive.ErrContentConflict):

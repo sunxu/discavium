@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -124,12 +126,29 @@ func TestVirtualLibraryConfigHTTP(t *testing.T) {
 	req("GET", prefix+"/tree", "", false, 404)
 	// 空输出不能启动实际会话；合法草稿仍保存。路径记忆保持空。
 	saved.Name = "Draft retained"
-	apply := body(map[string]any{"config": saved, "path": t.TempDir()})
+	mountPoint, err := archive.CanonicalDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		mountPoint = filepath.Join(mountPoint, "not-yet-created")
+	}
+	apply := body(map[string]any{"config": saved, "path": mountPoint})
 	req("POST", mountAPI+"/apply", apply, false, 403)
 	req("POST", mountAPI+"/apply", apply, true, 400)
 	actual, err := s.VirtualLibraryConfig(ctx, saved.ID)
 	if err != nil || actual.Name != saved.Name || actual.Revision != saved.Revision+1 || mount.Status().State != "idle" {
 		t.Fatal("失败后配置或实际挂载状态错误", actual, err, mount.Status())
+	}
+	actual.Name = "Saved even if path invalid"
+	badPathReq := body(map[string]any{"config": actual, "path": "relative-invalid"})
+	failure := req("POST", mountAPI+"/apply", badPathReq, true, 409)
+	if !strings.Contains(failure.Body.String(), "挂载路径/format:") {
+		t.Fatal("未提供可操作路径错误", failure.Body.String())
+	}
+	afterBad, err := s.VirtualLibraryConfig(ctx, actual.ID)
+	if err != nil || afterBad.Name != actual.Name || afterBad.Revision != actual.Revision+1 || mount.Status().State != "idle" {
+		t.Fatal("路径预检失败导致草稿或实际状态错误", err, afterBad, mount.Status())
 	}
 	if !strings.Contains(req("GET", mountAPI+"/last-path", "", false, 200).Body.String(), `"path":""`) {
 		t.Fatal("失败更新最近成功路径")

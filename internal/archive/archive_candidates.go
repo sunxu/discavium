@@ -82,13 +82,13 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 			order = append(order, dir)
 		}
 		m := member{entry: f}
-		if f.Format == "flac" && f.ParseState == "metadata_parsed" {
+		if supportedAudioFormat(f.Format) && f.ParseState == "metadata_parsed" {
 			detail, err := readVersionDetail(ctx, tx, f.VersionID)
 			if err != nil {
 				return nil, err
 			}
-			if detail.Metadata != nil {
-				fields, err := tagFields(detail.Metadata.Comments)
+			if _, _, _, _, comments, ok := detail.audioFacts(); ok {
+				fields, err := tagFields(comments)
 				if err == nil {
 					m.fields = fields
 					album, artist := single(fields, "ALBUM"), single(fields, "ALBUMARTIST")
@@ -138,7 +138,7 @@ func (s *Store) ArchiveCandidates(ctx context.Context, storageID int64, dir stri
 			if strings.EqualFold(path.Ext(f.Path), ".cue") {
 				add("cue_review_required")
 			}
-			if f.Format != "flac" {
+			if !supportedAudioFormat(f.Format) {
 				continue
 			}
 			if m.fields == nil {

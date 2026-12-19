@@ -57,6 +57,24 @@ func cutBytes(s string, n int) string {
 // Component 将单个渲染结果转换为跨平台保守组件。字段中的分隔符不会形成目录。
 // 后缀用于显式消歧，必须保留；file 时由系统附加唯一 .flac 扩展名。
 func Component(raw, suffix string, file bool) (string, error) {
+	ext := ""
+	if file {
+		ext = ".flac"
+	}
+	return componentWithExtension(raw, suffix, ext)
+}
+
+// 输出扩展名只能来自确认计划，不允许用户模板提供。
+func audioExtension(name string) string {
+	for _, ext := range []string{".flac", ".wav", ".ape"} {
+		if strings.HasSuffix(name, ext) {
+			return ext
+		}
+	}
+	return ""
+}
+func componentWithExtension(raw, suffix, ext string) (string, error) {
+	file := ext != ""
 	if !utf8.ValidString(raw) || !utf8.ValidString(suffix) {
 		return "", fmt.Errorf("名称不是有效 UTF-8")
 	}
@@ -65,10 +83,6 @@ func Component(raw, suffix string, file bool) (string, error) {
 	}
 	base := strings.Trim(cleanText(raw), " .")
 	suffix = strings.TrimRight(cleanText(suffix), " .")
-	ext := ""
-	if file {
-		ext = ".flac"
-	}
 	budget := MaxComponentBytes - len(suffix) - len(ext)
 	if base == "" || budget <= 0 {
 		return "", fmt.Errorf("组件为空或消歧后缀超长")
@@ -218,7 +232,7 @@ func ValidateClaims(claims []Claim) error {
 				}
 				hiddenOwners[c.HiddenID] = owner
 			}
-			if !strings.HasSuffix(c.Path, ".flac") || HasAudioExtension(strings.TrimSuffix(c.Path, ".flac")) {
+			if ext := audioExtension(c.Path); ext == "" || HasAudioExtension(strings.TrimSuffix(c.Path, ext)) {
 				return fmt.Errorf("音频文件扩展名无效：%s", c.Path)
 			}
 		}

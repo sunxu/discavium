@@ -10,6 +10,9 @@ import (
 // 无可用可靠变化观察值时保留完整现场检查。
 func (e *frozenVirtualTrack) captureFrameChanges(resources *virtualResources) {
 	e.frameChanges = nil
+	if e.file.isPCM() {
+		return
+	}
 	if e.composite != nil {
 		for _, part := range e.composite.Parts {
 			token := resources.frameChangeWitness(part.observed)

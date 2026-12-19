@@ -676,6 +676,18 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./scripts/ci-windows-tools.ps1 -Tool Flac
+      - name: APE SDK 13.61 原生组件与真实 PCM 验证
+        if: matrix.role == 'full' || matrix.role == 'native' || matrix.role == 'delivery' || matrix.role == 'mount'
+        env:
+          CI_ROLE: ${{ matrix.role }}
+        run: |
+          set -euo pipefail
+          if [ "$CI_ROLE" = mount ]; then
+            python native/ape/build.py --work "$RUNNER_TEMP/discavium-ape"
+          else
+            python native/ape/build.py --work "$RUNNER_TEMP/discavium-ape" --test | tee "$RUNNER_TEMP/discavium-ape-native.log"
+            test "$(grep -c '^APE_SDK_NATIVE_TEST_PASS ' "$RUNNER_TEMP/discavium-ape-native.log")" = 1
+          fi
       - name: 编译与测试
         env:
           CI_ROLE: ${{ matrix.role }}
@@ -722,7 +734,8 @@ jobs:
           git status --short --untracked-files=all
           test -z "$(git status --porcelain --untracked-files=all)"
           if [ "$CI_ROLE" != native ] && [ "$CI_ROLE" != mount ]; then
-            timed go_build go build -mod=readonly -buildvcs=true -o discavium.exe ./cmd/discavium
+            test "${APE_HELPER_SHA256:-}" != ""
+            timed go_build go build -mod=readonly -buildvcs=true -ldflags "-X github.com/sunxu/discavium/internal/ape.installedHelperSHA256=$APE_HELPER_SHA256" -o discavium.exe ./cmd/discavium
             go version -m discavium.exe
           fi
       - name: Linux FUSE 实际挂载依赖
@@ -737,6 +750,39 @@ jobs:
         env:
           DISCAVIUM_TEST_MOUNT: '1'
         run: go test -mod=readonly -count=1 -v ./internal/virtualmount -run '^TestReal(CUE)?MountAcceptance$'
+
+      - name: Linux APE 虚拟 WAV 独立解码工具
+        if: matrix.role == 'full' && runner.os == 'Linux'
+        run: bash scripts/ci-linux-tools.sh ffmpeg
+
+      - name: S0 APE SDK 实际驱动技术挂载（非正式产品验收）
+        if: (matrix.role == 'full' || matrix.role == 'mount') && runner.os != 'macOS'
+        env:
+          DISCAVIUM_TEST_APE_MOUNT: '1'
+        run: |
+          set -euo pipefail
+          APE_TEST_HELPER="$APE_PACKAGE_HELPER" APE_TEST_ENCODER="$APE_PACKAGE_ENCODER" go test -mod=readonly -count=1 -v -timeout 4m ./internal/virtualmount -run '^TestRealAPETechnicalMount$' | tee "$RUNNER_TEMP/discavium-ape-mount.log"
+          test "$(grep -c 'APE_TECHNICAL_MOUNT_PASS actual_driver=true' "$RUNNER_TEMP/discavium-ape-mount.log")" = 1
+
+      - name: F03/F05 分轨正式产品实际挂载
+        if: (matrix.role == 'full' || matrix.role == 'mount') && runner.os != 'macOS'
+        env:
+          DISCAVIUM_TEST_RAW_MOUNT: '1'
+        run: |
+          set -euo pipefail
+          APE_TEST_ENCODER="$APE_PACKAGE_ENCODER" go test -mod=readonly -count=1 -v -timeout 4m ./internal/virtualmount -run '^TestRealRawMountAcceptance$' | tee "$RUNNER_TEMP/discavium-raw-mount.log"
+          test "$(grep -c 'RAW_REAL_MOUNT_PASS wav=10 ape=10' "$RUNNER_TEMP/discavium-raw-mount.log")" = 1
+
+      - name: F04/F06 整轨 CUE 正式产品实际挂载
+        if: (matrix.role == 'full' || matrix.role == 'mount') && runner.os != 'macOS'
+        env:
+          DISCAVIUM_TEST_PCM_MOUNT: '1'
+        run: |
+          set -euo pipefail
+          test_binary="$(dirname "$APE_PACKAGE_HELPER")/pcm-mount-test.exe"
+          go test -c -mod=readonly -ldflags "-X github.com/sunxu/discavium/internal/ape.installedHelperSHA256=$APE_HELPER_SHA256" -o "$test_binary" ./internal/virtualmount
+          APE_TEST_ENCODER="$APE_PACKAGE_ENCODER" "$test_binary" -test.v -test.count=1 -test.timeout=5m -test.run '^TestRealPCMCUEMountAcceptance$' | tee "$RUNNER_TEMP/discavium-pcm-mount.log"
+          test "$(grep -c 'PCM_CUE_REAL_MOUNT_PASS wav=8 ape=8' "$RUNNER_TEMP/discavium-pcm-mount.log")" = 1
 
       - name: C3 真实挂载容量有限回归（32首）
         if: (matrix.role == 'full' || matrix.role == 'mount') && runner.os != 'macOS'

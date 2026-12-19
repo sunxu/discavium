@@ -75,18 +75,21 @@ func readUngroupedSuggestions(ctx context.Context, tx *sql.Tx, sources []Ungroup
 			return nil, err
 		}
 		row := UngroupedEvidence{File: f, TagState: "not_available"}
-		if f.Format == "flac" && f.ParseState == "metadata_parsed" {
+		if supportedAudioFormat(f.Format) && f.ParseState == "metadata_parsed" {
 			detail, err := readVersionDetail(ctx, tx, f.VersionID)
 			if err != nil {
 				return nil, err
 			}
-			if detail.Metadata != nil {
-				row.Fields, err = tagFields(detail.Metadata.Comments)
+			if rate, _, _, samples, comments, ok := detail.audioFacts(); ok {
+				row.Fields, err = tagFields(comments)
 				if err != nil {
 					return nil, err
 				}
 				row.TagState = "parsed"
-				row.SampleRate, row.TotalSamples = detail.Metadata.SampleRate, detail.Metadata.TotalSamples
+				row.SampleRate, row.TotalSamples = rate, samples
+				if detail.Audio != nil {
+					row.TagState = detail.Audio.TagState
+				}
 				row.Disc = suggestTagNumber(row.Fields["DISCNUMBER"])
 				row.Track = suggestTagNumber(row.Fields["TRACKNUMBER"])
 				if row.Disc.Number != nil && row.Track.Number != nil {

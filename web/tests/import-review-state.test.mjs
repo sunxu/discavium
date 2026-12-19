@@ -623,3 +623,18 @@ test("external CUE exclusions survive ready reopen defer rejection and JSON reco
   const partial={...cue,plan:{excluded_audio:[0]},unassociated:[2,3]};
   assert.deepEqual(restoreCUEExternalExclusions(partial,{1:"track-1",2:"",3:""},[1,2,3],captureCUEExternalExclusions(partial,[2,3])),{1:"track-1",2:"",3:""});
 });
+
+test("WAV/APE structural evidence is distinct from tags and malformed audio",async()=>{
+  const {parsedAudio,supportedAudio}=await import("../src/import-review-state.ts");
+  for(const format of ["wav","ape"]){
+    const f={...file(21),format,relative_path:"untagged."+format};
+    assert.equal(supportedAudio(format),true);
+    assert.equal(parsedAudio(f),true);
+    assert.equal(parsedAudio({...f,parse_state:"parse_error"}),false);
+    let r=createReviewRows([{name:"No tags",storage_id:1,directory:".",members:[f],reasons:[]}])[0];
+    r=acceptEvidence(r,r.revision,[{...evidence(f),tag_state:"none",fields:{},sample_rate:44100,total_samples:4410}]);
+    assert.equal(r.evidence[0].tag_state,"none");
+    assert.equal(r.members[0].format,format);
+  }
+  assert.equal(parsedAudio({...file(1),format:"mp3"}),false);
+});

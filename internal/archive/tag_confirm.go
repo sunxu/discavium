@@ -105,7 +105,7 @@ func confirmTagReleaseTxBounded(ctx context.Context, tx *sql.Tx, archiveID int64
 	}
 	// 重新确认版本与档案成员，防止旧预览静默使用替换后的文件。
 	// 只读历史标签仍可预览；本入口需要当前未冲突的登记观察。
-	query := "SELECT EXISTS(SELECT 1 FROM archive_member m JOIN content_version v ON v.original_file_id=m.original_file_id WHERE m.id=? AND m.archive_id=? AND m.ended_at IS NULL AND v.id=? AND v.format='flac' AND v.parse_state='metadata_parsed' AND v.metadata_json IS NOT NULL AND " + versionObserved("v.id") + " AND NOT " + versionConflicted("v.id") + ")"
+	query := "SELECT EXISTS(SELECT 1 FROM archive_member m JOIN content_version v ON v.original_file_id=m.original_file_id WHERE m.id=? AND m.archive_id=? AND m.ended_at IS NULL AND v.id=? AND v.format IN ('flac','wav','ape') AND v.parse_state='metadata_parsed' AND v.metadata_json IS NOT NULL AND " + versionObserved("v.id") + " AND NOT " + versionConflicted("v.id") + ")"
 	for _, disc := range input.Discs {
 		for _, track := range disc.Tracks {
 			var allowed bool

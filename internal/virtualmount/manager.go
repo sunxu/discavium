@@ -79,6 +79,7 @@ type Manager struct {
 	previous          Snapshot
 	closing           bool
 	reserveTransition ReserveTransition
+	pathPreflight     func(context.Context, string, string) error
 	nextRelease       func() error
 	// 管理写入完成后只递增代数，不等待耗时挂载操作。
 	dirtyGeneration   atomic.Uint64
@@ -173,6 +174,7 @@ func (m *Manager) fail(err error) error {
 }
 
 func (m *Manager) Mount(ctx context.Context, path string, releases []int64) error {
+	path = archive.MountPathIdentity(path)
 	if !m.mu.TryLock() {
 		return ErrBusy
 	}
@@ -183,6 +185,11 @@ func (m *Manager) Mount(ctx context.Context, path string, releases []int64) erro
 	m.reconcile()
 	if m.closing || m.status.State != "idle" {
 		return ErrState
+	}
+	if m.pathPreflight != nil {
+		if err := m.pathPreflight(ctx, path, ""); err != nil {
+			return m.fail(err)
+		}
 	}
 	generation := m.dirtyGeneration.Load()
 	candidate, err := m.prepare(ctx, slices.Clone(releases))

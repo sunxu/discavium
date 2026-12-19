@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	ErrVirtualSourceUnavailable = errors.New("没有可用的已确认全轨 FLAC 来源")
+	ErrVirtualSourceUnavailable = errors.New("没有可用的已确认音频来源")
 	ErrVirtualSourceAmbiguous   = errors.New("存在多个来源或位置，需要明确选择")
 	errVirtualMissingLink       = fmt.Errorf("缺少有效固定音频关联: %w", ErrVirtualSourceUnavailable)
 	errVirtualMissingLocation   = fmt.Errorf("固定版本无当前可用登记位置: %w", ErrVirtualSourceUnavailable)
@@ -117,7 +117,8 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 	if err != nil {
 		return p, err
 	}
-	if p.detail.Format != "flac" || p.detail.ParseState != "metadata_parsed" || p.detail.Metadata == nil || start < 0 || end <= start || uint64(end) > p.detail.Metadata.TotalSamples {
+	_, _, _, samples, _, ok := p.detail.audioFacts()
+	if !ok || start < 0 || end <= start || uint64(end) > samples {
 		return p, errVirtualInvalidRange
 	}
 	var conflict bool
@@ -172,7 +173,7 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 			return p, ErrReleaseConflict
 		}
 	}
-	if p.cue == nil && (start != 0 || uint64(end) != p.detail.Metadata.TotalSamples) {
+	if p.cue == nil && (start != 0 || uint64(end) != samples) {
 		return p, errVirtualInvalidRange
 	}
 	p.metadata, err = readEffectiveMetadataWithParents(ctx, tx, "track", trackID, parents)
@@ -232,6 +233,8 @@ type VirtualTrack struct {
 	closed                 bool
 	failed                 atomic.Bool
 	release                func()
+	rawChange              string
+	beforeClose            func()
 }
 
 type virtualReader interface {
@@ -262,7 +265,7 @@ func virtualObservationStable(v *verifiedObservation) bool {
 
 // observationsStable 检查全部冻结来源；不检查可变的管理标签或自动替换位置。
 func (v *VirtualTrack) observationsStable() bool {
-	if v.observation == nil || !virtualObservationStable(v.observation) {
+	if v.observation == nil || !virtualObservationStable(v.observation) || (v.rawChange != "" && frameChangeToken(v.observation.file) != v.rawChange) {
 		return false
 	}
 	for _, source := range v.additionalObservations {
@@ -306,6 +309,10 @@ func (v *VirtualTrack) Close() error {
 	defer v.mu.Unlock()
 	if !v.closed {
 		v.closed = true
+		if v.beforeClose != nil {
+			v.beforeClose()
+			v.beforeClose = nil
+		}
 		v.observation.close()
 		for _, source := range v.additionalObservations {
 			source.close()
@@ -328,7 +335,7 @@ func (s *Store) OpenVirtualTrack(ctx context.Context, trackID int64) (*VirtualTr
 	if err != nil {
 		return nil, err
 	}
-	if p.cue != nil || p.composite != nil {
+	if p.isRaw() || p.cue != nil || p.composite != nil {
 		resources := newVirtualResources(s.virtualConfig)
 		a, err := s.prepareVirtualAttributeWithResources(ctx, p, resources)
 		if err != nil {
@@ -338,11 +345,15 @@ func (s *Store) OpenVirtualTrack(ctx context.Context, trackID int64) (*VirtualTr
 		if err != nil {
 			return nil, err
 		}
-		hash, err := metadataHash(*p.detail.Metadata)
+		hash, err := planMetadataHash(p)
 		if err != nil {
 			return nil, err
 		}
 		entry := frozenVirtualTrack{file: VirtualFile{TrackID: trackID, Source: p.ref, Size: a.Layout.Size, HeaderSize: a.Layout.HeaderSize, Dependency: a.Dependency}, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue}
+		entry.file.Format = p.outputFormat()
+		if p.isRaw() || p.isPCM() {
+			entry.comments, entry.cover, entry.rawChange = nil, nil, a.rawChange
+		}
 		entry.composite, err = freezeComposite(p.composite)
 		if err != nil {
 			return nil, err

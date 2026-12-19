@@ -187,6 +187,32 @@ func registerLibraryPreviewRoutes(mux *http.ServeMux, s *archive.Store, mount *v
 			return previewPage(items, after, limit), nil
 		}, func(err error) { virtualMountError(w, err) })
 	})
+	// 游标只对当前预览有效。返回上一个工作区时按精确身份重新定位，
+	// 不接受旧游标、显示标题或只匹配发行的近似结果。
+	mux.HandleFunc("GET "+base+"/{id}/issues/locate", func(w http.ResponseWriter, r *http.Request) {
+		view := viewFor(w, r)
+		if view == nil {
+			return
+		}
+		query := r.URL.Query()
+		releaseID, releaseErr := strconv.ParseInt(query.Get("release_id"), 10, 64)
+		trackID, trackErr := strconv.ParseInt(query.Get("track_id"), 10, 64)
+		reason := query.Get("reason")
+		if releaseErr != nil || releaseID <= 0 || trackErr != nil || trackID < 0 || reason == "" {
+			virtualMountError(w, archive.ErrInvalidReleaseData)
+			return
+		}
+		rows := []libraryIssueItem{}
+		for _, item := range view.issues {
+			if item.ReleaseID == releaseID && item.TrackID == trackID && item.Reason == reason {
+				rows = append(rows, item)
+				if len(rows) > 1 { // 多个匹配时不得猜测具体问题。
+					break
+				}
+			}
+		}
+		writeJSON(w, rows)
+	})
 	mux.HandleFunc("GET "+base+"/{id}/issues", func(w http.ResponseWriter, r *http.Request) {
 		view := viewFor(w, r)
 		if view == nil {

@@ -1,3 +1,4 @@
+import { parsedAudio } from "./import-review-state";
 import type { ReviewDisplay } from "./import-review-state";
 import { useLayoutEffect, useRef, useState } from "react";
 import { api } from "./api";
@@ -52,7 +53,7 @@ export function UngroupedMusicBrainzReview({evidence,disabled,allowCUEAttachment
     }catch(e){setPreview(undefined);setEditionFields([]);setMappings({});setCoverage("unknown");resetTrackReview();setResumeNotice(String(e));}
     finally{running.current=false;setResumeBusy(false);}
   }
-  const parsed=evidence.filter(v=>v.tag_state==="parsed");
+  const parsed=evidence.filter(v=>parsedAudio(v.file));
   const single=(k:string)=>{const values=[...new Set(parsed.flatMap(v=>v.fields?.[k]?.values??[]))];return values.length===1?values[0]:undefined;};
   function invalidate(){onEdit(undefined);setPreview(undefined);setEditionFields([]);setMappings({});setCoverage("unknown");setResumeNotice("");setApproved(false);resetTrackReview();onDraft(undefined);}
   if(!parsed.length||parsed.length>100||(!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path))))return <p className="text-sm text-muted-foreground">当前不适用于普通分轨外部发行确认；CUE 需要独立采样审核。</p>;

@@ -1,3 +1,4 @@
+import { parsedAudio } from "./import-review-state";
 import { useLayoutEffect, useState } from "react";
 import type { FileEntry, TagField, TagNumber } from "./api";
 import type { ArchiveSource, ReviewedNewRelease } from "./archive-batch";
@@ -19,7 +20,7 @@ const known=(n:number|null)=>n!==null&&Number.isSafeInteger(n)&&n>0?String(n):""
 function prepare(evidence:Evidence[]){
   const discs:DiscDraft[]=[], rows:Row[]=[];
   for(const v of evidence){
-    if(v.tag_state!=="parsed"||!v.fields||v.file.observation_state!=="observed_unverified")continue;
+    if(!parsedAudio(v.file)||!v.fields||v.file.observation_state!=="observed_unverified")continue;
     const number=known(v.disc.number),raw=single(v.disc.raw);
     let disc=number?discs.find(d=>d.number===number):undefined;
     if(!disc){disc={key:discs.length+1,number,raw};discs.push(disc);}

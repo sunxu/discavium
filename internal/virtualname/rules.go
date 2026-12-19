@@ -139,6 +139,15 @@ func (r *CompiledRules) DiscComponent(v Values) (string, error) {
 
 // TrackComponent 保留既有 HTOA 的独立 00 命名合同；身份由调用者单独分配。
 func (r *CompiledRules) TrackComponent(v Values) (string, error) {
+	return r.TrackComponentForFormat(v, "")
+}
+func (r *CompiledRules) TrackComponentForFormat(v Values, format string) (string, error) {
+	if format == "" {
+		format = "flac"
+	}
+	if format != "flac" && format != "wav" && format != "ape" {
+		return "", fmt.Errorf("音频扩展名无效")
+	}
 	if hidden, _ := v["track.is_hidden"].(bool); hidden {
 		return Component("00 - HTOA", "", true)
 	}
@@ -146,5 +155,5 @@ func (r *CompiledRules) TrackComponent(v Values) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return Component(parts[0], "", true)
+	return componentWithExtension(parts[0], "", "."+format)
 }

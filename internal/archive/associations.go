@@ -206,10 +206,11 @@ func confirmTrackAssetRangeTx(ctx context.Context, tx *sql.Tx, trackID, archiveL
 	if err != nil {
 		return 0, err
 	}
-	if v.Format != "flac" || v.ParseState != "metadata_parsed" || v.Metadata == nil || v.Metadata.TotalSamples == 0 || v.Metadata.TotalSamples > uint64(1<<63-1) {
+	_, _, _, samples, _, ok := v.audioFacts()
+	if !ok || samples == 0 || samples > uint64(1<<63-1) {
 		return 0, ErrInvalidReleaseData
 	}
-	start, end := int64(0), int64(v.Metadata.TotalSamples)
+	start, end := int64(0), int64(samples)
 	if span != nil {
 		if span.start < 0 || span.end <= span.start || span.end > end {
 			return 0, ErrInvalidReleaseData

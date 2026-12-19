@@ -4,13 +4,14 @@ set -euo pipefail
 # 优先复用 Runner 自带软件包索引；仅在安装失败时刷新一次。
 package="${1:-}"
 case "$package" in
-  flac|fuse3) ;;
+  flac|fuse3|ffmpeg) ;;
   *) echo "不支持的 Linux 验收工具：$package" >&2; exit 2 ;;
 esac
 
 ready() {
   case "$package" in
     flac) command -v flac >/dev/null 2>&1 ;;
+    ffmpeg) command -v ffmpeg >/dev/null 2>&1 ;;
     fuse3) [ "$(dpkg-query -W -f='${Status}' fuse3 2>/dev/null)" = 'install ok installed' ] && command -v fusermount3 >/dev/null 2>&1 ;;
   esac
 }
@@ -30,6 +31,7 @@ fi
 ready
 case "$package" in
   flac) command -v flac; flac --version ;;
+  ffmpeg) command -v ffmpeg; ffmpeg -version ;;
   fuse3) command -v fusermount3; fusermount3 --version ;;
 esac
 echo "CI_LINUX_TOOL_PASS package=$package mode=$mode elapsed_seconds=$((SECONDS-start))"

@@ -12,11 +12,12 @@ import (
 
 // 快照只冻结必要的物理身份、结构摘要及采样区间，不复制历史收据和原始标签。
 type frozenCompositePart struct {
-	Ref         VirtualTrackSource
-	Start, End  int64
-	FrameSHA256 string
-	Metadata    [32]byte
-	observed    verifySource
+	Ref          VirtualTrackSource
+	Start, End   int64
+	FrameSHA256  string
+	Metadata     [32]byte
+	observed     verifySource
+	SourceFormat string `json:",omitempty"`
 }
 
 type frozenCompositeEvidence struct {
@@ -35,11 +36,15 @@ func freezeComposite(e *virtualCompositeEvidence) (*frozenCompositeEvidence, err
 	}
 	out := &frozenCompositeEvidence{ConfirmationID: e.ConfirmationID, Number: e.Number, CUESHA256: e.CUESHA256, Encoding: e.Encoding, observed: e.observed, Spans: append([]cue.Span(nil), e.Spans...)}
 	for _, p := range e.Parts {
-		hash, err := metadataHash(*p.detail.Metadata)
+		hash, err := detailMetadataHash(p.detail)
 		if err != nil {
 			return nil, err
 		}
-		out.Parts = append(out.Parts, frozenCompositePart{p.Ref, p.Start, p.End, p.FrameSHA256, hash, p.observed})
+		part := frozenCompositePart{Ref: p.Ref, Start: p.Start, End: p.End, FrameSHA256: p.FrameSHA256, Metadata: hash, observed: p.observed}
+		if p.detail.Format != "flac" {
+			part.SourceFormat = p.detail.Format
+		}
+		out.Parts = append(out.Parts, part)
 	}
 	return out, nil
 }
