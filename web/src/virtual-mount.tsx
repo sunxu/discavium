@@ -119,24 +119,24 @@ function Picker({ title, selected, path, kind, disabled, choose }: { title: stri
     </div>}
   </div>;
 }
-function usePages<T extends { cursor_id: number }>(path: string, limit = 50) {
+function usePages<T extends { cursor_id: number }>(path: string, limit = 50, startAfter = 0) {
   const [rows, setRows] = useState<T[]>([]);
   const [more, setMore] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const c = useRef<AbortController | null>(null);
-  async function load(after = 0) {
+  async function load(after = startAfter, append = false) {
     c.current?.abort();
     const ctrl = new AbortController(); c.current = ctrl;
     setLoading(true); setError("");
     try {
       const result = await api<T[]>(path + (path.includes("?") ? "&" : "?") + "limit=" + limit + "&after=" + after, "GET", undefined, ctrl.signal);
-      if (!ctrl.signal.aborted) { setRows(v => after ? [...v, ...result] : result); setMore(result.length === limit); }
+      if (!ctrl.signal.aborted) { setRows(v => append ? [...v, ...result] : result); setMore(result.length === limit); }
     } catch (e) { if (!ctrl.signal.aborted) setError(String(e)); }
     finally { if (!ctrl.signal.aborted) setLoading(false); }
   }
-  useEffect(() => { setRows([]); setMore(true); void load(); return () => c.current?.abort(); }, [path]);
-  return { rows, more, loading, error, next: () => load(rows.at(-1)?.cursor_id ?? 0) };
+  useEffect(() => { setRows([]); setMore(true); void load(); return () => c.current?.abort(); }, [path, startAfter]);
+  return { rows, more, loading, error, next: () => load(rows.at(-1)?.cursor_id ?? startAfter, true) };
 }
 function TreeBranch({ base, parent, expanded, toggle }: { base: string; parent: string; expanded: Set<string>; toggle: (p: string) => void }) {
   const page = usePages<TreeRow>(base + "/tree?parent=" + encodeURIComponent(parent));
@@ -210,13 +210,56 @@ function GroupIssue({item,openGroup}:{item:Issue;openGroup:(id:number)=>void}){
   },[id,offset,retry,item]);
   return <div className="vl-issue" data-group-id={id}><div><strong>{album?.title??"正在核实专辑身份"}</strong>{album?.credit_text&&<p>{album.credit_text}</p>}<p className="vl-muted">{reasons[item.reason]??item.reason}</p><p className="vl-small">当前范围候选 {ids.length} 版</p>{rows.map(r=><p key={r.id}>{[r.title,r.edition,r.release_date,r.catalog_number].filter(Boolean).join(" · ")}</p>)}{error&&<><p role="alert">{error}</p><Button variant="outline" onClick={()=>setRetry(v=>v+1)}>重读身份</Button></>}{ids.length>8&&<div className="vl-row"><Button variant="outline" disabled={offset===0} onClick={()=>setOffset(v=>v-8)}>上一组候选</Button><Button variant="outline" disabled={offset+8>=ids.length} onClick={()=>setOffset(v=>v+8)}>下一组候选</Button></div>}<details className="vl-small"><summary>技术证据</summary>发行组 ID：{id}；原因：{item.reason}</details></div><Button variant="outline" disabled={!album} onClick={()=>openGroup(id)}>管理专辑首选发行</Button></div>;
 }
-function Issues({ preview, openRelease, openGroup }: { preview: Preview; openRelease: (releaseID: number, trackID?: number) => void; openGroup:(id:number)=>void }) {
-  const data = usePages<Issue>(previewBase(preview.preview_id) + "/issues");
-  return <>{data.rows.map(item => {
-    if(item.group_id&&!item.release_id)return <GroupIssue key={item.cursor_id} item={item} openGroup={openGroup}/>;
-    const current = item.current?.current;
-    return <div className="vl-issue" key={item.cursor_id}><div><strong>{current?.release_title ?? (item.release_id ? "发行 #" + item.release_id : "发行组 #" + item.group_id)}</strong>{item.track_id && <p>{[current?.disc_raw_number ?? current?.disc_number, current?.track_raw_number ?? current?.track_number, current?.track_title ?? "未知曲目"].filter(v => v != null).join(" · ")}</p>}<p className="vl-muted">{reasons[item.reason] ?? item.reason}</p><details className="vl-small"><summary>技术证据</summary>曲目 ID：{item.track_id ?? "—"}；原因：{item.reason}</details></div>{item.release_id ? <Button variant="outline" onClick={() => openRelease(item.release_id!, item.track_id)}>查看发行版</Button> : (item.candidate_ids ?? []).map(id => <Button key={id} variant="outline" onClick={() => openRelease(id)}>查看发行 #{id}</Button>)}</div>;
-  })}{data.loading && <p role="status">读取未输出项…</p>}{data.error && <p role="alert">{data.error}</p>}{!data.loading && !data.rows.length && !data.error && <p className="vl-muted">没有未输出项。</p>}{data.more && !data.loading && <Button variant="outline" onClick={() => void data.next()}>加载更多</Button>}</>;
+type IssueReturn = { releaseID:number; trackID:number; reason:string; technicalOpen:boolean; revision:number; scope:string; scrollTop:number };
+type IssueNavigation = (issue:Issue, technicalOpen:boolean)=>void;
+const issueMatches = (item:Issue, target:IssueReturn) => item.release_id===target.releaseID && (item.track_id??0)===target.trackID && item.reason===target.reason;
+function IssueList({preview,openIssue,openRelease,openGroup,startAfter,target,notice}:{preview:Preview;openIssue:IssueNavigation;openRelease:(id:number,trackID?:number)=>void;openGroup:(id:number)=>void;startAfter:number;target?:IssueReturn;notice?:string}) {
+  const [after,setAfter]=useState(startAfter);
+  const data=usePages<Issue>(previewBase(preview.preview_id)+"/issues",50,after);
+  const list=useRef<HTMLDivElement>(null);
+  const restored=useRef(false);
+  useEffect(()=>{
+    if(restored.current||data.loading||data.error||(!data.rows.length&&!notice))return;
+    if(!target&&!notice)return;
+    restored.current=true;
+    const frame=requestAnimationFrame(()=>{
+      const button=list.current?.querySelector<HTMLButtonElement>("[data-return-issue]");
+      if(button && target){
+        button.focus({preventScroll:true});
+        window.scrollTo({top:target.scrollTop,behavior:"instant"});
+        if(button.getBoundingClientRect().top<0||button.getBoundingClientRect().bottom>window.innerHeight)button.scrollIntoView({block:"center"});
+      }else list.current?.querySelector<HTMLElement>("[data-return-summary]")?.focus();
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[data.rows,data.loading,data.error,target,notice]);
+  return <div ref={list}>{notice&&<p data-return-summary tabIndex={-1} role="status" className="vl-notice">{notice}</p>}
+    {after>0&&<Button variant="outline" disabled={data.loading} onClick={()=>setAfter(v=>Math.max(0,v-50))}>上一组未输出项</Button>}
+    {data.rows.map(item=>{
+      if(item.group_id&&!item.release_id)return <GroupIssue key={item.cursor_id} item={item} openGroup={openGroup}/>;
+      const current=item.current?.current;
+      const exact=!!target&&issueMatches(item,target);
+      return <div className="vl-issue" key={item.cursor_id}><div><strong>{current?.release_title??(item.release_id?"发行 #"+item.release_id:"发行组 #"+item.group_id)}</strong>{item.track_id&&<p>{[current?.disc_raw_number??current?.disc_number,current?.track_raw_number??current?.track_number,current?.track_title??"未知曲目"].filter(v=>v!=null).join(" · ")}</p>}<p className="vl-muted">{reasons[item.reason]??item.reason}</p><details className="vl-small" open={exact&&target?.technicalOpen?true:undefined}><summary>技术证据</summary>曲目 ID：{item.track_id??"—"}；原因：{item.reason}</details></div>{item.release_id?<Button variant="outline" data-return-issue={exact?"true":undefined} onClick={e=>openIssue(item,!!e.currentTarget.closest(".vl-issue")?.querySelector("details")?.open)}>查看发行版</Button>:(item.candidate_ids??[]).map(id=><Button key={id} variant="outline" onClick={()=>openRelease(id)}>查看发行 #{id}</Button>)}</div>;
+    })}{data.loading&&<p role="status">读取未输出项…</p>}{data.error&&<p role="alert">{data.error}</p>}{!data.loading&&!data.rows.length&&!data.error&&<p className="vl-muted">没有未输出项。</p>}{data.more&&!data.loading&&<Button variant="outline" onClick={()=>void data.next()}>加载更多</Button>}</div>;
+}
+function Issues({preview,openIssue,openRelease,openGroup,returnTarget,onReturn}:{preview:Preview;openIssue:IssueNavigation;openRelease:(id:number,trackID?:number)=>void;openGroup:(id:number)=>void;returnTarget?:IssueReturn;onReturn:()=>void}) {
+  // 每次由新 preview_id 挂载，快照首次真实触发器，不读 URL/旧游标作为授权。
+  const [anchor]=useState(returnTarget);
+  const [located,setLocated]=useState<{after:number;target?:IssueReturn;notice?:string}|undefined>(anchor?undefined:{after:0});
+  useEffect(()=>{
+    if(!anchor)return;
+    const c=new AbortController();
+    const q=new URLSearchParams({release_id:String(anchor.releaseID),track_id:String(anchor.trackID),reason:anchor.reason});
+    void api<Issue[]>(previewBase(preview.preview_id)+"/issues/locate?"+q,"GET",undefined,c.signal).then(rows=>{
+      if(c.signal.aborted)return;
+      if(rows.length===1&&issueMatches(rows[0],anchor)&&Number.isSafeInteger(rows[0].cursor_id)&&rows[0].cursor_id>0&&rows[0].cursor_id<=preview.issue_count){
+        setLocated({after:Math.floor((rows[0].cursor_id-1)/50)*50,target:anchor});
+      }else setLocated({after:0,notice:rows.length?"无法唯一确认原未输出项，请检查当前列表。":"当前预览不再包含原未输出项，请检查当前列表。"});
+      onReturn();
+    }).catch(e=>{if(!c.signal.aborted){setLocated({after:0,notice:"尚未核实原未输出项："+String(e)});onReturn();}});
+    return()=>c.abort();
+  },[preview.preview_id,anchor]);
+  if(!located)return <p role="status">正在核实原未输出项…</p>;
+  return <IssueList preview={preview} openIssue={openIssue} openRelease={openRelease} openGroup={openGroup} startAfter={located.after} target={located.target} notice={located.notice}/>;
 }
 function Impact({ preview }: { preview: Preview }) {
   const data = usePages<Change>(previewBase(preview.preview_id) + "/impact", 20);
@@ -247,6 +290,7 @@ export function VirtualMountPage({ openRelease = () => {}, openGroup=()=>{}, act
   const [revision, setRevision] = useState(0);
   const [choices, setChoices] = useState<{ artist: Choice | null; album: Choice | null; release: Choice | null }>({ artist: null, album: null, release: null });
   const [notice, setNotice] = useState("");
+  const returningIssue=useRef<IssueReturn|undefined>(undefined);
   const returningGroup=useRef<{id:number;revision:number}|undefined>(undefined);
   const [groupResult,setGroupResult]=useState("");
   const [focus, setFocus] = useState<"release_template" | "disc_template" | "track_template">("release_template");
@@ -443,7 +487,7 @@ export function VirtualMountPage({ openRelease = () => {}, openGroup=()=>{}, act
       {panel("挂载位置",<><Field title="目标挂载路径"><Input id="vl-path" aria-label="目标挂载路径" value={path} disabled={busy} aria-invalid={!!pathError} aria-describedby={pathError?"vl-path-error":undefined} onChange={e => {setPath(e.target.value);setPathError("");}} placeholder="绝对路径"/>{pathError&&<small id="vl-path-error" role="alert">{pathError}</small>}</Field><p className="vl-small">{pathChanged ? "目标路径尚未应用；成功挂载后才更新记忆。" : lastPath ? "使用最近一次成功挂载路径。" : "Linux/macOS 选择已有空绝对目录；Windows 选择尚不存在的绝对目录。"}</p><div className="vl-row"><Button variant="outline" disabled={disabled || !!nameProblem || previewInvalid} onClick={() => void save()}>保存配置</Button><span className="vl-small">{dirty ? "配置有未保存修改" : "配置已保存"}</span><Button className="vl-delete" variant="outline" disabled={disabled || draft.id === state.config_id || configs.length <= 1} onClick={remove}>删除配置</Button></div></>,"设置下一次挂载的位置；成功后记住该路径。")}
     </>}
     {tab === "naming" && <section className="vl-card"><div className="vl-row vl-between"><h2>命名模板</h2><span className="vl-small">{draft.name}</span></div><div className="vl-fields"><Select title="命名预设" value={preset} options={Object.entries(presetLabels).map(([k,v])=>[k,v])} change={v=> { if(v==="custom"){setCustomSelected(true);setAdvanced(true);}else if(presets[v]){setCustomSelected(false);setAdvanced(false);naming(presets[v]);} }} disabled={busy}/><Select title="碟片布局" value={n.layout} options={[["multi","仅多碟建立子目录"],["always","全部碟片建立子目录"],["flat","平铺"]]} change={layout=>{setCustomSelected(true);naming({layout});}} disabled={busy}/></div><div className="vl-notice"><small>组织方式</small><p>{presetDescriptions[preset]}</p></div><p className="vl-notice" role="status">{mountProgress ? "主操作进行中，完成后重新校验命名规则。" : previewError ? (ruleError ? "命名规则错误：" : previewInvalid ? "配置错误：" : "预览尚未完成：") + previewError : currentPreview ? "当前命名规则有效。" : "等待服务端校验。"}</p><details className="vl-advanced" open={advanced} onToggle={e=>setAdvanced(e.currentTarget.open)}><summary>高级编辑 · 自定义命名表达式</summary><div className="vl-advanced-body">{editor("release_template","发行目录模板")}<div className="vl-fields">{editor("disc_template","碟片目录模板")}{editor("track_template","曲目文件名模板（不含扩展名）")}</div><div className="vl-row"><Select title="插入字段（当前编辑框）" value={insertField} options={fields.filter(f=>f[2]<=scope).map(f=>[f[0],f[1]+" · "+f[0]])} change={setInsertField}/><Button variant="outline" disabled={busy} onClick={insert}>插入</Button></div><p className="vl-small">字段支持补零、默认值和单层可选区段。模板只生成名称，不更改标签。</p></div></details><div className="vl-row"><Button variant="outline" disabled={disabled || previewInvalid || !!nameProblem} onClick={() => void save()}>保存配置</Button><Button variant="outline" disabled={busy} onClick={() => {if(saved){setCustomSelected(false);setAdvanced(false);naming(saved.settings.naming);}}}>还原已保存命名规则</Button></div></section>}
-    {tab === "issues" && <section className="vl-card"><div className="vl-row vl-between"><h2>未输出项</h2><div className="vl-row"><small>{currentPreview?.issue_count ?? "—"} 项</small><Button variant="outline" disabled={disabled} onClick={()=>setRevision(v=>v+1)}>更新预览</Button></div></div>{groupResult&&<p role="status" className="vl-notice">{groupResult}</p>}{currentPreview ? <Issues key={currentPreview.preview_id} preview={currentPreview} openRelease={openRelease} openGroup={id=>{returningGroup.current={id,revision:returnRevision};setGroupResult("");openGroup(id);}}/> : <p className="vl-small" role={previewError?"alert":"status"}>{mountProgress ? "主操作进行中，完成后重新计算未输出项。" : previewError ? "无法计算未输出项："+previewError : "等待拟输出结果。"}</p>}</section>}
+    {tab === "issues" && <section className="vl-card"><div className="vl-row vl-between"><h2>未输出项</h2><div className="vl-row"><small>{currentPreview?.issue_count ?? "—"} 项</small><Button variant="outline" disabled={disabled} onClick={()=>setRevision(v=>v+1)}>更新预览</Button></div></div>{groupResult&&<p role="status" className="vl-notice">{groupResult}</p>}{currentPreview ? <Issues key={currentPreview.preview_id} preview={currentPreview} returnTarget={returningIssue.current&&returnRevision>returningIssue.current.revision&&draftKey===returningIssue.current.scope?returningIssue.current:undefined} onReturn={()=>{returningIssue.current=undefined;}} openIssue={(item,technicalOpen)=>{returningIssue.current={releaseID:item.release_id!,trackID:item.track_id??0,reason:item.reason,technicalOpen,revision:returnRevision,scope:draftKey,scrollTop:window.scrollY};openRelease(item.release_id!,item.track_id);}} openRelease={openRelease} openGroup={id=>{returningGroup.current={id,revision:returnRevision};setGroupResult("");openGroup(id);}}/> : <p className="vl-small" role={previewError?"alert":"status"}>{mountProgress ? "主操作进行中，完成后重新计算未输出项。" : previewError ? "无法计算未输出项："+previewError : "等待拟输出结果。"}</p>}</section>}
     {tab !== "issues" && <section className="vl-card"><div className="vl-row vl-between"><div className="vl-title"><h2>{tab==="naming" ? "命名样本预览" : "拟输出目录"}</h2><p>{tab==="naming" ? "有限样本（最多 8 首），用于快速检查命名效果。" : "完整拟输出范围，按需展开，不代表已挂载内容。"}</p></div><span className="vl-small">{currentPreview ? tab==="naming" ? "样本 "+(currentPreview.naming_sample?.length ?? 0)+" / "+currentPreview.stats.ready+" 首" : currentPreview.stats.ready+" 首拟输出 · "+currentPreview.issue_count+" 项未输出" : "—"}</span></div>
       {currentPreview ? <Directory key={currentPreview.preview_id+":"+tab} preview={currentPreview} sample={tab==="naming"}/> : <div className="vl-tree"><p className="vl-muted">{mountProgress ? "主操作进行中，完成后重新计算拟输出。" : calculating ? "正在准备拟输出…" : previewError ? "无法计算拟输出范围。" : "等待预览。"}</p></div>}
       <div className="vl-row vl-between"><p className="vl-small">挂载时自动完成必要校验及准备。</p><Button variant="outline" disabled={disabled} onClick={()=>setRevision(v=>v+1)}>更新预览</Button></div>
