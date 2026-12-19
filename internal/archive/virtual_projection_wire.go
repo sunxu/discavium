@@ -43,6 +43,7 @@ type frozenProjectionWire struct {
 	CompositeObservation *projectionObservation
 	PartObservations     []projectionObservation
 	FrameChanges         []string `json:",omitempty"`
+	RawChange            string   `json:",omitempty"`
 }
 
 func validProjectionObservation(x projectionObservation, version int64) bool {
@@ -57,10 +58,17 @@ func validateFrozenProjection(w frozenProjectionWire, naming string) error {
 	f := w.File
 	if w.Format != frozenProjectionVersion || w.Rule != VirtualOutputVersion || w.Naming != naming ||
 		(naming != "number-title" && naming != "title-only") ||
-		f.TrackID <= 0 || f.Size <= f.HeaderSize || f.HeaderSize < 42 || f.CursorID != 0 ||
-		f.Path == "" || len(f.Path) > 512 || !strings.HasSuffix(f.Path, ".flac") ||
+		f.TrackID <= 0 || f.Size <= f.HeaderSize || f.CursorID != 0 ||
+		f.Path == "" || len(f.Path) > 512 || !strings.HasSuffix(f.Path, "."+outputExtension(f.Format)) ||
 		strings.ContainsAny(f.Path, "\\:\x00") || path.IsAbs(f.Path) || path.Clean(f.Path) != f.Path ||
 		strings.HasPrefix(f.Path, "../") || len(strings.Split(f.Path, "/")) != 3 || !validCUEDigest(f.Dependency) {
+		return ErrReleaseConflict
+	}
+	if f.isRaw() {
+		if f.HeaderSize != 0 || f.Size != w.Observation.Size || w.CUE != nil || w.Composite != nil || f.HTOAConfirmationID != 0 || w.Cover != nil || len(w.Comments) != 0 || len(w.FrameChanges) != 0 || len(w.RawChange) > 96 || strings.ContainsAny(w.RawChange, "\x00\r\n") {
+			return ErrReleaseConflict
+		}
+	} else if f.Format != "" || f.HeaderSize < 42 || w.RawChange != "" {
 		return ErrReleaseConflict
 	}
 	hidden := f.HTOAConfirmationID != 0
@@ -143,7 +151,7 @@ func encodeFrozenProjection(e frozenVirtualTrack, naming string) ([]byte, [32]by
 	w := frozenProjectionWire{
 		Format: frozenProjectionVersion, Rule: VirtualOutputVersion, Naming: naming,
 		File: file, Observation: freezeProjectionObservation(e.observation),
-		MetadataHash: e.metadataHash, Comments: e.comments, Cover: e.cover, CUE: e.cue, Composite: e.composite, FrameChanges: e.frameChanges,
+		MetadataHash: e.metadataHash, Comments: e.comments, Cover: e.cover, CUE: e.cue, Composite: e.composite, FrameChanges: e.frameChanges, RawChange: e.rawChange,
 	}
 	if e.cue != nil {
 		v := freezeProjectionObservation(e.cue.observed)
@@ -195,5 +203,5 @@ func decodeFrozenProjection(raw []byte, digest [32]byte, naming string) (frozenV
 			w.Composite.Parts[i].observed = w.PartObservations[i].thaw()
 		}
 	}
-	return frozenVirtualTrack{file: w.File, observation: w.Observation.thaw(), metadataHash: w.MetadataHash, comments: w.Comments, cover: w.Cover, cue: w.CUE, composite: w.Composite, frameChanges: w.FrameChanges}, nil
+	return frozenVirtualTrack{file: w.File, observation: w.Observation.thaw(), metadataHash: w.MetadataHash, comments: w.Comments, cover: w.Cover, cue: w.CUE, composite: w.Composite, frameChanges: w.FrameChanges, rawChange: w.RawChange}, nil
 }

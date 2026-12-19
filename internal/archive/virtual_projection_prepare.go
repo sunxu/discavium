@@ -46,6 +46,9 @@ func (s *Store) verifyProjectionSite(ctx context.Context, resources *virtualReso
 		return errVirtualSiteUnavailable
 	}
 	defer obs.close()
+	if entry.file.isRaw() {
+		return verifyRawSite(obs, entry)
+	}
 	if entry.cue != nil {
 		m, err := flac.Parse(obs.file, obs.source.size)
 		if err != nil {

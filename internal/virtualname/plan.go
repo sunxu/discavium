@@ -12,6 +12,7 @@ import (
 type Entry struct {
 	ReleaseID, DiscID, TrackID, HiddenID int64
 	Values                               Values
+	Format                               string
 }
 
 type PathPlan struct {
@@ -98,7 +99,7 @@ func PlanPaths(r Rules, entries []Entry, retained, published []Reservation) (Pat
 			return out, fmt.Errorf("同一碟片展开为多个目录或发行")
 		}
 		discOwners[e.DiscID], discComponents[e.DiscID] = e.ReleaseID, d
-		f, err := compiled.TrackComponent(e.Values)
+		f, err := compiled.TrackComponentForFormat(e.Values, e.Format)
 		if err != nil {
 			return out, &RuleError{Field: "track_template", Err: fmt.Errorf("曲目 %d/%d：%w", e.TrackID, e.HiddenID, err)}
 		}

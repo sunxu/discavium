@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -25,6 +26,7 @@ const (
 )
 
 type VirtualFile struct {
+	Format             string             `json:"format,omitempty"`
 	Path               string             `json:"path"`
 	TrackID            int64              `json:"track_id"`
 	Size               int64              `json:"size"`
@@ -67,6 +69,7 @@ type frozenVirtualTrack struct {
 	cue          *virtualCUEEvidence
 	composite    *frozenCompositeEvidence
 	frameChanges []string
+	rawChange    string
 }
 
 type VirtualSnapshot struct {
@@ -330,7 +333,7 @@ func virtualPath(p virtualTrackPlan, naming string) (string, error) {
 	if disc > 0 {
 		discName = fmt.Sprintf("Disc %02d", disc)
 	}
-	file := fmt.Sprintf("%s [t%d].flac", title, p.ref.TrackID)
+	file := fmt.Sprintf("%s [t%d].%s", title, p.ref.TrackID, outputExtension(p.outputFormat()))
 	return fmt.Sprintf("%s/%s [d%d]/%s", portableVirtualComponent(album), discName, discID, portableVirtualComponent(file)), nil
 }
 
@@ -488,11 +491,11 @@ func (s *Store) prepareVirtualSnapshotLocked(ctx context.Context, releaseIDs []i
 					if attr.Dependency != state.Dependency {
 						return nil, ErrReleaseConflict
 					}
-					hash, err := metadataHash(*p.detail.Metadata)
+					hash, err := planMetadataHash(p)
 					if err != nil {
 						return nil, err
 					}
-					file := VirtualFile{Path: state.Path, TrackID: id, Size: attr.Layout.Size, HeaderSize: attr.Layout.HeaderSize, Source: p.ref, Dependency: state.Dependency}
+					file := VirtualFile{Format: p.outputFormat(), Path: state.Path, TrackID: id, Size: attr.Layout.Size, HeaderSize: attr.Layout.HeaderSize, Source: p.ref, Dependency: state.Dependency}
 					if _, exists := v.entries[file.Path]; exists {
 						return nil, ErrReleaseConflict
 					}
@@ -501,6 +504,9 @@ func (s *Store) prepareVirtualSnapshotLocked(ctx context.Context, releaseIDs []i
 						return nil, err
 					}
 					entry := frozenVirtualTrack{file: file, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue, composite: composite}
+					if p.isRaw() {
+						entry.comments, entry.cover, entry.rawChange = nil, nil, attr.rawChange
+					}
 					entry.captureFrameChanges(v.resources)
 					v.entries[file.Path] = entry
 					v.files = append(v.files, file)
@@ -655,6 +661,14 @@ func (v *VirtualSnapshot) Open(ctx context.Context, path string) (*VirtualTrack,
 			source.close()
 		}
 	}()
+	if entry.file.isRaw() {
+		if err := verifyRawSite(source, entry); err != nil {
+			return nil, err
+		}
+		view := rawAudioView{io.NewSectionReader(source.file, 0, entry.file.Size)}
+		keep = true
+		return &VirtualTrack{ref: entry.file.Source, observation: source, view: view, size: view.Size(), headerSize: 0, rawChange: entry.rawChange, release: release}, nil
+	}
 	if entry.cue != nil {
 		if err := v.store.checkVirtualCUE(entry.cue); err != nil {
 			return nil, err
