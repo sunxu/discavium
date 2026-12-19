@@ -32,7 +32,7 @@ import type { CUEAvailability, CUEBlockedFiles } from "./cue-partial-review";
 
 type Candidate={source:ArchiveSource;path:string;match:string;state:string};
 type InspectionResult={request:{cue:ArchiveSource;encoding?:string};decoded_encoding:string;cue_sha256:string;document:Inspection["document"];files:{reference:string;state:string;candidates:Candidate[]}[]};
-type Plan={request:UngroupedCUEPlanRequest;token:string;decoded_encoding:string;cue_sha256:string;audio_evidence:{path:string;frame_evidence_sha256:string}[];rate:number;bits:number;samples:PreviewTrack[];hidden:Span[]|null;target?:Target;document:Inspection["document"];draft_release?:Release;draft_disc?:Disc;tracks:RegistrationTrack[];initial_fields:CUEInitialField[];initial_credits:CUEPerformerCandidate[]};
+type Plan={request:UngroupedCUEPlanRequest;token:string;decoded_encoding:string;cue_sha256:string;audio_evidence:{path:string;frame_evidence_sha256:string}[];source_formats?:string[];rate:number;bits:number;samples:PreviewTrack[];hidden:Span[]|null;target?:Target;document:Inspection["document"];draft_release?:Release;draft_disc?:Disc;tracks:RegistrationTrack[];initial_fields:CUEInitialField[];initial_credits:CUEPerformerCandidate[]};
 const source=(v:FileEntry):ArchiveSource=>({location_id:v.location_id,original_file_id:v.original_file_id,version_id:v.version_id});
 const equal=(a:ArchiveSource,b:ArchiveSource)=>a.location_id===b.location_id&&a.original_file_id===b.original_file_id&&a.version_id===b.version_id;
 const fieldKey=(v:CUEInitialField)=>v.track_number+":"+v.field;
@@ -618,7 +618,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
       }
     }
     const label=(plan.target?.release.title??title)+" · CUE · 碟 "+(plan.target?.disc.number??(discNumber||"未知"));
-    onDraft({ack:true,plan:plan.request,token:plan.token,coverage,mappings:activeMappings,registration,...(partial?{unassociated:disposition}:{})},label,{fields:[["发行名称",registration?.new_release?.title??plan.target?.release.title??title],["日期",registration?.new_release?.release_date??plan.target?.release.release_date??"未知"],["目标碟",String(plan.target?.disc.number??(discNumber||"未知"))],["编码",plan.decoded_encoding],["本次署名",selectedCredits.map(c=>(c.track_number?"曲目 "+c.track_number:"发行")+"："+c.value+(c.new_artist?"（待新建 "+c.new_artist.name+" · 本次身份 "+c.new_artist.key+"）":"（已有身份 #"+c.artist_id+"）")).join("；")||"未采用"],["CUE 来源",files.find(f=>f.location_id===plan.request.cue.location_id)?.relative_path??"未知"],["音频来源",plan.audio_evidence.map(v=>v.path).join("；")]],tracks:localOperationFacts});
+    onDraft({ack:true,plan:plan.request,token:plan.token,coverage,mappings:activeMappings,registration,...(partial?{unassociated:disposition}:{})},label,{fields:[["发行名称",registration?.new_release?.title??plan.target?.release.title??title],["日期",registration?.new_release?.release_date??plan.target?.release.release_date??"未知"],["目标碟",String(plan.target?.disc.number??(discNumber||"未知"))],["编码",plan.decoded_encoding],["本次署名",selectedCredits.map(c=>(c.track_number?"曲目 "+c.track_number:"发行")+"："+c.value+(c.new_artist?"（待新建 "+c.new_artist.name+" · 本次身份 "+c.new_artist.key+"）":"（已有身份 #"+c.artist_id+"）")).join("；")||"未采用"],["CUE 来源",files.find(f=>f.location_id===plan.request.cue.location_id)?.relative_path??"未知"],["音频来源",plan.audio_evidence.map((v,i)=>v.path+" · "+(plan.source_formats?.[i]??"flac").toUpperCase()).join("；")]],tracks:localOperationFacts});
     setApproved(true);
   }
   const summary=<section aria-label="CUE 来源与目标摘要" className="cue-workspace-summary">
@@ -681,7 +681,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
       {resumeNotice&&<p role="status" className="text-xs text-muted-foreground">{resumeNotice}</p>}
       {plan&&plan.audio_evidence.length>1&&<section aria-label="FILE 来源核查" className="space-y-2">
         {!partial&&<Button variant="outline" disabled={locked} onClick={()=>void checkFiles()}>核查 FILE 来源</Button>}
-        {fileReport&&<><Table headers={["FILE 来源","核查结果"]} rows={fileReport.files.map(f=>[f.path,f.state==="verified"?"实际帧证据一致":"来源需重新核查"])}/>{fileReport.global_blocked?<p role="alert">没有可独立确认的曲目，不能部分提交。</p>:fileReport.files.some(f=>f.state==="requires_recheck")&&<Button disabled={locked} onClick={()=>void continuePartial()}>按有效 FILE 来源继续审核</Button>}</>}
+        {fileReport&&<><Table headers={["FILE 来源","核查结果"]} rows={fileReport.files.map(f=>[f.path,f.state==="verified"?"实际音频证据一致":"来源需重新核查"])}/>{fileReport.global_blocked?<p role="alert">没有可独立确认的曲目，不能部分提交。</p>:fileReport.files.some(f=>f.state==="requires_recheck")&&<Button disabled={locked} onClick={()=>void continuePartial()}>按有效 FILE 来源继续审核</Button>}</>}
         {partial&&<><p role="alert">局部采样计划：{plan.request.excluded_audio!.map(i=>plan.audio_evidence[i].path).join("；")} 仍待核查。排除不代表来源已恢复。</p><p>请逐项处理未关联曲目；有效来源的已审核对应保持独立。再次绑定须返回档案成员明确选择来源。</p><Table headers={["曲目","来源状态","明确处置"]} rows={plan.samples.filter(t=>t.number>0&&!partialMapped.includes(t.number)).map(t=>["CUE 轨 "+t.number+" · "+sourceTitle(t.number),t.confirmable?"未完成对应":"来源需重新核查",partialOmitted.includes(t.number)?"保持未关联":<Button variant="outline" disabled={locked} onClick={()=>omitPartial(t.number)} aria-label={"保持未关联 CUE 曲目 "+t.number}>保持未关联</Button>])}/>{partialPending&&<p role="status">至少一首有效对应及全部其他曲目的明确处置完成后，才能最终确认。</p>}</>}
       </section>}
       {!plan?<><p>先完成 CUE 来源、目标及固定采样预览。</p>{!inspection&&<Button variant="outline" disabled={locked} onClick={()=>void inspect()}>重新读取 CUE 来源</Button>}{inspection&&kind==="musicbrainz"&&<Button variant="outline" disabled={locked} onClick={onShowEdition}>前往发行识别</Button>}{inspection&&compatible&&kind==="existing"&&release&&disc&&<Button disabled={locked} onClick={()=>void preview()}>重新预览当前 CUE 对应</Button>}</>:kind==="musicbrainz"?<>
@@ -720,7 +720,7 @@ export function UngroupedCUEReview({files,disabled,section,resume,form,savedCred
         </section>}
       </>:<>
         <h3 className="font-medium">CUE 曲目对应 · {plan.target?.release.title??(title||"新发行")}</h3>
-        <p className="text-sm">{plan.audio_evidence.map(v=>v.path).join("；")} · {plan.rate} Hz / {plan.bits} bit · {plan.samples.filter(t=>t.number>0).length} 个采样轨位；目标时长未提供，未比对。</p>
+        <p className="text-sm">{plan.audio_evidence.map((v,i)=>v.path+" · "+(plan.source_formats?.[i]??"flac").toUpperCase()).join("；")} · {plan.rate} Hz / {plan.bits} bit · {plan.samples.filter(t=>t.number>0).length} 个采样轨位；目标时长未提供，未比对。</p>
         {!!plan.hidden?.length&&<p>隐藏区间 / HTOA 独立保留，不作为正常正式曲目。</p>}
         {kind==="new"&&<p className="text-sm">发行资料：{title||"未填写标题"} · {date||"日期未知"} · 碟 {discNumber||"未知"}。{onShowBasic&&<Button variant="outline" disabled={locked} onClick={onShowBasic}>修改发行资料</Button>}</p>}
         <p className="text-sm text-muted-foreground">明确已有目标；建议预选只在单轨证据充分时提供。已有活动音源不覆盖；新增轨位由你选择后登记并固定。</p>
