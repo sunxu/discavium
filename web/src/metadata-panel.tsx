@@ -118,7 +118,7 @@ function EffectivePreview({ path, kind, releaseID }: { path: string; kind: Metad
   }
   return <div className="space-y-2">
     <h3 className="font-medium">生效元数据预览</h3>
-    <p className="text-sm text-muted-foreground">明确清除仅抑制输出，显式继承停用本对象覆盖但保留登记值；恢复默认规则可重新启用登记值。专辑、碟片的固定投影在所属对象修改。尚未生成虚拟 FLAC。</p>
+    <p className="text-sm text-muted-foreground">明确清除仅抑制输出，显式继承停用本对象覆盖但保留登记值；恢复默认规则可重新启用登记值。专辑、碟片的固定投影在所属对象修改。尚未生成虚拟音频。</p>
     <Status error={result.error || mutation.error} loading={!result.data} />
     {result.data && <Table headers={["字段", "本对象管理值", "生效值", "归属与来源", "生效状态"]} rows={result.data.fields.map(v => {
       const flexible = kind === "track" && ["genres", "composers", "track_credits"].includes(v.field);

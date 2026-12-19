@@ -55,7 +55,7 @@ const fields = [
   ["disc.is_multi", "多碟", 1], ["track.number", "轨号", 2], ["track.raw_number", "原始轨号", 2], ["track.title", "曲目标题", 2],
   ["track.artist", "曲目署名", 2], ["track.genre", "曲目流派", 2], ["track.composer", "作曲者", 2], ["track.is_hidden", "隐藏音轨", 2],
 ] as const;
-const reasons: Record<string, string> = { missing_asset_link: "缺少有效音频关联", source_location_unavailable: "固定版本无当前可用登记位置", unsupported_source_range: "固定来源格式或采样范围暂不支持", source_site_unavailable: "现场文件无法安全打开", source_unavailable: "固定来源不可用", source_ambiguous: "存在多个来源", source_conflict: "来源冲突", unsupported_flac_layout: "不支持的 FLAC 结构", preference_outside_scope: "首选发行不在当前范围", preference_required: "未设置首选，需明确选择", release_incomplete: "发行不完整或存在不可用曲目", release_no_tracks: "发行尚无登记曲目" };
+const reasons: Record<string, string> = { missing_asset_link: "缺少有效音频关联", source_location_unavailable: "固定版本无当前可用登记位置", unsupported_source_range: "固定来源格式或采样范围暂不支持", source_site_unavailable: "现场文件无法安全打开", source_unavailable: "固定来源不可用", source_ambiguous: "存在多个来源", source_conflict: "来源冲突", unsupported_flac_layout: "不支持的 FLAC 结构", unsupported_pcm_layout: "不支持的 WAV 采样布局", ape_decoder_unavailable: "APE 解码组件或读取不可用", preference_outside_scope: "首选发行不在当前范围", preference_required: "未设置首选，需明确选择", release_incomplete: "发行不完整或存在不可用曲目", release_no_tracks: "发行尚无登记曲目" };
 const labels: Record<keyof Counts, string> = { added: "新增", removed: "移除", renamed: "改名", updated: "内容变化", unchanged: "不变" };
 const states: Record<string, string> = { idle: "未挂载", mounted: "已挂载", unmounted: "未挂载（待重试）", uncertain: "挂载状态未确认" };
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
