@@ -764,6 +764,15 @@ jobs:
           APE_TEST_HELPER="$APE_PACKAGE_HELPER" APE_TEST_ENCODER="$APE_PACKAGE_ENCODER" go test -mod=readonly -count=1 -v -timeout 4m ./internal/virtualmount -run '^TestRealAPETechnicalMount$' | tee "$RUNNER_TEMP/discavium-ape-mount.log"
           test "$(grep -c 'APE_TECHNICAL_MOUNT_PASS actual_driver=true' "$RUNNER_TEMP/discavium-ape-mount.log")" = 1
 
+      - name: F03/F05 分轨正式产品实际挂载
+        if: (matrix.role == 'full' || matrix.role == 'mount') && runner.os != 'macOS'
+        env:
+          DISCAVIUM_TEST_RAW_MOUNT: '1'
+        run: |
+          set -euo pipefail
+          APE_TEST_ENCODER="$APE_PACKAGE_ENCODER" go test -mod=readonly -count=1 -v -timeout 4m ./internal/virtualmount -run '^TestRealRawMountAcceptance$' | tee "$RUNNER_TEMP/discavium-raw-mount.log"
+          test "$(grep -c 'RAW_REAL_MOUNT_PASS wav=10 ape=10' "$RUNNER_TEMP/discavium-raw-mount.log")" = 1
+
       - name: C3 真实挂载容量有限回归（32首）
         if: (matrix.role == 'full' || matrix.role == 'mount') && runner.os != 'macOS'
         env:
