@@ -57,6 +57,7 @@ type virtualResources struct {
 	work                      VirtualPreparationWork
 	builders                  chan struct{}
 	images                    map[int64]*cachedVirtualCover
+	pcmWitnesses              map[verifySource]pcmContainerWitness
 	indexes                   map[virtualFrameIndexKey]*cachedVirtualFrameIndex
 	indexBytes, indexReserved int64
 	imageBytes                int64

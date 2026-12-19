@@ -22,8 +22,9 @@ type virtualCUEEvidence struct {
 	CUESHA256, FrameSHA256 string
 	Encoding               cue.Encoding
 	// 仅含声明静音时才额外冻结输出区间，旧单物理依赖保持不变。
-	Spans    []cue.Span `json:",omitempty"`
-	observed verifySource
+	Spans        []cue.Span `json:",omitempty"`
+	SourceFormat string     `json:",omitempty"`
+	observed     verifySource
 }
 
 func validCUEDigest(s string) bool {
@@ -139,8 +140,11 @@ func readVirtualCUEEvidence(ctx context.Context, tx *sql.Tx, p virtualTrackPlan,
 	if err != nil {
 		return nil, ErrReleaseConflict
 	}
-	if frozen.audioSources()[source].observed != p.observed || q.CUEPath != frozen.cue.path || evidence[source].Path != p.observed.path || q.Rate != int(p.detail.Metadata.SampleRate) || q.Bits != int(p.detail.Metadata.BitsPerSample) {
+	if frozen.audioSources()[source].observed != p.observed || q.CUEPath != frozen.cue.path || evidence[source].Path != p.observed.path || !cueReceiptSourceMatches(q, source, p.detail, end) {
 		return nil, ErrReleaseConflict
+	}
+	if p.detail.Format != "flac" {
+		e.SourceFormat = p.detail.Format
 	}
 	e.Start, e.End = start, end
 	e.CUESHA256, e.FrameSHA256, e.Encoding = q.CUESHA256, evidence[source].FrameEvidenceSHA256, q.DecodedEncoding

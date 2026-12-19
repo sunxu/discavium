@@ -118,7 +118,7 @@ func readVirtualTrackPlanWithParents(ctx context.Context, tx *sql.Tx, trackID in
 		return p, err
 	}
 	_, _, _, samples, _, ok := p.detail.audioFacts()
-	if !ok || start < 0 || end <= start || uint64(end) > samples || (hasCUE && p.detail.Format != "flac") {
+	if !ok || start < 0 || end <= start || uint64(end) > samples {
 		return p, errVirtualInvalidRange
 	}
 	var conflict bool
@@ -234,6 +234,7 @@ type VirtualTrack struct {
 	failed                 atomic.Bool
 	release                func()
 	rawChange              string
+	beforeClose            func()
 }
 
 type virtualReader interface {
@@ -308,6 +309,10 @@ func (v *VirtualTrack) Close() error {
 	defer v.mu.Unlock()
 	if !v.closed {
 		v.closed = true
+		if v.beforeClose != nil {
+			v.beforeClose()
+			v.beforeClose = nil
+		}
 		v.observation.close()
 		for _, source := range v.additionalObservations {
 			source.close()
@@ -346,7 +351,7 @@ func (s *Store) OpenVirtualTrack(ctx context.Context, trackID int64) (*VirtualTr
 		}
 		entry := frozenVirtualTrack{file: VirtualFile{TrackID: trackID, Source: p.ref, Size: a.Layout.Size, HeaderSize: a.Layout.HeaderSize, Dependency: a.Dependency}, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue}
 		entry.file.Format = p.outputFormat()
-		if p.isRaw() {
+		if p.isRaw() || p.isPCM() {
 			entry.comments, entry.cover, entry.rawChange = nil, nil, a.rawChange
 		}
 		entry.composite, err = freezeComposite(p.composite)

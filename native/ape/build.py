@@ -102,6 +102,18 @@ def main():
         print(result.stderr, end="", flush=True)
         if result.returncode or "--- PASS: TestRealSDKWave (" not in result.stdout or "--- PASS: TestRealSDKProtection (" not in result.stdout or "--- PASS: TestRealMultiFormatAPEScan (" not in result.stdout or "--- PASS: TestRealRawAPEProductionPath (" not in result.stdout or "--- PASS: TestRealPCMCUECompositeView (" not in result.stdout:
             raise RuntimeError("实际 SDK 验收失败或关键测试缺失")
+        # 固定生产入口依赖主程序同目录与构建时组件摘要；专用测试二进制放在相同安装目录，
+        # 不用环境变量替换生产解码器。
+        product_test = build / "bin" / ("archive-pcm-product-test" + suffix)
+        run("go", "-C", SOURCE.parent.parent, "test", "-c", "-mod=readonly",
+            "-ldflags=-X github.com/sunxu/discavium/internal/ape.installedHelperSHA256=" + digest,
+            "-o", product_test, "./internal/archive")
+        result = subprocess.run([str(product_test), "-test.v", "-test.count=1", "-test.run", "^TestRealPCMCUEProductionPath$"],
+                                env=env, capture_output=True, text=True, encoding="utf-8")
+        print(result.stdout, end="", flush=True)
+        print(result.stderr, end="", flush=True)
+        if result.returncode or "--- PASS: TestRealPCMCUEProductionPath (" not in result.stdout:
+            raise RuntimeError("实际生产 PCM CUE 确认及输出验收失败")
         print("APE_SDK_NATIVE_TEST_PASS", platform.system(), platform.machine(), flush=True)
     if os.environ.get("GITHUB_ENV"):
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:

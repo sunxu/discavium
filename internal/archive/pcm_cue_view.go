@@ -179,6 +179,7 @@ func pcmCUEContainerDigest(ctx context.Context, obs *verifiedObservation) ([32]b
 	if n != obs.source.size || !virtualObservationStable(obs) || (change != "" && frameChangeToken(obs.file) != change) {
 		return result, ErrReleaseConflict
 	}
+	obs.contentChange = change
 	copy(result[:], h.Sum(nil))
 	return result, nil
 }

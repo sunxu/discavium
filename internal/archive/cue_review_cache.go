@@ -183,3 +183,51 @@ func (t *cueReviewTrace) stableFrames(audio []*verifiedObservation) bool {
 	}
 	return true
 }
+
+// 新格式使用完整容器摘要而不是 FLAC 帧索引。仅复用计划→外部预览的一次性证据，
+// 正式确认始终重新读取；可靠变化观察不可用时不复用。
+const pcmCUEEvidenceAlgorithm = -1
+
+func (t *cueReviewTrace) pcmEvidence(ctx context.Context, a *verifiedObservation, samples int64) ([32]byte, error) {
+	if t == nil {
+		return pcmCUEContainerDigest(ctx, a)
+	}
+	start := time.Now()
+	change := frameChangeToken(a.file)
+	if t.stage == "external_preview" && t.priorReason == "candidate" && t.prior.cue == t.cueDigest && change != "" {
+		for _, f := range t.prior.frames {
+			if f.source == a.source && f.change == change && f.samples == samples && f.algorithm == pcmCUEEvidenceAlgorithm {
+				if err := ctx.Err(); err != nil {
+					return [32]byte{}, err
+				}
+				a.contentChange = change
+				if !virtualObservationStable(a) {
+					return [32]byte{}, ErrReleaseConflict
+				}
+				elapsed := time.Since(start)
+				t.frames += elapsed
+				t.reused++
+				t.captured = append(t.captured, f)
+				t.sources = append(t.sources, cueReviewSourceTrace{id: cueTraceID(a.source.key), elapsed: elapsed, result: "reused_verified_container_change_token"})
+				return f.digest, nil
+			}
+		}
+	}
+	digest, err := pcmCUEContainerDigest(ctx, a)
+	elapsed := time.Since(start)
+	t.frames += elapsed
+	t.attempts++
+	result := "container_failed"
+	var n int64
+	if err == nil {
+		n = a.source.size
+		t.bytes += n
+		t.builds++
+		result = "container_verified"
+		if t.stage != "confirm" {
+			t.captured = append(t.captured, cueReviewFrame{a.source, a.contentChange, digest, samples, 0, pcmCUEEvidenceAlgorithm})
+		}
+	}
+	t.sources = append(t.sources, cueReviewSourceTrace{id: cueTraceID(a.source.key), bytes: n, elapsed: elapsed, result: result})
+	return digest, err
+}

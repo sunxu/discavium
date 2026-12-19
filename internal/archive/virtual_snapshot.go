@@ -175,6 +175,10 @@ func virtualReason(err error) string {
 		return "source_ambiguous"
 	case errors.Is(err, ErrContentConflict), errors.Is(err, ErrReleaseConflict):
 		return "source_conflict"
+	case errors.Is(err, errPCMLayout):
+		return "unsupported_pcm_layout"
+	case errors.Is(err, errPCMDecoder):
+		return "ape_decoder_unavailable"
 	case errors.Is(err, ErrVirtualLayout):
 		return "unsupported_flac_layout"
 	default:
@@ -504,7 +508,7 @@ func (s *Store) prepareVirtualSnapshotLocked(ctx context.Context, releaseIDs []i
 						return nil, err
 					}
 					entry := frozenVirtualTrack{file: file, observation: p.observed, metadataHash: hash, comments: comments, cover: p.cover.Effective.Image, cue: p.cue, composite: composite}
-					if p.isRaw() {
+					if p.isRaw() || p.isPCM() {
 						entry.comments, entry.cover, entry.rawChange = nil, nil, attr.rawChange
 					}
 					entry.captureFrameChanges(v.resources)
@@ -638,6 +642,9 @@ func (v *VirtualSnapshot) Open(ctx context.Context, path string) (*VirtualTrack,
 		defer func() { <-v.resources.builders }()
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	}
+	if entry.file.isPCM() {
+		return v.openPCM(ctx, entry)
 	}
 	if entry.composite != nil {
 		return v.openComposite(ctx, entry)

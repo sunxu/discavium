@@ -17,12 +17,17 @@ func (p virtualTrackPlan) isRaw() bool {
 	return p.cue == nil && p.composite == nil && (p.detail.Format == "wav" || p.detail.Format == "ape")
 }
 func (p virtualTrackPlan) outputFormat() string {
+	if p.isPCM() {
+		return "wav"
+	}
 	if p.isRaw() {
 		return p.detail.Format
 	}
 	return ""
 }
-func (f VirtualFile) isRaw() bool { return f.Format == "wav" || f.Format == "ape" }
+func (f VirtualFile) isRaw() bool {
+	return f.HeaderSize == 0 && (f.Format == "wav" || f.Format == "ape")
+}
 func outputExtension(format string) string {
 	if format == "" {
 		return "flac"
@@ -30,10 +35,16 @@ func outputExtension(format string) string {
 	return format
 }
 func planMetadataHash(p virtualTrackPlan) ([32]byte, error) {
-	if !p.isRaw() {
-		return metadataHash(*p.detail.Metadata)
+	return detailMetadataHash(p.detail)
+}
+func detailMetadataHash(v VersionDetail) ([32]byte, error) {
+	if v.Format == "flac" && v.Metadata != nil {
+		return metadataHash(*v.Metadata)
 	}
-	return rawMetadataHash(*p.detail.Audio)
+	if v.Audio != nil {
+		return rawMetadataHash(*v.Audio)
+	}
+	return [32]byte{}, ErrReleaseConflict
 }
 func rawMetadataHash(a AudioMetadata) ([32]byte, error) {
 	b, err := json.Marshal(a)

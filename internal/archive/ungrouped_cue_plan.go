@@ -33,6 +33,7 @@ type UngroupedCUEPlan struct {
 	DecodedEncoding cue.Encoding            `json:"decoded_encoding"`
 	CUESHA256       string                  `json:"cue_sha256"`
 	AudioEvidence   []CUEAudioEvidence      `json:"audio_evidence"`
+	SourceFormats   []string                `json:"source_formats,omitempty"`
 	Rate            int                     `json:"rate"`
 	Bits            int                     `json:"bits"`
 	Samples         []CUETrackPreview       `json:"samples"`
@@ -90,7 +91,7 @@ func readUngroupedCUEPlanSource(ctx context.Context, tx *sql.Tx, req UngroupedCU
 		if err != nil {
 			return out, err
 		}
-		if detail.Format != "flac" || detail.ParseState != "metadata_parsed" || detail.Metadata == nil || detail.Size != observed.size || detail.Metadata.TotalSamples == 0 {
+		if !validCUEAudio(detail) || detail.Size != observed.size {
 			return out, ErrInvalidReleaseData
 		}
 		if i == 0 {
@@ -191,7 +192,7 @@ func (s *Store) previewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPla
 		out = UngroupedCUEPlan{
 			Request: req, Token: hex.EncodeToString(sum[:]), DecodedEncoding: p.DecodedEncoding, CUESHA256: p.CUESHA256,
 			AudioEvidence: append([]CUEAudioEvidence{{p.AudioPath, p.FrameEvidenceSHA256}}, p.AdditionalEvidence...),
-			Rate:          p.Rate, Bits: p.Bits, Samples: p.Tracks, Hidden: p.Hidden, Indexes: p.Indexes, Target: p.Target,
+			SourceFormats: p.SourceFormats, Rate: p.Rate, Bits: p.Bits, Samples: p.Tracks, Hidden: p.Hidden, Indexes: p.Indexes, Target: p.Target,
 			Document: proposal.Document, DraftRelease: proposal.DraftRelease, DraftDisc: proposal.DraftDisc,
 			Tracks: proposal.Tracks, InitialFields: proposal.InitialFields, InitialCredits: proposal.InitialCredits,
 		}

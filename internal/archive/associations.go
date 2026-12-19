@@ -207,7 +207,7 @@ func confirmTrackAssetRangeTx(ctx context.Context, tx *sql.Tx, trackID, archiveL
 		return 0, err
 	}
 	_, _, _, samples, _, ok := v.audioFacts()
-	if !ok || samples == 0 || samples > uint64(1<<63-1) || (span != nil && v.Format != "flac") {
+	if !ok || samples == 0 || samples > uint64(1<<63-1) {
 		return 0, ErrInvalidReleaseData
 	}
 	start, end := int64(0), int64(samples)

@@ -7,8 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"reflect"
-
-	"github.com/sunxu/discavium/internal/flac"
 )
 
 type ReviewedUngroupedCUE struct {
@@ -140,12 +138,10 @@ func (s *Store) confirmUngroupedCUETx(ctx context.Context, tx *sql.Tx, created A
 	p := work.proposal.Preview
 	p.Request = req
 	var observations []any
-	var metadata []flac.Metadata
 	for _, source := range work.frozen.audioSources() {
 		observations = append(observations, previewObservationToken(source.observed))
-		metadata = append(metadata, *source.detail.Metadata)
 	}
-	p.Token, err = sealCUEPreview(p, previewObservationToken(work.cue.source), observations, metadata)
+	p.Token, err = sealCUEPreviewSources(p, previewObservationToken(work.cue.source), observations, work.frozen.audioSources())
 	if err != nil {
 		return out, err
 	}
