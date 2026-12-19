@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/sunxu/discavium/internal/ape"
@@ -226,6 +227,48 @@ func runPCMCUEProductionPath(t *testing.T, firstFormat, secondFormat string) {
 				t.Fatal("共享源租约泄漏")
 			}
 			t.Log("PCM_SHARED_DECODER_PASS logical_handles=3 physical_workers=2 independent_close=true")
+			// FUSE RELEASE/OPEN 可交错；不让一个句柄的关闭破坏另一条同源随机读，
+			// 并反复跨越最后一个租约释放与下一次打开的边界。
+			var wg sync.WaitGroup
+			failures := make(chan error, 4)
+			for worker := 0; worker < 4; worker++ {
+				wg.Add(1)
+				go func(worker int) {
+					defer wg.Done()
+					for n := 0; n < 12; n++ {
+						target, pcm := hidden, expected[0]
+						if (worker+n)%2 != 0 {
+							target, pcm = first, expected[1]
+						}
+						h, err := snap.Open(ctx, target.Path)
+						if err != nil {
+							failures <- fmt.Errorf("同源并发打开 worker=%d round=%d: %w", worker, n, err)
+							return
+						}
+						buf := make([]byte, 512)
+						offset := int64((worker*31 + n*73) % 1024)
+						got, err := h.ReadAt(buf, 44+offset)
+						cerr := h.Close()
+						if err != nil || cerr != nil || got != len(buf) || !bytes.Equal(buf, pcm[offset:offset+int64(len(buf))]) {
+							failures <- fmt.Errorf("同源并发读或关闭 worker=%d round=%d n=%d err=%v close=%v", worker, n, got, err, cerr)
+							return
+						}
+					}
+				}(worker)
+			}
+			wg.Wait()
+			close(failures)
+			for err := range failures {
+				t.Error(err)
+			}
+			if t.Failed() {
+				t.FailNow()
+			}
+			if len(pcmAPEWorkers) != 0 || snap.ResourceStats().ActiveHandles != 0 {
+				t.Fatal("并发租约未回收")
+			}
+			t.Log("PCM_SHARED_DECODER_CHURN_PASS workers=4 opens=48 closes=48 independent_pcm=true zero_active=true")
+
 		} else {
 			t.Log("可靠变化值不可用，保持独立工作器安全路径")
 		}
