@@ -62,9 +62,10 @@ type PictureObservation struct {
 
 // verifiedObservation 复用既有路径及现场身份核查；不宣称完整文件字节校验。
 type verifiedObservation struct {
-	source verifySource
-	file   *os.File
-	root   *os.Root
+	source        verifySource
+	file          *os.File
+	root          *os.Root
+	contentChange string // 新格式完整容器证据的变化观察；空值保持原合同。
 }
 
 func (v *verifiedObservation) close() {
@@ -74,6 +75,9 @@ func (v *verifiedObservation) close() {
 
 func (v *verifiedObservation) stable() bool {
 	x := v.source
+	if v.contentChange != "" && frameChangeToken(v.file) != v.contentChange {
+		return false
+	}
 	info, err := v.file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() != x.size || info.ModTime().UnixNano() != x.mtime {
 		return false

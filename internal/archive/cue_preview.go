@@ -116,6 +116,7 @@ type CUEPreview struct {
 	CUESHA256           string             `json:"cue_sha256"`
 	FrameEvidenceSHA256 string             `json:"frame_evidence_sha256"`
 	AdditionalEvidence  []CUEAudioEvidence `json:"additional_evidence,omitempty"`
+	SourceFormats       []string           `json:"source_formats,omitempty"`
 	Rate                int                `json:"rate"`
 	Bits                int                `json:"bits"`
 	Tracks              []CUETrackPreview  `json:"tracks"`
@@ -259,7 +260,7 @@ func readCUEPreviewSourceMode(ctx context.Context, tx *sql.Tx, req CUEPreviewReq
 		if err != nil {
 			return out, err
 		}
-		if detail.Format != "flac" || detail.ParseState != "metadata_parsed" || detail.Metadata == nil || detail.Size != observed.size || detail.Metadata.TotalSamples == 0 {
+		if !validCUEAudio(detail) || detail.Size != observed.size {
 			return out, ErrInvalidReleaseData
 		}
 		if i == 1 {
@@ -383,24 +384,14 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 	}
 	sources := frozen.audioSources()
 	specs := make([]cue.Source, 0, len(sources))
-	metadata := make([]flac.Metadata, 0, len(sources))
 	observations := make([]any, 0, len(sources))
 	for i, a := range audio {
 		f := sources[i]
-		m := *f.detail.Metadata
-		if a != nil {
-			actual, err := flac.Parse(a.file, f.observed.size)
-			if err != nil {
-				return CUEPreview{}, err
-			}
-			if !reflect.DeepEqual(actual, m) {
-				return CUEPreview{}, ErrReleaseConflict
-			}
-			m = actual
+		if a != nil && !cueAudioMetadataStable(a, f.detail) {
+			return CUEPreview{}, ErrReleaseConflict
 		}
-		metadata = append(metadata, m)
+		specs = append(specs, cueSourceSpec(f))
 		observations = append(observations, previewObservationToken(f.observed))
-		specs = append(specs, cue.Source{Name: path.Base(f.observed.path), Samples: int64(m.TotalSamples), Rate: int(m.SampleRate), Bits: int(m.BitsPerSample), Channels: int(m.Channels)})
 	}
 	plan, actualEncoding, err := cue.DecodePlan(data, req.Encoding, specs, req.Mode, req.ShowShortHTOA)
 	if err != nil {
@@ -424,7 +415,13 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 			evidence = append(evidence, CUEAudioEvidence{Path: sources[i].observed.path})
 			continue
 		}
-		digest, err := trace.frameEvidence(ctx, a, specs[i].Samples, budget)
+		var digest [32]byte
+		var err error
+		if sources[i].detail.Format == "flac" {
+			digest, err = trace.frameEvidence(ctx, a, specs[i].Samples, budget)
+		} else {
+			digest, err = trace.pcmEvidence(ctx, a, specs[i].Samples)
+		}
 		if err != nil {
 			return CUEPreview{}, err
 		}
@@ -435,6 +432,7 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 		return CUEPreview{}, ErrReleaseConflict
 	}
 	out := CUEPreview{Target: frozen.target, Request: req, DecodedEncoding: actualEncoding, CUEPath: frozen.cue.path, AudioPath: evidence[0].Path, CUESHA256: hex.EncodeToString(cDigest[:]), FrameEvidenceSHA256: evidence[0].FrameEvidenceSHA256, Rate: specs[0].Rate, Bits: specs[0].Bits, Hidden: plan.Hidden, Indexes: plan.Indexes}
+	out.SourceFormats = cueSourceFormats(sources)
 	if len(evidence) > 1 {
 		out.AdditionalEvidence = evidence[1:]
 	}
@@ -453,7 +451,7 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 		switch {
 		case track.Number == 0:
 			p.Reason = "HTOA 保留为独立证据，暂不自动录入正式曲目"
-		case !physical:
+		case !physical || !cueTrackFormatsSupported(p, sources):
 			p.Reason = "区间或来源数量超出当前确认范围"
 		case blocked:
 			p.Reason = "依赖待核查 FILE，保持未关联"
@@ -476,7 +474,7 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 	if !reflect.DeepEqual(now, frozen) || !cueSourceStable(frozen, c, audio) {
 		return CUEPreview{}, ErrReleaseConflict
 	}
-	out.Token, err = sealCUEPreview(out, previewObservationToken(c.source), observations, metadata)
+	out.Token, err = sealCUEPreviewSources(out, previewObservationToken(c.source), observations, sources)
 	if err != nil {
 		return CUEPreview{}, err
 	}

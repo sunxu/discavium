@@ -68,6 +68,10 @@ func validateFrozenProjection(w frozenProjectionWire, naming string) error {
 		if f.HeaderSize != 0 || f.Size != w.Observation.Size || w.CUE != nil || w.Composite != nil || f.HTOAConfirmationID != 0 || w.Cover != nil || len(w.Comments) != 0 || len(w.FrameChanges) != 0 || len(w.RawChange) > 96 || strings.ContainsAny(w.RawChange, "\x00\r\n") {
 			return ErrReleaseConflict
 		}
+	} else if f.isPCM() {
+		if (f.HeaderSize != 44 && f.HeaderSize != 68) || (w.CUE == nil && w.Composite == nil) || w.Cover != nil || len(w.Comments) != 0 || w.RawChange != "" {
+			return ErrReleaseConflict
+		}
 	} else if f.Format != "" || f.HeaderSize < 42 || w.RawChange != "" {
 		return ErrReleaseConflict
 	}
@@ -103,6 +107,9 @@ func validateFrozenProjection(w frozenProjectionWire, naming string) error {
 	}
 	if w.CUE != nil {
 		e := w.CUE
+		if (f.isPCM() && e.SourceFormat != "wav" && e.SourceFormat != "ape") || (!f.isPCM() && e.SourceFormat != "") {
+			return ErrReleaseConflict
+		}
 		if e.ConfirmationID <= 0 || e.Number <= 0 || e.Start < 0 || e.End <= e.Start ||
 			!validCUEDigest(e.CUESHA256) || !validCUEDigest(e.FrameSHA256) ||
 			!validProjectionObservation(*w.CUEObservation, w.CUEObservation.Version) {
@@ -121,6 +128,9 @@ func validateFrozenProjection(w frozenProjectionWire, naming string) error {
 			return ErrReleaseConflict
 		}
 		for i, p := range e.Parts {
+			if (f.isPCM() && p.SourceFormat != "wav" && p.SourceFormat != "ape") || (!f.isPCM() && p.SourceFormat != "") {
+				return ErrReleaseConflict
+			}
 			if !validProjectionRef(p.Ref, f.TrackID, hidden) || p.Start < 0 || p.End <= p.Start ||
 				!validCUEDigest(p.FrameSHA256) || !validProjectionObservation(w.PartObservations[i], p.Ref.VersionID) {
 				return ErrReleaseConflict

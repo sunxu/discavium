@@ -42,6 +42,12 @@ func (s *Store) preflightCUEConfirmationTx(ctx context.Context, p CUEPreview, ma
 		if !ok {
 			return ErrReleaseConflict
 		}
+		if len(p.SourceFormats) > 0 && p.SourceFormats[physical[0].Source] != "flac" {
+			if err := preflightPCMTrack(ctx, p, *track, audio); err != nil {
+				return err
+			}
+			continue
+		}
 		if len(physical) == 1 {
 			continue
 		}

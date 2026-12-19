@@ -149,9 +149,7 @@ func readVirtualCompositeEvidence(ctx context.Context, tx *sql.Tx, trackID, anch
 		m, b, src, ev := members[i], bindings[span.Source], sources[span.Source], evidence[span.Source]
 		if !m.active || m.position != i || m.ref.LinkID != expectedIDs[i] || m.ref.TrackID != trackID || m.link != archiveLink || m.member != b.MemberID ||
 			m.ref.VersionID != b.VersionID || m.start != span.Start || m.end != span.End || src.observed.path != ev.Path ||
-			!validCUEDigest(ev.FrameEvidenceSHA256) || src.detail.Metadata == nil ||
-			uint64(span.End) > src.detail.Metadata.TotalSamples || int(src.detail.Metadata.SampleRate) != q.Rate ||
-			int(src.detail.Metadata.BitsPerSample) != q.Bits {
+			!validCUEDigest(ev.FrameEvidenceSHA256) || !cueReceiptSourceMatches(q, span.Source, src.detail, span.End) {
 			return nil, ErrReleaseConflict
 		}
 		if i == 0 && m.ref.LinkID != anchor {

@@ -40,7 +40,7 @@ func virtualAttributeDependency(p virtualTrackPlan, comments []string) (string, 
 	if err != nil {
 		return "", err
 	}
-	if p.isRaw() {
+	if p.detail.Audio != nil {
 		raw, err = json.Marshal(struct {
 			Base   json.RawMessage
 			Format string
@@ -130,6 +130,9 @@ func (s *Store) prepareVirtualAttributeWithResources(ctx context.Context, p virt
 	}
 	if p.isRaw() {
 		return s.prepareRawAttribute(ctx, p, out)
+	}
+	if p.isPCM() {
+		return s.preparePCMAttribute(ctx, p, resources, out)
 	}
 	out.Layout, out.Reused, err = readVirtualAttribute(ctx, s.db, p, out.Dependency)
 	if err != nil {
