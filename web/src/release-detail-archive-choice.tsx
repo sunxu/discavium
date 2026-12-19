@@ -1,3 +1,4 @@
+import { parsedAudio } from "./import-review-state";
 import {useEffect,useState} from "react";
 import {api} from "./api";
 import type {FileEntry,MemberEvidence,TagPreview,TagTrack} from "./api";
@@ -23,7 +24,7 @@ function TagEvidence({archiveID,memberID,file}:{archiveID:number;memberID:number
 function LocationEvidence({archiveID,member,file,roots,automatic}:{archiveID:number;member:MemberEvidence;file:FileEntry;roots:Root[];automatic:boolean}){
   const [show,setShow]=useState(automatic);
   const root=roots.find(v=>v.id===file.storage_id);
-  const eligible=!member.ended_at&&file.format==="flac"&&file.parse_state==="metadata_parsed"&&file.observation_state==="observed_unverified";
+  const eligible=!member.ended_at&&parsedAudio(file)&&file.observation_state==="observed_unverified";
   return <li className="rd-choice-location">
     <p className="[overflow-wrap:anywhere]">{root?<>{root.root_path} / </>:"存储 #"+file.storage_id+" · "}{file.relative_path}</p>
     <p className="rd-muted">存储 #{file.storage_id} · 位置 #{file.location_id} · 成员 #{member.id} · 内容版本 #{file.version_id} · {file.format} · {file.observation_state==="observed_unverified"?"已观察，未校验":"登记观察待核查"}</p>

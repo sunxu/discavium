@@ -5,6 +5,9 @@ import type { NewEditionForm } from "./ungrouped-new-release";
 import type { CUEEditForm } from "./ungrouped-cue-review";
 import type { CUEBlockedFiles } from "./cue-partial-review";
 
+// 容器结构与原始标签存在是独立证据；无标签音频仍参与人工审核。
+export const supportedAudio=(format:string)=>["flac","wav","ape"].includes(format);
+export const parsedAudio=(file:FileEntry)=>supportedAudio(file.format)&&file.parse_state==="metadata_parsed";
 export type CandidateCUESummary={state:string;source:{location_id:number;original_file_id:number;version_id:number};title?:string;artist?:string;declared_tracks?:number;encoding?:string;reference_states?:string[]};
 export type CandidateSuggestion={name:string;artist?:string;storage_id:number;directory:string;members:FileEntry[];reasons:string[];cue?:CandidateCUESummary};
 export type ReviewEvidence={sample_rate?:number;total_samples?:number;file:FileEntry;fields:Record<string,TagField>|null;disc:TagNumber;track:TagNumber;duplicate_position:boolean;tag_state:string};
@@ -81,13 +84,13 @@ export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvid
   const reasons=manual?["manual_members"]:row.reasons.slice();
   const add=(v:string)=>{if(!reasons.includes(v))reasons.push(v);};
   if(manual){
-    const audio=evidence.filter(v=>v.file.format==="flac");
+    const audio=evidence.filter(v=>supportedAudio(v.file.format));
     if(new Set(row.members.map(f=>f.original_file_id)).size!==row.members.length)add("duplicate_identity");
     if(row.members.some(f=>f.observation_state!=="observed_unverified"))add("observation_requires_review");
     if(row.members.some(f=>/\.cue$/i.test(f.relative_path)))add("cue_review_required");
     if(audio.some(v=>v.duplicate_position)){add("duplicate_position");add("grouping_requires_review");}
     if(audio.some(v=>v.disc.number==null||v.track.number==null))add("position_unknown");
-    if(audio.some(v=>v.tag_state!=="parsed"))add("unresolved_metadata");
+    if(audio.some(v=>!parsedAudio(v.file)||v.tag_state!=="parsed"))add("unresolved_metadata");
     if(audio.some(v=>v.fields?.ALBUM?.state!=="single"||v.fields?.ALBUMARTIST?.state!=="single")||albums.length>1||artists.length>1)add("core_tags_require_review");
     if(albums.length>1||artists.length>1)add("grouping_requires_review");
     for(const key of ["DATE","LABEL","CATALOGNUMBER"]){
@@ -98,7 +101,7 @@ export function acceptEvidence(row:ReviewRow,revision:number,evidence:ReviewEvid
   }
   const suggested=albums.length===1?albums[0]:row.cueSummary?.title;
   if(albums.length===1)add("directory_and_tags");
-  return {...row,evidence,name:!row.nameEdited&&row.cueSummary?.title&&row.cueSummary.state==="title_conflict"&&row.members.filter(f=>f.format==="flac").length===1?row.cueSummary.title:!row.nameEdited&&albums.length===1?albums[0]:!row.nameEdited&&manual&&suggested?suggested:row.name,candidateArtist:artists.length?artists.join("；"):manual?undefined:row.candidateArtist,reasons};
+  return {...row,evidence,name:!row.nameEdited&&row.cueSummary?.title&&row.cueSummary.state==="title_conflict"&&row.members.filter(f=>supportedAudio(f.format)).length===1?row.cueSummary.title:!row.nameEdited&&albums.length===1?albums[0]:!row.nameEdited&&manual&&suggested?suggested:row.name,candidateArtist:artists.length?artists.join("；"):manual?undefined:row.candidateArtist,reasons};
 }
 // Cover choice is a draft scoped to actual target evidence and exact members.
 export function reviewCoverScope(row:ReviewRow,choice?:ReviewChoice):string|undefined{
@@ -116,8 +119,8 @@ export function chooseReviewCover(row:ReviewRow,scope:string,selection:ImportCov
 export function acceptCUEInspection(row:ReviewRow,revision:number,value:CandidateCUESummary|undefined):ReviewRow{
   if(row.revision!==revision||row.status==="done"||value&&!row.members.some(f=>f.location_id===value.source.location_id&&f.original_file_id===value.source.original_file_id&&f.version_id===value.source.version_id))return row;
   const fallback=row.directory==="."?"未命名档案":row.directory.split("/").pop()??"未命名档案";
-  const audio=(row.evidence??[]).filter(v=>v.file.format==="flac");
-  const standalone=audio.length>=2&&audio.every(v=>v.tag_state==="parsed"&&v.disc.number!=null&&v.track.number!=null&&!v.duplicate_position&&v.file.observation_state==="observed_unverified");
+  const audio=(row.evidence??[]).filter(v=>supportedAudio(v.file.format));
+  const standalone=audio.length>=2&&audio.every(v=>parsedAudio(v.file)&&v.disc.number!=null&&v.track.number!=null&&!v.duplicate_position&&v.file.observation_state==="observed_unverified");
   const albums=[...new Set(audio.flatMap(v=>v.fields?.ALBUM?.values??[]).map(v=>v.trim().normalize("NFC")).filter(Boolean))];
   const title=value?.title?.trim();
   const uniqueCUE=row.members.filter(f=>/\.cue$/i.test(f.relative_path)).length===1;

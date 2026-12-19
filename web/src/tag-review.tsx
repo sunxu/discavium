@@ -1,3 +1,4 @@
+import { parsedAudio, supportedAudio } from "./import-review-state";
 import { reviewStorage } from "./recovery-storage";
 import { assertReplacementClear } from "./fixed-source-pending";
 import { useEffect, useId, useRef, useState } from "react";
@@ -16,7 +17,7 @@ import type { CreditDraft } from "./release-operations";
 
 type Selected = TagSource & { path: string; original_file_id: number; location_id:number; storage_id:number };
 type SourceAudit = { member: Member; files: FileEntry[]; state: "clear" | "attachment" | "review" | "overflow" };
-const eligible = (file: FileEntry) => file.format === "flac" && file.parse_state === "metadata_parsed" && file.observation_state === "observed_unverified";
+const eligible = (file: FileEntry) => parsedAudio(file) && file.observation_state === "observed_unverified";
 const sourceOf = (member: Member, file: FileEntry): Selected => ({ archive_member_id: member.id, content_version_id: file.version_id, original_file_id: file.original_file_id, path: file.relative_path, location_id:file.location_id, storage_id:file.storage_id });
 type DiscDraft = { key: number; number: string; raw: string };
 type TrackDraft = { tag: TagTrack; discKey: number; number: string; raw: string; title: string; include: boolean; credits: CreditDraft[] };
@@ -260,7 +261,7 @@ export function TagReviewWorkflow({ archiveID, openRelease, detail }: { archiveI
           if (files.some(v => v.original_file_id !== member.original_file_id)) throw new Error("成员与登记文件身份不一致");
           const state: SourceAudit["state"] = files.length > 50 ? "overflow" :
             files.length === 1 && eligible(files[0]) ? "clear" :
-            files.length > 0 && files.every(v => v.format !== "flac") ? "attachment" : "review";
+            files.length > 0 && files.every(v => !supportedAudio(v.format)) ? "attachment" : "review";
           return { member, files, state };
         })));
       }
@@ -333,12 +334,12 @@ export function TagReviewWorkflow({ archiveID, openRelease, detail }: { archiveI
     </section>
     <section id={reviewPrefix+"-members"} tabIndex={-1} aria-label="普通分轨档案成员" className="scroll-mt-3 space-y-3">
     {!receipt && !pending && !localLocked && <Card title="选择登记文件版本">
-      <p className="mb-2 text-sm">优先批量选择当前档案中只有一个明确、已解析 FLAC 登记位置的成员；仅生成待审核来源，不确认发行或音频关系。多位置、缺失、异常及超限需人工处理。</p>
+      <p className="mb-2 text-sm">优先批量选择当前档案中只有一个明确、已解析音频登记位置的成员；仅生成待审核来源，不确认发行或音频关系。多位置、缺失、异常及超限需人工处理。</p>
       <Button type="button" disabled={busy || selected.length > 0} onClick={() => void selectClearSources()}>批量选择明确音频来源</Button>
       {audit && <div className="my-3 space-y-2">
-        <p role="status">已核查活动成员 {audit.length}；明确音频 {audit.filter(row => row.state === "clear").length}；非 FLAC 登记文件 {audit.filter(row => row.state === "attachment").length}；待人工处理 {audit.filter(row => row.state === "review" || row.state === "overflow").length}。</p>
+        <p role="status">已核查活动成员 {audit.length}；明确音频 {audit.filter(row => row.state === "clear").length}；其他登记文件 {audit.filter(row => row.state === "attachment").length}；待人工处理 {audit.filter(row => row.state === "review" || row.state === "overflow").length}。</p>
         <details open={audit.some(row => row.state === "review" || row.state === "overflow")}><summary className="cursor-pointer text-sm">查看来源审核明细（{audit.length}）</summary>
-        <Table headers={["成员", "登记文件", "审核状态", "操作"]} rows={audit.map(row => [row.member.id, row.files[0]?.relative_path ?? "无当前登记位置", row.state === "clear" ? "唯一明确来源" : row.state === "attachment" ? "非 FLAC 登记文件（不参与录入）" : row.state === "overflow" ? "位置超限" : "需人工核查", <Button type="button" variant="outline" disabled={busy || row.state === "attachment"} onClick={() => setMember(row.member)}>审核成员 #{row.member.id}</Button>])} />
+        <Table headers={["成员", "登记文件", "审核状态", "操作"]} rows={audit.map(row => [row.member.id, row.files[0]?.relative_path ?? "无当前登记位置", row.state === "clear" ? "唯一明确来源" : row.state === "attachment" ? "其他登记文件（不参与录入）" : row.state === "overflow" ? "位置超限" : "需人工核查", <Button type="button" variant="outline" disabled={busy || row.state === "attachment"} onClick={() => setMember(row.member)}>审核成员 #{row.member.id}</Button>])} />
         </details>
       </div>}
       <p className="my-2 text-sm">{member ? "当前选择成员 #" + member.id + "，文件 #" + member.original_file_id + "。仅显示同一登记文件的版本。" : "需要逐项审核时，在档案成员列表选择指定成员。"}</p>

@@ -1,3 +1,4 @@
+import { parsedAudio } from "./import-review-state";
 import type { ReviewDisplay, LocalReviewDraft } from "./import-review-state";
 import { remainingLocalSuggestions } from "./local-review-selection";
 import { useState, useRef, useEffect } from "react";
@@ -51,7 +52,7 @@ export function UngroupedLocalComparison({evidence,disabled,allowCUEAttachment=f
   const [busy,setBusy]=useState(false);
   const running=useRef(false);
   const cue=!allowCUEAttachment&&evidence.some(v=>/\.cue$/i.test(v.file.relative_path));
-  const eligible=evidence.filter(v=>v.tag_state==="parsed").length;
+  const eligible=evidence.filter(v=>parsedAudio(v.file)).length;
   async function search(automatic=false) {
     if(running.current||disabled||(!query.trim()&&!(automatic&&catalog))||cue||eligible===0||eligible>100)return;
     running.current=true;setBusy(true);setError("");setResult(undefined);setSelected([]);setCompareTask(false);clearTarget();

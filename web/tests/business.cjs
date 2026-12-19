@@ -381,7 +381,7 @@ async function run() {
   await rawSummary.getByText('单值 ["Fixture A"]',{exact:true}).waitFor();
   await rawSummary.getByText('单值 ["Fixture B"]',{exact:true}).waitFor();
   await rawSummary.getByText("碟轨位置未知",{exact:true}).waitFor();
-  await rawSummary.getByText("无可用 FLAC 标签",{exact:true}).waitFor();
+  await rawSummary.getByText("无可用音频标签",{exact:true}).waitFor();
   await button(reviewTabs,"曲目对应").click();
   await ungroupedPanel.getByText("原始碟轨证据",{exact:true}).click();
   await ungroupedPanel.locator("summary").filter({hasText:/^原始碟轨证据$/}).locator("..").getByText('单值 ["A1"]',{exact:true}).waitFor();
@@ -559,7 +559,7 @@ async function run() {
   await sourceCard.getByRole("heading", { name: "已选来源（2/50）", exact: true }).waitFor();
   page.off("request", observeSources);
   assert.deepEqual(queried.sort(), members.map(m => String(m.original_file_id)).sort());
-  await sourceCard.getByText(/明确音频 2；非 FLAC 登记文件 1；待人工处理 0/).waitFor();
+  await sourceCard.getByText(/明确音频 2；其他登记文件 1；待人工处理 0/).waitFor();
   assert.equal((await api("/releases")).length, 0);
   // 显式排除一轨时必须再确认部分覆盖；不静默创建发行版。
   await button(sourceCard, "移除").last().click();
@@ -2442,7 +2442,7 @@ async function run() {
   await cross.route(abnormal, route => route.fulfill({ json: fakeRows.get(new URL(route.request().url()).searchParams.get("original_file_id")) }));
   await button(tenSource, "批量选择明确音频来源").click();
   await tenSource.getByRole("heading", { name: "已选来源（7/50）", exact: true }).waitFor();
-  await tenSource.getByText(/明确音频 7；非 FLAC 登记文件 2；待人工处理 3/).waitFor();
+  await tenSource.getByText(/明确音频 7；其他登记文件 2；待人工处理 3/).waitFor();
   assert.equal(await tenSource.getByText("位置超限", { exact: true }).count(), 1);
   assert.equal((await api("/releases?limit=500")).length, releaseCount);
   await cross.unroute(abnormal);
@@ -2463,7 +2463,7 @@ async function run() {
   await tenSource.getByRole("heading", { name: "已选来源（10/50）", exact: true }).waitFor();
   cross.off("request", recordQuery);
   assert.deepEqual(tenQueries.sort(), tenMembers.map(m => String(m.original_file_id)).sort());
-  await tenSource.getByText(/明确音频 10；非 FLAC 登记文件 2；待人工处理 0/).waitFor();
+  await tenSource.getByText(/明确音频 10；其他登记文件 2；待人工处理 0/).waitFor();
   await button(tenSource, "预览原始标签").click();
   await card(cross, "录入覆盖范围").getByText(/拟录入 10 \/ 10 首已选音频/).waitFor();
   assert.equal(await cross.getByLabel("我确认来源覆盖不完整或未知，仅录入所选曲目").count(), 0);
