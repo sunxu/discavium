@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"time"
 
 	"github.com/sunxu/discavium/internal/cue"
 )
@@ -121,6 +122,15 @@ func (s *Store) ungroupedCUEPlanSource(ctx context.Context, req UngroupedCUEPlan
 }
 
 func (s *Store) PreviewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPlanRequest) (UngroupedCUEPlan, error) {
+	return s.previewUngroupedCUERead(ctx, req, "plan", "")
+}
+
+// PreviewUngroupedCUEForExternal 重验外部预览所用的原固定计划。
+func (s *Store) PreviewUngroupedCUEForExternal(ctx context.Context, req UngroupedCUEPlanRequest, token string) (UngroupedCUEPlan, error) {
+	return s.previewUngroupedCUERead(ctx, req, "external_preview", token)
+}
+
+func (s *Store) previewUngroupedCUERead(ctx context.Context, req UngroupedCUEPlanRequest, stage, token string) (UngroupedCUEPlan, error) {
 	if err := ctx.Err(); err != nil {
 		return UngroupedCUEPlan{}, err
 	}
@@ -130,11 +140,15 @@ func (s *Store) PreviewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPla
 	default:
 		return UngroupedCUEPlan{}, ErrVirtualPreparationBusy
 	}
-	return s.previewUngroupedCUEPlan(ctx, req, nil)
+	return s.previewUngroupedCUEPlan(ctx, req, nil, &cueReviewTrace{start: time.Now(), stage: stage})
 }
 
-func (s *Store) previewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPlanRequest, apply func(UngroupedCUEPlan, CUERegistrationProposal, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error) (UngroupedCUEPlan, error) {
+func (s *Store) previewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPlanRequest, apply func(UngroupedCUEPlan, CUERegistrationProposal, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error, traces ...*cueReviewTrace) (UngroupedCUEPlan, error) {
 	var out UngroupedCUEPlan
+	trace := &cueReviewTrace{start: time.Now(), stage: "confirm"}
+	if len(traces) > 0 {
+		trace = traces[0]
+	}
 	// 共享内核仅消费位置与采样选项；不填入不存在的成员或档案身份。
 	options := CUEPreviewRequest{TargetDiscID: req.TargetDiscID, CUE: CUEBinding{LocationID: req.CUE.LocationID, VersionID: req.CUE.VersionID}, Audio: CUEBinding{LocationID: req.Audio.LocationID, VersionID: req.Audio.VersionID}, Mode: req.Mode, Encoding: req.Encoding, ShowShortHTOA: req.ShowShortHTOA, ExcludedAudio: req.ExcludedAudio, ExpectedCUESHA256: req.ExpectedCUESHA256}
 	for _, source := range req.AdditionalAudio {
@@ -167,7 +181,8 @@ func (s *Store) previewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPla
 			return apply(out, proposal, frozen, c, audio)
 		}
 		return nil
-	})
+	}, trace)
+	trace.report(out.Token, err)
 	if err != nil {
 		return UngroupedCUEPlan{}, err
 	}

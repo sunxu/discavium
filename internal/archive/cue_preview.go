@@ -12,6 +12,7 @@ import (
 	"path"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/sunxu/discavium/internal/cue"
 	"github.com/sunxu/discavium/internal/flac"
@@ -332,7 +333,12 @@ func (s *Store) previewCUE(ctx context.Context, req CUEPreviewRequest, apply fun
 
 // 共享真实文件句柄、帧索引、采样规划及重复核查。来源授权由调用方提供；
 // 正式成员预览的请求及历史令牌算法保持不变。
-func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest, read func(context.Context) (cuePreviewSource, error), apply func(CUEPreview, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error) (CUEPreview, error) {
+func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest, read func(context.Context) (cuePreviewSource, error), apply func(CUEPreview, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error, traces ...*cueReviewTrace) (CUEPreview, error) {
+	var trace *cueReviewTrace
+	if len(traces) > 0 {
+		trace = traces[0]
+	}
+	started := time.Now()
 	frozen, err := read(ctx)
 	if err != nil {
 		return CUEPreview{}, err
@@ -364,6 +370,10 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 	if !cueSourceStable(frozen, c, audio) {
 		return CUEPreview{}, ErrReleaseConflict
 	}
+	if trace != nil {
+		trace.authorize += time.Since(started)
+	}
+	started = time.Now()
 	data, err := io.ReadAll(io.NewSectionReader(c.file, 0, frozen.cue.size))
 	if err != nil {
 		return CUEPreview{}, err
@@ -399,6 +409,9 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 		}
 		return CUEPreview{}, fmt.Errorf("%w: %v", ErrCUEPlan, err)
 	}
+	if trace != nil {
+		trace.parse += time.Since(started)
+	}
 	// 逐源验证并释放索引，不同时持有多份完整索引。
 	budget := int64(s.virtualConfig.HeaderMiB) << 20
 	evidence := make([]CUEAudioEvidence, 0, len(sources))
@@ -407,7 +420,21 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 			evidence = append(evidence, CUEAudioEvidence{Path: sources[i].observed.path})
 			continue
 		}
-		idx, err := flac.BuildFrameIndex(ctx, a.file, sources[i].observed.size, budget)
+		started = time.Now()
+		counter := &cueCountingReaderAt{ReaderAt: a.file}
+		idx, err := flac.BuildFrameIndex(ctx, counter, sources[i].observed.size, budget)
+		if trace != nil {
+			elapsed := time.Since(started)
+			trace.frames += elapsed
+			trace.attempts++
+			trace.bytes += counter.read
+			result := "failed"
+			if err == nil {
+				trace.builds++
+				result = "built"
+			}
+			trace.sources = append(trace.sources, cueReviewSourceTrace{id: cueTraceID(a.source.key), bytes: counter.read, elapsed: elapsed, result: result})
+		}
 		if err != nil {
 			return CUEPreview{}, err
 		}
@@ -417,6 +444,7 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 		digest := idx.FrameEvidence()
 		evidence = append(evidence, CUEAudioEvidence{sources[i].observed.path, hex.EncodeToString(digest[:])})
 	}
+	started = time.Now()
 	cDigest := sha256.Sum256(data)
 	if len(frozen.excluded) > 0 && hex.EncodeToString(cDigest[:]) != req.ExpectedCUESHA256 {
 		return CUEPreview{}, ErrReleaseConflict
@@ -471,6 +499,9 @@ func (s *Store) previewCUEWithSource(ctx context.Context, req CUEPreviewRequest,
 		if err := apply(out, frozen, c, audio); err != nil {
 			return CUEPreview{}, err
 		}
+	}
+	if trace != nil {
+		trace.mapping += time.Since(started)
 	}
 	return out, nil
 }
