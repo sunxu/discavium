@@ -50,7 +50,7 @@ func fixture(t *testing.T, seconds, level int) (string, []byte) {
 	if err := os.WriteFile(wave, append(h[:], pcm...), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command(enc, wave, path, "-c"+fmt.Sprint(level)).CombinedOutput(); err != nil {
+	if out, err := exec.Command(enc, wave, path, fmt.Sprint(level)).CombinedOutput(); err != nil {
 		t.Fatalf("编码失败：%v %s", err, out)
 	}
 	return path, pcm
