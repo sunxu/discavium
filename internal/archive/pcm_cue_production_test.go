@@ -55,7 +55,7 @@ func runPCMCUEProductionPath(t *testing.T, firstFormat, secondFormat string) {
 		if formats[j] == "ape" {
 			wav := filepath.Join(work, name+".wav")
 			check(t, os.WriteFile(wav, raw, 0600))
-			if out, err := exec.CommandContext(ctx, os.Getenv("APE_TEST_ENCODER"), wav, target, "5000").CombinedOutput(); err != nil {
+			if out, err := exec.CommandContext(ctx, os.Getenv("APE_TEST_ENCODER"), wav, target, "-c5000").CombinedOutput(); err != nil {
 				t.Fatalf("SDK 夹具编码：%v %s", err, out)
 			}
 			raw, err = os.ReadFile(target)

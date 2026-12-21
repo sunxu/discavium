@@ -39,7 +39,7 @@ func TestRealPCMCUECompositeView(t *testing.T) {
 	wav := filepath.Join(root, "A.wav")
 	ap := filepath.Join(root, "B.ape")
 	check(t, os.WriteFile(wav, raw, 0600))
-	if out, e := exec.CommandContext(ctx, encoder, wav, ap, "5000").CombinedOutput(); e != nil {
+	if out, e := exec.CommandContext(ctx, encoder, wav, ap, "-c5000").CombinedOutput(); e != nil {
 		t.Fatalf("真实 SDK 编码：%v %s", e, out)
 	}
 	encoded, err := os.ReadFile(ap)
