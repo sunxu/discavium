@@ -1,5 +1,11 @@
 # 项目当前状态
 
+**2026-12-22 — v0.10.0 多格式支持 S0/S1 完成（建设中，未发布）。**
+
+- v0.10.0 采用 Schema 48 独立空库（`application_id=0x44535648`），写入前拒绝 Schema 47 及更早的库与备份；S0 于检查点 05 完成：基线重绑定至 `3462c99`（CI Run 50604679273，13/13 通过）、F06 三场景首轮 macOS 实测及平台差异清单收口。
+- S1 导入与收藏全项于检查点 06 完成：覆盖矩阵 13/13 项全部 PASS、无静默丢弃；FIX-01 修复验证通过（修复前中位 813.200 ms → 修复后 396.126 ms，−51.3%）；G3/G4 逐文件扫描异常记录（`scan_anomaly`）落地；确认时延 10676.451 ms 经定位为逐轨真解码核验主导，在既有确认合同内不可优化，按计划 §4.2 列入遗留问题。
+- 开发分支 `feat/v010-multiformat`（[PR #473](https://github.com/sunxu/discavium/pull/473) 保持 Draft）：S1 六个提交及本文档/安装说明更新尚未推送、未运行 CI（NOT_RUN），未合并、未发布。S2 未启动；Linux 真实 FUSE 间歇 EIO、FSKit/真实挂载、c5000 正式预算维持 NOT_RUN 并移交后续专项（O1/O2/S3）。
+
 **2026-12-18 — v0.9.0 艺术家与收藏管理 S0–S5 CLOSED；v0.9.0-beta.1 已公开发布。**
 
 - Owner 明确批准按既有策略发布 [v0.9.0-beta.1](https://github.com/sunxu/discavium/releases/tag/v0.9.0-beta.1)。Release ID `486778321`，北京时间 2026-12-18 01:40:45（UTC 2026-12-17 17:40:45），draft=false、prerelease=true；tag 精确指向固定构建提交 `918b24b99fb38387bc302702541a27fdfa6a00be`。[一次性发布 Run 50116567311](https://github.com/sunxu/discavium/actions/runs/50116567311) SUCCESS，草稿附件重新下载逐字节核验 4/4 PASS，公开前后附件 ID、大小及摘要一致，公开后标签独立 Git 查询验证通过。一次性发布工作流已从独立 release 分支移除，未合入 main。
