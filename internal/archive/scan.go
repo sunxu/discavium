@@ -150,6 +150,8 @@ func (s *Store) scan(ctx context.Context, path string, full bool, expectedID int
 		return out, e
 	}
 	out.State = "complete"
+	// 异常记录在遍历中发现时即定序与定时间；finish 事务统一写入。
+	var anomalies []pendingScanAnomaly
 	defer func() {
 		if err != nil {
 			out.State = "incomplete"
@@ -168,6 +170,14 @@ func (s *Store) scan(ctx context.Context, path string, full bool, expectedID int
 			err = errors.Join(err, e)
 			out.State = "incomplete"
 			return
+		}
+		// 符号链接与非常规文件逐文件记录，不静默丢弃；不完整扫描也保留已发现的异常。
+		for _, a := range anomalies {
+			if _, e = t.ExecContext(finishCtx, `INSERT INTO scan_anomaly(scan_id,relative_path,reason,observed_at) VALUES(?,?,?,?)`, out.ScanID, a.rel, a.reason, a.observedAt); e != nil {
+				err = errors.Join(err, e)
+				out.State = "incomplete"
+				return
+			}
 		}
 		var msg any
 		if err != nil {
@@ -227,6 +237,7 @@ func (s *Store) scan(ctx context.Context, path string, full bool, expectedID int
 		}
 		if de.Type()&fs.ModeSymlink != 0 {
 			out.Skipped++
+			anomalies = append(anomalies, pendingScanAnomaly{rel, "symlink", time.Now().UTC().Format(time.RFC3339Nano)})
 			return nil
 		}
 		info, e := de.Info()
@@ -235,6 +246,7 @@ func (s *Store) scan(ctx context.Context, path string, full bool, expectedID int
 		}
 		if !info.Mode().IsRegular() {
 			out.Skipped++
+			anomalies = append(anomalies, pendingScanAnomaly{rel, "irregular_file", time.Now().UTC().Format(time.RFC3339Nano)})
 			return nil
 		}
 		changed, parseError, e := s.observe(ctx, root, rel, info, out.StorageID, out.ScanID, full, rootDevice)
