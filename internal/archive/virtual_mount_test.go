@@ -9,6 +9,71 @@ import (
 	"testing"
 )
 
+// S2 FIX-02/03 补充：中文与空格路径、校验后替换、权限模拟错误。
+func TestMountPathExtraIdentityAndErrors(t *testing.T) {
+	ctx := t.Context()
+	base, err := CanonicalDir(t.TempDir())
+	check(t, err)
+	data := filepath.Join(base, "management")
+	root := filepath.Join(base, "source")
+	check(t, os.Mkdir(data, 0700))
+	check(t, os.Mkdir(root, 0700))
+	s, err := Open(ctx, data)
+	check(t, err)
+	defer s.Close()
+	_, err = s.Scan(ctx, root, false)
+	check(t, err)
+	typed := func(e error, reason string) {
+		t.Helper()
+		var me *MountPathError
+		if !errors.As(e, &me) || !errors.Is(e, ErrVirtualMountPath) || me.Reason != reason || me.Message == "" {
+			t.Fatalf("expected %s, actual %v", reason, e)
+		}
+	}
+
+	// 中文与空格目标：身份与既有路径一致，允许建立有效挂载。
+	cn := filepath.Join(base, "专辑 副本")
+	if runtime.GOOS != "windows" {
+		check(t, os.Mkdir(cn, 0700))
+	}
+	if MountPathIdentity(cn+string(os.PathSeparator)) != cn {
+		t.Fatal("中文空格路径尾分隔符身份不一致", cn)
+	}
+	p1, _, err := s.ReserveVirtualMount(ctx, cn)
+	check(t, err)
+	check(t, s.CheckReservedVirtualMount(ctx, p1))
+	// 已保留路径的重复占用被拒绝；自有路径预检仍可通过。
+	_, _, err = s.ReserveVirtualMount(ctx, cn+string(os.PathSeparator))
+	typed(err, "conflict")
+	check(t, s.PreflightVirtualMountPath(ctx, cn+string(os.PathSeparator), cn))
+
+	// 校验后替换：目标被换成含子目录的目录时报 not_empty；移除后重建空目录
+	// （inode 变化）身份键改变报 changed。两种结果都要求 singleton=1 保留
+	// 记录仍存在且路径匹配，否则只能报 conflict。
+	if runtime.GOOS != "windows" {
+		check(t, os.Mkdir(filepath.Join(cn, "other"), 0700))
+		typed(s.CheckReservedVirtualMount(ctx, p1), "not_empty")
+		check(t, os.Remove(filepath.Join(cn, "other")))
+		check(t, os.Remove(cn))
+		check(t, os.Mkdir(cn, 0700))
+		typed(s.CheckReservedVirtualMount(ctx, p1), "changed")
+	}
+
+	// 权限拒绝：目标目录权限全拒时 os.Open 返回 EACCES，映射为 permission；
+	// 此时第二次保留同一目标同样在路径检查阶段失败，保留记录不被破坏。
+	if runtime.GOOS != "windows" {
+		check(t, os.Chmod(cn, 0o000))
+		defer os.Chmod(cn, 0o700) //nolint:gosec // 测试恢复权限
+		typed(s.CheckReservedVirtualMount(ctx, p1), "permission")
+		_, _, err = s.ReserveVirtualMount(ctx, cn)
+		typed(err, "permission")
+	}
+
+	// 相对路径：无法安全解析，须报 format，且不产生保留。
+	_, _, err = s.ReserveVirtualMount(ctx, "relative")
+	typed(err, "format")
+}
+
 func TestVirtualMountReservation(t *testing.T) {
 	ctx := context.Background()
 	base, err := CanonicalDir(t.TempDir())
