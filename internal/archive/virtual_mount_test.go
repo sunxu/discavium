@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"unicode/utf8"
 )
 
 // S2 FIX-02/03 补充：中文与空格路径、校验后替换、权限模拟错误。
@@ -72,6 +73,19 @@ func TestMountPathExtraIdentityAndErrors(t *testing.T) {
 	// 相对路径：无法安全解析，须报 format，且不产生保留。
 	_, _, err = s.ReserveVirtualMount(ctx, "relative")
 	typed(err, "format")
+
+	// 非法 UTF-8 字节：格式检查在任何文件系统访问前执行，无需目标存在，
+	// 直接报 format 且不产生保留。（HTTP JSON 层会将非法字节替换为
+	// U+FFFD，因此该场景只能在档案层覆盖。）
+	bad := base + string(os.PathSeparator) + "\xff\xfe目标"
+	if utf8.ValidString(bad) {
+		t.Fatal("夹具路径应当包含非法 UTF-8 字节")
+	}
+	_, _, err = s.ReserveVirtualMount(ctx, bad)
+	typed(err, "format")
+	if err := s.PreflightVirtualMountPath(ctx, bad, ""); !errors.Is(err, ErrVirtualMountPath) {
+		t.Fatalf("非法 UTF-8 预检应报挂载路径错误，实际 %v", err)
+	}
 }
 
 func TestVirtualMountReservation(t *testing.T) {
