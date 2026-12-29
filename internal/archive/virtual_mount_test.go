@@ -48,15 +48,20 @@ func TestMountPathExtraIdentityAndErrors(t *testing.T) {
 	typed(err, "conflict")
 	check(t, s.PreflightVirtualMountPath(ctx, cn+string(os.PathSeparator), cn))
 
-	// 校验后替换：目标被换成含子目录的目录时报 not_empty；移除后重建空目录
-	// （inode 变化）身份键改变报 changed。两种结果都要求 singleton=1 保留
-	// 记录仍存在且路径匹配，否则只能报 conflict。
+	// 校验后替换：目标被换成含子目录的目录时报 not_empty；移除后换成
+	// 另一个空目录（身份键改变）报 changed。两种结果都要求 singleton=1
+	// 保留记录仍存在且路径匹配，否则只能报 conflict。
+	// 身份键为 dev:inode；部分文件系统会立即复用被删除目录的 inode，
+	// 因此先在原目标仍存在时创建 guard 目录（同盘共存必为不同 inode），
+	// 再删除原目标并把 guard 移入，保证身份键必然变化。
 	if runtime.GOOS != "windows" {
 		check(t, os.Mkdir(filepath.Join(cn, "other"), 0700))
 		typed(s.CheckReservedVirtualMount(ctx, p1), "not_empty")
 		check(t, os.Remove(filepath.Join(cn, "other")))
+		guard := filepath.Join(base, "guard-replaced")
+		check(t, os.Mkdir(guard, 0700))
 		check(t, os.Remove(cn))
-		check(t, os.Mkdir(cn, 0700))
+		check(t, os.Rename(guard, cn))
 		typed(s.CheckReservedVirtualMount(ctx, p1), "changed")
 	}
 
