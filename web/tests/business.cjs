@@ -7434,7 +7434,7 @@ async function run() {
             const text = await statusEl.first().textContent();
             return text.includes("已绑定候选 1") && text.includes("待绑定 0");
           }, "唯一精确候选自动预填完成");
-          await shot(r3i2CuePanel, "r3-i2-cue-preview-before-confirm");
+          await shot(rp, "r3-i2-cue-preview-before-confirm");
           await button(r3i2CuePanel, "预览 CUE 采样区间").click();
           // 预览完成后 CUE 面板显示实际编码与轨道证据状态
           // （cue-review.tsx 预览状态栏：…条轨道证据。）。
@@ -7466,7 +7466,7 @@ async function run() {
           // 最终操作预览；必须再次明确勾选声明，才允许确认。
           await rp.locator('[aria-label="发行详情 CUE 最终操作预览"]').waitFor();
           const r3i2Plan = rp.locator('[aria-label="发行详情 CUE 最终操作预览"]');
-          await shot(r3i2Plan, "r3-i2-cue-plan");
+          await shot(rp, "r3-i2-cue-plan");
           await r3i2Plan.getByText(/新增关联 8 首/).waitFor();
           await r3i2Plan.getByLabel("我已核对来源、采样、目标和归属声明").check();
           assert.equal(await button(r3i2Plan, "确认本次 CUE 来源整理").isEnabled(), true);
@@ -7482,7 +7482,7 @@ async function run() {
             r3i2FirstPost = route.request().postDataJSON();
             await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "simulated lost receipt" }) });
           });
-          await shot(r3i2Plan, "r3-i2-cue-confirm-before-click");
+          await shot(rp, "r3-i2-cue-confirm-before-click");
           cross.once("dialog", dialog => dialog.dismiss());
           await button(r3i2Plan, "确认本次 CUE 来源整理").click();
           const r3i2Frozen = rp.locator('[aria-label="发行详情冻结 CUE 请求"]');
@@ -7500,7 +7500,7 @@ async function run() {
           const r3i2Recovered = rp.locator('[aria-label="发行详情冻结 CUE 请求"]');
           await r3i2Recovered.locator("h3", { hasText: "请求结果待核查" }).waitFor();
           assert(r3i2FirstPost, "first cue-confirm request was not observed");
-          await shot(r3i2Recovered, "r3-i2-cue-recovered-pending");
+          await shot(rp, "r3-i2-cue-recovered-pending");
           // cue-confirm 无列表 API，POST 响应即唯一的服务端回执来源；
           // 抓取响应体后经 fulfill 原样转发，不改变浏览器收到的状态与正文。
           let r3i2ReplayPost;
@@ -7530,7 +7530,7 @@ async function run() {
           await rp.getByRole("region", { name: "发行详情 CUE 实际确认回执" }).getByText(/新增固定 8 首/).waitFor();
           const r3i2ReceiptText = (await r3i2Receipt.textContent()).replace(/\s+/g, " ").trim();
           assert.match(r3i2ReceiptText, /档案归属 #\d+ · 新增固定 8 首/);
-          await shot(r3i2Receipt, "r3-i2-cue-receipt");
+          await shot(rp, "r3-i2-cue-receipt");
           await rp.reload();
           // 回执为组件内状态，刷新后消失；重新进入发行详情后应恢复为
           // 普通整理区，且冻结请求已随提交成功清除。普通整理区
