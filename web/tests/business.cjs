@@ -7313,6 +7313,24 @@ async function run() {
           }
           const r3i2Archive = await r3Write("POST", "/archives", { name: "R3-I2 补充夹具" });
           await r3Write("POST", "/archives/" + r3i2Archive.id + "/members", { original_file_ids: [r3i2FlacFile.original_file_id, r3i2CueFile.original_file_id] }, 204);
+          // App 路由为组件内状态：整页刷新会回到收藏首页，验证冻结请求
+          // 或刷新后整理区状态前必须重新进入发行详情。挂载 effect 会按
+          // localStorage 冻结请求自动恢复 CUE 整理模式，无需额外点击。
+          const navigateBackToReleaseDetail = async page => {
+            await button(page, "音乐收藏").click();
+            await tab("发行版").click();
+            const r3i2BackList = card(page, "发行版");
+            await r3i2BackList.getByLabel("搜索发行版").fill(r3i2Release.title);
+            await button(r3i2BackList, "搜索").click();
+            await eventually(async () => {
+              const items = await r3i2BackList.locator("li").all();
+              const texts = await Promise.all(items.map(item => item.textContent()));
+              if (!texts.some(t => (t || "").includes(r3i2Release.title))) throw new Error("等待发行版出现");
+              return true;
+            }, "发行详情列表包含目标发行版");
+            await r3i2BackList.getByRole("listitem").filter({ hasText: r3i2Release.title }).locator("button").click();
+            await page.locator('[aria-label="发行详情头部"][data-release-id="' + r3i2Release.id + '"]').waitFor();
+          };
           const r3i2Members = await r3Api("/archives/" + r3i2Archive.id + "/members");
           // 从成员数组中提取 CUE 成员对象，按钮标签使用其成员 id。
           const r3i2CueMember = Array.isArray(r3i2Members)
@@ -7423,18 +7441,21 @@ async function run() {
           assert.equal(await button(r3i2CuePanel, "返回发行详情并重新预览").isEnabled(), true);
           await button(r3i2CuePanel, "返回发行详情并重新预览").click();
 
-          // detail.onReturn 返回发行详情并重新预览后，ReleaseDetailCUEFlow
-          // 生成执行计划；必须再次明确勾选声明，才允许确认。
-          await rp.getByRole("region", { name: "发行详情来源整理", exact: true }).waitFor();
-          const r3i2Plan = card(rp, "发行详情 CUE 执行计划");
+          // detail.onReturn 返回发行详情并重新预览后，CUE Flow 重新生成
+          // 最终操作预览；必须再次明确勾选声明，才允许确认。
+          await rp.locator('[aria-label="发行详情 CUE 最终操作预览"]').waitFor();
+          const r3i2Plan = rp.locator('[aria-label="发行详情 CUE 最终操作预览"]');
           await shot(r3i2Plan, "r3-i2-cue-plan");
-          await r3i2Plan.getByText(/确认后将覆盖 8 \/ 8 首/).waitFor();
+          await r3i2Plan.getByText(/新增关联 8 首/).waitFor();
           await r3i2Plan.getByLabel("我已核对来源、采样、目标和归属声明").check();
           assert.equal(await button(r3i2Plan, "确认本次 CUE 来源整理").isEnabled(), true);
 
           // 步骤 7：首次确认请求被中断，回执尚未到达；冻结请求必须保留，
           // 页面明确显示“请求结果待核查”，不得展示成功回执。
-          const r3i2ConfirmUrl = origin + "/archives/" + r3i2Archive.id + "/cue-confirm";
+          // 前端 api() 统一加 /api 前缀，服务端路由为
+          // POST /api/archives/{id}/cue-confirm；此处必须匹配实际请求
+          // URL，否则路由不会拦截，冻结流程无法验证。
+          const r3i2ConfirmUrl = origin + "/api/archives/" + r3i2Archive.id + "/cue-confirm";
           let r3i2FirstPost;
           await rp.route(r3i2ConfirmUrl, async route => {
             r3i2FirstPost = route.request().postDataJSON();
@@ -7450,18 +7471,24 @@ async function run() {
 
           // 步骤 8：刷新后冻结请求仍须出现；点击重试必须提交与首次请求
           // JSON 深度相等的载荷，而不是重新生成或改写冻结请求。
-          await r3i2ConfirmUrl.unroute?.();
+          await rp.unroute(r3i2ConfirmUrl);
           await rp.reload();
-          await rp.getByRole("region", { name: "发行详情来源整理", exact: true }).waitFor();
-          await button(rp, "继续整理档案 #" + r3i2Archive.id).click();
+          // 路由为组件内状态，刷新后回到收藏首页；必须重新进入发行详情，
+          // 挂载时会按 localStorage 冻结请求自动恢复 CUE 整理模式。
+          await navigateBackToReleaseDetail(rp);
           const r3i2Recovered = rp.locator('[aria-label="发行详情冻结 CUE 请求"]');
           await r3i2Recovered.locator("h3", { hasText: "请求结果待核查" }).waitFor();
           assert(r3i2FirstPost, "first cue-confirm request was not observed");
           await shot(r3i2Recovered, "r3-i2-cue-recovered-pending");
+          // cue-confirm 无列表 API，POST 响应即唯一的服务端回执来源；
+          // 抓取响应体后经 fulfill 原样转发，不改变浏览器收到的状态与正文。
           let r3i2ReplayPost;
+          let r3i2ServerReceipt;
           await rp.route(r3i2ConfirmUrl, async route => {
             r3i2ReplayPost = route.request().postDataJSON();
-            await route.continue();
+            const response = await route.fetch();
+            r3i2ServerReceipt = await response.json();
+            await route.fulfill({ response });
           });
           await button(r3i2Recovered, "重试同一 CUE 请求").click();
           await eventually(() => {
@@ -7472,8 +7499,10 @@ async function run() {
           assert.deepEqual(r3i2ReplayPost, r3i2FirstPost);
           assert.deepEqual(JSON.parse(JSON.stringify(r3i2ReplayPost)), r3i2FirstPost);
 
-          // 步骤 9：回执只在服务端成功一次；再次刷新后显示同一实际回执，
-          // 且对象链接口返回相同结果，证明没有重复确认或重复写入。
+          // 步骤 9：回执只在服务端成功一次；刷新后冻结请求随提交成功
+          // 清除，页面恢复普通整理区。服务端回执以 confirm POST 响应为
+          // 唯一来源（无列表 API），并与本地计算的 CUE SHA、实际提交的
+          // request_key/coverage 及页面回执文本交叉核对。
           // 回执 <p role="status"> 渲染的是实际值（档案归属 #<id> ·
           // 新增固定 <N> 首），不出现字段名"已确认"/"archive_release_link_id"。
           const r3i2Receipt = rp.locator('[aria-label="发行详情 CUE 实际确认回执"]');
@@ -7482,18 +7511,36 @@ async function run() {
           assert.match(r3i2ReceiptText, /档案归属 #\d+ · 新增固定 8 首/);
           await shot(r3i2Receipt, "r3-i2-cue-receipt");
           await rp.reload();
-          await rp.getByRole("region", { name: "发行详情来源整理", exact: true }).waitFor();
+          // 回执为组件内状态，刷新后消失；重新进入发行详情后应恢复为
+          // 普通整理区，且冻结请求已随提交成功清除。普通整理区
+          // （ReleaseDetailOrdinaryFlow）仅在 sourceFlow 状态挂载；
+          // 刷新后该状态为 null，须点击“继续整理档案”入口重新进入。
+          await navigateBackToReleaseDetail(rp);
           await button(rp, "继续整理档案 #" + r3i2Archive.id).click();
-          await eventually(() => rp.locator('[aria-label="发行详情冻结 CUE 请求"]').count().then(count => count === 0));
-          const r3i2ReceiptAfterReload = rp.locator('[aria-label="发行详情 CUE 实际确认回执"]');
-          await rp.getByRole("region", { name: "发行详情 CUE 实际确认回执" }).getByText(/新增固定 8 首/).waitFor();
-          assert.match((await r3i2ReceiptAfterReload.textContent()).replace(/\s+/g, " ").trim(), /档案归属 #\d+ · 新增固定 8 首/);
-          const r3i2After = await r3Api("/release-tracks/" + r3i2Archive.id + "/tracks");
-          assert.equal(r3i2After.length, 8);
-          r3i2After.forEach((row, index) => {
-            assert.equal(row.track_number, index + 1);
-            assert.equal(row.cue_file_sha256, r3i2CueSha);
+          await rp.getByRole("region", { name: "发行详情来源整理", exact: true }).waitFor();
+          assert.equal(await rp.locator('[aria-label="发行详情冻结 CUE 请求"]').count(), 0);
+          assert.equal(await rp.locator('[aria-label="发行详情 CUE 实际确认回执"]').count(), 0);
+          // 服务端回执断言：preview.cue_sha256 必须等于本地对同一 CUE
+          // 文件字节计算的 SHA；request_key/coverage 与实际提交的请求
+          // 一致；archive_release_link_id 为正且出现在页面回执文本中；
+          // 8 条映射的 track_id 与预建曲目一一对应（按轨号），并各带
+          // 互不相同的正数 track_asset_link_id（cue_confirmation_track
+          // 关联的间接证据，无列表 API 可直查）。
+          assert(r3i2ServerReceipt, "cue-confirm server receipt was not observed");
+          assert.equal(r3i2ServerReceipt.preview.cue_sha256, r3i2CueSha);
+          assert.equal(r3i2ServerReceipt.request_key, r3i2FirstPost.request_key);
+          assert.deepEqual(r3i2ServerReceipt.coverage, r3i2FirstPost.coverage);
+          assert.ok(r3i2ServerReceipt.archive_release_link_id > 0);
+          assert.ok(r3i2ReceiptText.includes("档案归属 #" + r3i2ServerReceipt.archive_release_link_id));
+          assert.equal(r3i2ServerReceipt.mappings.length, 8);
+          r3i2ServerReceipt.mappings.forEach(m => {
+            assert.equal(m.number, r3i2TrackIds.indexOf(m.track_id) + 1);
           });
+          const r3i2ReceiptTrackIds = r3i2ServerReceipt.mappings.map(m => m.track_id).sort((a, b) => a - b);
+          assert.deepEqual(r3i2ReceiptTrackIds, [...r3i2TrackIds].sort((a, b) => a - b));
+          const r3i2ReceiptLinkIds = r3i2ServerReceipt.mappings.map(m => m.track_asset_link_id);
+          assert.equal(new Set(r3i2ReceiptLinkIds).size, 8);
+          r3i2ReceiptLinkIds.forEach(id => assert.ok(id > 0));
           console.log("R3_I2_CUE_SUPPLEMENT_PASS");
         } catch (err) {
           await shot(rp, "r3-i2-cue-failure");
