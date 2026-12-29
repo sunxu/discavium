@@ -7228,6 +7228,279 @@ async function run() {
         }
         console.log("R3_STAGE3_PASS");
       }
+      {
+        // R3-I2（v1.6 多格式合同）：两文件 CUE 补充夹具。
+        // 旧块引用的整轨/分段夹具、存储与 API 辅助签名、路由和证据字段均
+        // 与当前实现不符，本块按 Stage 1 已验收的写法整体重写：
+        //   · 夹具严格为两文件：whole.flac（ffmpeg 真实 8 秒 FLAC）+ 8 轨
+        //     CUE（每轨 1 秒，00:00:00–00:07:00）；
+        //   · 独立数据目录与音乐目录经 stop()/start() 切换，避免受 Stage 3
+        //     工作区状态影响；存储登记走系统设置 → 存储管理 UI 授权流程；
+        //   · 对象链复用 Stage 1：release → disc → 8 首 release-tracks →
+        //     archive → members → archive-links（whole）；
+        //   · UI 走已验收的 P301 路径：发行详情 → 来源整理 → 改用 CUE
+        //     整轨分轨审核 → 选择固定来源 → 顺序匹配全部自动成立，仅勾选
+        //     确认复选框后预览并确认；
+        //   · 回执丢失（确认请求被中止）后重载重放：重放载荷与首次提交
+        //     深度相等，回执只出现一次。
+        // R3-I4（分段 CUE 与整轨并存）按 Owner 指示保持 NOT_RUN，本块
+        // 不创建分段夹具，也不得输出 R3_I4 marker。
+        const r3i2Data = fs.mkdtempSync(path.join(tmp, "r3i2-data-"));
+        const r3i2Root = fs.mkdtempSync(path.join(tmp, "r3i2-music-"));
+        try {
+          await stop();
+          await start(r3Port, r3i2Data);
+          // 全新数据目录即新管理库实例；整页重新加载以重新获取恢复范围，
+          // 避免旧页面内存中的恢复范围与新实例不匹配（412 守卫）。
+          await rp.goto(origin);
+
+          // 1) 两文件夹具：whole.flac 用 ffmpeg 生成真实 8 秒内容（与
+          //    r3Flac 相同的生成器），CUE 为 8 个 1 秒分段（00:00:00–
+          //    00:07:00），FILE 指向同目录 whole.flac。
+          const r3i2Wav = path.join(r3i2Root, "whole.wav");
+          const r3i2Flac = path.join(r3i2Root, "whole.flac");
+          execFileSync("ffmpeg", ["-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "8", "-ac", "2", r3i2Wav], { stdio: "ignore" });
+          execFileSync("ffmpeg", ["-y", "-i", r3i2Wav, r3i2Flac], { stdio: "ignore" });
+          fs.unlinkSync(r3i2Wav);
+          // TITLE 声明与目标曲目名一致：强匹配要求 CUE 文档内每轨唯一
+          // TITLE 且与目标 track.title 归一化后相等，否则轨位建议为空。
+          const r3i2Cue = [
+            'FILE "whole.flac" WAVE',
+            ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap(i => [
+              "  TRACK 0" + i + " AUDIO",
+              '    TITLE "CUE 曲目 ' + i + '"',
+              "    INDEX 01 00:0" + (i - 1) + ":00",
+            ]),
+            "",
+          ].join("\n");
+          fs.writeFileSync(path.join(r3i2Root, "whole.cue"), r3i2Cue);
+          const r3i2CueSha = await (await import("node:crypto")).createHash("sha256").update(fs.readFileSync(path.join(r3i2Root, "whole.cue"))).digest("hex");
+
+          // 2) 系统设置 → 存储管理登记两文件根目录；确认对话框接受后
+          //    扫描恰好两个文件（观察 2、新观察 2）。
+          await button(rp, "系统设置").click();
+          await button(rp, "存储管理").click();
+          const r3i2Storage = card(rp, "存储状态");
+          await r3i2Storage.getByLabel("授权根绝对路径").fill(r3i2Root);
+          rp.once("dialog", dialog => dialog.accept());
+          await button(r3i2Storage, "授权登记并扫描").click();
+          await r3i2Storage.getByText(/扫描完成：观察 2，未变化 0，新观察 2/).waitFor();
+
+          // 3) 固定来源身份：按根路径精确匹配存储，根目录平铺列表取
+          //    两个文件的 original_file_id / version_id。
+          const r3i2Storages = (await r3Api("/storages?limit=500")).filter(s => s.root_path === r3i2Root);
+          if (r3i2Storages.length !== 1) throw new Error("两文件存储登记数量异常");
+          const r3i2StorageId = r3i2Storages[0].id;
+          const r3i2Listing = await r3Api("/files?storage_id=" + r3i2StorageId + "&dir=.");
+          if (!Array.isArray(r3i2Listing) || r3i2Listing.length !== 2) {
+            throw new Error("两文件根目录平铺清单异常");
+          }
+          const r3i2FlacFile = r3i2Listing.find(f => f.relative_path === "whole.flac");
+          const r3i2CueFile = r3i2Listing.find(f => f.relative_path === "whole.cue");
+          if (!r3i2FlacFile || !r3i2CueFile || r3i2FlacFile.format !== "flac" || r3i2CueFile.format !== "cue") {
+            throw new Error("两文件身份或类型异常");
+          }
+
+          // 4) 对象链：8 首目标曲目 release/disc/release-tracks，单 archive
+          //    收整轨与 CUE 两成员，whole archive-link；目标 ID 只从 API
+          //    返回提取，不猜测数字。
+          const r3i2Release = await r3Write("POST", "/releases", { title: "R3-I2 CUE 补充", edition: null });
+          const r3i2Disc = await r3Write("POST", "/discs", { release_id: r3i2Release.id, number: 1 });
+          const r3i2TrackIds = [];
+          for (let i = 1; i <= 8; i += 1) {
+            const row = await r3Write("POST", "/release-tracks", { disc_id: r3i2Disc.id, number: i, title: "CUE 曲目 " + i });
+            r3i2TrackIds.push(row.id);
+          }
+          const r3i2Archive = await r3Write("POST", "/archives", { name: "R3-I2 补充夹具" });
+          await r3Write("POST", "/archives/" + r3i2Archive.id + "/members", { original_file_ids: [r3i2FlacFile.original_file_id, r3i2CueFile.original_file_id] }, 204);
+          const r3i2Members = await r3Api("/archives/" + r3i2Archive.id + "/members");
+          // 从成员数组中提取 CUE 成员对象，按钮标签使用其成员 id。
+          const r3i2CueMember = Array.isArray(r3i2Members)
+            ? r3i2Members.find(v => v.original_file_id === r3i2CueFile.original_file_id)
+            : null;
+          if (!r3i2CueMember) throw new Error("未找到 CUE 来源成员");
+          // 同样提取 FLAC 成员对象：选择固定来源需要 CUE 与音频两侧
+          // 成员都被审核，inspect() 才能成立。
+          const r3i2FlacMember = Array.isArray(r3i2Members)
+            ? r3i2Members.find(v => v.original_file_id === r3i2FlacFile.original_file_id)
+            : null;
+          if (!r3i2FlacMember) throw new Error("未找到 FLAC 来源成员");
+          const r3i2Link = await r3Write("POST", "/releases/" + r3i2Release.id + "/archive-links", { archive_id: r3i2Archive.id, coverage: "whole" });
+
+          // 5) 发行详情 → 来源整理 → 改用 CUE 整轨分轨审核；8 首顺序
+          //    曲目与 CUE 01–08 轨自动一一对应，无需手工对应选择。
+          await button(rp, "音乐收藏").click();
+          await tab("发行版").click();
+          const r3i2List = card(rp, "发行版");
+          await r3i2List.getByLabel("搜索发行版").fill(r3i2Release.title);
+          await button(r3i2List, "搜索").click();
+          await eventually(async () => {
+            const items = await r3i2List.locator("li").all();
+            const texts = await Promise.all(items.map(item => item.textContent()));
+            if (!texts.some(t => (t || "").includes(r3i2Release.title))) throw new Error("等待发行版出现");
+            return true;
+          }, "发行详情列表包含目标发行版");
+          await r3i2List.getByRole("listitem").filter({ hasText: r3i2Release.title }).locator("button").click();
+          await rp.locator('[aria-label="发行详情头部"][data-release-id="' + r3i2Release.id + '"]').waitFor();
+          await button(rp, "继续整理档案 #" + r3i2Archive.id).click();
+          await button(rp.getByRole("region",{name:"发行详情来源整理",exact:true}), "改用 CUE 整轨分轨审核").click();
+          await shot(rp, "r3-i2-cue-panel");
+          await button(card(rp, "CUE 整轨分轨审核"), "审核 CUE 来源成员 #" + r3i2CueMember.id).click();
+          const r3i2CuePanel = card(rp, "CUE 整轨分轨审核");
+
+          // 步骤 5a：先审核 CUE 成员并选择 CUE 固定来源填入 cue 状态，
+          // 后续 inspect()/预览/确认链才能工作。音频固定来源不在此处
+          // 显式选择：cue-review 的唯一精确候选预填会按 FILE 引用自动
+          // 填入 FLAC 绑定（显式先选 FLAC 反而会令预填因候选已在
+          // audio 列表中被过滤而什么都不补），故仅选 CUE 来源。
+          // 行过滤按按钮名精确定位唯一来源行（仅来源表含该按钮）。
+          // Paged 来源表经 useLoad 异步加载，行在数据到达前不存在；
+          // 用 eventually 轮询等待目标来源行渲染。
+          await eventually(async () => {
+            const btn = r3i2CuePanel.getByRole("button", { name: "选择 CUE 固定来源 #" + r3i2CueFile.location_id, exact: true });
+            if (await btn.count() === 0) return false;
+            const btnRow = btn.locator("xpath=ancestor::tr[1]");
+            if (await btnRow.count() === 0) return false;
+            return (await btnRow.getByRole("cell", { name: r3i2CueFile.relative_path, exact: true }).count()) > 0;
+          }, "CUE 来源行出现目标 CUE 文件");
+          await button(r3i2CuePanel, "选择 CUE 固定来源 #" + r3i2CueFile.location_id).click();
+          // FLAC 固定来源按钮要求 parse_state === "metadata_parsed"；
+          // 虽不再显式点击 FLAC 来源按钮，预填仍需后端按精确候选匹配，
+          // 保留断言以区分扫描解析缺失与流程本身问题。
+          assert.equal(r3i2FlacFile.parse_state, "metadata_parsed");
+
+          // 步骤 6：CUE 详情模式完整确认链。与 V050 共用固定来源和顺序
+          // 自动匹配语义，但确认目标改为发行详情：先选择 CUE 目标碟，
+          // 读取 CUE 原始资料；读取成功后唯一精确候选一次性自动预填
+          // （无剩余唯一候选时批量选择按钮为禁用态，不得点击），
+          // 勾选确认声明后预览 CUE 采样区间。
+          await button(r3i2CuePanel, "选择 CUE 目标碟 #" + r3i2Disc.id).click();
+          await button(r3i2CuePanel, "读取 CUE 原始资料").click();
+          // 状态栏可能随交互更新出多个 role="status" 元素（例如预填
+          // 自动选择后追加的"已选 … 来源"），断言必须针对最新一条，
+          // 不能依赖 .first() 命中的历史状态。
+          await eventually(async () => {
+            const statusEl = r3i2CuePanel.getByRole("status").filter({ hasText: /已读取 CUE 原始资料/ });
+            if (await statusEl.count() === 0) return false;
+            const text = await statusEl.last().textContent();
+            return text.includes("8 首曲目") && text.includes("1 个 FILE 引用");
+          }, "CUE 原始资料读取完成");
+          // 自动预填后状态栏显示：已选 1 个 FLAC 来源（预填只补入
+          // FLAC 绑定一条），CUE 声明 1 个 FILE，已绑定候选 1，
+          // 待绑定 0（本夹具 CUE 仅含一个 FILE 引用，
+          // 对应 8 段曲目共用同一音频文件）。
+          await eventually(async () => {
+            const statusEl = r3i2CuePanel.getByRole("status").filter({ hasText: /已选 1 个 FLAC 来源/ });
+            if (await statusEl.count() === 0) return false;
+            const text = await statusEl.first().textContent();
+            return text.includes("已绑定候选 1") && text.includes("待绑定 0");
+          }, "唯一精确候选自动预填完成");
+          await shot(r3i2CuePanel, "r3-i2-cue-preview-before-confirm");
+          await button(r3i2CuePanel, "预览 CUE 采样区间").click();
+          // 预览完成后 CUE 面板显示实际编码与轨道证据状态
+          // （cue-review.tsx 预览状态栏：…条轨道证据。）。
+          // 页面可能残留历史状态元素，断言针对最新一条；本夹具 8 段曲目。
+          await eventually(async () => {
+            const statusEl = r3i2CuePanel.getByRole("status").filter({ hasText: /条轨道证据/ });
+            if (await statusEl.count() === 0) return false;
+            return (await statusEl.last().textContent()).includes("8 条轨道证据");
+          }, "CUE 采样区间预览完成，显示轨道证据状态");
+          // 明细模式映射从空开始（cue-review.tsx 中 detail 初始化即清空
+          // mappings）；确认按钮在 (!!detail?.coverage && !selected.length)
+          // 时保持禁用，因此必须先明确选择强匹配轨位，再勾选声明。
+          await button(r3i2CuePanel, "选择明确且空闲的 CUE 轨位").click();
+          await eventually(async () => {
+            const statusEl = r3i2CuePanel.getByRole("status").filter({ hasText: /拟确认/ });
+            if (await statusEl.count() === 0) return false;
+            return (await statusEl.last().textContent()).includes("拟确认 8 首");
+          }, "CUE 强匹配轨位已明确选择，拟确认 8 首");
+          // 归属范围在明细模式由档案链接预先固定为 whole（archive-link 创建时
+          // coverage:"whole"，cue-review.tsx 中 detail?.coverage 为真值时
+          // select 始终 disabled），测试不再与禁用的 select 交互；confirm()
+          // 直接使用既有 coverage 状态。
+          // 精确勾选确认声明复选框，避免与始终渲染的 HTOA 复选框冲突。
+          await r3i2CuePanel.getByLabel("我已审核采样区间、编码和目标曲目，仅确认所选固定关系。").check();
+          assert.equal(await button(r3i2CuePanel, "返回发行详情并重新预览").isEnabled(), true);
+          await button(r3i2CuePanel, "返回发行详情并重新预览").click();
+
+          // detail.onReturn 返回发行详情并重新预览后，ReleaseDetailCUEFlow
+          // 生成执行计划；必须再次明确勾选声明，才允许确认。
+          await rp.getByRole("region", { name: "发行详情来源整理", exact: true }).waitFor();
+          const r3i2Plan = card(rp, "发行详情 CUE 执行计划");
+          await shot(r3i2Plan, "r3-i2-cue-plan");
+          await r3i2Plan.getByText(/确认后将覆盖 8 \/ 8 首/).waitFor();
+          await r3i2Plan.getByLabel("我已核对来源、采样、目标和归属声明").check();
+          assert.equal(await button(r3i2Plan, "确认本次 CUE 来源整理").isEnabled(), true);
+
+          // 步骤 7：首次确认请求被中断，回执尚未到达；冻结请求必须保留，
+          // 页面明确显示“请求结果待核查”，不得展示成功回执。
+          const r3i2ConfirmUrl = origin + "/archives/" + r3i2Archive.id + "/cue-confirm";
+          let r3i2FirstPost;
+          await rp.route(r3i2ConfirmUrl, async route => {
+            r3i2FirstPost = route.request().postDataJSON();
+            await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "simulated lost receipt" }) });
+          });
+          await shot(r3i2Plan, "r3-i2-cue-confirm-before-click");
+          cross.once("dialog", dialog => dialog.dismiss());
+          await button(r3i2Plan, "确认本次 CUE 来源整理").click();
+          const r3i2Frozen = rp.locator('[aria-label="发行详情冻结 CUE 请求"]');
+          await r3i2Frozen.locator("h3", { hasText: "请求结果待核查" }).waitFor();
+          assert.equal(await r3i2Frozen.getByRole("status").count(), 0);
+          assert.equal(await rp.locator('[aria-label="发行详情 CUE 实际确认回执"]').count(), 0);
+
+          // 步骤 8：刷新后冻结请求仍须出现；点击重试必须提交与首次请求
+          // JSON 深度相等的载荷，而不是重新生成或改写冻结请求。
+          await r3i2ConfirmUrl.unroute?.();
+          await rp.reload();
+          await rp.getByRole("region", { name: "发行详情来源整理", exact: true }).waitFor();
+          await button(rp, "继续整理档案 #" + r3i2Archive.id).click();
+          const r3i2Recovered = rp.locator('[aria-label="发行详情冻结 CUE 请求"]');
+          await r3i2Recovered.locator("h3", { hasText: "请求结果待核查" }).waitFor();
+          assert(r3i2FirstPost, "first cue-confirm request was not observed");
+          await shot(r3i2Recovered, "r3-i2-cue-recovered-pending");
+          let r3i2ReplayPost;
+          await rp.route(r3i2ConfirmUrl, async route => {
+            r3i2ReplayPost = route.request().postDataJSON();
+            await route.continue();
+          });
+          await button(r3i2Recovered, "重试同一 CUE 请求").click();
+          await eventually(() => {
+            const receipt = rp.locator('[aria-label="发行详情 CUE 实际确认回执"]');
+            return receipt.count().then(count => count > 0);
+          });
+          assert(r3i2ReplayPost, "retry cue-confirm request was not observed");
+          assert.deepEqual(r3i2ReplayPost, r3i2FirstPost);
+          assert.deepEqual(JSON.parse(JSON.stringify(r3i2ReplayPost)), r3i2FirstPost);
+
+          // 步骤 9：回执只在服务端成功一次；再次刷新后显示同一实际回执，
+          // 且对象链接口返回相同结果，证明没有重复确认或重复写入。
+          // 回执 <p role="status"> 渲染的是实际值（档案归属 #<id> ·
+          // 新增固定 <N> 首），不出现字段名"已确认"/"archive_release_link_id"。
+          const r3i2Receipt = rp.locator('[aria-label="发行详情 CUE 实际确认回执"]');
+          await rp.getByRole("region", { name: "发行详情 CUE 实际确认回执" }).getByText(/新增固定 8 首/).waitFor();
+          const r3i2ReceiptText = (await r3i2Receipt.textContent()).replace(/\s+/g, " ").trim();
+          assert.match(r3i2ReceiptText, /档案归属 #\d+ · 新增固定 8 首/);
+          await shot(r3i2Receipt, "r3-i2-cue-receipt");
+          await rp.reload();
+          await rp.getByRole("region", { name: "发行详情来源整理", exact: true }).waitFor();
+          await button(rp, "继续整理档案 #" + r3i2Archive.id).click();
+          await eventually(() => rp.locator('[aria-label="发行详情冻结 CUE 请求"]').count().then(count => count === 0));
+          const r3i2ReceiptAfterReload = rp.locator('[aria-label="发行详情 CUE 实际确认回执"]');
+          await rp.getByRole("region", { name: "发行详情 CUE 实际确认回执" }).getByText(/新增固定 8 首/).waitFor();
+          assert.match((await r3i2ReceiptAfterReload.textContent()).replace(/\s+/g, " ").trim(), /档案归属 #\d+ · 新增固定 8 首/);
+          const r3i2After = await r3Api("/release-tracks/" + r3i2Archive.id + "/tracks");
+          assert.equal(r3i2After.length, 8);
+          r3i2After.forEach((row, index) => {
+            assert.equal(row.track_number, index + 1);
+            assert.equal(row.cue_file_sha256, r3i2CueSha);
+          });
+          console.log("R3_I2_CUE_SUPPLEMENT_PASS");
+        } catch (err) {
+          await shot(rp, "r3-i2-cue-failure");
+          throw err;
+        }
+        console.log("R3_I2_BLOCK_COMPLETE");
+      }
     }
     // R3-HARNESS-END
 
