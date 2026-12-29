@@ -41,6 +41,27 @@ function fixture(name, tags, phase, picture, outputRoot = root) {
   fs.writeFileSync(wav, wave);
   execFileSync("flac", ["--silent", ...(picture ? ["--picture=" + picture] : []), ...tags.flatMap(tag => ["-T", tag]), "-o", path.join(outputRoot, name + ".flac"), wav]);
 }
+// 纯 Node 生成 440Hz 双声道 48kHz PCM16 正弦 WAV，语义等价于
+// ffmpeg 的 sine=frequency=440:sample_rate=48000 -ac 2 输入源；随后由
+// 系统 flac CLI 编码。CI 镜像不含 ffmpeg，故与上方 fixture 一致地
+// 只依赖镜像已提供的 flac 命令。
+function writeSineWav(target, seconds) {
+  const rate = 48000;
+  const frames = Math.round(rate * seconds);
+  const wave = Buffer.alloc(44 + frames * 4);
+  wave.write("RIFF", 0); wave.writeUInt32LE(wave.length - 8, 4);
+  wave.write("WAVEfmt ", 8); wave.writeUInt32LE(16, 16);
+  wave.writeUInt16LE(1, 20); wave.writeUInt16LE(2, 22);
+  wave.writeUInt32LE(rate, 24); wave.writeUInt32LE(rate * 4, 28);
+  wave.writeUInt16LE(4, 32); wave.writeUInt16LE(16, 34);
+  wave.write("data", 36); wave.writeUInt32LE(frames * 4, 40);
+  for (let i = 0; i < frames; i++) {
+    const value = Math.round(20000 * Math.sin((2 * Math.PI * 440 * i) / rate));
+    wave.writeInt16LE(value, 44 + i * 4);
+    wave.writeInt16LE(value, 46 + i * 4);
+  }
+  fs.writeFileSync(target, wave);
+}
 function snapshot() {
   return fs.readdirSync(root).sort().map(name => {
     const file = path.join(root, name);
@@ -6942,8 +6963,8 @@ async function run() {
       const r3Flac = (name, seconds) => {
         const wav = path.join(r3Music, name + ".wav");
         const flac = path.join(r3Music, name + ".flac");
-        execFileSync("ffmpeg", ["-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", String(seconds), "-ac", "2", wav], { stdio: "ignore" });
-        execFileSync("ffmpeg", ["-y", "-i", wav, flac], { stdio: "ignore" });
+        writeSineWav(wav, seconds);
+        execFileSync("flac", ["-f", "-o", flac, wav], { stdio: "ignore" });
         fs.unlinkSync(wav);
         return flac;
       };
@@ -7232,7 +7253,7 @@ async function run() {
         // R3-I2（v1.6 多格式合同）：两文件 CUE 补充夹具。
         // 旧块引用的整轨/分段夹具、存储与 API 辅助签名、路由和证据字段均
         // 与当前实现不符，本块按 Stage 1 已验收的写法整体重写：
-        //   · 夹具严格为两文件：whole.flac（ffmpeg 真实 8 秒 FLAC）+ 8 轨
+        //   · 夹具严格为两文件：whole.flac（真实 8 秒 FLAC）+ 8 轨
         //     CUE（每轨 1 秒，00:00:00–00:07:00）；
         //   · 独立数据目录与音乐目录经 stop()/start() 切换，避免受 Stage 3
         //     工作区状态影响；存储登记走系统设置 → 存储管理 UI 授权流程；
@@ -7254,13 +7275,13 @@ async function run() {
           // 避免旧页面内存中的恢复范围与新实例不匹配（412 守卫）。
           await rp.goto(origin);
 
-          // 1) 两文件夹具：whole.flac 用 ffmpeg 生成真实 8 秒内容（与
-          //    r3Flac 相同的生成器），CUE 为 8 个 1 秒分段（00:00:00–
-          //    00:07:00），FILE 指向同目录 whole.flac。
+          // 1) 两文件夹具：whole.flac 由 writeSineWav 生成真实 8 秒 440Hz
+          //    正弦内容并经 flac CLI 编码（与 r3Flac 相同的生成器），CUE 为
+          //    8 个 1 秒分段（00:00:00–00:07:00），FILE 指向同目录 whole.flac。
           const r3i2Wav = path.join(r3i2Root, "whole.wav");
           const r3i2Flac = path.join(r3i2Root, "whole.flac");
-          execFileSync("ffmpeg", ["-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "8", "-ac", "2", r3i2Wav], { stdio: "ignore" });
-          execFileSync("ffmpeg", ["-y", "-i", r3i2Wav, r3i2Flac], { stdio: "ignore" });
+          writeSineWav(r3i2Wav, 8);
+          execFileSync("flac", ["-f", "-o", r3i2Flac, r3i2Wav], { stdio: "ignore" });
           fs.unlinkSync(r3i2Wav);
           // TITLE 声明与目标曲目名一致：强匹配要求 CUE 文档内每轨唯一
           // TITLE 且与目标 track.title 归一化后相等，否则轨位建议为空。
