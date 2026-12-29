@@ -90,7 +90,12 @@ function Inspector({ value, close, saved }: { value: TrackEvidence; close:()=>vo
   const [editing,setEditing]=useState(false);
   const heading=useRef<HTMLHeadingElement>(null);
   const track=useLoad<Track>("/release-tracks/"+value.id);
-  useEffect(()=>{heading.current?.focus();heading.current?.scrollIntoView({block:"nearest"});},[]);
+  useEffect(()=>{
+    // 档案返回发行时初始曲目定位可能晚于焦点恢复到达：此时焦点已恢复到来源行的 data-return-key 元素，
+    // 检查器不得抢占焦点，避免覆盖 restorePosition 的返回状态。
+    if(document.activeElement instanceof HTMLElement&&document.activeElement.hasAttribute("data-return-key"))return;
+    heading.current?.focus();heading.current?.scrollIntoView({block:"nearest"});
+  },[]);
   const current=track.data?.id===value.id&&track.data.disc_id===value.disc_id?track.data:undefined;
   return <section aria-label="曲目详情检查器" className="rd-inspector">
     <div className="flex items-start justify-between gap-2"><h3 ref={heading} tabIndex={-1} className="min-w-0 break-words font-semibold">{current?.title ?? value.title ?? "未登记标题"}</h3><Button type="button" variant="outline" onClick={close}>关闭曲目详情</Button></div>
