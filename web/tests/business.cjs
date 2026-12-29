@@ -4750,9 +4750,22 @@ async function run() {
     for(const width of [1280,390,320]){
       const size={width,height:width===1280?900:844};
       await rp.setViewportSize(size);
-      const geometry=await trackTable.evaluate(el=>({client:el.clientWidth,scroll:el.scrollWidth,document:document.documentElement.scrollWidth,viewport:innerWidth}));
-      const normal=await trackARow.boundingBox(),unknown=await trackBRow.boundingBox(),long=await longTrackRow.boundingBox();
-      const title=await button(trackARow,"打开曲目 #"+trackA.id).boundingBox();
+      // 视口切换后布局可能尚未稳定，clientWidth/scrollWidth 会瞬时为 0；
+      // 轮询至表格已实际布局再读取几何，避免布局竞态。
+      const geometry=await eventually(async()=>{
+        const g=await trackTable.evaluate(el=>({client:el.clientWidth,scroll:el.scrollWidth,document:document.documentElement.scrollWidth,viewport:innerWidth}));
+        return g.client>0&&g.scroll>0?g:undefined;
+      },"曲目表几何就绪");
+      // boundingBox 同理可能瞬时返回 null，轮询至就绪再断言。
+      const [normal,unknown,long,title]=await eventually(async()=>{
+        const boxes=await Promise.all([
+          trackARow.boundingBox(),
+          trackBRow.boundingBox(),
+          longTrackRow.boundingBox(),
+          button(trackARow,"打开曲目 #"+trackA.id).boundingBox(),
+        ]);
+        return boxes.every(Boolean)?boxes:undefined;
+      },"曲目行几何就绪");
       assert.ok(geometry.document<=geometry.viewport+1,JSON.stringify(geometry));
       assert.ok(geometry.scroll>=959,JSON.stringify(geometry));
       if(width<500)assert.ok(geometry.scroll>geometry.client+200,JSON.stringify(geometry));
