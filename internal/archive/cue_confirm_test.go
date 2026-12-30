@@ -840,10 +840,10 @@ func TestConfirmM6RejectsPartialConfirmation(t *testing.T) {
 		}
 	}
 	strictReq := CUEPreviewRequest{
-		ArchiveID:    g.ID,
-		TargetDiscID: disc.ID,
-		CUE:          bind["album.cue"],
-		Audio:        bind["A.flac"],
+		ArchiveID:       g.ID,
+		TargetDiscID:    disc.ID,
+		CUE:             bind["album.cue"],
+		Audio:           bind["A.flac"],
 		AdditionalAudio: []CUEBinding{bind["B.flac"]},
 		Mode:            cue.AppendGap,
 	}

@@ -28,8 +28,6 @@ ARCHIVE_MOVED = {
     "TestCUECompositeSourceLifecycle",
     "TestCUECompositeRelationModel",
     "TestCUECompositeResourceLeases",
-    "TestCUEConfirmRanges",
-    "TestCUEConfirmStaleBytes",
     "TestCUEExternalTrackEvidence",
     "TestCUEInitialExtraMetadata",
     "TestCUEInitialFieldEvidence",
