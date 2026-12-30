@@ -2,6 +2,8 @@
 
 ## 1. 技术决策
 
+v0.10.0 F06 候选使用固定 Monkey’s Audio SDK 13.61（BSD-3-Clause，仓库固定官方原始源码 ZIP，构建先核验 SHA-256，不依赖实时下载）无 CGO 原生子进程，主 Go 服务持有经授权的只读源文件；组件只通过受限 IPC 读取该句柄的实际字节，不接收用户路径。固定相邻组件及其构建摘要、严格 SDK 错误拒绝、有限帧缓存、取消与回收；不落盘整碟 PCM。资源预算、三平台依赖闭包、实际挂载和旧式 APE 兼容性须独立验证。FLAC 核心引擎不因该选型重构。
+
 | 内容 | 选择 | 状态 |
 | --- | --- | --- |
 | 开发语言 | Go | APPROVED |
@@ -13,7 +15,7 @@
 | 前端技术 | React + TypeScript + Vite | APPROVED |
 | UI 组件 | shadcn/ui、Tailwind CSS | APPROVED |
 | API | HTTP REST + JSON | APPROVED |
-| 部署 | 单 Go 服务，embed 前端静态资源 | APPROVED |
+| 部署 | 单 Go 服务，embed 前端静态资源；v0.10.0 APE 使用同包原生解码组件 | APPROVED |
 | 仓库结构 | 单仓库、模块化单体 | APPROVED |
 | 数据库迁移 | 版本化 SQL | APPROVED |
 | 后台任务 | Go 进程内调度 | APPROVED |

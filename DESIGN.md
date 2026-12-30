@@ -2,6 +2,14 @@
 
 现行产品设计：Product Candidate v0.9 经 Owner 认可并冻结，2026-12-09。设计参考为 [离线交互原型](docs/design/prototype.html)；冻结证据见 [STATUS.md](docs/STATUS.md)。原型采用固定示例及模拟提交/存储，不代表生产实现。正式业务施工与发布分别遵循 [ROADMAP.md](docs/ROADMAP.md) 的独立授权。
 
+## Multi-format Design Candidate v0.3 D4-R3 专项冻结（2026-12-19）
+
+Owner 已正式冻结 v0.3 D4-R3，接受最终独立交互审核 PASS，并批准 v0.10.0 多音频格式生产任务书 v1.0 及 S0～S5 施工。固定 ZIP SHA-256：`072dd63aad244562727a09c074071e62ddc27678e7e67e0fd5938e2d7d15045d`。完整原型、合同、继承矩阵、独立报告与验收矩阵独立保存，不入生产构建。停止 D4-R4 及重复独立交互审核。
+
+- 四工作区按固定 `tf.html`、`artist.html`、`release.html`、`virtual.html` 及共享状态、最新版 DESIGN 合同施工；仅明确替代的条款优先，未覆盖的 TF、艺术家/收藏、虚拟曲库冻结合同继续有效。
+- 实际内容识别容器/编码/形态/可用性；无标签支持手工确认；多 FILE、复合轨、间隙和隐藏轨按实际采样和局部依赖处理。音频原件、档案成员、收藏证据、意愿、固定音源、快照、历史和冻结请求独立保护。未知提交先恢复原对象与原键的回执，不覆盖未决请求。
+- F01/F02 继承已验收 FLAC 核心能力，仅必要适配、FIX-01 及增量缺口；F03～F06 为新建设重点，六条路径均为 P0 产品验收。实际挂载和播放、生产真实浏览器、三平台组件、性能/资源与 D4 全部反例均须取证。原型 PASS 不等于生产验收。不得提前合并、发布或部署。
+
 ## Artist & Collection Design Candidate v0.5 专项冻结（2026-12-16）
 
 Owner 已正式冻结 v0.5，并批准 v0.9.0 艺术家与收藏管理生产任务书及 S0～S5 施工。专项唯一交互原型为 [artist-collection.html](docs/design/artist-collection.html)，仓库保留原 HTML 字节：SHA-256 `8c07848d0498e088e86a6b285048b03acb0097246d39c06c3e702e818c202fa4`，Git Blob `f49fc484b627cf9c2791f499da1cd92f9272e371`。原冻结 ZIP SHA-256 `ed10a592721f487d90fd1d133f1592470c40e33e412ec1c9cd9fe3f88a886fe3`，包内最新版 DESIGN SHA-256 `16171f98b497f56fe03955fc29b2628e059c92d2fedda08c01d37b270aa7f0e2`，OWNER_DECISIONS SHA-256 `120855720a89b64acab7546a99e4a166e600a57b521bd541dbfa6d6d31dd4e6b`。完整 ZIP、任务书及审核材料独立保存，原型不进入生产构建。

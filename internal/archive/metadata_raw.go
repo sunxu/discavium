@@ -59,10 +59,11 @@ func readMetadataRawTags(ctx context.Context, tx *sql.Tx, kind string, id int64,
 	if err != nil {
 		return out, err
 	}
-	if v.Format != "flac" || v.ParseState != "metadata_parsed" || v.Metadata == nil {
+	_, _, _, _, comments, ok := v.audioFacts()
+	if !ok {
 		return out, ErrInvalidReleaseData
 	}
-	out.Comments = append([]string{}, v.Metadata.Comments...)
+	out.Comments = append([]string{}, comments...)
 	return out, nil
 }
 

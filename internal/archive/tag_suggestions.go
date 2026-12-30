@@ -172,10 +172,11 @@ func readArchiveTagSuggestionsBounded(ctx context.Context, db metadataReader, ar
 		if err != nil {
 			return ArchiveTagPreview{}, err
 		}
-		if v.Format != "flac" || v.ParseState != "metadata_parsed" || v.Metadata == nil {
+		_, _, _, _, comments, ok := v.audioFacts()
+		if !ok {
 			return ArchiveTagPreview{}, ErrInvalidReleaseData
 		}
-		fields, err := tagFields(v.Metadata.Comments)
+		fields, err := tagFields(comments)
 		if err != nil {
 			return ArchiveTagPreview{}, err
 		}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sunxu/discavium/internal/ape"
 	"github.com/sunxu/discavium/internal/archive"
 	"github.com/sunxu/discavium/internal/cue"
 	"github.com/sunxu/discavium/internal/musicbrainz"
@@ -263,4 +264,12 @@ func TestUngroupedCUEHTTP(t *testing.T) {
 		t.Fatal("检查创建了档案", groups)
 	}
 	t.Log("V070_UNGROUPED_CUE_HTTP_PASS explicit=true exact=true stale_rejected=true read_only=true")
+}
+
+func TestCUEDecoderUnavailableHTTP(t *testing.T) {
+	w := httptest.NewRecorder()
+	cueHTTPError(w, fmt.Errorf("实际固定来源: %w", ape.ErrDecoder))
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "APE 解码组件或音频读取不可用") || !strings.Contains(w.Body.String(), "保留原审核请求") {
+		t.Fatal(w.Code, w.Body.String())
+	}
 }

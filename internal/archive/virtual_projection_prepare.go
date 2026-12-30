@@ -17,6 +17,9 @@ func (s *Store) verifyProjectionSite(ctx context.Context, resources *virtualReso
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if entry.file.isPCM() {
+		return s.verifyPCMProjectionSite(ctx, resources, entry)
+	}
 	if len(entry.frameChanges) > 0 {
 		// 对已验证源复用帧证据；仍检查根、固定身份、头部、CUE 正文及变化观察。
 		// 完整索引及逐帧内容校验继续保留在实际读取路径。
@@ -46,6 +49,9 @@ func (s *Store) verifyProjectionSite(ctx context.Context, resources *virtualReso
 		return errVirtualSiteUnavailable
 	}
 	defer obs.close()
+	if entry.file.isRaw() {
+		return verifyRawSite(obs, entry)
+	}
 	if entry.cue != nil {
 		m, err := flac.Parse(obs.file, obs.source.size)
 		if err != nil {

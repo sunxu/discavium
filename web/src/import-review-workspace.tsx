@@ -1,3 +1,4 @@
+import { parsedAudio, supportedAudio } from "./import-review-state";
 import {ImportCoverPanel} from "./import-cover-panel";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
@@ -17,10 +18,10 @@ import type { ReviewChoice, ReviewDisplay, ReviewEvidence, ReviewRow, ReviewStat
 type Props={initialFocus?:string;rows:ReviewRow[];onRows:(update:(rows:ReviewRow[])=>ReviewRow[])=>void;onConfirm:(items:ReturnType<typeof freezeSelection>)=>void;onBack:()=>void;locked:boolean};
 const tabs: [ReviewTab,string][]=[["basic","基本资料"],["members","档案成员"],["edition","发行识别"],["tracks","曲目对应"]];
 const hasCUE=(r:ReviewRow)=>r.members.some(f=>/\.cue$/i.test(f.relative_path));
-const unresolvedAudio=(evidence:ReviewEvidence[])=>evidence.some(v=>["wav","wave","aiff","aif","ape","wv","alac","m4a","mp3","ogg","opus","aac","wma","dsf","dff","tak","tta","mka"].includes(v.file.format));
+const unresolvedAudio=(evidence:ReviewEvidence[])=>evidence.some(v=>["flac","wav","wave","aiff","aif","ape","wv","alac","m4a","mp3","ogg","opus","aac","wma","dsf","dff","tak","tta","mka"].includes(v.file.format)&&!parsedAudio(v.file));
 const independentAudio=(evidence:ReviewEvidence[])=>{
-  const audio=evidence.filter(v=>v.file.format==="flac");
-  return !unresolvedAudio(evidence)&&audio.length>=2&&audio.every(v=>v.tag_state==="parsed"&&v.disc.number!=null&&v.track.number!=null&&!v.duplicate_position&&v.file.observation_state==="observed_unverified");
+  const audio=evidence.filter(v=>supportedAudio(v.file.format));
+  return !unresolvedAudio(evidence)&&audio.length>=2&&audio.every(v=>parsedAudio(v.file)&&v.disc.number!=null&&v.track.number!=null&&!v.duplicate_position&&v.file.observation_state==="observed_unverified");
 };
 const sourceType=(r:ReviewRow)=>hasCUE(r)?(r.choice&&!r.choice.cue?"普通分轨 · 含 CUE":r.choice?.cue?"CUE 曲目":"含 CUE · 待核查"):"普通资源";
 const artist=(r:ReviewRow)=>[...new Set([...(r.cueSummary?.artist?[r.cueSummary.artist]:[]),...(r.evidence?r.evidence.flatMap(v=>v.fields?.ALBUMARTIST?.values??[]):r.candidateArtist?[r.candidateArtist]:[])])].join("；");
@@ -36,11 +37,11 @@ function rawField(field:TagField|undefined){
   return (field.state==="single"?"单值 ":field.state==="multiple"?"多值 ":field.values.length===1?"单值 ":"多值 ")+JSON.stringify(field.values);
 }
 function EvidenceTable({rows,tracks=false}:{rows:ReviewEvidence[];tracks?:boolean}){
-  return <Table scrollClassName="max-h-[340px] overflow-auto" headers={tracks?["成员","原始碟号","原始轨号","标题","位置状态"]:["成员","专辑","专辑艺术家","标题","提示"]} rows={rows.map(v=>tracks?[v.file.relative_path,rawField(v.fields?.DISCNUMBER),rawField(v.fields?.TRACKNUMBER),rawField(v.fields?.TITLE),v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"]:[v.file.relative_path,rawField(v.fields?.ALBUM),rawField(v.fields?.ALBUMARTIST),rawField(v.fields?.TITLE),v.tag_state!=="parsed"?"无可用 FLAC 标签":v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"])}/>;
+  return <Table scrollClassName="max-h-[340px] overflow-auto" headers={tracks?["成员","原始碟号","原始轨号","标题","位置状态"]:["成员","专辑","专辑艺术家","标题","提示"]} rows={rows.map(v=>tracks?[v.file.relative_path,rawField(v.fields?.DISCNUMBER),rawField(v.fields?.TRACKNUMBER),rawField(v.fields?.TITLE),v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"]:[v.file.relative_path,rawField(v.fields?.ALBUM),rawField(v.fields?.ALBUMARTIST),rawField(v.fields?.TITLE),v.tag_state==="none"?"无标签，可人工补录":v.tag_state==="partial"?"标签不完整，需审核":!parsedAudio(v.file)?"无可用音频标签":v.duplicate_position?"重复碟轨位置":v.disc.number===null||v.track.number===null?"碟轨位置未知":"明确位置"])}/>;
 }
 // 只展示原始资料的实际差异及各自来源，不把冲突标签直接推定为独立发行。
 function EditionDifferences({row}:{row:ReviewRow}){
-  const audio=row.evidence?.filter(v=>v.file.format==="flac"&&v.tag_state==="parsed")??[];
+  const audio=row.evidence?.filter(v=>parsedAudio(v.file))??[];
   const fields:[string,string][]=[["ALBUM","专辑标题"],["ALBUMARTIST","专辑艺术家"],["DATE","发行日期"],["LABEL","厂牌"],["CATALOGNUMBER","目录号"]];
   const groups=fields.flatMap(([key,label])=>{
     const values=new Map<string,string[]>(),missing:string[]=[];
@@ -158,10 +159,10 @@ function EditionEditor({row,disabled,active,onUpdate,onAddMember,summaryHost}:{r
     <Status error={error} loading={loading&&!evidence}/>
     {members.length>200?<p role="alert">当前候选超过 200 个登记位置。成员不会被截断；可逐步拆分或排除，直至每份不超过 200 个成员，再分别审核。</p>:!evidence&&<Button disabled={disabled||loading||!members.length} onClick={()=>setAttempt(v=>v+1)}>重新读取成员证据</Button>}
     {evidence&&<><div hidden={row.tab!=="edition"&&row.tab!=="tracks"&&row.tab!=="basic"&&!(hasCUE(row)&&row.tab==="members")}>
-      {hasCUE(row)&&unresolvedAudio(evidence)&&<p role="status">包含尚未解析的其他音频格式；不能据 FLAC 标签认定 CUE 仅为附属资料。请核查 FILE 来源或明确调整成员；所有原始文件均可保留。</p>}
+      {hasCUE(row)&&unresolvedAudio(evidence)&&<p role="status">包含尚未解析的其他音频格式；不能据已有标签认定 CUE 仅为附属资料。请核查 FILE 来源或明确调整成员；所有原始文件均可保留。</p>}
       {hasCUE(row)&&independentAudio(evidence)&&<section aria-label="含 CUE 的音频结构审核" className="space-y-2">
-      <p className="text-sm text-muted-foreground">存在多个具有明确独立曲位的 FLAC。可按独立音频审核并仅保留 CUE 为档案成员，或按 CUE 声明核查实际采样。两种路径不会混用。</p>
-      <div className="flex flex-wrap gap-2"><Button variant={ordinary?"default":"outline"} disabled={disabled||ordinary} onClick={()=>{if(window.confirm("按独立 FLAC 审核，不采用 CUE 采样声明？")){onUpdate(r=>({...approveChoice(r,undefined),editCUE:undefined,cueForm:undefined,cueCreditExclusions:undefined,cueExternalExclusions:undefined,editNew:undefined,newForm:undefined,tab:"edition"}));setOrdinary(true);}}}>按独立音频审核</Button><Button variant={!ordinary?"default":"outline"} disabled={disabled||!ordinary} onClick={()=>{if(window.confirm("放弃当前分轨审核并转入 CUE 采样核查？")){onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,cueForm:undefined,cueCreditExclusions:undefined,cueExternalExclusions:undefined,editNew:undefined,newForm:undefined,tab:"members"}));setOrdinary(false);}}}>按 CUE 核查采样</Button></div>
+      <p className="text-sm text-muted-foreground">存在多个具有明确独立曲位的音频。可按独立音频审核并仅保留 CUE 为档案成员，或按 CUE 声明核查实际采样。两种路径不会混用。</p>
+      <div className="flex flex-wrap gap-2"><Button variant={ordinary?"default":"outline"} disabled={disabled||ordinary} onClick={()=>{if(window.confirm("按独立分轨审核，不采用 CUE 采样声明？")){onUpdate(r=>({...approveChoice(r,undefined),editCUE:undefined,cueForm:undefined,cueCreditExclusions:undefined,cueExternalExclusions:undefined,editNew:undefined,newForm:undefined,tab:"edition"}));setOrdinary(true);}}}>按独立音频审核</Button><Button variant={!ordinary?"default":"outline"} disabled={disabled||!ordinary} onClick={()=>{if(window.confirm("放弃当前分轨审核并转入 CUE 采样核查？")){onUpdate(r=>({...approveChoice(r,undefined),editLocal:undefined,editMusicBrainz:undefined,editCUE:undefined,cueForm:undefined,cueCreditExclusions:undefined,cueExternalExclusions:undefined,editNew:undefined,newForm:undefined,tab:"members"}));setOrdinary(false);}}}>按 CUE 核查采样</Button></div>
       </section>}
       {hasCUE(row)&&!ordinary?<UngroupedCUEReview {...common} onShowBasic={showBasic} summaryHost={active?summaryHost:undefined} summaryInHostOnly={!!summaryHost} resume={row.editCUE} form={row.cueForm} savedCreditExclusions={row.cueCreditExclusions} savedExternalExclusions={row.cueExternalExclusions} savedSourceBlocks={row.cueSourceBlocks} onEdit={(v,form)=>onUpdate(r=>r.revision===revision?{...r,editCUE:v,cueForm:form,cueExternalExclusions:undefined,cueSourceBlocks:form.blockedFileScopes}:r)} section={row.tab==="basic"?"basic":row.tab==="members"?"members":section} separateMembers onAddMember={onAddMember} files={evidence.map(v=>v.file)} onInspection={v=>onUpdate(r=>acceptCUEInspection(r,revision,v))} onDraft={(v,label,display,excluded)=>draft(v?{cue:v}:undefined,label,display,excluded)}/>:<>
       {row.tab==="edition"&&<section aria-label="发行识别方式" className="space-y-2 border-t border-border pt-3">
@@ -236,7 +237,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
   }
   const pending=rows.filter(r=>effectiveReviewStatus(r)==="review"||r.status==="deferred").length;
   const coverScope=current?reviewCoverScope(current):undefined;
-  const currentTracks=current?.cueSummary?.declared_tracks??(current?.evidence?.some(v=>v.tag_state==="parsed")?current.evidence.filter(v=>v.tag_state==="parsed").length:undefined);
+  const currentTracks=current?.cueSummary?.declared_tracks??(current?.evidence?.some(v=>parsedAudio(v.file))?current.evidence.filter(v=>parsedAudio(v.file)).length:undefined);
   const reasons:Record<string,string>={members_need_evidence:"成员已调整，待重新读取证据",grouping_requires_review:"同目录存在独立收藏或曲位歧义，需核查成员",optional_tags_require_review:"发行资料存在差异或缺失，在发行识别中核查",core_tags_require_review:"原始标签存在差异、缺失或未知曲位，不代表独立收藏",duplicate_position:"存在重复碟轨位置",duplicate_identity:"存在重复原始身份",observation_requires_review:"来源观察需复核",attachment_unresolved:"附属资料归属待审核",unresolved_metadata:"原始资料不足",position_unknown:"存在未知曲位",member_budget_requires_review:"成员超出单次审核范围"};
   const cueFocused=!!current&&hasCUE(current)&&current.tab==="tracks"&&!!(current.cueForm||current.editCUE||current.choice?.cue);
   const trackFocused=!!current&&current.tab==="tracks";
@@ -280,7 +281,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
       </header>}
       <div className="product-review-object">
         <div className="product-review-object-heading"><div className="product-review-object-title"><h2>{current.name}</h2><p>{artist(current)||"署名未知"}</p></div><div className="product-review-toolbar"><span className={effectiveReviewStatus(current)==="review"?"product-review-warning":confirmable(current)&&current.status==="ready"||current.status==="done"?"product-review-success":""}>{reviewStatusText(current)}</span><span>{sourceType(current)}</span></div></div>
-        <p className="product-review-muted">{current.members.length} 个成员 · {currentTracks===undefined?"曲目数未知":current.cueSummary?.declared_tracks!==undefined?"声明 "+currentTracks+" 轨":"已读取 "+currentTracks+" 个 FLAC 标签"}</p>
+        <p className="product-review-muted">{current.members.length} 个成员 · {currentTracks===undefined?"曲目数未知":current.cueSummary?.declared_tracks!==undefined?"声明 "+currentTracks+" 轨":"已读取 "+currentTracks+" 个音频成员"}</p>
         {trackFocused?<details className="product-review-technical-path"><summary>查看档案目录</summary><p className="product-review-path">{locationSummary(current)}</p></details>:<p className="product-review-path">{locationSummary(current)}</p>}
         {current.reasons.filter(v=>reasons[v]).length>0&&effectiveReviewStatus(current)==="review"&&(trackFocused?<details className="product-review-technical-path"><summary className="product-review-warning">档案资料待核查</summary><p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p></details>:<p className="product-review-warning">{current.reasons.filter(v=>reasons[v]).map(v=>reasons[v]).join("；")}</p>)}
         {cueSummaryText(current)&&<p className="product-review-muted">{cueSummaryText(current)}{current.cueSummary?.title&&current.cueSummary.title!==current.name?" · CUE 标题："+current.cueSummary.title:""}（仅文本证据，不代表音源已确认）</p>}
@@ -311,7 +312,7 @@ export function ImportReviewWorkspace({rows,onRows,onConfirm,onBack,locked:exter
         {current.tab==="basic"&&<div className="product-review-basic">
           <Field label="档案名称"><Input value={current.name} disabled={locked} onChange={e=>update(current.id,r=>({...r,name:e.target.value,nameEdited:true,selected:e.target.value.trim()?r.selected:false}))}/></Field>
           <dl>{[["原始署名",artist(current)||"未知"],["资源类型",sourceType(current)],["实际成员",current.members.length+" 个"],["发行审核",current.targetLabel??reviewStatusText(current)]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-          {current.cueSummary?.state==="title_conflict"&&<p className="product-review-warning">CUE TITLE 与原始 FLAC ALBUM 不同；当前名称仅为候选建议，发行身份须独立确认。</p>}
+          {current.cueSummary?.state==="title_conflict"&&<p className="product-review-warning">CUE TITLE 与原始音频 ALBUM 不同；当前名称仅为候选建议，发行身份须独立确认。</p>}
           {current.evidence&&<><details><summary>原始标签摘要</summary><EvidenceTable rows={current.evidence}/></details><details><summary>查看原始字段证据</summary><Table scrollClassName="max-h-64 overflow-auto" headers={["成员","原始字段","值"]} rows={current.evidence.flatMap(v=>Object.entries(v.fields??{}).map(([k,f])=>[v.file.relative_path,k,rawField(f)]))}/></details></>}
         </div>}
         {current.tab==="members"&&<><EditionDifferences row={current}/><MemberTable key={current.id+":"+current.revision} row={current} disabled={locked} onChange={(members,excluded)=>memberChange(current,members,excluded)} others={rows.filter(r=>r.id!==current.id&&r.status!=="done")} onMerge={sourceID=>regroup(()=>mergeRows(rows,current.id,sourceID))} onSplit={(ids,name)=>regroup(()=>splitRow(rows,current.id,ids,crypto.randomUUID(),name))}/></>}

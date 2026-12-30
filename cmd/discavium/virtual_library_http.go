@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"runtime"
 	"strconv"
 	"sync"
 
@@ -52,7 +53,7 @@ func registerVirtualLibraryRoutes(mux *http.ServeMux, s *archive.Store, mount *v
 			virtualMountError(w, err)
 			return
 		}
-		writeJSON(w, map[string]string{"path": path})
+		writeJSON(w, map[string]string{"path": path, "os": runtime.GOOS})
 	})
 	save := func(w http.ResponseWriter, r *http.Request) {
 		var cfg *archive.VirtualLibraryConfig
@@ -175,12 +176,12 @@ func registerVirtualLibraryRoutes(mux *http.ServeMux, s *archive.Store, mount *v
 		defer previews.clear()
 		var saved archive.VirtualLibraryConfig
 		var prepared archive.VirtualLibraryPreparation
-		err := mount.ApplyConfigured(ctx, req.Path, req.Config.ID, func(ctx context.Context, old virtualmount.Snapshot) (virtualmount.Snapshot, error) {
+		err := mount.ApplyConfiguredWithDraft(ctx, req.Path, req.Config.ID, func(ctx context.Context) error {
 			var err error
 			saved, err = s.SaveVirtualLibraryConfig(ctx, req.Config)
-			if err != nil {
-				return nil, err
-			}
+			return err
+		}, func(ctx context.Context, old virtualmount.Snapshot) (virtualmount.Snapshot, error) {
+			var err error
 			previous, _ := old.(*archive.VirtualSnapshot)
 			prepared, err = s.PrepareVirtualLibrarySnapshot(ctx, saved.ID, saved.Revision, previous)
 			if err != nil {

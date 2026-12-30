@@ -317,11 +317,12 @@ func (s *Store) LastVirtualLibraryMountPath(ctx context.Context) (string, error)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
-	return path, err
+	return MountPathIdentity(path), err
 }
 
 // RememberVirtualLibraryMountPath 仅供确认实际新挂载成功的控制器调用。
 func (s *Store) RememberVirtualLibraryMountPath(ctx context.Context, path string) error {
+	path = MountPathIdentity(path)
 	if strings.TrimSpace(path) == "" || !utf8.ValidString(path) || strings.ContainsRune(path, 0) {
 		return ErrInvalidReleaseData
 	}

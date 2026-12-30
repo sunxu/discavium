@@ -3,3 +3,4 @@
 go.mod text eol=lf
 go.sum text eol=lf
 *.yml text eol=lf
+native/ape/SDK-LICENSE.txt -text whitespace=cr-at-eol

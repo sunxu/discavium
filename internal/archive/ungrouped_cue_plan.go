@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"time"
 
 	"github.com/sunxu/discavium/internal/cue"
 )
@@ -32,6 +33,7 @@ type UngroupedCUEPlan struct {
 	DecodedEncoding cue.Encoding            `json:"decoded_encoding"`
 	CUESHA256       string                  `json:"cue_sha256"`
 	AudioEvidence   []CUEAudioEvidence      `json:"audio_evidence"`
+	SourceFormats   []string                `json:"source_formats,omitempty"`
 	Rate            int                     `json:"rate"`
 	Bits            int                     `json:"bits"`
 	Samples         []CUETrackPreview       `json:"samples"`
@@ -89,7 +91,7 @@ func readUngroupedCUEPlanSource(ctx context.Context, tx *sql.Tx, req UngroupedCU
 		if err != nil {
 			return out, err
 		}
-		if detail.Format != "flac" || detail.ParseState != "metadata_parsed" || detail.Metadata == nil || detail.Size != observed.size || detail.Metadata.TotalSamples == 0 {
+		if !validCUEAudio(detail) || detail.Size != observed.size {
 			return out, ErrInvalidReleaseData
 		}
 		if i == 0 {
@@ -121,6 +123,23 @@ func (s *Store) ungroupedCUEPlanSource(ctx context.Context, req UngroupedCUEPlan
 }
 
 func (s *Store) PreviewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPlanRequest) (UngroupedCUEPlan, error) {
+	return s.previewUngroupedCUERead(ctx, req, "plan", "")
+}
+
+// PreviewUngroupedCUEForExternal 重验外部预览所用的原固定计划。
+func (s *Store) PreviewUngroupedCUEForExternal(ctx context.Context, req UngroupedCUEPlanRequest, token string) (UngroupedCUEPlan, error) {
+	return s.previewUngroupedCUERead(ctx, req, "external_preview", token)
+}
+
+func (s *Store) previewUngroupedCUERead(ctx context.Context, req UngroupedCUEPlanRequest, stage, token string) (UngroupedCUEPlan, error) {
+	trace := &cueReviewTrace{start: time.Now(), stage: stage, expected: token}
+	requestHash := cueReviewRequestHash(req)
+	if stage == "external_preview" {
+		if !validCUEDigest(token) {
+			return UngroupedCUEPlan{}, ErrInvalidReleaseData
+		}
+		trace.prior, trace.priorReason = s.cueReview.take(token, requestHash, time.Now())
+	}
 	if err := ctx.Err(); err != nil {
 		return UngroupedCUEPlan{}, err
 	}
@@ -130,11 +149,25 @@ func (s *Store) PreviewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPla
 	default:
 		return UngroupedCUEPlan{}, ErrVirtualPreparationBusy
 	}
-	return s.previewUngroupedCUEPlan(ctx, req, nil)
+	out, err := s.previewUngroupedCUEPlan(ctx, req, nil, trace)
+	if err != nil {
+		return UngroupedCUEPlan{}, err
+	}
+	if err = ctx.Err(); err != nil {
+		return UngroupedCUEPlan{}, err
+	}
+	if stage == "plan" && len(req.ExcludedAudio) == 0 && len(trace.captured) == len(req.audioSources()) {
+		s.cueReview.put(out.Token, cueReviewWitness{request: requestHash, cue: trace.cueDigest, at: time.Now(), origin: trace.start.UnixNano(), frames: trace.captured})
+	}
+	return out, nil
 }
 
-func (s *Store) previewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPlanRequest, apply func(UngroupedCUEPlan, CUERegistrationProposal, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error) (UngroupedCUEPlan, error) {
+func (s *Store) previewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPlanRequest, apply func(UngroupedCUEPlan, CUERegistrationProposal, cuePreviewSource, *verifiedObservation, []*verifiedObservation) error, traces ...*cueReviewTrace) (UngroupedCUEPlan, error) {
 	var out UngroupedCUEPlan
+	trace := &cueReviewTrace{start: time.Now(), stage: "confirm"}
+	if len(traces) > 0 {
+		trace = traces[0]
+	}
 	// 共享内核仅消费位置与采样选项；不填入不存在的成员或档案身份。
 	options := CUEPreviewRequest{TargetDiscID: req.TargetDiscID, CUE: CUEBinding{LocationID: req.CUE.LocationID, VersionID: req.CUE.VersionID}, Audio: CUEBinding{LocationID: req.Audio.LocationID, VersionID: req.Audio.VersionID}, Mode: req.Mode, Encoding: req.Encoding, ShowShortHTOA: req.ShowShortHTOA, ExcludedAudio: req.ExcludedAudio, ExpectedCUESHA256: req.ExpectedCUESHA256}
 	for _, source := range req.AdditionalAudio {
@@ -159,7 +192,7 @@ func (s *Store) previewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPla
 		out = UngroupedCUEPlan{
 			Request: req, Token: hex.EncodeToString(sum[:]), DecodedEncoding: p.DecodedEncoding, CUESHA256: p.CUESHA256,
 			AudioEvidence: append([]CUEAudioEvidence{{p.AudioPath, p.FrameEvidenceSHA256}}, p.AdditionalEvidence...),
-			Rate:          p.Rate, Bits: p.Bits, Samples: p.Tracks, Hidden: p.Hidden, Indexes: p.Indexes, Target: p.Target,
+			SourceFormats: p.SourceFormats, Rate: p.Rate, Bits: p.Bits, Samples: p.Tracks, Hidden: p.Hidden, Indexes: p.Indexes, Target: p.Target,
 			Document: proposal.Document, DraftRelease: proposal.DraftRelease, DraftDisc: proposal.DraftDisc,
 			Tracks: proposal.Tracks, InitialFields: proposal.InitialFields, InitialCredits: proposal.InitialCredits,
 		}
@@ -167,7 +200,11 @@ func (s *Store) previewUngroupedCUEPlan(ctx context.Context, req UngroupedCUEPla
 			return apply(out, proposal, frozen, c, audio)
 		}
 		return nil
-	})
+	}, trace)
+	if err == nil && trace.stage == "external_preview" && out.Token != trace.expected {
+		err = ErrReleaseConflict
+	}
+	trace.report(out.Token, err)
 	if err != nil {
 		return UngroupedCUEPlan{}, err
 	}

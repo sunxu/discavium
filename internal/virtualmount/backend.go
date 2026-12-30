@@ -24,6 +24,7 @@ func NewManager(store *archive.Store) *Manager {
 		return store.PrepareMountSnapshot(ctx, ids)
 	}, store.ReserveVirtualMount, NewPlatformBackend(store))
 	m.reserveTransition = store.ReserveVirtualMountTransition
+	m.pathPreflight = store.PreflightVirtualMountPath
 	return m
 }
 

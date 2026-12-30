@@ -52,7 +52,10 @@ func markMountChanges(next http.Handler, mount *virtualmount.Manager, previews *
 
 func virtualMountError(w http.ResponseWriter, err error) {
 	var rule *virtualname.RuleError
+	var pathError *archive.MountPathError
 	switch {
+	case errors.As(err, &pathError):
+		http.Error(w, pathError.Error(), http.StatusConflict)
 	case errors.As(err, &rule):
 		// Only the naming compiler's domain errors cross this boundary.
 		http.Error(w, "命名规则/"+rule.Field+": "+rule.Error(), http.StatusBadRequest)

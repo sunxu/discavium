@@ -51,7 +51,7 @@ func (s *Store) ReleaseDetailSourcePage(ctx context.Context, releaseID, after in
  (SELECT count(DISTINCT l.track_id) FROM active l WHERE l.archive_release_link_id=p.link_id) AS associated,
  (SELECT count(DISTINCT l.track_id) FROM covered_links l WHERE l.archive_release_link_id=p.link_id) AS covered,
  EXISTS(SELECT 1 FROM archive_member m JOIN content_version v ON v.original_file_id=m.original_file_id
- WHERE m.archive_id=p.archive_id AND m.ended_at IS NULL AND v.format='flac') AS has_audio,
+ WHERE m.archive_id=p.archive_id AND m.ended_at IS NULL AND v.format IN ('flac','wav','ape')) AS has_audio,
  EXISTS(SELECT 1 FROM active l JOIN location_binding b ON b.version_id=l.content_version_id AND b.ended_at IS NULL
  JOIN file_location f ON f.id=b.location_id AND f.retired_at IS NULL JOIN storage_location st ON st.id=f.storage_id
  WHERE l.archive_release_link_id=p.link_id AND (b.observation_state<>'observed_unverified' OR st.scan_state<>'complete'

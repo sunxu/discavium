@@ -159,8 +159,11 @@ var migration46 string
 //go:embed 047.sql
 var migration47 string
 
+//go:embed 048.sql
+var migration48 string
+
 func schemaMigrations() []string {
-	return []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8, migration9, migration10, migration11, migration12, migration13, migration14, migration15, migration16, migration17, migration18, migration19, migration20, migration21, migration22, migration23, migration24, migration25, migration26, migration27, migration28, migration29, migration30, migration31, migration32, migration33, migration34, migration35, migration36, migration37, migration38, migration39, migration40, migration41, migration42, migration43, migration44, migration45, migration46, migration47}
+	return []string{migration, migration2, migration3, migration4, migration5, migration6, migration7, migration8, migration9, migration10, migration11, migration12, migration13, migration14, migration15, migration16, migration17, migration18, migration19, migration20, migration21, migration22, migration23, migration24, migration25, migration26, migration27, migration28, migration29, migration30, migration31, migration32, migration33, migration34, migration35, migration36, migration37, migration38, migration39, migration40, migration41, migration42, migration43, migration44, migration45, migration46, migration47, migration48}
 }
 
 type Store struct {
@@ -169,6 +172,7 @@ type Store struct {
 	virtualConfig VirtualConfig
 	prepareSlot   chan struct{}
 	verifyMu      sync.Mutex
+	cueReview     cueReviewCache
 }
 
 // 管理目录须由操作人显式建立；不在扫描目录创建任何文件。

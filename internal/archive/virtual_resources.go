@@ -57,6 +57,7 @@ type virtualResources struct {
 	work                      VirtualPreparationWork
 	builders                  chan struct{}
 	images                    map[int64]*cachedVirtualCover
+	pcmWitnesses              map[verifySource]pcmContainerWitness
 	indexes                   map[virtualFrameIndexKey]*cachedVirtualFrameIndex
 	indexBytes, indexReserved int64
 	imageBytes                int64
@@ -124,7 +125,7 @@ func (v *virtualResources) reserveSourcesWithCover(ctx context.Context, entry fr
 	if entry.cover != nil {
 		header -= entry.cover.ByteLength
 	}
-	if header <= 0 || sources <= 0 || v.active >= v.maxHandles || sources > v.maxHandles-v.activeSources {
+	if header < 0 || (header == 0 && !entry.file.isRaw()) || sources <= 0 || v.active >= v.maxHandles || sources > v.maxHandles-v.activeSources {
 		return nil, nil, ErrVirtualResourceLimit
 	}
 	// 索引与布局共享原有头部预算；空闲索引可逐出，活跃引用不可。

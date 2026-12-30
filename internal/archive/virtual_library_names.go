@@ -227,7 +227,19 @@ func revalidateLibraryNameReservations(r *libraryNamingReader, compiled *virtual
 		if entry.ReleaseID != b.ReleaseID || entry.DiscID != b.DiscID {
 			continue
 		}
-		file, err := compiled.TrackComponent(entry.Values)
+		// 范围外保留历史占位；当前有效来源格式变化才使旧扩展名失效。
+		format := strings.TrimPrefix(path.Ext(b.Path), ".")
+		if b.HiddenID == 0 {
+			var selected string
+			err = r.tx.QueryRowContext(r.ctx, `SELECT CASE WHEN count(DISTINCT v.format)=1 THEN coalesce(min(v.format),'') ELSE '' END FROM track_asset_link l JOIN audio_asset a ON a.id=l.asset_id JOIN content_version v ON v.id=a.content_version_id WHERE l.track_id=? AND l.ended_at IS NULL`, trackID).Scan(&selected)
+			if err != nil {
+				return nil, err
+			}
+			if supportedAudioFormat(selected) {
+				format = selected
+			}
+		}
+		file, err := compiled.TrackComponentForFormat(entry.Values, format)
 		if err == nil && b.Path == parent+"/"+file {
 			out = append(out, reservation)
 		}
@@ -274,6 +286,7 @@ func planLibraryNamesWithNamespaceTx(ctx context.Context, tx *sql.Tx, cfg Virtua
 				return virtualname.PathPlan{}, ErrReleaseConflict
 			}
 		}
+		entry.Format = f.Format
 		entries = append(entries, entry)
 	}
 	return virtualname.PlanPaths(cfg.Settings.Naming, entries, valid, published)

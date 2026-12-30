@@ -55,6 +55,6 @@ function ResourceTaskList({kind,title,description,action,openArchive,history,set
 export function PendingResourceTasks({openArchive,history,onHistory}:{openArchive:(id:number,review?:boolean)=>void;history:ResourceTaskHistory;onHistory:(kind:ResourceTaskKind,v:number[])=>void}){
   return <section aria-label="已登记资源整理任务" className="space-y-3">
     <ResourceTaskList kind="unidentified" title="尚未识别发行的原始资源" description="已登记档案尚无活动发行归属。" action="识别发行资料" openArchive={openArchive} history={history.unidentified} setHistory={v=>onHistory("unidentified",v)}/>
-    <ResourceTaskList kind="additional_source" title="附加音源待确认" description="已归属且有登记 FLAC 成员，本档案对应归属尚无活动固定音源，而同发行另有活动固定关系。仅核查，不自动替换固定来源。" action="查看原始资源" openArchive={openArchive} history={history.additional_source} setHistory={v=>onHistory("additional_source",v)}/>
+    <ResourceTaskList kind="additional_source" title="附加音源待确认" description="已归属且有登记音频成员，本档案对应归属尚无活动固定音源，而同发行另有活动固定关系。仅核查，不自动替换固定来源。" action="查看原始资源" openArchive={openArchive} history={history.additional_source} setHistory={v=>onHistory("additional_source",v)}/>
   </section>;
 }

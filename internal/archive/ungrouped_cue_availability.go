@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
-	"path"
 	"reflect"
 
 	"github.com/sunxu/discavium/internal/cue"
@@ -84,8 +83,7 @@ func (s *Store) InspectUngroupedCUEAvailability(ctx context.Context, req Ungroup
 		if req.AudioEvidence[i].Path != f.observed.path {
 			return out, ErrReleaseConflict
 		}
-		m := f.detail.Metadata
-		specs[i] = cue.Source{Name: path.Base(f.observed.path), Samples: int64(m.TotalSamples), Rate: int(m.SampleRate), Bits: int(m.BitsPerSample), Channels: int(m.Channels)}
+		specs[i] = cueSourceSpec(f)
 	}
 	plan, _, err := cue.DecodePlan(data, req.Plan.Encoding, specs, req.Plan.Mode, req.Plan.ShowShortHTOA)
 	if err != nil {
@@ -113,17 +111,25 @@ func (s *Store) InspectUngroupedCUEAvailability(ctx context.Context, req Ungroup
 		if err != nil {
 			continue
 		}
-		m, err := flac.Parse(a.file, f.observed.size)
-		if err != nil || !reflect.DeepEqual(m, *f.detail.Metadata) {
+		if !cueAudioMetadataStable(a, f.detail) {
 			a.close()
 			continue
 		}
-		idx, err := flac.BuildFrameIndex(ctx, a.file, f.observed.size, budget)
-		if err != nil || idx.TotalSamples() != specs[i].Samples {
-			a.close()
-			continue
+		var frame [32]byte
+		if f.detail.Format == "flac" {
+			idx, err := flac.BuildFrameIndex(ctx, a.file, f.observed.size, budget)
+			if err != nil || idx.TotalSamples() != specs[i].Samples {
+				a.close()
+				continue
+			}
+			frame = idx.FrameEvidence()
+		} else {
+			frame, err = pcmCUEContainerDigest(ctx, a)
+			if err != nil {
+				a.close()
+				continue
+			}
 		}
-		frame := idx.FrameEvidence()
 		if hex.EncodeToString(frame[:]) != req.AudioEvidence[i].FrameEvidenceSHA256 || !virtualObservationStable(a) {
 			a.close()
 			continue
@@ -160,7 +166,7 @@ func (s *Store) InspectUngroupedCUEAvailability(ctx context.Context, req Ungroup
 	for _, track := range plan.Tracks {
 		deps, valid := cue.PhysicalDependencies(track, len(sources))
 		_, supported := cuePhysicalSpans(CUETrackPreview{Number: track.Number, Spans: track.Spans, Samples: track.Samples}, len(sources), s.virtualConfig.MaxHandles)
-		blocked := !valid || !supported || track.Number == 0
+		blocked := !valid || !supported || track.Number == 0 || !cueTrackFormatsSupported(CUETrackPreview{Spans: track.Spans}, sources)
 		for _, d := range deps {
 			if !available[d] {
 				blocked = true

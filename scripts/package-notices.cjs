@@ -100,6 +100,7 @@ module.exports = function collectNotices(binary, output) {
     return { name: pkg.name, version: pkg.version, license: meta.license, directory: relative.split(path.sep).join("/") };
   });
   copy(report, "web-bundle-license.json");
+  copy("native/ape/SDK-LICENSE.txt", "native/monkeys-audio-13.61/License.txt");
   fs.copyFileSync("LICENSE", path.join(output, "LICENSE"), fs.constants.COPYFILE_EXCL);
   assert.deepEqual(fs.readFileSync(path.join(output, "LICENSE")), fs.readFileSync("LICENSE"));
   const index = {
@@ -110,6 +111,7 @@ module.exports = function collectNotices(binary, output) {
   };
   fs.writeFileSync(path.join(dest, "manifest.json"), JSON.stringify(index, null, 2) + "\n", { flag: "wx" });
   const notice = "# 第三方许可 / Third-party notices\n\nDiscavium 自身许可见 LICENSE。第三方组件各自的许可与通知仍适用；下列文件保留上游原文。\n\n" +
+    "APE 解码组件：Monkey’s Audio SDK 13.61（BSD-3-Clause），原文见 third-party-licenses/native/monkeys-audio-13.61/。\n\n" +
     "Go 标准库及实际二进制模块：" + index.go_version + "；原文见 third-party-licenses/go/。\n\n" +
     modules.map(v => "- " + v.name + " " + v.version).join("\n") + "\n\n" +
     "前端依赖（Vite bundle 报告与保守补充的锁定生产依赖、Tailwind CSS、Vite 辅助代码）：" + "\n\n" +

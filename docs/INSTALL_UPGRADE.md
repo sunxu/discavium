@@ -11,6 +11,8 @@
 
 核对 manifest 中的 sha256、bytes、os、arch、revision、CGO=0、embedded_web=true、modified=false。仅从可信 CI 取得候选包。不要为绕过系统安全告警禁用 Gatekeeper 或签名验证。Go、Node 和 FLAC 测试工具不是运行单文件管理服务的依赖；实际挂载仍需要对应系统驱动。
 
+v0.10.0 开发候选另外包含同平台 `discavium-ape`（Windows 为 `discavium-ape.exe`），不要求用户安装额外 APE 解码器。保留与主程序相邻的组件，核对 manifest.components 的 SDK 版本、文件大小和 SHA-256；macOS/Linux 同样核对执行权限。若组件缺失或摘要不符，APE 解码不得启用，不替换为 PATH 中程序。旧版本无需该组件。原许可见 third-party-licenses/native/monkeys-audio-13.61/。
+
 CI 当前仅验证 Ubuntu 24.04、macOS 15、Windows Server 2025 runner 的原生架构；实际架构以 manifest 为准。Linux 使用 FUSE3（fuse3、/dev/fuse、普通用户访问权限）；macOS 使用兼容 FSKit 的 macFUSE、已授权扩展和系统权限；Windows 使用 WinFsp（CI 2.2.26323）。先确认现有驱动及版本，不自动安装或升级系统驱动，不在管理员/root 权限下默认运行管理服务。macOS CI 不证明 FSKit 实挂；当前真实挂载证据见 E04。
 
 ## 2. 首次启动（独立测试库）
@@ -32,6 +34,10 @@ New-Item -ItemType Directory -Path "$HOME\.discavium-candidate"
 ```
 
 打开 http://127.0.0.1:18591/ 。系统设置中核对构建提交、迁移版本、启动配置、服务状态及内嵌 Web。由 Owner 明确授权根后再扫描；无自动挂载、自动导入或自动重绑。测试完正常卸载（如有）后 Ctrl+C 停止，确认进程退出；不强制卸载或杀死使用中的服务。
+
+### v0.10.0 独立空库（建设中，未发布）
+
+本版开发按 Owner 批准的多格式后续开发计划（v1.0，S0～S3 范围）建设，采用 Schema 48（`application_id=0x44535648`）。拒绝 Schema 47（含未发布开发库）及更早库与备份，禁止修改历史文件头。使用独立空管理目录、端口及挂载点；原程序、管理目录、备份和原件保持不变。当前处于 S1 完成、S2 未启动阶段，尚无正式生产候选、独立产品审核和最终三平台验收，不授权发布或切换。
 
 ### v0.9.0 独立空库（建设中，未发布）
 

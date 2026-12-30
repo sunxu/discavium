@@ -298,3 +298,126 @@ func TestUngroupedLocalDisjointSameRelease(t *testing.T) {
 	}
 	t.Log("V070_DISJOINT_SAME_RELEASE_PASS pre_reviewed=true sequential=true same_target_rejected=true replay=true")
 }
+
+// TestMixedMemberSourceConfirmAtomicRejection 验证混合请求中含已归组成员来源时整体原子拒绝：
+// 逐源核对在写事务内先于 LocalMatch 校验执行，成员来源经 readUngroupedSource 的
+// NOT EXISTS archive_member 条件映射为 ErrReleaseConflict，延迟回滚使同请求的
+// 非成员来源也不产生分组、关系或回执；移除成员来源后以同 ReviewKey 重试成功，
+// 证明拒绝可归因于成员身份而非请求本身。
+func TestMixedMemberSourceConfirmAtomicRejection(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	data := tagFixture(t, []string{"ALBUM=Album", "TITLE=Track", "DISCNUMBER=1", "TRACKNUMBER=1"})
+	check(t, os.WriteFile(filepath.Join(root, "a.flac"), data, 0600))
+	check(t, os.WriteFile(filepath.Join(root, "b.flac"), data, 0600))
+	s, err := Open(ctx, t.TempDir())
+	check(t, err)
+	defer s.Close()
+	_, err = s.Scan(ctx, root, false)
+	check(t, err)
+	files, err := s.ListUngrouped(ctx, 0, "", 0, 10)
+	check(t, err)
+	if len(files) != 2 {
+		t.Fatal(files)
+	}
+	// 按路径定位来源，不依赖扫描顺序；相同字节不同路径不按内容合并。
+	var a, b UngroupedSource
+	for _, f := range files {
+		source := UngroupedSource{LocationID: f.ID, OriginalFileID: f.OriginalFileID, VersionID: f.VersionID}
+		switch f.Path {
+		case "a.flac":
+			a = source
+		case "b.flac":
+			b = source
+		default:
+			t.Fatal("意外来源", f.Path)
+		}
+	}
+	if a.OriginalFileID == 0 || b.OriginalFileID == 0 || a.OriginalFileID == b.OriginalFileID {
+		t.Fatal("夹具身份错误", a, b)
+	}
+	// 先裸确认 a 单独归档，使其成为活动成员。
+	bare, err := s.ConfirmUngroupedArchive(ctx, ReviewedArchive{RequestKey: "g6-bare-member-a-0001", Name: "g6-member", Sources: []UngroupedSource{a}})
+	check(t, err)
+	if len(bare.Sources) != 1 || bare.Sources[0].MemberID == 0 {
+		t.Fatal(bare)
+	}
+	remaining, err := s.ListUngrouped(ctx, 0, "", 0, 10)
+	check(t, err)
+	if len(remaining) != 1 || remaining[0].Path != "b.flac" {
+		t.Fatal("成员未从未归组列表排除", remaining)
+	}
+	release, err := s.CreateRelease(ctx, Release{Title: "Album"})
+	check(t, err)
+	number, title := int64(1), "Track"
+	disc, err := s.CreateDisc(ctx, Disc{ReleaseID: release.ID, Number: &number})
+	check(t, err)
+	track, err := s.CreateReleaseTrack(ctx, ReleaseTrack{DiscID: disc.ID, Number: &number, Title: &title})
+	check(t, err)
+	// 仅预览非成员来源 b 取得有效 ReviewKey 与映射。
+	p, err := s.UngroupedLocalCandidates(ctx, []UngroupedSource{b}, ReleaseQuery{Title: "Album"})
+	check(t, err)
+	if len(p.Candidates) != 1 || len(p.Candidates[0].ReviewKey) != 64 {
+		t.Fatal(p)
+	}
+	groupsBefore, err := s.Groups(ctx, 0, 10)
+	check(t, err)
+	linksBefore, err := s.ArchiveReleaseLinks(ctx, release.ID, 0, 10)
+	check(t, err)
+	// 混合请求：Sources=[b, a]，其中 a 已是活动成员；LocalMatch 仅覆盖 b。
+	mixed := ReviewedArchive{
+		RequestKey: "g6-mixed-member-reject-0001",
+		Name:       "g6-mixed",
+		Sources:    []UngroupedSource{b, a},
+		LocalMatch: &ReviewedUngroupedMatch{ReleaseID: release.ID, ReviewKey: p.Candidates[0].ReviewKey, Coverage: "unknown", Mappings: []ReviewedUngroupedTrack{{UngroupedSource: b, TrackID: track.ID}}},
+	}
+	rawA, err := os.ReadFile(filepath.Join(root, "a.flac"))
+	check(t, err)
+	rawB, err := os.ReadFile(filepath.Join(root, "b.flac"))
+	check(t, err)
+	if _, err := s.ConfirmUngroupedArchive(ctx, mixed); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("混合成员来源请求未被拒绝", err)
+	}
+	// 原子性：拒绝后分组与关系不变，b 仍未归组，a 仍是成员。
+	groups, err := s.Groups(ctx, 0, 10)
+	check(t, err)
+	if len(groups) != len(groupsBefore) {
+		t.Fatal("被拒请求产生分组", groups)
+	}
+	links, err := s.ArchiveReleaseLinks(ctx, release.ID, 0, 10)
+	check(t, err)
+	if len(links) != len(linksBefore) {
+		t.Fatal("被拒请求产生归属关系", links)
+	}
+	remaining, err = s.ListUngrouped(ctx, 0, "", 0, 10)
+	check(t, err)
+	if len(remaining) != 1 || remaining[0].Path != "b.flac" {
+		t.Fatal("拒绝后 b 应仍未归组", remaining)
+	}
+	// 被拒请求不得留下回执：同键同内容重试仍应走完整路径并再次拒绝。
+	if _, err := s.ConfirmUngroupedArchive(ctx, mixed); !errors.Is(err, ErrReleaseConflict) {
+		t.Fatal("被拒请求不得留下回执", err)
+	}
+	// 阳性对照：移除成员来源，新 RequestKey、同 ReviewKey 与映射应成功。
+	retry := mixed
+	retry.RequestKey = "g6-mixed-retry-without-member-0001"
+	retry.Sources = []UngroupedSource{b}
+	receipt, err := s.ConfirmUngroupedArchive(ctx, retry)
+	check(t, err)
+	if receipt.LocalMatch == nil || len(receipt.LocalMatch.Mappings) != 1 || receipt.Sources[0].MemberID == 0 {
+		t.Fatal(receipt)
+	}
+	groups, err = s.Groups(ctx, 0, 10)
+	check(t, err)
+	if len(groups) != len(groupsBefore)+1 {
+		t.Fatal("重试未产生预期分组", groups)
+	}
+	nowA, err := os.ReadFile(filepath.Join(root, "a.flac"))
+	check(t, err)
+	nowB, err := os.ReadFile(filepath.Join(root, "b.flac"))
+	check(t, err)
+	if !bytes.Equal(rawA, nowA) || !bytes.Equal(rawB, nowB) {
+		t.Fatal("原件改变")
+	}
+	t.Log("G6_MIXED_MEMBER_ATOMIC_REJECTION_PASS rejected=true atomic=true no_receipt=true retry_success=true unchanged=true")
+}

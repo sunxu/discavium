@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -281,4 +285,176 @@ func TestVirtualIssueDisplayHTTP(t *testing.T) {
 		t.Fatal("当前登记与冻结问题事实混淆", current)
 	}
 	t.Log("V060_VIRTUAL_ISSUE_DISPLAY_PASS paged=true current_identity=true unknown=true raw_position=true bounded=true snapshot_reason_unchanged=true idle=true")
+}
+
+// TestMountPathHTTPIdentityAndErrors 覆盖 HTTP 挂载入口的尾分隔符归一与逐原因错误区分。
+// Windows 专属原因（exists、parent_missing、parent_invalid）走 absent 分支，仅在 Windows
+// 语义下可达；本机（POSIX）以注释说明，不做伪造。changed 原因为 TOCTOU 竞态，无法在测试
+// 中确定性触发；真实权限场景需受限账户，本地以 chmod 模拟并在日志中标明。
+func TestMountPathHTTPIdentityAndErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX 语义专项；Windows 专属原因与语义另行验收")
+	}
+	ctx := context.Background()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dataDir := filepath.Join(root, "data")
+	base := filepath.Join(root, "mounts")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s, err := archive.Open(ctx, dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err = s.CreateRelease(ctx, archive.Release{Title: "preview"}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	manager := virtualmount.NewManager(s)
+	previews := new(virtualPreviewCache)
+	defer previews.clear()
+	registerVirtualMountRoutes(mux, s, manager, previews)
+	registerCoverRoutes(mux, s)
+	registerSystemRoutes(mux, s, manager, 18590)
+	registerBackupRoutes(mux, s, ctx)
+	h := localAPIHandler(markMountChanges(mux, manager, previews), "127.0.0.1:18590", "localhost:18590")
+
+	doMount := func(path string) *httptest.ResponseRecorder {
+		body, err := json.Marshal(map[string]any{"release_ids": []int64{999}, "path": path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, mountAPI+"/mount", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Discavium-Write", "1")
+		req.Host = "127.0.0.1:18590"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	// 负例：按具体原因断言 409 与错误前缀，防止多原因合并成同一泛化错误。
+	negative := func(caseName, path, reason string) {
+		w := doMount(path)
+		resp := w.Body.String()
+		if w.Code != http.StatusConflict || !strings.Contains(resp, "挂载路径/"+reason+": ") {
+			t.Fatalf("%s: 期望 409 挂载路径/%s，实际 %d %s", caseName, reason, w.Code, resp)
+		}
+	}
+
+	// format：Clean 不等价、相对路径与根路径统一归入格式拒绝。
+	// 必须用原始拼接而非 filepath.Join：Join 会清理 /. 与 // 段，使非规范输入
+	// 无法到达处理器的 filepath.Clean(path) != path 检查。
+	fmtDir := filepath.Join(base, "fmt")
+	if err := os.MkdirAll(fmtDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	negative("format_dot_segment", fmtDir+"/.", "format")
+	negative("format_double_slash", base+"//a//b", "format")
+	negative("format_relative", "relative/dir", "format")
+	negative("format_root", string(filepath.Separator), "format")
+
+	// missing：父目录存在但目标不存在。
+	negative("missing", filepath.Join(base, "absent-dir"), "missing")
+
+	// unknown：目标路径中段不是目录（ENOTDIR 非 EACCES/EEXIST 类），归入未知原因。
+	filePath := filepath.Join(base, "regular-file")
+	if err := os.WriteFile(filePath, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	negative("unknown_enotdir", filepath.Join(filePath, "child"), "unknown")
+
+	// not_directory：目标本身是普通文件。
+	negative("not_directory", filePath, "not_directory")
+
+	// not_empty：目标为非空目录。
+	notEmpty := filepath.Join(base, "not-empty")
+	if err := os.MkdirAll(notEmpty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(notEmpty, "occupied"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	negative("not_empty", notEmpty, "not_empty")
+
+	// permission：chmod 模拟受限目录（真实受限账户场景转 O2 现场验证，此处标明为模拟）。
+	permDir := filepath.Join(base, "perm-denied")
+	if err := os.MkdirAll(permDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(permDir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	negative("permission_simulated_chmod", permDir, "permission")
+	if err := os.Chmod(permDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// unsafe：经链接目录访问时 CanonicalDir 与输入不一致。
+	realDir := filepath.Join(base, "realdir")
+	childDir := filepath.Join(realDir, "child")
+	if err := os.MkdirAll(childDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(base, "link")
+	if err := os.Symlink(realDir, linkPath); err != nil {
+		t.Fatal(err)
+	}
+	negative("unsafe_via_symlink", filepath.Join(linkPath, "child"), "unsafe")
+
+	// conflict：dataDir 内部空子目录与存储重叠。
+	dataSub := filepath.Join(dataDir, "data-sub")
+	if err := os.MkdirAll(dataSub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	negative("conflict_datadir_overlap", dataSub, "conflict")
+
+	// conflict：既有预留占位与 HTTP 挂载冲突；失败挂载不创建预留，单一占位即可。
+	reserved := filepath.Join(base, "reserved")
+	if err := os.MkdirAll(reserved, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	release, releaseFn, err := s.ReserveVirtualMount(ctx, reserved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = release
+	negative("conflict_reservation", reserved, "conflict")
+	// 栅栏必须立即释放，不能留到测试结束：首挂载要求零已有栅栏，
+	// 且 ownPath=="" 时任何活跃栅栏都会拒绝新路径（virtual_mount.go 预留检查）。
+	// 若 defer 至此，后续正例会被本栅栏误判为冲突（实测确认，勿改回 defer）。
+	if err := releaseFn(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 正例：路径本身合法，应通过路径检查进入后续发布校验；本机无 /dev/fuse，
+	// 实际挂载成功转 O1/O2 现场验收，此处只证明路径层无错误。
+	// release_ids 统一为 999：合法路径应越过路径检查，在发布校验处得到 404。
+	okPlain := filepath.Join(base, "ok-plain")
+	if err := os.MkdirAll(okPlain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cjkDir := filepath.Join(base, "中文 空格")
+	if err := os.MkdirAll(cjkDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	positive := func(caseName, path string) {
+		w := doMount(path)
+		resp := w.Body.String()
+		if strings.Contains(resp, "挂载路径/") {
+			t.Fatalf("%s: 合法路径不得触发挂载路径错误：%d %s", caseName, w.Code, resp)
+		}
+		t.Logf("%s status=%d body=%q", caseName, w.Code, resp)
+	}
+	positive("positive_plain", okPlain)
+	positive("positive_cjk_space", cjkDir)
+	// 尾分隔符归一：带尾分隔符的合法路径与去分隔符路径为同一身份，不应报路径错误。
+	positive("positive_trailing_separator", okPlain+string(filepath.Separator))
+	t.Log("V070_MOUNT_PATH_HTTP_IDENTITY_PASS reasons=format|missing|unknown|not_directory|not_empty|permission_simulated|unsafe|conflict_datadir|conflict_reservation positives=identity_only_no_dev_fuse windows_causes=comment_only changed=toctou_not_deterministic")
 }

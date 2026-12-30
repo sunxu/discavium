@@ -130,11 +130,11 @@ func readLocalFixedReplacementPreview(ctx context.Context, tx *sql.Tx, archiveID
 		if err != nil {
 			return out, err
 		}
-		if v.Format != "flac" || v.ParseState != "metadata_parsed" || v.Metadata == nil ||
-			v.Metadata.TotalSamples == 0 || v.Metadata.TotalSamples > uint64(1<<63-1) {
+		_, _, _, samples, _, ok := v.audioFacts()
+		if !ok || samples == 0 || samples > uint64(1<<63-1) {
 			return out, ErrReleaseConflict
 		}
-		ranges = append(ranges, LocalFixedSourceRange{TrackID: m.TrackID, Start: 0, End: int64(v.Metadata.TotalSamples)})
+		ranges = append(ranges, LocalFixedSourceRange{TrackID: m.TrackID, Start: 0, End: int64(samples)})
 	}
 	out = LocalFixedSourceReplacementPreview{ArchiveID: archiveID, ArchiveName: name, Release: candidate.Release,
 		Previous: old, Mappings: input.Mappings, Evidence: candidate, NewRanges: ranges}

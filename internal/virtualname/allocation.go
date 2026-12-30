@@ -60,7 +60,7 @@ func validateReservation(r Reservation) (claimIdentity, error) {
 	if p != q {
 		return a, fmt.Errorf("消歧不得改变父目录")
 	}
-	if r.Base.Kind == AudioFile && (!strings.HasSuffix(r.Base.Path, ".flac") || !strings.HasSuffix(r.Assigned.Path, ".flac") || HasAudioExtension(strings.TrimSuffix(r.Base.Path, ".flac")) || HasAudioExtension(strings.TrimSuffix(r.Assigned.Path, ".flac"))) {
+	if ext := audioExtension(r.Base.Path); r.Base.Kind == AudioFile && (ext == "" || audioExtension(r.Assigned.Path) != ext || HasAudioExtension(strings.TrimSuffix(r.Base.Path, ext)) || HasAudioExtension(strings.TrimSuffix(r.Assigned.Path, ext))) {
 		return a, fmt.Errorf("音频分配扩展名无效")
 	}
 	return a, nil
@@ -73,11 +73,15 @@ func splitPath(s string) (string, string) {
 }
 func suffixed(c Claim, suffix string) (Claim, error) {
 	parent, name := splitPath(c.Path)
-	file := c.Kind == AudioFile
-	if file {
-		name = strings.TrimSuffix(name, ".flac")
+	ext := ""
+	if c.Kind == AudioFile {
+		ext = audioExtension(name)
+		if ext == "" {
+			return Claim{}, fmt.Errorf("音频扩展名无效")
+		}
+		name = strings.TrimSuffix(name, ext)
 	}
-	name, e := Component(name, suffix, file)
+	name, e := componentWithExtension(name, suffix, ext)
 	if e != nil {
 		return Claim{}, e
 	}

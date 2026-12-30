@@ -89,7 +89,7 @@ func readCUEFileCandidates(ctx context.Context, tx *sql.Tx, req CUEInspectionReq
 		switch {
 		case conflict || observation != "observed_unverified":
 			a.State = "unavailable"
-		case a.Format != "flac" || a.ParseState != "metadata_parsed":
+		case !supportedAudioFormat(a.Format) || a.ParseState != "metadata_parsed":
 			a.State = "unsupported"
 		default:
 			a.State = "candidate"
